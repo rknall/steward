@@ -428,6 +428,7 @@ t.test('an upgrade refused as not sent stamps neither the order nor the packet r
     assert.strictEqual(r.reason, s.S.core.actions.NOT_SENT);
     assert.strictEqual(s.S.core.construction.lastOrderAt(), null);
     assert.strictEqual(s.S.core.packets.lastSent(null), null);
+});
 
 var SHELL = 'DepletedWell';
 

@@ -105,6 +105,16 @@
         return v;
     }
 
+    // Why a send may not go out because of the zone, or null when the viewed
+    // zone reads as home with its map loaded. Not home is a real answer; an
+    // unread or still settling zone is not.
+    function homeRefusal() {
+        var v = homeRead();
+        if (!R.isOk(v)) return S.core.zone.UNREADABLE;
+        if (v.value.home !== true) return 'not on the home island';
+        return null;
+    }
+
     // Action 50 for buildingId on grid. The order time is noted and the list
     // is dropped afterwards so the check reads the grid again instead of
     // this pass's copy.
@@ -135,7 +145,7 @@
             },
             precheck: function () {
                 if (typeof buildingId !== 'number' || !(buildingId > 0)) return 'unknown building id';
-                var home = S.core.zone.homeRefusal();
+                var home = homeRefusal();
                 if (home) return home;
                 S.core.buildings.invalidate();
                 // An empty grid only counts as empty when the list was read
@@ -174,7 +184,7 @@
                 return onHome(homeView()) && reached(S.core.buildings.byGrid(grid));
             },
             precheck: function () {
-                var home = S.core.zone.homeRefusal();
+                var home = homeRefusal();
                 if (home) return home;
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
