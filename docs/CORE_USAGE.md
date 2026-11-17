@@ -309,7 +309,18 @@ Both records live in memory only and are forgotten on a script reload.
 - `Steward.core.packets.lastSent(exceptId)` returns `{ at, moduleId }` for the latest send by any module other than `exceptId` (`moduleId` is null for an untagged send), or null when there is none.
 - `Steward.core.packets.reportJournal(reason, opts)` writes the send journal to the log and to `dumps/sendjournal-<zone>-<ms>.json`. The journal has the last 100 sends of the last 5 minutes: time, module, kind from `S.SendKind`, id, zone, numeric arguments, action label. The scheduler calls this function on the first check of each connection loss. Every core send that reaches the host is journaled by `noteSend`. For a send that must not move the adventures quiet window, the entry is journal-only. A new core send must be journaled too. Record numbers and type names only, never a VO or text.
 - `Steward.core.packets.noteSend()` stamps a send under the module that makes it. The packet wrappers call `noteSend` themselves. A core send that calls the host directly (the deposits demolish, the construction upgrade) must call it too, guarded by `typeof === 'function'`. `noteSend` never blocks a send.
-- `Steward.core.construction.lastOrderAt()` is the time of the latest place or upgrade order, or null when there is none. Callers use it to let the server settle after a build. The cores set no policy on how long a caller gives it.
+- `Steward.core.construction.lastOrderAt()` is the time of the latest place, upgrade or rebuild order, or null when there is none. Callers use it to let the server settle after a build. The cores set no policy on how long a caller gives it.
+
+## Rule 6.8: a send that must never go out twice
+
+Run such a send through `S.core.ledger.attempt(def, { key, owner, name }, onDone)`. Do not run it directly through `S.core.actions.attempt`. The ledger writes the key to `steward/state/ledger.json` before the host call. Thus a late answer, a reload or a restart cannot cause a second send.
+
+- Build the key with `S.core.ledger.key(kind, zone, target)`.
+- Register the owner once with `S.core.ledger.register`.
+- Before you queue the send, check `S.core.ledger.blocked(key)`. Any value that is not null, `'unread'` included, means that you must not queue it.
+- At plan time, call `reread(key, def)` to settle an unseen entry.
+
+A def frees its key only when `failedProof(base)` returns a proof. A failed read never frees a key.
 
 ## Rule 7: wrap risky calls
 
