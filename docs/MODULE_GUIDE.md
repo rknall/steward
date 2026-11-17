@@ -341,6 +341,13 @@ file is an HTML fragment. The build adds the crumb, the sidebar and the page tit
 The title is the `ui.section.title` of the module, so the page has no `<h1>`. It is
 not bundled or linted, and the ES5 rule does not apply to it.
 
+A module that registers no `ui.section` has no other display name. Its page starts
+with one `<h1>`, and that `<h1>` is the title of the module. The build refuses an
+`<h1>` on a module that registers a section, so each title has one source. The page
+of a module directory that never registers fails the build as "not registered".
+Such a module has no settings screen. Because of this, its stories tell where you
+edit its settings.
+
 The page has this structure:
 
 - A lead, `<p class="ug-lead">`: one sentence that says what the module is for.
