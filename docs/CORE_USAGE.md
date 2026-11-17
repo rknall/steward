@@ -290,7 +290,11 @@ Both records live in memory only and are forgotten on a script reload.
 
 - `Steward.core.packets.lastSent(exceptId)` returns `{ at, moduleId }` for the latest send by any module other than `exceptId` (`moduleId` is null for an untagged send), or null when there is none.
 - `Steward.core.packets.noteSend()` stamps a send under the module making it. The packet wrappers call it themselves; a core send that calls the host directly (the deposits demolish, the construction upgrade) must call it too, guarded by `typeof === 'function'`. It never blocks a send.
-- `Steward.core.construction.lastOrderAt()` is the time of the latest place or upgrade order, or null when none. Callers use it to let the server settle after a build; the cores set no policy on how long.
+- `Steward.core.construction.lastOrderAt()` is the time of the latest place, upgrade or rebuild order, or null when none. Callers use it to let the server settle after a build; the cores set no policy on how long.
+
+## Rule 6.8: a send that must never go out twice
+
+Run it through `S.core.ledger.attempt(def, { key, owner, name }, onDone)`, never straight through `S.core.actions.attempt`. The ledger writes the key to `steward/state/ledger.json` before the host call, so a late answer, a reload or a restart cannot cause a second send. Build the key with `S.core.ledger.key(kind, zone, target)`, register the owner once with `S.core.ledger.register`, and check `S.core.ledger.blocked(key)` before queuing: any non-null value, including `'unread'`, means do not queue. Call `reread(key, def)` at plan time to settle an unseen entry. A def frees its key only by returning a proof from `failedProof(base)`, never from a failed read.
 
 ## Rule 7: wrap risky calls
 
