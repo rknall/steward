@@ -34,6 +34,8 @@
  * (lastOrderAt), so a caller can let the server settle after a build.
  * Whether a grid holds an idle shell, and whether a rebuild reached it, is
  * judged by S.core.shells; the caller passes the shell name in.
+ * capacity() and freeSlots() are the build-queue surface for modules: they
+ * read and count the queue through these two, never from the host members.
  *
  * Failure contract: only positive reads count. A missing or unreadable
  * building never verifies a send and never clears the way for one: placing
@@ -338,8 +340,8 @@
         });
     }
 
-    // Free build-queue slots from a capacity value, as every caller of
-    // capacity() counts them.
+    // Free build-queue slots from a capacity value. Every caller counts them
+    // through this one, so the rule lives in one place.
     function freeSlots(c) {
         return c.slotsTotal - c.slotsUsed;
     }
@@ -414,6 +416,7 @@
         rebuild:             rebuild,
         capacity:            capacity,
         buildDuration:       buildDuration,
+        freeSlots:           freeSlots,
         lastOrderAt:         function () { return lastOrder; }
     };
 
