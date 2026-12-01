@@ -62,10 +62,35 @@
         return R.isOk(v) && v.value.home === true;
     }
 
+    // The zone view, narrowed to "home is viewed and its map is loaded". The
+    // zone helpers own that judgement (home viewed, lists up, settled); this is
+    // its one reader for every send that needs a loaded home map (construction,
+    // mining's plan, geologists' removal verdicts). Without the helper the
+    // plain view rule stands.
+    function homeRead() {
+        var v = S.core.zone.view();
+        if (!R.isOk(v) || v.value.home !== true) return v;
+        if (typeof S.core.zone.homeHold !== 'function') return v;
+        var hold;
+        try {
+            hold = S.core.zone.homeHold();
+        } catch (e) {
+            var u = R.unreadable('home check threw: ' + R.message(e), v.zoneId);
+            u.epoch = v.epoch;
+            return u;
+        }
+        if (hold !== null) {
+            var n = R.notReady(String(hold), v.zoneId);
+            n.epoch = v.epoch;
+            return n;
+        }
+        return v;
+    }
+
     // Why a send may not go out because of the zone, or null when the viewed
     // zone reads as home. Not home is a real answer; an unread zone is not.
     function homeRefusal() {
-        var v = homeView();
+        var v = homeRead();
         if (!R.isOk(v)) return S.core.zone.UNREADABLE;
         if (v.value.home !== true) return 'not on the home island';
         return null;
@@ -94,10 +119,12 @@
                 var home = homeRefusal();
                 if (home) return home;
                 S.core.buildings.invalidate();
-                if (S.core.buildings.byGrid(grid)) return 'grid occupied';
-                // An empty grid only counts as empty when the list itself
-                // was read; an unreadable list looks empty everywhere.
-                if (S.core.buildings.readable() !== true) return BUILDINGS_UNREADABLE;
+                // An empty grid only counts as empty when the list was read
+                // and the host's grid lookup agrees; an unreadable list looks
+                // empty everywhere.
+                var occ = S.core.buildings.occupantRead(grid);
+                if (!R.isOk(occ)) return BUILDINGS_UNREADABLE;
+                if (occ.value) return 'grid occupied';
                 return null;
             },
             send: function () {
@@ -210,6 +237,7 @@
     S.core.construction = {
         ACTION_SET_BUILDING: ACTION_SET_BUILDING,
         TIMEOUT_MS:          TIMEOUT_MS,
+        homeRead:            homeRead,
         place:               place,
         upgrade:             upgrade,
         capacity:            capacity

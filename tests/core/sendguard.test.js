@@ -2,6 +2,7 @@
 
 var t = require('../runner');
 var harness = require('../harness');
+var zonegen = require('../stubs/zonegen');
 
 // A guard with a test clock. T is read at call time, so a test moves time by
 // assigning env.T.
@@ -10,6 +11,8 @@ function setup() {
     var env = { H: H, T: 1000000 };
     env.g = H.Steward.core.specialists.sendGuard;
     env.g.clock = function () { return env.T; };
+    // No epoch provider by default: every stamp is null and always in epoch.
+    env.restore = zonegen.degraded(H.Steward);
     return env;
 }
 
@@ -270,4 +273,107 @@ t.test('an Unknown pending specialist is neither verified nor a miss', function 
     same(g.settle('explorers', [a], true), { verified: 0, missed: 0 });
     t.assert.strictEqual(g.snapshot().pending, 0);
     t.assert.strictEqual(g.snapshot().held, 0);
+});
+
+// Epoch-stamped entries. A stub provider stands in for the zone helpers; its
+// bump() is a map jump.
+function withEpoch(env) {
+    env.restore();
+    env.zg = zonegen.provider(env.H.Steward, env.H.host.game, { settleMs: 20000 });
+    env.restore = env.zg.restore;
+    return env;
+}
+
+t.test('an entry noted in epoch N is not judged on the first read after a bump', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    var a = spec(env, 'a');
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += g.VERIFY_MS + 1000;
+    env.zg.bump();
+    env.H.clearLogs();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.blocked('a'), true);
+    t.assert.strictEqual(g.snapshot().pending, 1);
+    t.assert.strictEqual(g.snapshot().run, 0);
+    var d = lines(env, 'debug', 'explorers', /carried over a map change/);
+    t.assert.strictEqual(d.length, 1);
+    t.assert.ok(/uid a/.test(d[0].args[0]), d[0].args[0]);
+    env.restore();
+});
+
+t.test('a carried-over Idle entry misses only VERIFY_MS after the restamp', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    var a = spec(env, 'a');
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += g.VERIFY_MS + 1000;
+    env.zg.bump();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 });
+    env.T += g.VERIFY_MS - 1;
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 }, 'before VERIFY_MS since the restamp');
+    t.assert.strictEqual(g.blocked('a'), true);
+    env.T += 1;
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 1 }, 'after VERIFY_MS since the restamp');
+    t.assert.strictEqual(g.snapshot().run, 1);
+    env.restore();
+});
+
+t.test('a busy specialist on the first post-bump read is verified on the next', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    var a = spec(env, 'a');
+    g.note('explorers', 'a', 'A', 'Short');
+    a.setBusy(true);
+    env.T += 10000;
+    env.zg.bump();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.blocked('a'), true);
+    env.T += 1000;
+    same(g.settle('explorers', [a], true), { verified: 1, missed: 0 });
+    t.assert.strictEqual(g.blocked('a'), false);
+    env.restore();
+});
+
+t.test('an entry past STALE_MS is carried over on the first post-bump read, dropped on the next', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    var a = spec(env, 'a');
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += g.STALE_MS + 1;
+    env.zg.bump();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.snapshot().pending, 1, 'listed Idle entry kept');
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.snapshot().pending, 0, 'dropped on the next read');
+    t.assert.strictEqual(g.snapshot().run, 0);
+    t.assert.strictEqual(g.blocked('a'), false);
+    env.restore();
+});
+
+t.test('an absent entry past STALE_MS is carried over on the first post-bump read, dropped on the next', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += g.STALE_MS + 1;
+    env.zg.bump();
+    same(g.settle('explorers', [], true), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.snapshot().pending, 1);
+    same(g.settle('explorers', [], true), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.snapshot().pending, 0);
+    t.assert.strictEqual(g.blocked('a'), false);
+    env.restore();
+});
+
+t.test('an entry noted after a bump is judged on its own epoch without a carry-over', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    var a = spec(env, 'a');
+    env.zg.bump();
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += g.VERIFY_MS;
+    env.H.clearLogs();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 1 });
+    t.assert.strictEqual(lines(env, 'debug', 'explorers', /carried over/).length, 0);
+    env.restore();
 });

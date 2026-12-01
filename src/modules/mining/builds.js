@@ -19,6 +19,13 @@
  *            and upgrading except one probe every 5 min. The breaker is
  *            memory only, so a script reload resets it, like the buff
  *            breaker.
+ *   guard    once our mine is verified on a grid, or any building is seen
+ *            on a deposit grid, the grid gets a build guard. While it
+ *            stands no build is sent there. It never expires: a building
+ *            list that is still loading after a zone change reads the grid
+ *            empty, and a time limit would let that read place a second
+ *            mine. Only the build action lifts it, after a chain of empty
+ *            reads on one settled home map.
  *
  * Only positive reads change a hold early: an absent or unreadable building
  * never verifies, never fails and never lifts a hold. After a hold runs out,
@@ -31,10 +38,13 @@
  * send is what this file exists to prevent.
  *
  * Storage: <steward folder>/mining/holds.json, written whole with
- * S.kernel.files.writeText (temp file, then move). File format:
- * JSON.stringify of { version, holds }, indented, where holds maps a key
- * ('build|<grid>' or 'upgrade|<grid>|<level>') to { until, sent, name }:
- * until and sent are wall clock ms, name is the mine's building name.
+ * S.kernel.files.writeText (temp file, then move). File format (version 2):
+ * JSON.stringify of { version, holds, built }, indented, where holds maps a
+ * key ('build|<grid>' or 'upgrade|<grid>|<level>') to { until, sent, name }
+ * (until and sent are wall clock ms, name is the mine's building name) and
+ * built maps a grid (as a string) to its guard { name, seen }, seen in wall
+ * clock ms. A version 1 file (holds only) is read back with no guards and
+ * rewritten as version 2.
  *
  * Load order: under src/modules/mining/ before module.js (name order); the
  * top level only creates the breaker and assigns S.modules.mining.builds;
@@ -53,19 +63,21 @@
 
     var SUBDIR       = 'mining';
     var FILE_NAME    = 'holds.json';
-    var FILE_VERSION = 1;
+    var FILE_VERSION = 2;
 
     // A file that could not be read is tried again after this long, so a
     // passing read error neither blocks sends for good nor floods the log.
     var UNREAD_RETRY_MS = 10000;
 
     var holds       = {};       // key -> { until, sent, name }, ms on api.clock()
+    var built       = {};       // String(grid) -> { name, seen }, the build guards
     var loaded      = false;
     var persist     = true;     // false: no writable folder, nothing is sent
     var unread      = false;    // the last read failed; retried at retryAt
     var retryAt     = 0;
     var warnedNoDir = false;
     var warnedUnread = false;
+    var warnedGuardWrite = false;
 
     var api = {};
 
@@ -107,7 +119,8 @@
         }
     }
 
-    // Writes the unexpired holds. False when nothing could be written.
+    // Writes the unexpired holds and every build guard. False when nothing
+    // could be written.
     function write() {
         var path = filePath();
         if (!path) return false;
@@ -120,7 +133,7 @@
         var w;
         try {
             w = S.kernel.files.writeText(path,
-                JSON.stringify({ version: FILE_VERSION, holds: out }, null, 2));
+                JSON.stringify({ version: FILE_VERSION, holds: out, built: built }, null, 2));
         } catch (e) {
             S.kernel.warn('mining', 'build hold file not written:', e);
             return false;
@@ -160,6 +173,7 @@
         }
         if (!r.ok && r.error === S.FileError.Missing) {
             holds = {};
+            built = {};
             loaded = true;
             unread = false;
             warnedUnread = false;
@@ -183,16 +197,19 @@
             data = null;
         }
         holds = {};
+        built = {};
         loaded = true;
         unread = false;
         warnedUnread = false;
-        if (!isPlainObject(data) || data.version !== FILE_VERSION || !isPlainObject(data.holds)) {
+        if (!isPlainObject(data) || (data.version !== 1 && data.version !== FILE_VERSION) ||
+                !isPlainObject(data.holds)) {
             // The next write replaces the file.
             S.kernel.warn('mining', 'build hold file is invalid, starting empty');
             return true;
         }
 
-        var changed = false;
+        // A version 1 file has no guards; rewriting it stores the new format.
+        var changed = data.version !== FILE_VERSION;
         var count = 0;
         var key, e1;
         for (key in data.holds) {
@@ -224,6 +241,30 @@
         if (count > 0) {
             S.kernel.log('mining', 'read back ' + count + ' build/upgrade hold(s) from ' +
                 S.kernel.files.stewardPath(SUBDIR) + '/' + FILE_NAME);
+        }
+
+        var guards = 0;
+        if (data.version === FILE_VERSION) {
+            if (!isPlainObject(data.built)) {
+                changed = true;
+            } else {
+                for (key in data.built) {
+                    if (!has(data.built, key)) continue;
+                    e1 = data.built[key];
+                    if (!isPlainObject(e1) || typeof e1.name !== 'string') {
+                        changed = true;
+                        continue;
+                    }
+                    built[key] = {
+                        name: e1.name,
+                        seen: typeof e1.seen === 'number' ? e1.seen : now
+                    };
+                    guards++;
+                }
+            }
+        }
+        if (guards > 0) {
+            S.kernel.log('mining', 'read back ' + guards + ' build guard(s)');
         }
         if (changed) write();
         return true;
@@ -287,13 +328,69 @@
         return out;
     }
 
+    // Guards the grid against a build: a building stands there. Called on
+    // every plan for every occupied deposit grid, so an unchanged guard
+    // writes nothing. A guard that could not be written still counts in
+    // memory, because a build onto a standing mine is what it prevents.
+    // False only while the store cannot be read (guarded() then holds every
+    // grid anyway, and the next plan sets it again).
+    function markBuilt(grid, name) {
+        if (!load()) return false;
+        var g = String(grid);
+        if (has(built, g) && built[g].name === name) return true;
+        built[g] = { name: name, seen: api.clock() };
+        S.kernel.log('mining', 'grid ' + grid + ': build guard set for ' + name);
+        if (persist && !write() && !warnedGuardWrite) {
+            warnedGuardWrite = true;
+            S.kernel.warn('mining', 'build guard file not written; the guard for grid ' + grid +
+                ' stands until the script reloads');
+        }
+        return true;
+    }
+
+    // Whether no build may go to grid. An unread store guards every grid.
+    function guarded(grid) {
+        if (!load()) return true;
+        return has(built, String(grid));
+    }
+
+    // The guarded building's name, or null.
+    function guardName(grid) {
+        var g = String(grid);
+        return has(built, g) ? built[g].name : null;
+    }
+
+    // Removes the guard for grid. False when there was none.
+    function lift(grid, why) {
+        var g = String(grid);
+        if (!has(built, g)) return false;
+        var name = built[g].name;
+        delete built[g];
+        write();
+        S.kernel.log('mining', 'grid ' + grid + ' build guard (' + name + ') lifted: ' + why);
+        return true;
+    }
+
+    // Copy of the build guards.
+    function builtEntries() {
+        var out = {};
+        var key;
+        for (key in built) {
+            if (!has(built, key)) continue;
+            out[key] = { name: built[key].name, seen: built[key].seen };
+        }
+        return out;
+    }
+
     // Whether the build breaker lets one more send out now. Spends the
     // probe while it is open, so callers ask only right before queuing.
     function admit() {
         return breaker.admit(1) > 0;
     }
 
-    function run(def, key, grid, name, sentLine, okLine, unseenLine) {
+    // guardGrid is the grid for a build and null for an upgrade, which goes
+    // onto a mine that stands and so is never guarded against.
+    function run(def, key, grid, name, sentLine, okLine, unseenLine, guardGrid) {
         var orig = def.send;
         var label = def.label;
         def.category = 'mining';
@@ -311,6 +408,10 @@
                 S.kernel.log('mining', key + ' is held, nothing sent');
                 return S.core.actions.NOT_SENT;
             }
+            if (guardGrid !== null && guarded(guardGrid)) {
+                S.kernel.log('mining', 'grid ' + guardGrid + ' holds a guarded building, nothing sent');
+                return S.core.actions.NOT_SENT;
+            }
             if (!put(key, name)) {
                 S.kernel.warn('mining', 'could not write the build hold for ' + key + ', nothing sent');
                 return S.core.actions.NOT_SENT;
@@ -323,6 +424,7 @@
 
         function onDone(r) {
             var R = S.ActionResult;
+            if (r.status === R.Verified && guardGrid !== null) markBuilt(guardGrid, name);
             if (r.status === R.Verified && r.sends > 0) {
                 drop(key);
                 breaker.verify(name + ' grid ' + grid);
@@ -352,7 +454,8 @@
             // "placed" is the wording the log scans look for.
             'placed ' + mineName + ' on grid ' + grid + ' (' + depoName + ')',
             mineName + ' on grid ' + grid + ' seen, build hold cleared',
-            mineName + ' on grid ' + grid + ' was not seen after the build');
+            mineName + ' on grid ' + grid + ' was not seen after the build',
+            grid);
     }
 
     function upgrade(grid, mineName, nextLvl) {
@@ -360,7 +463,8 @@
             upgradeKey(grid, nextLvl), grid, mineName,
             'upgrading ' + mineName + ' on grid ' + grid + ' to level ' + nextLvl,
             mineName + ' on grid ' + grid + ' upgrade to level ' + nextLvl + ' seen, hold cleared',
-            mineName + ' on grid ' + grid + ' upgrade to level ' + nextLvl + ' was not seen');
+            mineName + ' on grid ' + grid + ' upgrade to level ' + nextLvl + ' was not seen',
+            null);
     }
 
     api.HOLD_MS      = HOLD_MS;
@@ -377,6 +481,11 @@
     api.upgrade      = upgrade;
     api.buildKey     = buildKey;
     api.upgradeKey   = upgradeKey;
+    api.markBuilt    = markBuilt;
+    api.guarded      = guarded;
+    api.guardName    = guardName;
+    api.lift         = lift;
+    api.builtEntries = builtEntries;
 
     S.modules.mining.builds = api;
 

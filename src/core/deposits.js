@@ -16,6 +16,9 @@
  * method missing, or two failed calls). They never return [] to mean
  * "unknown", so callers can tell an unknown count from zero. Callers own
  * the warning: byType itself does not warn, so one failure is one line.
+ *
+ * byTypeRead is the Result form: memoized per read pass and zone and stamped
+ * with the zone epoch like every zone source.
  */
 
 (function (S) {
@@ -80,16 +83,27 @@
         return result;
     }
 
+    // Zone-scope source behind byTypeRead: memoized per read pass and zone and
+    // stamped with the zone epoch like every other map-dependent read.
+    S.kernel.read.source('deposits.byType', {
+        scope: 'zone',
+        read: function (arg, ctx) {
+            var R = S.kernel.read;
+            var z = ctx.zone || currentZone();
+            if (!z) return R.notReady('no zone', ctx.zoneId);
+            try {
+                return R.ok(byType(arg, { zone: z }), ctx.zoneId);
+            } catch (e) {
+                return R.unreadable(R.message(e), ctx.zoneId);
+            }
+        }
+    });
+
     // Result form of byType for callers that must tell "no deposits" (ok,
     // empty) from "could not look" (unreadable, why = the error text). byType
     // keeps throwing for the callers that rely on it.
     function byTypeRead(typeName, opts) {
-        var R = S.kernel.read;
-        try {
-            return R.ok(byType(typeName, opts));
-        } catch (e) {
-            return R.unreadable(R.message(e));
-        }
+        return S.kernel.read.get('deposits.byType', typeName, opts);
     }
 
     // Built from byType over the deposit-type enum, so a failed read of any

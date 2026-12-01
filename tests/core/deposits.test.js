@@ -139,3 +139,55 @@ t.test('byGrid finds a deposit by grid', function () {
     t.assert.strictEqual(s.H.Steward.core.deposits.byGrid(12), d);
     t.assert.strictEqual(s.H.Steward.core.deposits.byGrid(99), null);
 });
+
+// byTypeRead as a zone source. Runs without a zone-generation provider.
+var zonegen = require('../stubs/zonegen');
+
+t.test('byTypeRead is ok with the zoneId', function () {
+    var d = harness.boot().zone.deposit({ name: 'IronOre', grid: 1 });
+    var s = setup({ IronOre: [d] });
+    var restore = zonegen.degraded(s.H.Steward);
+    var r = s.H.Steward.core.deposits.byTypeRead('IronOre');
+    t.assert.strictEqual(r.state, 'ok');
+    t.assert.strictEqual(r.value[0], d);
+    t.assert.strictEqual(r.zoneId, s.H.Steward.core.zone.id());
+    restore();
+});
+
+t.test('byTypeRead is notReady without a zone', function () {
+    var s = setup({ IronOre: [] });
+    var restore = zonegen.degraded(s.H.Steward);
+    s.H.host.game.gi.mCurrentPlayerZone = null;
+    t.assert.strictEqual(s.H.Steward.core.deposits.byTypeRead('IronOre').state, 'notReady');
+    restore();
+});
+
+t.test('byTypeRead is unreadable when both host calls throw', function () {
+    var s = setup({ IronOre: [] });
+    var restore = zonegen.degraded(s.H.Steward);
+    var calls = 0;
+    s.sdm.getDeposits_vectorByType = function () { calls++; throw new Error('boom'); };
+    var r = s.H.Steward.core.deposits.byTypeRead('IronOre');
+    t.assert.strictEqual(r.state, 'unreadable');
+    t.assert.strictEqual(calls, 2);
+    restore();
+});
+
+t.test('byTypeRead is memoized inside a read pass', function () {
+    var d = harness.boot().zone.deposit({ name: 'IronOre', grid: 1 });
+    var s = setup({ IronOre: [d] });
+    var restore = zonegen.degraded(s.H.Steward);
+    var calls = 0;
+    var orig = s.sdm.getDeposits_vectorByType;
+    s.sdm.getDeposits_vectorByType = function (n) { calls++; return orig(n); };
+    var D = s.H.Steward.core.deposits;
+    s.H.Steward.kernel.hostRead.pass(function () {
+        D.byTypeRead('IronOre');
+        D.byTypeRead('IronOre');
+    });
+    t.assert.strictEqual(calls, 1);
+    D.byTypeRead('IronOre');
+    D.byTypeRead('IronOre');
+    t.assert.strictEqual(calls, 3);
+    restore();
+});

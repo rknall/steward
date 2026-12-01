@@ -9,6 +9,7 @@ var harness = require('../harness');
 var airfs = require('../stubs/airfs');
 var AC = require('../stubs/actions');
 var Z = require('../stubs/zone');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -42,6 +43,10 @@ function setup(opts) {
     opts = opts || {};
     var fs = opts.noFs ? null : (opts.fs || airfs.make());
     var H = fs ? harness.boot({ host: { air: fs.air } }) : harness.boot();
+    // Mining logic tests, not the home gate: no zone-helper provider (epoch
+    // null, no home hold), so a build waits on two empty reads on two ticks.
+    // Each boot is a fresh Steward; restoreZone puts the helpers back.
+    var restoreZone = ZG.degraded(H.Steward);
     var sent = AC.wire(H);
     var grids = opts.grids || [12];
     var depos = [];
@@ -70,7 +75,8 @@ function setup(opts) {
     q.action = orig;
     H.clearQueued();
 
-    var s = { H: H, fs: fs, z: z, sent: sent, clock: clock, builds: builds, handlers: handlers };
+    var s = { H: H, fs: fs, z: z, sent: sent, clock: clock, builds: builds, handlers: handlers,
+             tick: 0, restoreZone: restoreZone };
     s.path = fs ? holdPath(H) : null;
     return s;
 }
@@ -92,13 +98,21 @@ function fileHolds(s) {
     return f ? f.holds : {};
 }
 
-// Runs one plan pass and returns the mining queue entries it added.
+// Runs one plan pass on the next scheduler tick and returns the mining queue
+// entries it added.
 function plan(s) {
     s.H.clearQueued();
-    s.H.module('mining').plan({ zone: { isHome: true } });
+    s.H.module('mining').plan({ zone: { isHome: true }, tick: ++s.tick });
     var out = s.H.queued().filter(function (e) { return /^mining\./.test(e.name); });
     s.H.clearQueued();
     return out;
+}
+
+// Two passes on two ticks: an empty grid is built on the second, once its
+// vacancy chain confirms. Returns the second pass's entries.
+function confirmPlan(s) {
+    plan(s);
+    return plan(s);
 }
 
 function named(entries, name) {
@@ -117,7 +131,7 @@ function builds50(s) {
 
 // Plans and runs the build of grid 12, then drives the attempt to its end.
 function buildOnce(s, driveOpts) {
-    var b = named(plan(s), 'mining.buildMine');
+    var b = named(confirmPlan(s), 'mining.buildMine');
     assert.strictEqual(b.length, 1, 'one build queued');
     s.handlers['mining.buildMine'](b[0].params);
     return AC.drive(s.H, driveOpts);
@@ -147,6 +161,51 @@ t.test('build: one action 50 whose hold is on disk before the host call', functi
     assert.strictEqual(logged(s, 'log', /^placed IronMine on grid 12 \(IronOre\)$/).length, 1);
 });
 
+t.test('build: a verified build writes a v2 file with the guard; an unseen one writes none', function () {
+    var s = setup({ build: true });
+    buildOnce(s, { onStep: function (n) { if (n === 3) addMine(s, 12); } });
+    var f = holdFile(s);
+    assert.strictEqual(f.version, 2);
+    assert.deepStrictEqual(plain(f.holds), {}, 'hold cleared on verification');
+    assert.deepStrictEqual(Object.keys(f.built), ['12']);
+    assert.strictEqual(f.built['12'].name, 'IronMine');
+    assert.strictEqual(f.built['12'].seen, T0);
+    assert.strictEqual(s.builds.guarded(12), true);
+    assert.strictEqual(s.builds.guardName(12), 'IronMine');
+    assert.strictEqual(logged(s, 'log', /^grid 12: build guard set for IronMine$/).length, 1);
+
+    var u = setup({ build: true });
+    buildOnce(u);
+    assert.deepStrictEqual(plain(holdFile(u).built), {}, 'an unseen build sets no guard');
+    assert.strictEqual(u.builds.guarded(12), false);
+});
+
+t.test('build: the send refuses while its grid is guarded', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    assert.strictEqual(b.length, 1);
+    s.builds.markBuilt(12, 'IronMine');
+    // The queue handler lifts a confirmed grid's guard; the send itself must
+    // refuse while the guard stands.
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3]);
+    AC.drive(s.H);
+    assert.strictEqual(builds50(s).length, 0, 'nothing sent');
+    assert.ok(!fileHolds(s)['build|12'], 'no hold kept');
+    assert.strictEqual(logged(s, 'log', /^grid 12 holds a guarded building, nothing sent$/).length, 1);
+});
+
+t.test('build: a reload reads the guard back; a lift removes it from the file', function () {
+    var s = setup({ build: true });
+    s.builds.markBuilt(12, 'IronMine');
+    var s2 = setup({ build: true, fs: s.fs });
+    assert.strictEqual(s2.builds.guarded(12), true, 'guard read back');
+    assert.strictEqual(logged(s2, 'log', /^read back 1 build guard\(s\)$/).length, 1);
+    assert.strictEqual(s2.builds.lift(12, 'test'), true);
+    assert.deepStrictEqual(plain(holdFile(s2).built), {});
+    assert.strictEqual(s2.builds.guarded(12), false);
+});
+
 t.test('build: a hold that cannot be written sends nothing and keeps no hold', function () {
     var s = setup({ build: true });
     s.fs.fail.move[s.path] = true;
@@ -165,7 +224,7 @@ t.test('build: an unseen build keeps its hold, counts a miss and is not queued a
     assert.strictEqual(s.builds.breaker.snapshot().run, 1);
     assert.strictEqual(logged(s, 'warn', /IronMine on grid 12 was not seen after the build/).length, 1);
     s.clock.now += 29 * 60000;
-    assert.strictEqual(named(plan(s), 'mining.buildMine').length, 0);
+    assert.strictEqual(named(confirmPlan(s), 'mining.buildMine').length, 0);
     assert.strictEqual(builds50(s).length, 1);
 });
 
@@ -197,6 +256,8 @@ t.test('build: a far-future hold is capped and an expired one pruned on load', f
     var onDisk = fileHolds(s);
     assert.strictEqual(onDisk['build|12'].until, now + s.builds.HOLD_MS);
     assert.ok(!onDisk['build|13'], 'expired entry pruned from the file');
+    assert.strictEqual(holdFile(s).version, 2, 'a version 1 file is rewritten as version 2');
+    assert.deepStrictEqual(plain(holdFile(s).built), {});
 });
 
 t.test('build: after 30 min an empty, readable grid gets exactly one new send and hold', function () {
@@ -274,6 +335,7 @@ t.test('upgrade: one host call with the hold on disk first, verified on upgradin
     assert.strictEqual(logged(s, 'log', /^upgrading IronMine on grid 12 to level 2$/).length, 1);
     assert.ok(!fileHolds(s)['upgrade|12|2'], 'verified: hold cleared');
     assert.strictEqual(logged(s, 'log', /upgrade to level 2 seen, hold cleared/).length, 1);
+    assert.deepStrictEqual(plain(s.builds.builtEntries()), {}, 'an upgrade writes no guard');
 });
 
 t.test('upgrade: a second handler call 2 s after the first sends nothing', function () {
@@ -347,7 +409,7 @@ t.test('build: a throwing send fails, keeps the hold, counts no miss and is not 
 
 t.test('breaker: 5 unseen builds open it; plan waits for the probe; buff breaker untouched', function () {
     var s = setup({ build: true, grids: [12, 13, 14, 15, 16] });
-    var b = named(plan(s), 'mining.buildMine');
+    var b = named(confirmPlan(s), 'mining.buildMine');
     assert.strictEqual(b.length, 5);
     for (var i = 0; i < b.length; i++) s.handlers['mining.buildMine'](b[i].params);
     AC.drive(s.H, { max: 200 });
@@ -379,7 +441,7 @@ t.test('breaker: 5 unseen builds open it; plan waits for the probe; buff breaker
 
 t.test('breaker: an unreadable zone, list or deposit read spends no probe', function () {
     var s = setup({ build: true, grids: [12, 13, 14, 15, 16] });
-    var b = named(plan(s), 'mining.buildMine');
+    var b = named(confirmPlan(s), 'mining.buildMine');
     assert.strictEqual(b.length, 5);
     for (var i = 0; i < b.length; i++) s.handlers['mining.buildMine'](b[i].params);
     AC.drive(s.H, { max: 200 });
@@ -408,7 +470,9 @@ t.test('breaker: an unreadable zone, list or deposit read spends no probe', func
     assert.strictEqual(plan(s).length, 0, 'unreadable deposits');
     sdm.getDeposits_vectorByType = byType;
 
-    var probe = plan(s);
+    // The unreadable passes broke every vacancy chain, so the probe needs
+    // its two empty reads again.
+    var probe = confirmPlan(s);
     assert.strictEqual(probe.length, 1, 'the probe is still there');
     assert.strictEqual(probe[0].name, 'mining.buildMine');
     assert.strictEqual(plan(s).length, 0, 'and spent now');
@@ -416,7 +480,7 @@ t.test('breaker: an unreadable zone, list or deposit read spends no probe', func
 
 t.test('no file API: plan still queues, the handler sends nothing', function () {
     var s = setup({ build: true, noFs: true });
-    var b = named(plan(s), 'mining.buildMine');
+    var b = named(confirmPlan(s), 'mining.buildMine');
     assert.strictEqual(b.length, 1);
     s.handlers['mining.buildMine'](b[0].params);
     AC.drive(s.H);

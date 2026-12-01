@@ -1,0 +1,464 @@
+'use strict';
+
+// Mining across a map jump: a BronzeMine placed and verified on grid 6775
+// must not be placed again when the home zone comes back from an adventure
+// with a building list that is still filling (issue #149). Covers the build
+// guard, the per-grid vacancy evidence and the epoch skip of a queued build
+// (src/modules/mining/module.js, builds.js, vacancy.js), in both zone modes:
+// without the zone helpers (degraded, epoch null) and with them (provider).
+
+var t = require('../runner');
+var harness = require('../harness');
+var airfs = require('../stubs/airfs');
+var AC = require('../stubs/actions');
+var Z = require('../stubs/zone');
+var ZG = require('../stubs/zonegen');
+
+var assert = t.assert;
+
+var NAMES = ['Stone', 'BronzeOre', 'Marble', 'IronOre', 'GoldOre',
+             'Coal', 'Granite', 'TitaniumOre', 'Salpeter'];
+
+var T0 = 1700000000000;
+var GRID = 6775;
+var TICK_MS = 10000;
+// Used only when the zone constants do not define the settle time yet.
+var SETTLE_FALLBACK_MS = 20000;
+
+// Values from the vm context have their own prototypes.
+function plain(v) { return JSON.parse(JSON.stringify(v)); }
+
+function settings() {
+    var deposits = {};
+    for (var i = 0; i < NAMES.length; i++) {
+        var on = NAMES[i] === 'BronzeOre';
+        deposits[NAMES[i]] = {
+            enabled: on, build: on, upgrade: false, targetLevel: 2,
+            pause: false, buff: '', refill: ''
+        };
+    }
+    return { enabled: true, actionDelay: 0, deposits: deposits };
+}
+
+// A home zone with the BronzeOre deposit on GRID and one Woodcutter, so the
+// building list reads non-empty. opts.mine adds the BronzeMine on GRID.
+function homeZone(opts) {
+    opts = opts || {};
+    var z = Z.zone()
+        .deposits('BronzeOre', [Z.deposit({ name: 'BronzeOre', grid: GRID })])
+        .buildQueue(0, 10)
+        .building(Z.building({ name: 'Woodcutter', grid: 99 }));
+    if (opts.mine) z.building(Z.building({ name: 'BronzeMine', grid: GRID }));
+    return z;
+}
+
+// A booted harness on one fake clock (kernel now and the hold store), with
+// a disk, a packet recorder, the home zone and the captured mining queue
+// handlers. No zone mode is installed here; every test picks its own.
+function setup(opts) {
+    opts = opts || {};
+    var clock = { now: typeof opts.now === 'number' ? opts.now : T0 };
+    var fs = opts.fs || airfs.make();
+    var H = harness.boot({ host: { air: fs.air }, now: function () { return clock.now; } });
+    var sent = AC.wire(H);
+    var z = homeZone();
+    H.installZone(z);
+    H.host.game.gi.mCurrentViewedZoneID = 1;
+    H.settings.write('mining', settings());
+
+    var builds = H.Steward.modules.mining.builds;
+    builds.clock = function () { return clock.now; };
+
+    var q = H.Steward.kernel.queue;
+    var orig = q.action;
+    var handlers = {};
+    q.action = function (name, f) {
+        handlers[name] = f;
+        return orig.apply(q, arguments);
+    };
+    H.module('mining').boot();
+    q.action = orig;
+    H.clearQueued();
+
+    var s = {
+        H: H, S: H.Steward, fs: fs, z: z, sent: sent, clock: clock,
+        builds: builds, handlers: handlers, tick: 0
+    };
+    s.path = holdPath(H);
+    return s;
+}
+
+function holdPath(H) {
+    var d = H.Steward.kernel.files.stewardDir('mining');
+    return d.dir.resolvePath('holds.json').nativePath;
+}
+
+function holdFile(s) {
+    var keys = Object.keys(s.fs.disk).filter(function (k) { return /\/mining\/holds\.json$/.test(k); });
+    if (keys.length === 0) return null;
+    return JSON.parse(s.fs.disk[keys[0]]);
+}
+
+function provider(s) {
+    return ZG.provider(s.S, s.H.host.game, { settleMs: SETTLE_FALLBACK_MS });
+}
+
+function settleMs(s) {
+    return s.S.kernel.TIMEOUTS.HOME_SETTLE_MS;
+}
+
+// Sets the clock, runs one scheduler-style plan on the given tick and
+// returns the mining queue entries it added.
+function planAt(s, at, tick) {
+    s.clock.now = at;
+    s.H.clearQueued();
+    s.H.module('mining').plan({ tick: tick, zone: { isHome: true } });
+    var out = s.H.queued().filter(function (e) { return /^mining\./.test(e.name); });
+    s.H.clearQueued();
+    return out;
+}
+
+// The next tick, TICK_MS after the last one.
+function next(s) {
+    s.tick++;
+    return planAt(s, s.clock.now + TICK_MS, s.tick);
+}
+
+function buildsOf(entries) {
+    return entries.filter(function (e) { return e.name === 'mining.buildMine'; });
+}
+
+function places(s) {
+    return s.sent.actions.filter(function (a) { return a.id === 50; });
+}
+
+function logged(s, level, re) {
+    return s.H.logs().filter(function (l) {
+        return l.level === level && l.category === 'mining' && re.test(l.args.join(' '));
+    });
+}
+
+function addMine(z) {
+    z.building(Z.building({ name: 'BronzeMine', grid: GRID }));
+}
+
+// Runs a queued buildMine and drives its attempt. opts.land adds the mine to
+// the current zone as soon as a place packet went out, so the build verifies.
+function runBuild(s, entry, opts) {
+    opts = opts || {};
+    var before = places(s).length;
+    var landed = false;
+    s.handlers['mining.buildMine'](entry.params);
+    AC.drive(s.H, {
+        onStep: function () {
+            if (opts.land && !landed && places(s).length > before) {
+                landed = true;
+                addMine(opts.zone || s.z);
+            }
+        }
+    });
+}
+
+// Plans tick by tick until a buildMine is queued (at most maxTicks) and
+// returns it, or null.
+function planUntilBuild(s, maxTicks) {
+    for (var i = 0; i < maxTicks; i++) {
+        var b = buildsOf(next(s));
+        if (b.length) return b[0];
+    }
+    return null;
+}
+
+// First build on GRID, verified: the mine lands right after the place packet.
+function placeAndVerify(s) {
+    var b = planUntilBuild(s, 10);
+    assert.ok(b, 'a buildMine is queued for the empty deposit');
+    runBuild(s, b, { land: true });
+    assert.strictEqual(places(s).length, 1, 'one place packet');
+    assert.ok(!s.builds.entries()['build|' + GRID], 'verified: build hold cleared');
+    // A few plans at home with the mine standing.
+    for (var i = 0; i < 3; i++) assert.strictEqual(buildsOf(next(s)).length, 0);
+}
+
+// The adventure: the player zone is gone and the client is not on home.
+function goAway(s, plans) {
+    var gi = s.H.host.game.gi;
+    gi.mCurrentPlayerZone = null;
+    gi.isOnHomzone = function () { return false; };
+    for (var i = 0; i < plans; i++) assert.strictEqual(buildsOf(next(s)).length, 0, 'nothing built away');
+}
+
+// Back home: same viewed id, a new zone object whose list holds the
+// Woodcutter but not yet the mine; the grid lookup answers from it (null).
+function comeBack(s) {
+    var gi = s.H.host.game.gi;
+    var z2 = homeZone();
+    s.H.installZone(z2);
+    gi.mCurrentViewedZoneID = 1;
+    gi.isOnHomzone = function () { return true; };
+    return z2;
+}
+
+// Plans for ms of ticks after the return, running every queued buildMine.
+// Returns the number of buildMine entries queued.
+function planAfterReturn(s, ms, perTick) {
+    var queued = 0;
+    var end = s.clock.now + ms;
+    while (s.clock.now < end) {
+        var b = buildsOf(next(s));
+        if (perTick) perTick(b);
+        queued += b.length;
+        for (var i = 0; i < b.length; i++) runBuild(s, b[i]);
+    }
+    return queued;
+}
+
+t.test('#149 repro, degraded: no second BronzeMine after an adventure round trip', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        placeAndVerify(s);
+        goAway(s, 6);
+        comeBack(s);
+        var queued = planAfterReturn(s, 15 * 60000);
+        assert.strictEqual(places(s).length, 1, 'exactly one place packet in total');
+        assert.strictEqual(queued, 0, 'no buildMine queued after the return');
+    } finally { restore(); }
+});
+
+t.test('degraded: the guard is set at verify and stands once the list fills', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        placeAndVerify(s);
+        assert.strictEqual(s.builds.guarded(GRID), true, 'guard set at verify');
+        goAway(s, 6);
+        var z2 = comeBack(s);
+        assert.strictEqual(planAfterReturn(s, 2 * 60000), 0);
+        addMine(z2);
+        assert.strictEqual(planAfterReturn(s, 5 * 60000), 0);
+        assert.strictEqual(places(s).length, 1);
+        assert.strictEqual(s.builds.guarded(GRID), true, 'guard stays');
+        assert.strictEqual(s.builds.guardName(GRID), 'BronzeMine');
+    } finally { restore(); }
+});
+
+t.test('provider: the round trip builds nothing, and nothing is queued while home is held', function () {
+    var s = setup();
+    var p = provider(s);
+    try {
+        placeAndVerify(s);
+        goAway(s, 6);
+        var z2 = comeBack(s);
+        p.epoch();                              // the zone helpers see the new zone now
+        var back = s.clock.now;
+        var whileHeld = 0;
+        var held = 0;
+        var filled = false;
+        var queued = planAfterReturn(s, 15 * 60000, function (b) {
+            if (!filled && s.clock.now - back >= settleMs(s)) {
+                filled = true;
+                addMine(z2);
+            }
+            if (s.S.core.zone.homeHold() !== null) {
+                held++;
+                whileHeld += b.length;
+            }
+        });
+        assert.ok(held > 0, 'home was held after the return');
+        assert.strictEqual(whileHeld, 0, 'nothing queued while home is held');
+        assert.strictEqual(queued, 0, 'no buildMine after the return');
+        assert.strictEqual(places(s).length, 1);
+        assert.strictEqual(s.builds.guarded(GRID), true);
+    } finally { p.restore(); }
+});
+
+t.test('provider: a buildMine planned before a map jump sends nothing', function () {
+    var s = setup();
+    var p = provider(s);
+    try {
+        var b = planUntilBuild(s, 10);
+        assert.ok(b, 'queued after settle');
+        assert.strictEqual(b.params[4], p.epoch(), 'the plan-time epoch rides along');
+        p.bump();
+        runBuild(s, b);
+        assert.strictEqual(places(s).length, 0);
+        assert.strictEqual(logged(s, 'log',
+            /^grid 6775: map changed since the plan - skipping BronzeMine$/).length, 1);
+    } finally { p.restore(); }
+});
+
+t.test('legit rebuild, provider: a guarded grid that stays empty is built once after the confirm window', function () {
+    var s = setup();
+    var p = provider(s);
+    try {
+        s.builds.markBuilt(GRID, 'BronzeMine');
+        var vacancy = s.S.modules.mining.vacancy;
+        var settledAt = T0 + settleMs(s);
+        var found = null;
+        var total = 0;
+        var end = settledAt + vacancy.BUILT_CONFIRM_MS + 5 * 60000;
+        while (s.clock.now < end) {
+            var b = buildsOf(next(s));
+            total += b.length;
+            if (b.length && !found) {
+                found = { at: s.clock.now, entry: b[0] };
+                runBuild(s, b[0], { land: true });
+            }
+        }
+        assert.ok(found, 'built in the end');
+        assert.strictEqual(total, 1, 'exactly one buildMine');
+        assert.ok(found.at - settledAt >= vacancy.BUILT_CONFIRM_MS, 'not before the confirm window');
+        assert.ok(found.at - settledAt < vacancy.BUILT_CONFIRM_MS + 2 * TICK_MS, 'right after it');
+        assert.strictEqual(logged(s, 'log',
+            /^grid 6775 \(BronzeMine stood here\) reads empty; no build before 10 min/).length, 1);
+        assert.strictEqual(logged(s, 'log', /^grid 6775 build guard \(BronzeMine\) lifted: /).length, 1);
+        assert.strictEqual(places(s).length, 1, 'one place packet');
+        assert.strictEqual(s.builds.guarded(GRID), true, 'the new mine guards the grid again');
+    } finally { p.restore(); }
+});
+
+t.test('legit rebuild, degraded: a guarded empty grid is not built for 30 min, logged once', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        s.builds.markBuilt(GRID, 'BronzeMine');
+        assert.strictEqual(planAfterReturn(s, 30 * 60000), 0);
+        assert.strictEqual(places(s).length, 0);
+        assert.strictEqual(logged(s, 'log',
+            /^grid 6775 reads empty but held a BronzeMine; guard kept until the zone helpers can tell a fresh map$/).length, 1);
+        assert.strictEqual(s.builds.guarded(GRID), true);
+    } finally { restore(); }
+});
+
+t.test('list and grid lookup disagree on an unguarded grid: no build for 5 min', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        var ghost = Z.building({ name: 'BronzeMine', grid: GRID });
+        var gz = s.H.host.game.zone;
+        var base = gz.GetBuildingFromGridPosition;
+        gz.GetBuildingFromGridPosition = function (g) { return g === GRID ? ghost : base(g); };
+        assert.strictEqual(planAfterReturn(s, 5 * 60000), 0);
+        assert.strictEqual(places(s).length, 0);
+        assert.deepStrictEqual(plain(s.S.modules.mining.vacancy.entries()), {}, 'no chain on a disagreeing read');
+    } finally { restore(); }
+});
+
+t.test('vacancy: ticks, epochs, the clock and the guarded window', function () {
+    var s = setup();
+    var v = s.S.modules.mining.vacancy;
+    var restore = ZG.degraded(s.S);
+    try {
+        // Two sightings in one tick count once.
+        assert.strictEqual(v.sight(1, 5, false).started, true);
+        assert.strictEqual(v.sight(1, 5, false).confirmed, false);
+        assert.strictEqual(v.sight(1, 6, false).confirmed, true);
+        // A clock that moved back restarts the chain.
+        v.sight(2, 1, false);
+        s.clock.now -= 1000;
+        assert.strictEqual(v.sight(2, 2, false).started, true);
+        // A guarded chain with a null epoch never confirms.
+        v.sight(3, 1, true);
+        for (var i = 2; i < 200; i++) {
+            s.clock.now += 60000;
+            assert.strictEqual(v.sight(3, i, true).confirmed, false);
+        }
+    } finally { restore(); }
+
+    v.resetAll();
+    var p = provider(s);
+    try {
+        // An epoch change restarts the chain.
+        v.sight(4, 1, false);
+        p.bump();
+        assert.strictEqual(v.sight(4, 2, false).started, true);
+        assert.strictEqual(v.sight(4, 3, false).confirmed, true);
+        // A guarded chain in one numeric epoch confirms after the window.
+        var at = s.clock.now;
+        v.sight(5, 1, true);
+        s.clock.now = at + v.BUILT_CONFIRM_MS - 1;
+        assert.strictEqual(v.sight(5, 2, true).confirmed, false);
+        s.clock.now = at + v.BUILT_CONFIRM_MS;
+        assert.strictEqual(v.sight(5, 3, true).confirmed, true);
+        assert.strictEqual(v.entries()['5'].epoch, p.epoch());
+    } finally { p.restore(); }
+});
+
+t.test('vacancy through the plan: an occupied read resets the grid, a failed gate resets all', function () {
+    var s = setup();
+    var v = s.S.modules.mining.vacancy;
+    var restore = ZG.degraded(s.S);
+    try {
+        assert.strictEqual(buildsOf(next(s)).length, 0);
+        assert.ok(v.entries()[String(GRID)], 'first empty read starts a chain');
+        addMine(s.z);
+        assert.strictEqual(buildsOf(next(s)).length, 0);
+        assert.ok(!v.entries()[String(GRID)], 'occupied read resets the grid');
+
+        var s2 = setup();
+        var v2 = s2.S.modules.mining.vacancy;
+        var restore2 = ZG.degraded(s2.S);
+        try {
+            next(s2);
+            v2.sight(42, s2.tick, false);
+            assert.strictEqual(Object.keys(v2.entries()).length, 2);
+            s2.H.host.game.gi.mCurrentViewedZoneID = null;   // home view unreadable
+            assert.strictEqual(buildsOf(next(s2)).length, 0);
+            assert.deepStrictEqual(plain(v2.entries()), {}, 'a failed readiness check resets every chain');
+        } finally { restore2(); }
+    } finally { restore(); }
+});
+
+t.test('unguarded new deposit: queued on the second tick (degraded) or second settled tick (provider)', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        assert.strictEqual(buildsOf(next(s)).length, 0, 'tick 1: first sighting');
+        assert.strictEqual(buildsOf(next(s)).length, 1, 'tick 2: queued');
+    } finally { restore(); }
+
+    var s2 = setup();
+    var p = provider(s2);
+    try {
+        var settled = 0;
+        var queuedAt = null;
+        for (var i = 0; i < 20 && queuedAt === null; i++) {
+            var b = buildsOf(next(s2));
+            var ready = s2.S.core.zone.homeHold() === null;
+            if (!ready) assert.strictEqual(b.length, 0, 'nothing while home is held');
+            if (ready) settled++;
+            if (b.length) queuedAt = settled;
+        }
+        assert.strictEqual(queuedAt, 2, 'queued on the second settled tick');
+        assert.ok(s2.clock.now - T0 < settleMs(s2) + 3 * TICK_MS, 'no long wait after settle');
+    } finally { p.restore(); }
+});
+
+t.test('persistence: a re-boot reads the guard back; a v1 file is rewritten as v2', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        placeAndVerify(s);
+    } finally { restore(); }
+    var f = holdFile(s);
+    assert.strictEqual(f.version, 2);
+    assert.strictEqual(f.built[String(GRID)].name, 'BronzeMine');
+
+    var s2 = setup({ fs: s.fs, now: s.clock.now + 60000 });
+    assert.strictEqual(s2.builds.guarded(GRID), true, 'guard read back');
+    assert.strictEqual(logged(s2, 'log', /^read back 1 build guard\(s\)$/).length, 1);
+
+    var probe = setup();
+    var fs = probe.fs;
+    fs.disk[probe.path] = JSON.stringify({
+        version: 1,
+        holds: { 'build|6775': { until: T0 + 10 * 60000, sent: T0 - 1000, name: 'BronzeMine' } }
+    });
+    var s3 = setup({ fs: fs });
+    assert.ok(s3.builds.entries()['build|6775'], 'v1 hold loaded');
+    var f3 = holdFile(s3);
+    assert.strictEqual(f3.version, 2, 'rewritten as v2');
+    assert.deepStrictEqual(f3.built, {});
+    assert.ok(f3.holds['build|6775'], 'the hold survives the rewrite');
+});

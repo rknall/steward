@@ -28,13 +28,24 @@
  * Idle, but a busy reading from it is still a verify. An entry that could not
  * be judged before STALE_MS is dropped without counting or holding.
  *
+ * Every entry carries the zone epoch it was last judged under. A map jump
+ * (an adventure and back) bumps the epoch, and the first list read after it
+ * may be half-loaded: a specialist reads Idle or is missing although the send
+ * worked. So an entry from an older epoch is never judged on that read; it is
+ * restamped with the current epoch and its miss clock (judgeFrom) restarts,
+ * while its age for the stale drop keeps counting from sentAt. A verify or a
+ * stale drop would unblock the uid for a duplicate send, and a miss would
+ * hold a healthy specialist and feed the shared breaker. Without an epoch
+ * provider every stamp is null and always in epoch, so nothing changes.
+ *
  * State is memory only and built fresh each time this file runs, so a script
  * reload resets every pending entry, hold and the breaker.
  *
  * Bundle slot: core, under core/specialists/ after orders.js and, like every
  * file there, before specialists.js; core/breaker.js loads earlier, so the
  * breaker instance is created at load time. Every reference to
- * S.core.specialists.uniqueIdKey/status happens at call time.
+ * S.core.specialists.uniqueIdKey/status and S.kernel.read happens at call
+ * time.
  */
 
 (function (S) {
@@ -58,7 +69,7 @@
 
     var has = Object.prototype.hasOwnProperty;
 
-    var pending     = {};   // uid -> { owner, label, tag, sentAt }
+    var pending     = {};   // uid -> { owner, label, tag, sentAt, judgeFrom, epoch }
     var holds       = {};   // uid -> { until, misses }
 
     var guard = {};
@@ -86,7 +97,26 @@
 
     function note(owner, uid, label, tag) {
         if (!uid) return;
-        pending[uid] = { owner: owner, label: label || '?', tag: tag, sentAt: now() };
+        var t = now();
+        pending[uid] = {
+            owner: owner,
+            label: label || '?',
+            tag: tag,
+            sentAt: t,
+            judgeFrom: t,
+            epoch: S.kernel.read.epoch()
+        };
+    }
+
+    // An entry stamped in an older epoch is not judged on this read: it takes
+    // the current epoch and its miss clock starts again from t.
+    function carryOver(owner, key, entry, t) {
+        if (S.kernel.read.inEpoch(entry.epoch)) return false;
+        entry.epoch = S.kernel.read.epoch();
+        entry.judgeFrom = t;
+        S.kernel.debug(owner, 'send to ' + entry.label + ' (uid ' + key +
+            ') carried over a map change - judged afresh');
+        return true;
     }
 
     function applyVerify(item, t) {
@@ -125,6 +155,10 @@
                 var key = S.core.specialists.uniqueIdKey(list[i]);
                 if (!key || has.call(seen, key)) continue;
                 if (!has.call(pending, key) || pending[key].owner !== owner) continue;
+                if (carryOver(owner, key, pending[key], t)) {
+                    seen[key] = true;
+                    continue;
+                }
                 var st;
                 try { st = S.core.specialists.status(list[i]); }
                 catch (e) { continue; }
@@ -137,7 +171,7 @@
                 if (st !== S.SpecialistStatus.Idle) {
                     seen[key] = true;
                     judged.push({ key: key, entry: entry, verified: true });
-                } else if (complete && age >= VERIFY_MS && age <= STALE_MS) {
+                } else if (complete && t - entry.judgeFrom >= VERIFY_MS && age <= STALE_MS) {
                     seen[key] = true;
                     judged.push({ key: key, entry: entry, verified: false });
                 }
@@ -146,7 +180,9 @@
         for (var k in pending) {
             if (!has.call(pending, k) || has.call(seen, k)) continue;
             var p = pending[k];
-            if (p.owner !== owner || t - p.sentAt <= STALE_MS) continue;
+            if (p.owner !== owner) continue;
+            if (carryOver(owner, k, p, t)) continue;
+            if (t - p.sentAt <= STALE_MS) continue;
             delete pending[k];
             S.kernel.debug(owner, 'send to ' + p.label + ' (uid ' + k + ') not judged after ' +
                 S.kernel.text.seconds(t - p.sentAt) + ' s - dropped');

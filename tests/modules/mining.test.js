@@ -1,12 +1,35 @@
 'use strict';
 
 var t = require('../runner');
-var harness = require('../harness');
+var realHarness = require('../harness');
+var ZG = require('../stubs/zonegen');
 var jq = require('../stubs/jq');
 var A = require('../stubs/army');
 var AC = require('../stubs/actions');
 var Z = require('../stubs/zone');
 var airfs = require('../stubs/airfs');
+
+// These are mining logic tests, not the home gate: boot with no zone-helper
+// provider (epoch null, no home hold), so the plan reads its zone from ctx and
+// a build waits on two agreeing empty reads on two ticks. Each boot is a fresh
+// Steward; restoreZone puts the helper functions back for a test that wants them.
+var harness = Object.create(realHarness);
+harness.boot = function () {
+    var H = realHarness.boot.apply(realHarness, arguments);
+    H.restoreZone = ZG.degraded(H.Steward);
+    return H;
+};
+
+// Plans on two scheduler ticks: the first sighting starts a vacancy chain and
+// the second confirms it, so an empty grid is built on the second plan.
+function planTick(H, tick) {
+    H.module('mining').plan({ zone: { isHome: true }, tick: tick });
+}
+
+function confirmBuild(H) {
+    planTick(H, 1);
+    planTick(H, 2);
+}
 
 t.test('plan no-ops when module is disabled', function () {
     var H = harness.boot();
@@ -82,7 +105,9 @@ t.test('tryBuild enqueues one mining.buildMine per fresh deposit', function () {
     H.host.game.gi.mCurrentPlayerZone = z.zone;
     viewHome(H);
     H.settings.write('mining', onlyMiningEnabled('IronOre', true));
-    H.module('mining').plan({ zone: { isHome: true } });
+    planTick(H, 1);
+    t.assert.strictEqual(H.queued().length, 0, 'one empty read is not enough');
+    planTick(H, 2);
     var q = H.queued();
     t.assert.strictEqual(q.length, 1);
     t.assert.strictEqual(q[0].name, 'mining.buildMine');
@@ -391,8 +416,18 @@ function planNames(H) {
     return H.queued().map(function (e) { return e.name; }).sort();
 }
 
+// What the second of two plans, on two ticks, queues: the build waits on its
+// second empty read, so this is where a build shows up.
+function confirmedNames(H) {
+    H.clearQueued();
+    planTick(H, 1);
+    H.clearQueued();
+    planTick(H, 2);
+    return H.queued().map(function (e) { return e.name; }).sort();
+}
+
 t.test('the gate fixture queues one build and one upgrade', function () {
-    t.assert.deepStrictEqual(planNames(gateFixture().H),
+    t.assert.deepStrictEqual(confirmedNames(gateFixture().H),
         ['mining.buildMine', 'mining.upgradeMine']);
 });
 
@@ -400,16 +435,19 @@ t.test('tryBuild and tryUpgrade queue nothing while the zone loads or its id is 
     var f = gateFixture();
     f.H.host.game.gi.mCurrentViewedZoneID = null;
     t.assert.deepStrictEqual(planNames(f.H), [], 'viewed zone id not a number');
+    t.assert.deepStrictEqual(confirmedNames(f.H), [], 'viewed zone id not a number' + ', two ticks');
 
     f = gateFixture();
     f.H.host.game.gi.mCurrentPlayerZone = null;
     t.assert.deepStrictEqual(planNames(f.H), [], 'zone loading');
+    t.assert.deepStrictEqual(confirmedNames(f.H), [], 'zone loading' + ', two ticks');
 });
 
 t.test('tryBuild and tryUpgrade queue nothing away from home', function () {
     var f = gateFixture();
     f.H.host.game.gi.isOnHomzone = function () { return false; };
     t.assert.deepStrictEqual(planNames(f.H), []);
+    t.assert.deepStrictEqual(confirmedNames(f.H), [], 'two ticks');
 });
 
 t.test('tryBuild queues nothing on an empty or unreadable building list', function () {
@@ -422,10 +460,12 @@ t.test('tryBuild queues nothing on an empty or unreadable building list', functi
     viewHome(H);
     H.settings.write('mining', onlyMiningEnabled('IronOre', true));
     t.assert.deepStrictEqual(planNames(H), [], 'empty list');
+    t.assert.deepStrictEqual(confirmedNames(H), [], 'empty list' + ', two ticks');
 
     var f = gateFixture();
     f.z.zone.mStreetDataMap.GetBuildings_vector = function () { throw new Error('gone'); };
     t.assert.deepStrictEqual(planNames(f.H), [], 'unreadable list');
+    t.assert.deepStrictEqual(confirmedNames(f.H), [], 'unreadable list' + ', two ticks');
 });
 
 t.test('tryBuild and tryUpgrade queue nothing on an unreadable or non-number build queue', function () {
@@ -434,10 +474,12 @@ t.test('tryBuild and tryUpgrade queue nothing on an unreadable or non-number bui
         throw new Error('gone');
     };
     t.assert.deepStrictEqual(planNames(f.H), [], 'throwing queue read');
+    t.assert.deepStrictEqual(confirmedNames(f.H), [], 'throwing queue read' + ', two ticks');
 
     f = gateFixture();
     f.H.host.game.gi.mCurrentPlayer.mBuildQueue.GetTotalAvailableSlots = function () { return 'x'; };
     t.assert.deepStrictEqual(planNames(f.H), [], 'non-number slot count');
+    t.assert.deepStrictEqual(confirmedNames(f.H), [], 'non-number slot count' + ', two ticks');
 });
 
 t.test('tryUpgrade skips a mine whose level, upgrade state or permission is unreadable', function () {
@@ -941,7 +983,7 @@ t.test('a level edit on a deposit row the store lacks saves the whole row', func
     t.assert.strictEqual(row.refill, '');
 
     freshDepositZone(H);
-    H.module('mining').plan({ zone: { isHome: true } });
+    confirmBuild(H);
     var q = H.queued();
     t.assert.strictEqual(q.length, 1);
     t.assert.strictEqual(q[0].name, 'mining.buildMine');

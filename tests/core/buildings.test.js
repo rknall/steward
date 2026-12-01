@@ -675,3 +675,152 @@ t.test('levelOf is null when GetUpgradeLevel throws, level is 0', function () {
     t.assert.strictEqual(B.levelOf(null), null);
     t.assert.strictEqual(B.levelOf(H.zone.building({ level: 4 })), 4);
 });
+
+// occupantRead and nonEmptyListRead. Each case runs without a zone-generation
+// provider unless it installs a plain epoch stub itself.
+var zonegen = require('../stubs/zonegen');
+
+function occSetup(grids) {
+    var H = harness.boot();
+    var restore = zonegen.degraded(H.Steward);
+    var z = H.zone.zone();
+    var made = {};
+    grids.forEach(function (g) {
+        made[g] = H.zone.building({ name: 'IronMine', grid: g });
+        z.building(made[g]);
+    });
+    H.installZone(z);
+    return { H: H, B: H.Steward.core.buildings, made: made, restore: restore };
+}
+
+// Replaces the host's own grid lookup (game.zone) with a separate stub.
+function stubLookup(H, fn) {
+    var gz = H.host.game.zone;
+    var prev = gz.GetBuildingFromGridPosition;
+    gz.GetBuildingFromGridPosition = fn;
+    return function () { gz.GetBuildingFromGridPosition = prev; };
+}
+
+t.test('occupantRead is ok(null) when list and lookup agree the grid is empty', function () {
+    var s = occSetup([1]);
+    var r = s.B.occupantRead(5);
+    t.assert.strictEqual(r.state, 'ok');
+    t.assert.strictEqual(r.value, null);
+    s.restore();
+});
+
+t.test('occupantRead is ok(building) when list and lookup both hold it', function () {
+    var s = occSetup([1, 2]);
+    var r = s.B.occupantRead(2);
+    t.assert.strictEqual(r.state, 'ok');
+    t.assert.strictEqual(r.value, s.made[2]);
+    s.restore();
+});
+
+t.test('occupantRead is notReady when only the list holds the building', function () {
+    var s = occSetup([1, 2]);
+    var back = stubLookup(s.H, function () { return null; });
+    var r = s.B.occupantRead(2);
+    t.assert.strictEqual(r.state, 'notReady');
+    back();
+    s.restore();
+});
+
+t.test('occupantRead is notReady when only the lookup holds the building', function () {
+    var s = occSetup([1]);
+    var other = s.H.zone.building({ name: 'IronMine', grid: 9 });
+    var back = stubLookup(s.H, function (g) { return g === 9 ? other : null; });
+    var r = s.B.occupantRead(9);
+    t.assert.strictEqual(r.state, 'notReady');
+    back();
+    s.restore();
+});
+
+t.test('occupantRead is unreadable on an empty list', function () {
+    var H = harness.boot();
+    var restore = zonegen.degraded(H.Steward);
+    H.installZone(H.zone.zone());
+    var r = H.Steward.core.buildings.occupantRead(5);
+    t.assert.strictEqual(r.state, 'unreadable');
+    restore();
+});
+
+t.test('occupantRead is unreadable on an unreadable list', function () {
+    var H = harness.boot();
+    var restore = zonegen.degraded(H.Steward);
+    H.host.game.gi.mCurrentPlayerZone = {};
+    var r = H.Steward.core.buildings.occupantRead(5);
+    t.assert.strictEqual(r.state, 'unreadable');
+    restore();
+});
+
+t.test('occupantRead is unreadable when the grid lookup throws', function () {
+    var s = occSetup([1]);
+    var back = stubLookup(s.H, function () { throw new Error('lookup boom'); });
+    var r = s.B.occupantRead(1);
+    t.assert.strictEqual(r.state, 'unreadable');
+    t.assert.ok(r.why.indexOf('lookup boom') !== -1);
+    back();
+    s.restore();
+});
+
+t.test('occupantRead is notReady when the player zone is null', function () {
+    var s = occSetup([1]);
+    s.H.host.game.gi.mCurrentPlayerZone = null;
+    t.assert.strictEqual(s.B.occupantRead(1).state, 'notReady');
+    s.restore();
+});
+
+t.test('occupantRead carries the list zoneId and epoch on every answer', function () {
+    var s = occSetup([1, 2]);
+    s.H.Steward.core.zone.epoch = function () { return 7; };
+    var list = s.B.listRead();
+    var answers = [];
+    answers.push(s.B.occupantRead(5));      // ok, empty
+    answers.push(s.B.occupantRead(2));      // ok, building
+    var back = stubLookup(s.H, function () { return null; });
+    answers.push(s.B.occupantRead(2));      // notReady, disagree
+    back();
+    back = stubLookup(s.H, function () { throw new Error('x'); });
+    answers.push(s.B.occupantRead(2));      // unreadable, throw
+    back();
+    answers.forEach(function (r) {
+        t.assert.strictEqual(r.zoneId, list.zoneId);
+        t.assert.strictEqual(r.epoch, 7);
+    });
+    s.restore();
+});
+
+t.test('nonEmptyListRead is unreadable on an ok empty list and passes others through', function () {
+    var H = harness.boot();
+    var restore = zonegen.degraded(H.Steward);
+    var B = H.Steward.core.buildings;
+    H.installZone(H.zone.zone());
+    t.assert.strictEqual(B.listRead().state, 'ok');
+    t.assert.strictEqual(B.nonEmptyListRead().state, 'unreadable');
+    H.installZone(H.zone.zone().building(H.zone.building({ name: 'A', grid: 1 })));
+    B.invalidate();
+    t.assert.strictEqual(B.nonEmptyListRead().state, 'ok');
+    H.host.game.gi.mCurrentPlayerZone = null;
+    B.invalidate();
+    t.assert.strictEqual(B.nonEmptyListRead().state, 'notReady');
+    H.host.game.gi.mCurrentPlayerZone = {};
+    B.invalidate();
+    t.assert.strictEqual(B.nonEmptyListRead().state, 'unreadable');
+    restore();
+});
+
+t.test('readable answers true only for a readable non-empty list', function () {
+    var H = harness.boot();
+    var restore = zonegen.degraded(H.Steward);
+    var B = H.Steward.core.buildings;
+    H.installZone(H.zone.zone());
+    t.assert.strictEqual(B.readable(), false);
+    H.installZone(H.zone.zone().building(H.zone.building({ name: 'A', grid: 1 })));
+    B.invalidate();
+    t.assert.strictEqual(B.readable(), true);
+    H.host.game.gi.mCurrentPlayerZone = null;
+    B.invalidate();
+    t.assert.strictEqual(B.readable(), false);
+    restore();
+});

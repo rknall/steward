@@ -10,15 +10,24 @@
  *   upgrade  raises mines below the configured target level.
  *
  *            Each build and upgrade of a grid goes out once, through
- *            S.core.construction and S.core.actions with no retry, and
- *            counts only once it is seen on the grid. A grid whose send
- *            was not seen stays held for 30 min in
+ *            S.core.construction and S.core.actions with no retry. A grid
+ *            whose send was not seen stays held for 30 min in
  *            steward/mining/holds.json; the hold is written before the
  *            send, so a script reload keeps it. 5 unseen sends in a row
  *            open the build breaker (memory only), which pauses build and
  *            upgrade except one probe every 5 min. See builds.js.
+ *            A grid is empty only when S.core.buildings.occupantRead says
+ *            so; a null byGrid proves nothing. Once our mine is verified
+ *            on a grid, or any building is seen on a deposit grid, a build
+ *            guard is written to the same file and never expires. An
+ *            empty grid is built only after its vacancy evidence confirms
+ *            (vacancy.js): two empty reads on two ticks, or, for a guarded
+ *            grid, sustained empty reads on a settled home map, which also
+ *            lifts the guard right before the send. A queued build carries
+ *            the zone epoch it was planned in and is skipped once the map
+ *            changed.
  *            Build and upgrade wait, without spending a slot or the
- *            breaker probe, while the zone view, build queue, building
+ *            breaker probe, while the home map, build queue, building
  *            list, deposit list or a mine's level, upgrade state or
  *            permission cannot be read.
  *   pause    stops producing mines whose deposit fell below the global
@@ -141,6 +150,10 @@
         }
     }
 
+    // Grids whose "guard kept" line was already logged this boot: without
+    // the zone helpers that state lasts until they land, so once is enough.
+    var noLiftLogged = {};
+
     function isReady(ctx) {
         var s = readSettings();
         if (!s || !s.enabled) return false;
@@ -148,7 +161,7 @@
         return true;
     }
 
-    function readPlanContext() {
+    function readPlanContext(tick) {
         var s = readSettings();
         var cap = S.core.construction.capacity();
         var slotsRemaining = 0;
@@ -161,6 +174,7 @@
             slotsRemaining:    slotsRemaining,
             licensesRemaining: licensesRemaining,
             capacity:           cap,    // build queue Result, waited on by buildReady
+            tick:               tick,   // scheduler tick: a vacancy sighting counts once per tick
             ready:              null,   // buildReady answer, worked out once per pass
             depos:              {},     // deposit type -> on-map list, null while unreadable
             queued:             0,
@@ -198,24 +212,30 @@
         return false;
     }
 
-    // The proof that a null byGrid means an empty grid: the zone view reads
-    // home, and the building list was read completely and holds anything
-    // (the rule S.core.buildings.readable() applies, turned into a Result so
-    // it can be waited on). It also needs the build queue read. Worked out
-    // once per pass, before any slot, licence or breaker probe is spent.
+    // Gates the build and upgrade pass: a loaded home map, the build queue
+    // read, and a building list read completely and non-empty. It only gates
+    // the pass; the proof that a grid is empty is occupantRead plus confirmed
+    // vacancy evidence. Worked out once per pass, before any slot, licence or
+    // breaker probe is spent. A failed pass breaks every vacancy chain,
+    // because their sightings must be consecutive evidence.
     function buildReady(ctx) {
         if (ctx.ready !== null) return ctx.ready;
         ctx.ready = false;
-        var view = S.core.zone.view();
-        if (!awaited('zone', view, 'zone view')) return false;
-        if (view.value.home !== true) return false;                         // a real answer: away from home
-        if (!awaited('capacity', ctx.capacity, 'build queue')) return false;
-        var lr = S.core.buildings.listRead();
-        if (S.kernel.read.isOk(lr) && !lr.value.length) {
-            lr = S.kernel.read.unreadable('building list empty', lr.zoneId);
+        if (!buildReadyChecks(ctx)) {
+            S.modules.mining.vacancy.resetAll();
+            return false;
         }
-        if (!awaited('buildings', lr, 'building list')) return false;
         ctx.ready = true;
+        return true;
+    }
+
+    function buildReadyChecks(ctx) {
+        var home = S.core.construction.homeRead();
+        if (!awaited('zone', home, 'home map')) return false;
+        if (home.value.home !== true) return false;                         // a real answer: away from home
+        if (!awaited('capacity', ctx.capacity, 'build queue')) return false;
+        var lr = S.core.buildings.nonEmptyListRead();
+        if (!awaited('buildings', lr, 'building list')) return false;
         return true;
     }
 
@@ -240,6 +260,7 @@
         if (!buildReady(ctx)) return;
         if (ctx.slotsRemaining <= 0 || ctx.licensesRemaining <= 0) return;
         var builds = S.modules.mining.builds;
+        var vacancy = S.modules.mining.vacancy;
 
         var onMapDepos = depositsOf(info, ctx);
         if (!onMapDepos) return;
@@ -253,23 +274,54 @@
             if (ctx.assigned[grid]) continue;
 
             // A building (any building, including a depleted shell) on
-            // this grid means the deposit is already covered, and no
-            // building means an empty grid, because buildReady proved the
-            // building list readable on home. Depleted
-            // shells resolve naturally on the next tick: a geo finds a
-            // new deposit, the shell goes away, byGrid returns null,
-            // and we queue the build then. Our own mine seen there clears
-            // the grid's build hold.
+            // this grid means the deposit is covered, and guards the grid
+            // so a later empty read alone never rebuilds it. Our own mine
+            // seen there also clears the grid's build hold. An empty grid
+            // is built only once its vacancy evidence confirms; an
+            // unreadable or disagreeing read breaks that evidence. A
+            // depleted shell resolves the same way: the shell goes, the
+            // grid reads empty long enough, and the send lifts the guard.
             var key = builds.buildKey(grid);
-            var bld = S.core.buildings.byGrid(grid);
-            if (bld) {
-                if (S.core.buildings.name(bld) === info.mineName) {
+            var occ = S.core.buildings.occupantRead(grid);
+            if (!S.kernel.read.isOk(occ)) {
+                vacancy.reset(grid);
+                continue;
+            }
+            if (occ.value) {
+                vacancy.reset(grid);
+                var occName = S.core.buildings.name(occ.value);
+                if (occName === info.mineName) {
                     builds.seen(key, info.mineName + ' grid ' + grid);
                 }
+                // The guard file keeps only string names; an unnamed
+                // building still guards the grid.
+                builds.markBuilt(grid, occName || 'unnamed building');
                 continue;
             }
             // A build sent earlier may still land unseen.
             if (builds.held(key)) continue;
+
+            var guarded = builds.guarded(grid);
+            var v = vacancy.sight(grid, ctx.tick, guarded);
+            if (v.started && guarded) {
+                if (S.kernel.read.epoch() === null) {
+                    if (!noLiftLogged[grid]) {
+                        noLiftLogged[grid] = true;
+                        S.kernel.log('mining', 'grid ' + grid + ' reads empty but held a ' +
+                                     builds.guardName(grid) +
+                                     '; guard kept until the zone helpers can tell a fresh map');
+                    }
+                } else {
+                    S.kernel.log('mining', 'grid ' + grid + ' (' + builds.guardName(grid) +
+                                 ' stood here) reads empty; no build before ' +
+                                 Math.round(vacancy.BUILT_CONFIRM_MS / 60000) +
+                                 ' min of consistent reads on this map');
+                }
+            } else if (v.started) {
+                S.kernel.debug('mining', 'grid ' + grid + ' reads empty; ' + info.mineName +
+                               ' goes out once a later tick reads it empty too');
+            }
+            if (!v.confirmed) continue;
 
             if (!canAffordMine(info.mineName)) continue;
             if (!builds.admit()) {
@@ -284,8 +336,9 @@
 
             var delay = (ctx.queued === 1) ? 0 : ctx.actionDelay;
             S.kernel.queue.add('mining.buildMine',
-                [info.mineId, grid, info.name, info.mineName],
+                [info.mineId, grid, info.name, info.mineName, S.kernel.read.epoch()],
                 delay);
+            vacancy.reset(grid);
 
             if (ctx.slotsRemaining <= 0 || ctx.licensesRemaining <= 0) return;
         }
@@ -497,12 +550,12 @@
         if (name === 'tryRefill')  return tryRefill(info, cfg, ctx);
     }
 
-    function planPass(s) {
+    function planPass(s, sched) {
         if (!S.core.deposits || !S.core.deposits.types) {
             S.kernel.error('mining', 'core.deposits.types unavailable — bundle order issue?');
             return;
         }
-        var ctx = readPlanContext();
+        var ctx = readPlanContext((sched && typeof sched.tick === 'number') ? sched.tick : null);
         var types = S.core.deposits.types();
         var depCfg = (s && s.deposits) || {};
         for (var t = 0; t < types.length; t++) {
@@ -533,10 +586,10 @@
     // The phases share one read pass, so the star menu, the target table and
     // the building name index are read once per plan. The queued actions run
     // later from the kernel queue, outside the pass, and read live.
-    function plan() {
+    function plan(ctx) {
         var s = readSettings();
         if (!s || !s.enabled) return;
-        S.kernel.hostRead.pass(function () { planPass(s); });
+        S.kernel.hostRead.pass(function () { planPass(s, ctx); });
     }
 
     function boot() {
@@ -552,9 +605,22 @@
             var grid     = params[1];
             var depoName = params[2];
             var mineName = params[3];
+            var planned  = params[4];
+            var builds   = S.modules.mining.builds;
 
+            // The plan's evidence holds only for the map it was read on;
+            // after a jump the grid is judged again from scratch.
+            if (!S.kernel.read.inEpoch(planned)) {
+                S.kernel.log('mining', 'grid ' + grid + ': map changed since the plan - skipping ' + mineName);
+                return;
+            }
             // Re-check: state may have drifted since plan() queued.
-            if (S.core.buildings.byGrid(grid)) {
+            var occ = S.core.buildings.occupantRead(grid);
+            if (!S.kernel.read.isOk(occ)) {
+                S.kernel.log('mining', 'grid ' + grid + ' not readable - skipping ' + mineName);
+                return;
+            }
+            if (occ.value) {
                 S.kernel.log('mining', 'grid', grid, 'now occupied — skipping', mineName);
                 return;
             }
@@ -562,7 +628,16 @@
                 S.kernel.log('mining', 'no longer affordable — skipping', mineName);
                 return;
             }
-            if (!S.modules.mining.builds.build(mineId, grid, depoName, mineName)) {
+            // The plan queued this grid only after its vacancy evidence
+            // confirmed, which for a guarded grid means sustained empty
+            // reads on a settled home map; this send is the one place a
+            // guard comes off.
+            if (builds.guarded(grid)) {
+                builds.lift(grid, 'read empty for ' +
+                            Math.round(S.modules.mining.vacancy.BUILT_CONFIRM_MS / 60000) +
+                            ' min on a settled home map');
+            }
+            if (!builds.build(mineId, grid, depoName, mineName)) {
                 S.kernel.error('mining', 'could not start build of', mineName, 'on grid', grid);
             }
         });

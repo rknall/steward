@@ -165,8 +165,11 @@
     // delay, each checked on a later plan: the grid must lose its depleted
     // building. REMOVE_MISSES unverified removals in a row open the breaker
     // (same pattern as the specialist send guard) and pause removal.
+    // A removal is judged only on a read of the same map generation it was
+    // sent in, on a loaded home map: a building list read right after a map
+    // change may still be filling, and every building would read as gone.
     var REMOVE_VERIFY_MS = 30000;
-    var removePending = {};   // grid -> time the command was sent
+    var removePending = {};   // grid -> { at: time sent, epoch: zone epoch then }
     var removeBreaker = S.core.breaker.create({
         category:   'geologists',
         label:      'depleted removal',
@@ -190,6 +193,9 @@
         // unreadable or not yet ready building list must not touch the
         // pending set: every building would read as gone.
         if (!S.kernel.read.isOk(r)) return;
+        // The same holds while the home map is not loaded or not viewed.
+        var home = S.core.construction.homeRead();
+        if (!S.kernel.read.isOk(home) || home.value.home !== true) return;
         var list = r.value;
         var present = {};
         var i;
@@ -200,10 +206,21 @@
         var waiting = false;
         for (var k in removePending) {
             if (!Object.prototype.hasOwnProperty.call(removePending, k)) continue;
+            var p = removePending[k];
+            // Sent before the last map change: this list may predate the
+            // reload, so restart the judgement in the current generation
+            // and keep the send time for the timeout.
+            if (!S.kernel.read.inEpoch(p.epoch)) {
+                p.epoch = S.kernel.read.epoch();
+                waiting = true;
+                S.kernel.debug('geologists', 'removal of grid ' + k +
+                               ' carried over a map change - judged on the next read');
+                continue;
+            }
             if (!present[k]) {
                 delete removePending[k];
                 removeBreaker.verify('removal of grid ' + k);
-            } else if (t - removePending[k] >= REMOVE_VERIFY_MS) {
+            } else if (t - p.at >= REMOVE_VERIFY_MS) {
                 delete removePending[k];
                 removeBreaker.miss();
             } else {
@@ -368,7 +385,10 @@
             if (!b || !S.core.deposits.isManagedDepleted(b)) return;
             try {
                 if (S.core.deposits.removeDepleted(b)) {
-                    removePending[removeKey(g)] = S.kernel.now();
+                    removePending[removeKey(g)] = {
+                        at:    S.kernel.now(),
+                        epoch: S.kernel.read.epoch()
+                    };
                     S.kernel.log('geologists', 'removing depleted deposit',
                                  S.core.buildings.name(b), 'at grid', g);
                 } else {

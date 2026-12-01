@@ -22,6 +22,12 @@
  * building reads so a caller that just changed the map reads it fresh; outside
  * a pass it has nothing to drop. byName answers inside a pass from one name
  * index per zone.
+ *
+ * Empty grids: occupantRead(grid) is the only proof that a grid is empty. It is
+ * ok only on a readable non-empty list whose answer agrees with the host's grid
+ * lookup; byGrid's null proves nothing, since either source alone can miss a
+ * building on a map that is still filling. nonEmptyListRead() holds the one
+ * "ok and non-empty" rule that readable() and occupantRead() share.
  */
 
 (function (S) {
@@ -29,6 +35,7 @@
     var R = S.kernel.read;
     var lastGapLog = {};     // last logged name-index gap per building name
     var lastIndexErr = {};   // last logged name-index error text per building name
+    var lastDisagree = {};   // last logged list/lookup disagreement per grid
 
     // GetProductionState() value of a building that is working. MISSING_INPUT_STATE,
     // 2 (warehouse full) and 5 (stopped) must not take a buff.
@@ -124,8 +131,69 @@
     // only means something on a non-empty list. The caller checks that the
     // viewed zone is the one it means.
     function readable() {
-        var r = listRead();
-        return R.isOk(r) && r.value.length > 0;
+        return R.isOk(nonEmptyListRead());
+    }
+
+    // The building list as a read that proves something: ok only when it is
+    // readable and holds a building. An empty list is never proof of anything,
+    // since a map still filling after a jump reads as empty. This is the one home
+    // of that rule; every "list is usable" check goes through it.
+    function nonEmptyListRead() {
+        var lr = listRead();
+        if (R.isOk(lr) && !lr.value.length) {
+            var e = R.unreadable('building list empty', lr.zoneId);
+            e.epoch = lr.epoch;
+            return e;
+        }
+        return lr;
+    }
+
+    // Whether the grid holds a building, as a read that can be trusted: ok with
+    // the building or null for an empty grid, notReady/unreadable otherwise.
+    // The list and the host's grid lookup must agree about the grid; either
+    // one alone can miss a building while the map is still filling.
+    function occupantRead(targetGrid) {
+        var lr = nonEmptyListRead();
+        if (!R.isOk(lr)) return lr;
+
+        var fromList = null;
+        for (var i = 0; i < lr.value.length; i++) {
+            if (grid(lr.value[i]) === targetGrid) { fromList = lr.value[i]; break; }
+        }
+
+        var hasFast = false;
+        var fast = null;
+        try {
+            var g = typeof game !== 'undefined' ? game : null;
+            if (g && g.zone && typeof g.zone.GetBuildingFromGridPosition === 'function') {
+                hasFast = true;
+                fast = g.zone.GetBuildingFromGridPosition(targetGrid) || null;
+            }
+        } catch (e) {
+            var u = R.unreadable('grid lookup threw: ' + R.message(e), lr.zoneId);
+            u.epoch = lr.epoch;
+            return u;
+        }
+
+        var key = String(targetGrid);
+        if (hasFast && (!!fast) !== (!!fromList)) {
+            var sig = (fromList ? name(fromList) : 'empty') + '/' + (fast ? name(fast) : 'empty');
+            if (lastDisagree[key] !== sig) {
+                lastDisagree[key] = sig;
+                S.kernel.debug('buildings', 'grid ' + targetGrid +
+                    ': building list and grid lookup disagree (list ' +
+                    (fromList ? name(fromList) : 'empty') + ', lookup ' +
+                    (fast ? name(fast) : 'empty') + ')');
+            }
+            var n = R.notReady('building list and grid lookup disagree', lr.zoneId);
+            n.epoch = lr.epoch;
+            return n;
+        }
+        delete lastDisagree[key];
+
+        var ok = R.ok(fromList || fast, lr.zoneId);
+        ok.epoch = lr.epoch;
+        return ok;
     }
 
     function name(b) {
@@ -714,6 +782,8 @@
         listRead:           listRead,
         invalidate:         invalidate,
         readable:           readable,
+        nonEmptyListRead:   nonEmptyListRead,
+        occupantRead:       occupantRead,
 
         // accessors
         name:         name,

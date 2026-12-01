@@ -7,7 +7,7 @@
  * A source here returns a Result instead, so every caller can tell "nothing
  * there" from "could not look".
  *
- * Result: { state, value, lost, why, zoneId }, never null.
+ * Result: { state, value, lost, why, zoneId, epoch }, never null.
  *   ok          value is complete; lost is 0.
  *   partial     value holds the facts that were read; lost counts the ones
  *               that were not, so "absent from the value" proves nothing.
@@ -30,6 +30,16 @@
  * unreadable and not memoized, so the next read in the pass tries again.
  * Inside a pass every non-ok answer marks the pass unsettled, so a view can
  * redraw once the game has caught up.
+ *
+ * Every Result of a non-static source carries the zone epoch it was read in.
+ * The zone helpers bump the epoch on every map jump, including a return to the
+ * same zone id whose lists are still filling, so a zone memo key includes it
+ * and never answers across a jump. A caller that keeps a Result across ticks
+ * asks fresh(r) before trusting it; inEpoch(ep) checks a stamp kept on its own
+ * cross-tick state. Static Results carry no epoch: a definition outlives every
+ * map. Without an epoch provider every stamp is null and everything is in
+ * epoch. A read nested inside the epoch read itself takes no epoch; the outer
+ * read stamps the shared Result once it is final.
  *
  * A pass never wraps an action def, a send or actions.attempt: those run later
  * from the kernel queue, so their reads stay live and verification never sees
@@ -73,6 +83,7 @@
     var staticOk = {};    // name + '|' + arg -> ok Result of a static source
     var waits = {};       // owner + '|' + key -> wait record kept here
     var refusals = {};    // registered read-refusal strings
+    var epochReading = false;
 
     function make(state, value, lost, why, zoneId) {
         return {
@@ -80,7 +91,8 @@
             value: value,
             lost: lost,
             why: why === undefined ? null : why,
-            zoneId: zoneId === undefined ? null : zoneId
+            zoneId: zoneId === undefined ? null : zoneId,
+            epoch: null
         };
     }
 
@@ -157,6 +169,34 @@
         }
     }
 
+    // The one reader of the zone epoch. The provider's epoch() reads zone.view
+    // through get(), so a get() nested in this read must not ask again: it
+    // would loop. The flag makes the nested read take no epoch, and the outer
+    // get() stamps the Result it shares. A missing, throwing or non-numeric
+    // provider leaves the epoch null; 0 is a valid epoch.
+    function zoneEpoch() {
+        if (epochReading) return null;
+        epochReading = true;
+        try {
+            var z = S.core && S.core.zone;
+            if (!z || typeof z.epoch !== 'function') return null;
+            var ep = z.epoch();
+            return typeof ep === 'number' ? ep : null;
+        } catch (e) {
+            return null;
+        } finally {
+            epochReading = false;
+        }
+    }
+
+    // Without a provider nothing is ever stale.
+    function inEpoch(ep) {
+        var cur = zoneEpoch();
+        return cur === null || ep === cur;
+    }
+
+    function fresh(r) { return isResult(r) && inEpoch(r.epoch); }
+
     function keyable(arg) {
         return arg === undefined || typeof arg === 'string' || typeof arg === 'number';
     }
@@ -185,13 +225,19 @@
         }
 
         var zoneId = src.scope === 'zone' ? readZoneId() : null;
+        // Read once per get, before the memo lookup, so the key and the stamp
+        // agree.
+        var ep = src.scope !== 'static' ? zoneEpoch() : null;
         var ctx = { zone: opts.zone || null, zoneId: zoneId, live: live };
         var memo = HR.inPass() && !live && !opts.zone && src.scope !== 'live' && keyable(arg);
         var r;
         try {
             if (memo) {
                 var key = 'read.' + name + '|' + argPart(arg);
-                if (src.scope === 'zone') key += '|' + zoneId;
+                if (src.scope === 'zone') {
+                    key += '|' + zoneId;
+                    if (ep !== null) key += '|' + ep;
+                }
                 // A throw inside cached is not memoized; it is caught here.
                 r = HR.cached(key, function () { return checked(src.read(arg, ctx), zoneId); });
             } else {
@@ -200,6 +246,9 @@
         } catch (e) {
             r = unreadable('threw: ' + message(e), zoneId);
         }
+
+        // A source's own stamp is never overwritten.
+        if (ep !== null && (r.epoch === null || r.epoch === undefined)) r.epoch = ep;
 
         if (r.state === OK) {
             if (src.scope === 'static' && keyable(arg)) staticOk[staticKey] = r;
@@ -291,7 +340,10 @@
         wait: wait,
         clearWait: clearWait,
         readRefusal: readRefusal,
-        isReadRefusal: isReadRefusal
+        isReadRefusal: isReadRefusal,
+        epoch: zoneEpoch,
+        inEpoch: inEpoch,
+        fresh: fresh
     };
 
 }(Steward));

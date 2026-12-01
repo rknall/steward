@@ -2,6 +2,7 @@
 
 var t = require('../runner');
 var harness = require('../harness');
+var ZG = require('../stubs/zonegen');
 
 // Kernel-only boot with a controllable zone id. zone.id() is counted so a test
 // can tell whether a get read it.
@@ -373,4 +374,148 @@ t.test('message is exported and formats an error or a value', function () {
     var R = boot().R;
     t.assert.strictEqual(R.message(new Error('x')), 'x');
     t.assert.strictEqual(R.message('y'), 'y');
+});
+
+// Epoch stamp. A plain provider returns whatever the test sets in e.n.
+function withEpoch(S, start) {
+    var e = { n: start };
+    S.core.zone.epoch = function () { return e.n; };
+    return e;
+}
+
+t.test('degraded: no provider leaves epoch null and everything fresh', function () {
+    var b = boot();
+    var restore = ZG.degraded(b.S);
+    try {
+        var c = counting(b.R, 'e.list', 'zone');
+        b.HR.pass(function () {
+            var r = b.R.get('e.list');
+            t.assert.strictEqual(r.epoch, null);
+            t.assert.strictEqual(b.R.fresh(r), true);
+            t.assert.strictEqual(b.R.inEpoch(12), true);
+            t.assert.strictEqual(b.R.inEpoch(null), true);
+            t.assert.strictEqual(b.R.epoch(), null);
+            b.R.get('e.list');
+        });
+        t.assert.strictEqual(c.n, 1);
+        t.assert.strictEqual(b.R.fresh({ nope: 1 }), false);
+    } finally { restore(); }
+});
+
+t.test('stamp: zone and pass Results carry the epoch, a bump misses the zone memo', function () {
+    var b = boot();
+    var e = withEpoch(b.S, 4);
+    var zc = counting(b.R, 'e.zone', 'zone');
+    var pc = counting(b.R, 'e.pass', 'pass');
+    b.HR.pass(function () {
+        var z1 = b.R.get('e.zone');
+        var p1 = b.R.get('e.pass');
+        t.assert.strictEqual(z1.epoch, 4);
+        t.assert.strictEqual(p1.epoch, 4);
+        t.assert.strictEqual(b.R.fresh(z1), true);
+        e.n = 5;
+        var z2 = b.R.get('e.zone');
+        var p2 = b.R.get('e.pass');
+        t.assert.strictEqual(zc.n, 2);
+        t.assert.strictEqual(z2.epoch, 5);
+        t.assert.strictEqual(b.R.fresh(z1), false);
+        t.assert.strictEqual(b.R.inEpoch(4), false);
+        t.assert.strictEqual(b.R.inEpoch(5), true);
+        // A pass-scope memo made before the bump keeps its stamp and goes stale.
+        t.assert.strictEqual(p2, p1);
+        t.assert.strictEqual(pc.n, 1);
+        t.assert.strictEqual(p2.epoch, 4);
+        t.assert.strictEqual(b.R.fresh(p2), false);
+    });
+});
+
+t.test('stamp: epoch 0 is a valid stamp', function () {
+    var b = boot();
+    withEpoch(b.S, 0);
+    counting(b.R, 'e.zone', 'zone');
+    var r = b.R.get('e.zone');
+    t.assert.strictEqual(r.epoch, 0);
+    t.assert.strictEqual(b.R.fresh(r), true);
+    t.assert.strictEqual(b.R.inEpoch(0), true);
+    t.assert.strictEqual(b.R.inEpoch(1), false);
+    t.assert.strictEqual(b.R.epoch(), 0);
+});
+
+t.test('stamp: static Results carry none, bad providers give null, own stamp is kept', function () {
+    var b = boot();
+    var e = withEpoch(b.S, 3);
+    counting(b.R, 'e.static', 'static');
+    t.assert.strictEqual(b.R.get('e.static').epoch, null);
+    b.R.source('e.own', { scope: 'zone', read: function (a, ctx) {
+        var r = b.R.ok('x', ctx.zoneId);
+        r.epoch = 99;
+        return r;
+    } });
+    t.assert.strictEqual(b.R.get('e.own').epoch, 99);
+    counting(b.R, 'e.zone', 'zone');
+    b.S.core.zone.epoch = function () { throw new Error('boom'); };
+    t.assert.strictEqual(b.R.get('e.zone').epoch, null);
+    t.assert.strictEqual(b.R.epoch(), null);
+    t.assert.strictEqual(b.R.inEpoch(7), true);
+    b.S.core.zone.epoch = function () { return 'x'; };
+    t.assert.strictEqual(b.R.get('e.zone').epoch, null);
+    e.n = 1;
+});
+
+// A zone.view source like the real one: pass scope, counted, stable object.
+function viewSource(b) {
+    var c = { n: 0 };
+    b.R.source('zone.view', { scope: 'pass', read: function (arg, ctx) {
+        c.n++;
+        return b.R.ok({ home: true }, ctx.zoneId);
+    } });
+    return c;
+}
+
+t.test('reentrancy: a provider epoch that reads zone.view through get does not loop', function () {
+    var b = boot();
+    var game = { gi: { mCurrentPlayerZone: {}, isOnHomzone: function () { return true; } } };
+    var view = viewSource(b);
+    var p = ZG.provider(b.S, game, { settleMs: 20000 });
+    try {
+        var zc = counting(b.R, 'e.zone', 'zone');
+        var inPass;
+        b.HR.pass(function () {
+            var v = b.R.get('zone.view');
+            var z = b.R.get('e.zone');
+            inPass = { v: v, z: z };
+            t.assert.strictEqual(v.epoch, p.epoch());
+            t.assert.strictEqual(z.epoch, p.epoch());
+            t.assert.strictEqual(v.state, 'ok');
+            t.assert.strictEqual(b.R.get('zone.view'), v);
+        });
+        t.assert.strictEqual(view.n, 1);
+        t.assert.strictEqual(zc.n, 1);
+        // Outside a pass the same calls return, stamped.
+        var v2 = b.R.get('zone.view');
+        var z2 = b.R.get('e.zone');
+        t.assert.strictEqual(typeof v2.epoch, 'number');
+        t.assert.strictEqual(z2.epoch, v2.epoch);
+        p.bump();
+        t.assert.strictEqual(b.R.fresh(inPass.z), false);
+    } finally { p.restore(); }
+});
+
+t.test('reentrancy: an ad hoc epoch that reads a pass source through get', function () {
+    var b = boot();
+    var c = counting(b.R, 'e.inner', 'pass');
+    b.S.core.zone.epoch = function () {
+        b.R.get('e.inner');
+        return 7;
+    };
+    counting(b.R, 'e.zone', 'zone');
+    b.HR.pass(function () {
+        var inner = b.R.get('e.inner');
+        var z = b.R.get('e.zone');
+        t.assert.strictEqual(inner.epoch, 7);
+        t.assert.strictEqual(z.epoch, 7);
+        t.assert.strictEqual(b.R.get('e.inner'), inner);
+    });
+    t.assert.strictEqual(c.n, 1);
+    t.assert.strictEqual(b.R.get('e.zone').epoch, 7);
 });

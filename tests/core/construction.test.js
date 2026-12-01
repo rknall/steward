@@ -4,6 +4,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
 var Z = require('../stubs/zone');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -14,6 +15,8 @@ function setup(o) {
     o = o || {};
     var H = harness.boot();
     var sent = AC.wire(H);
+    // Plain view rule by default; tests that need the zone helpers install a provider.
+    var restoreMode = ZG.degraded(H.Steward);
     var gi = H.host.game.gi;
     var z = Z.zone();
     var mineOpts = o.mine || null;
@@ -33,7 +36,7 @@ function setup(o) {
         if (o.throwUpgrade) throw new Error('host refused');
     };
     if (o.noUpgradeMethod) delete H.host.game.zone.UpgradeBuildingOnGridPosition;
-    return { H: H, S: H.Steward, sent: sent, z: z, host: host, mineOpts: mineOpts, mine: mine, gi: gi };
+    return { H: H, S: H.Steward, sent: sent, z: z, host: host, mineOpts: mineOpts, mine: mine, gi: gi, restoreMode: restoreMode };
 }
 
 function run(s, def, drive) {
@@ -325,4 +328,73 @@ t.test('capacity: ok with the four counts, notReady without a player, unreadable
 
     s.gi.mCurrentPlayer = null;
     assert.strictEqual(s.S.core.construction.capacity().state, R.NOT_READY);
+});
+
+t.test('place: a building list and grid lookup that disagree refuse as buildings unreadable', function () {
+    var s = setup();
+    var lookup = s.H.host.game.zone.GetBuildingFromGridPosition;
+    var hit = Z.building({ name: 'IronMine', grid: 12 });
+    // Lookup sees a building the list does not hold.
+    s.H.host.game.zone.GetBuildingFromGridPosition = function (g) { return g === 12 ? hit : lookup(g); };
+    var reason = s.S.core.construction.place(50, 12, 'IronMine').precheck();
+    assert.strictEqual(reason, 'buildings unreadable');
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(reason), true);
+    s.H.host.game.zone.GetBuildingFromGridPosition = lookup;
+    s.restoreMode();
+
+    // List holds a building the lookup misses.
+    var s2 = setup({ mine: { name: 'IronMine', grid: 12 } });
+    s2.H.host.game.zone.GetBuildingFromGridPosition = function () { return null; };
+    assert.strictEqual(s2.S.core.construction.place(50, 12, 'IronMine').precheck(), 'buildings unreadable');
+    s2.restoreMode();
+});
+
+t.test('place: list and lookup both holding a building refuse as occupied, both empty pass', function () {
+    var s = setup({ mine: { name: 'IronMine', grid: 12 } });
+    assert.strictEqual(s.S.core.construction.place(50, 12, 'IronMine').precheck(), 'grid occupied');
+    assert.strictEqual(s.S.core.construction.place(50, 13, 'IronMine').precheck(), null);
+    s.restoreMode();
+});
+
+t.test('place: degraded mode applies the plain view rule to homeRead', function () {
+    var s = setup();
+    var R = s.S.kernel.read;
+    var h = s.S.core.construction.homeRead();
+    assert.strictEqual(R.isOk(h), true);
+    assert.strictEqual(h.value.home, true);
+    s.restoreMode();
+
+    var away = setup({ home: false });
+    var a = away.S.core.construction.homeRead();
+    assert.strictEqual(R.isOk(a), true);
+    assert.strictEqual(a.value.home, false);
+    assert.strictEqual(away.S.core.construction.place(50, 12, 'IronMine').precheck(), 'not on the home island');
+    away.restoreMode();
+});
+
+t.test('place: with the zone helpers, a settling home refuses until HOME_SETTLE_MS has passed', function () {
+    var s = setup();
+    s.restoreMode();
+    var T = 1000000;
+    s.S.kernel.now = function () { return T; };
+    var R = s.S.kernel.read;
+    var p = ZG.provider(s.S, s.H.host.game, { settleMs: 20000 });
+    var settle = s.S.kernel.TIMEOUTS.HOME_SETTLE_MS;
+    var def = s.S.core.construction.place(50, 12, 'IronMine');
+
+    var h = s.S.core.construction.homeRead();
+    assert.strictEqual(h.state, R.NOT_READY);
+    assert.strictEqual(h.why, 'home settling');
+    assert.strictEqual(def.precheck(), s.S.core.zone.UNREADABLE);
+
+    T += settle - 1;
+    assert.strictEqual(s.S.core.construction.homeRead().state, R.NOT_READY);
+    assert.strictEqual(def.precheck(), s.S.core.zone.UNREADABLE);
+
+    T += 1;
+    var ok = s.S.core.construction.homeRead();
+    assert.strictEqual(R.isOk(ok), true);
+    assert.strictEqual(ok.value.home, true);
+    assert.strictEqual(def.precheck(), null);
+    p.restore();
 });
