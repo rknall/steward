@@ -85,8 +85,8 @@
             if (!resources) return S.kernel.read.unreadable('no resources');
             var fn = resources.GetPlayerResources_vector;
             if (typeof fn !== 'function') return S.kernel.read.unreadable('no resource list method');
-            var vec = fn.call(resources, '');
-            if (!vec || typeof vec.length !== 'number') return S.kernel.read.unreadable('no resource list');
+            var vec = S.kernel.hostRead.list(fn.call(resources, ''));
+            if (!vec) return S.kernel.read.unreadable('no resource list');
             var out = [];
             var lost = 0;
             for (var i = 0; i < vec.length; i++) {

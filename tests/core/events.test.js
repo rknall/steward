@@ -81,3 +81,16 @@ t.test('XMAS treasure values equal the wiki expected values', function () {
     }
     t.assert.strictEqual(JSON.stringify(values), JSON.stringify([2.2, 4.6, 9.2, 18.4, 27.2]));
 });
+
+t.test('liveEventNames is empty for a name list that is not array-like', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    stubEvents(H, {}, {});
+    t.assert.strictEqual(H.Steward.core.events.liveEventNames().length, 0);
+});
+
+t.test('liveEventNames drops entries that are not strings', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    stubEvents(H, ['HW2017plus_Shop', 5, null, 'HW2017plus_Content'], {});
+    t.assert.strictEqual(JSON.stringify(H.Steward.core.events.liveEventNames()),
+        '["HW2017plus_Shop","HW2017plus_Content"]');
+});

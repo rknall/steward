@@ -81,9 +81,9 @@
             var vec = S.kernel.hostRead.call(game.gi.mCurrentPlayer, 'getAvailableBuffs_vector');
             if (!vec) return null;
             var out = [];
-            var n = vec.length || 0;
-            for (var i = 0; i < n; i++) {
-                var b = vec[i];
+            var arr = S.kernel.hostRead.list(vec) || [];
+            for (var i = 0; i < arr.length; i++) {
+                var b = arr[i];
                 var item = { type: '', resource: '', amount: 0, uid: null, bad: false, typeBad: false };
                 try {
                     var ty = b.GetType();

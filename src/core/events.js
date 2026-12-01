@@ -24,11 +24,10 @@
                 typeof game.gi.mEventManager.GetActiveEventNames === 'function') {
                 var names = game.gi.mEventManager.GetActiveEventNames();
                 if (!names) return [];
-                // The host returns a Flash vector; iterate defensively.
+                var arr = S.kernel.hostRead.list(names) || [];
                 var out = [];
-                var len = (typeof names.length === 'number') ? names.length : 0;
-                for (var i = 0; i < len; i++) {
-                    if (typeof names[i] === 'string') out.push(names[i]);
+                for (var i = 0; i < arr.length; i++) {
+                    if (typeof arr[i] === 'string') out.push(arr[i]);
                 }
                 return out;
             }

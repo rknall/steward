@@ -104,8 +104,8 @@
 
     function definitionsRead() {
         var econ = game.def('ServerState::gEconomics');
-        var vec = econ && econ.mResourceDefaultDefinition_vector;
-        if (!vec || typeof vec.length !== 'number') return { error: 'no definition vector' };
+        var vec = S.kernel.hostRead.list(econ && econ.mResourceDefaultDefinition_vector);
+        if (!vec) return { error: 'no definition vector' };
         var active = S.core.events.liveEventNames();
         var list = [];
         var byName = {};
@@ -158,8 +158,8 @@
 
     function heldRead(defs, mayor) {
         var res = game.getResources();
-        var vec = res.GetPlayerResources_vector('');
-        if (!vec || typeof vec.length !== 'number') return { error: 'no held vector' };
+        var vec = S.kernel.hostRead.list(res.GetPlayerResources_vector(''));
+        if (!vec) return { error: 'no held vector' };
         var rows = [];
         var first = null;
         for (var i = 0; i < vec.length; i++) {

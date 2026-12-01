@@ -128,8 +128,9 @@
             var i;
             if (map && typeof map.valueSet === 'function') {
                 var vs = map.valueSet();
-                if (vs && typeof vs.length === 'number') {
-                    for (i = 0; i < vs.length; i++) raw.push(vs[i]);
+                var vsList = S.kernel.hostRead.list(vs);
+                if (vsList) {
+                    raw = vsList;
                 } else if (vs) {
                     for (var k in vs) raw.push(vs[k]);
                 }

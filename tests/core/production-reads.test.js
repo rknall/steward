@@ -306,3 +306,29 @@ t.test('outside a pass queuedIn reads live and sees an added entry', function ()
     assert.strictEqual(c.n, 3);
 });
 
+
+// A host vector that exposes only length and toArray, with no index members,
+// as the bridge's own vectors can.
+function toArrayOnly(items) {
+    return { length: items.length, toArray: function () { return items.slice(); } };
+}
+
+t.test('queuedIn sums a queue vector that is readable only through toArray', function () {
+    var b = setup({ buffs: PS.buffDefs(2, ['3']) });
+    var c = { n: 0 };
+    fixedQueue(b, 1, toArrayOnly([countingEntry('BB_0', 2, c), countingEntry('BB_0', 3, c)]));
+    assert.strictEqual(b.P.queuedIn(1, 'BB_0'), 5);
+});
+
+t.test('costs reads a cost vector that is readable only through toArray', function () {
+    var defs = PS.buffDefs(2, ['3']);
+    defs[0].costs = toArrayOnly([{ name_string: 'Gold', amount: 7 }]);
+    var b = setup({ buffs: defs });
+    assert.strictEqual(JSON.stringify(b.P.costs('BB_0')), '[{"name":"Gold","amount":7}]');
+});
+
+t.test('a queue vector that is not array-like leaves queuedIn unreadable', function () {
+    var b = setup({ buffs: PS.buffDefs(2, ['3']) });
+    fixedQueue(b, 1, {});
+    assert.strictEqual(b.P.queuedIn(1, 'BB_0'), null);
+});

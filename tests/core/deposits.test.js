@@ -191,3 +191,10 @@ t.test('byTypeRead is memoized inside a read pass', function () {
     t.assert.strictEqual(calls, 3);
     restore();
 });
+
+t.test('byType gives an empty result for a vector that is not array-like', function () {
+    var s = setup({ IronOre: [] });
+    s.sdm.getDeposits_vectorByType = function () { return {}; };
+    var got = s.H.Steward.core.deposits.byType('IronOre');
+    t.assert.strictEqual(got.length, 0);
+});

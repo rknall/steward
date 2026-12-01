@@ -779,12 +779,13 @@
             var v = zone.GetSpecialists_vector();
             if (!v) return null;
             var out = [];
-            var len = (typeof v.length === 'number') ? v.length : 0;
+            var arr = S.kernel.hostRead.list(v) || [];
+            var len = arr.length;
             var lost = 0;
             var counts = {};
             var sample = null;
             for (var i = 0; i < len; i++) {
-                var spec = v[i];
+                var spec = arr[i];
                 if (!spec) {
                     lost++;
                     counts.empty = (counts.empty || 0) + 1;
@@ -1033,6 +1034,8 @@
         try {
             var a = spec.GetArmy();
             if (!a || typeof a.GetUnits_vector !== 'function') return false;
+            // Own walk, not hostRead.list: returns on the first elite match, so
+            // a later entry that fails to read is never touched.
             var units = a.GetUnits_vector();
             var len = (typeof units.length === 'number') ? units.length : 0;
             for (var i = 0; i < len; i++) {
@@ -1061,6 +1064,8 @@
             var v = (typeof spec.GetSkills_vector === 'function') ? spec.GetSkills_vector()
                   : spec.mSkills_vector || null;
             if (!v) return out;
+            // Own walk, not hostRead.list: an entry that throws on read keeps
+            // the skills already collected instead of dropping the whole list.
             var len = (typeof v.length === 'number') ? v.length : 0;
             for (var i = 0; i < len; i++) {
                 var sk = v[i];
@@ -1114,6 +1119,8 @@
             var tree = spec.getSkillTree();
             if (!tree || typeof tree.getItems_vector !== 'function') return out;
             var v = tree.getItems_vector();
+            // Own walk, not hostRead.list: an entry that throws on read keeps
+            // the map built so far instead of returning {}.
             var len = (typeof v.length === 'number') ? v.length : 0;
             for (var i = 0; i < len; i++) {
                 var sk = v[i];

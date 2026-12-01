@@ -267,8 +267,8 @@
         try {
             if (typeof game === 'undefined' || !game || !game.zone) return out;
             var sdm = game.zone.mStreetDataMap;
-            var vec = sdm ? sdm.mLandingFields_vector : null;
-            if (!vec || typeof vec.length !== 'number') return out;
+            var vec = S.kernel.hostRead.list(sdm ? sdm.mLandingFields_vector : null);
+            if (!vec) return out;
             for (var i = 0; i < vec.length; i++) {
                 var f = vec[i];
                 if (!f || typeof f.GetGrid !== 'function') continue;

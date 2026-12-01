@@ -209,8 +209,8 @@
         try {
             var q = S.core.production.queueOf(type);
             if (!q) return null;
-            var vec = q.mTimedProductions_vector;
-            if (!vec || typeof vec.length !== 'number') return null;
+            var vec = S.kernel.hostRead.list(q.mTimedProductions_vector);
+            if (!vec) return null;
             var total = 0;
             for (var i = 0; i < vec.length; i++) {
                 var e = vec[i];
@@ -265,8 +265,8 @@
     // when unreadable.
     function costLines(holder) {
         if (!holder || typeof holder.GetCosts_vector !== 'function') return null;
-        var vec = holder.GetCosts_vector();
-        if (!vec || typeof vec.length !== 'number') return null;
+        var vec = S.kernel.hostRead.list(holder.GetCosts_vector());
+        if (!vec) return null;
         var out = [];
         for (var i = 0; i < vec.length; i++) {
             var c = vec[i];

@@ -232,3 +232,14 @@ t.test('listRead is ok when every item is readable and unreadable without the ho
     t.assert.strictEqual(R.listRead().state, 'ok');
     t.assert.strictEqual(JSON.stringify(R.list()), '[]');
 });
+
+t.test('listRead is unreadable when the resource vector is not array-like', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    withResources(H, { GetPlayerResources_vector: function () { return {}; } });
+
+    var R = H.Steward.core.resources;
+    var r = R.listRead();
+    t.assert.strictEqual(r.state, 'unreadable');
+    t.assert.strictEqual(r.why, 'no resource list');
+    t.assert.strictEqual(R.list(), null);
+});

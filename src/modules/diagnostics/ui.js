@@ -252,6 +252,7 @@
         if (!effects) return;
         var elen = (typeof effects.length === 'number') ? effects.length : 0;
         S.kernel.log(cat, indent + '(' + elen + ' effects)');
+        // Own walk, not hostRead.list: each entry is logged as it is read, so a throwing index keeps the lines already written.
         for (var i = 0; i < elen; i++) {
             var eff = effects[i];
             if (!eff) {
@@ -314,6 +315,7 @@
                     var v = spec.skills.getItems_vector();
                     var len = (typeof v.length === 'number') ? v.length : 0;
                     S.kernel.log(cat, '--- ' + label + ' (' + len + ' items) ---');
+                    // Own walk, not hostRead.list: a null vector must throw here so the catch logs "threw" for this label.
                     for (var x = 0; x < len; x++) {
                         dumpOneSkill(v[x], label + '[' + x + ']', cat);
                     }
@@ -325,6 +327,7 @@
             var items = holder.getItems_vector();
             var ilen = (typeof items.length === 'number') ? items.length : 0;
             S.kernel.log(cat, '--- ' + label + ' (' + ilen + ' items) ---');
+            // Own walk, not hostRead.list: a null vector must throw here so the catch logs "threw" for this label.
             for (var i = 0; i < ilen; i++) {
                 dumpOneSkill(items[i], label + '[' + i + ']', cat);
             }

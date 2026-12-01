@@ -138,6 +138,7 @@
             if (typeof defs.GetAllUnit === 'function') {
                 var all = defs.GetAllUnit(1);
                 var n = all ? all.length : 0;
+                // Own walk, not hostRead.list: returns on the first match before later indexes are read.
                 for (var i = 0; i < n; i++) {
                     var u = all[i];
                     try { if (u && u.GetType() === name) return u; }
@@ -182,6 +183,7 @@
             if (typeof army.GetSquadsCollection_vector === 'function') vec = army.GetSquadsCollection_vector();
             else if (typeof army.GetSquads_vector === 'function') vec = army.GetSquads_vector();
             var n = vec ? vec.length : 0;
+            // Own walk, not hostRead.list: keeps the partial map when a later index read throws.
             for (var i = 0; i < n; i++) {
                 var sq = vec[i];
                 if (!sq) continue;

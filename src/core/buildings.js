@@ -78,11 +78,12 @@
             } else if (sdm.mBuildingContainer) {
                 src = sdm.mBuildingContainer;
             }
-            if (!src || typeof src.length !== 'number') return null;
+            var arr = S.kernel.hostRead.list(src);
+            if (!arr) return null;
 
             var out = [];
-            for (var i = 0; i < src.length; i++) {
-                var b = src[i];
+            for (var i = 0; i < arr.length; i++) {
+                var b = arr[i];
                 if (b) out.push(b);
             }
             return out;
@@ -377,11 +378,9 @@
                 var hits = [];
                 try {
                     var v = z.mStreetDataMap.getBuildingsByName_vector(targetName);
-                    if (v) {
-                        var len = (typeof v.length === 'number') ? v.length : 0;
-                        for (var i = 0; i < len; i++) {
-                            if (v[i]) hits.push(v[i]);
-                        }
+                    var arr = S.kernel.hostRead.list(v) || [];
+                    for (var i = 0; i < arr.length; i++) {
+                        if (arr[i]) hits.push(arr[i]);
                     }
                 } catch (e) {
                     hits = [];
@@ -606,9 +605,9 @@
         var best = null;
         var v = null;
         try { v = b.mBuffs_vector; } catch (e) { v = null; }
-        var len = (v && typeof v.length === 'number') ? v.length : 0;
-        for (var i = 0; i < len; i++) {
-            var left = applianceOutputRemainingMs(v[i], now);
+        var arr = S.kernel.hostRead.list(v) || [];
+        for (var i = 0; i < arr.length; i++) {
+            var left = applianceOutputRemainingMs(arr[i], now);
             if (left !== null && (best === null || left < best)) best = left;
         }
         if (best === null) {

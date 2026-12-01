@@ -31,12 +31,10 @@
     // A falsy vector means the host answered and reported nothing, so it is
     // an empty result, not a failure.
     function readTypeVector(sdm, typeName) {
-        var v = sdm.getDeposits_vectorByType(typeName);
+        var arr = S.kernel.hostRead.list(sdm.getDeposits_vectorByType(typeName)) || [];
         var out = [];
-        if (!v) return out;
-        var len = (typeof v.length === 'number') ? v.length : 0;
-        for (var i = 0; i < len; i++) {
-            if (v[i]) out.push(v[i]);
+        for (var i = 0; i < arr.length; i++) {
+            if (arr[i]) out.push(arr[i]);
         }
         return out;
     }

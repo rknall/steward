@@ -111,6 +111,7 @@
             : ('FindDeposit' + depositName);
         if (!typeString) return out;
 
+        // Own walk, not hostRead.list: the throw below escapes to the caller.
         var traits;
         try { traits = geo.skills.getItems_vector(); }
         catch (e) { return out; }
@@ -133,11 +134,10 @@
             try { if (typeof trait.getDefinition === 'function') def = trait.getDefinition(); }
             catch (e) { /* skip */ }
             if (!def || !def.level_vector || !def.level_vector[lvl - 1]) continue;
-            var effects = def.level_vector[lvl - 1];
-            var elen = (typeof effects.length === 'number') ? effects.length : 0;
+            var effs = S.kernel.hostRead.list(def.level_vector[lvl - 1]) || [];
 
-            for (var e = 0; e < elen; e++) {
-                var eff = effects[e];
+            for (var e = 0; e < effs.length; e++) {
+                var eff = effs[e];
                 if (!eff) continue;
                 if (eff.type_string !== typeString) continue;
                 var mod = (eff.modifier_string || '').toLowerCase();

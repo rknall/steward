@@ -58,6 +58,7 @@
     // user_auto.js:4439.
     function treasureTaskTable() {
         var out = [];
+        // Own walk, not hostRead.list: a throw midway must keep the rows already pushed.
         try {
             if (typeof game === 'undefined' || !game || typeof game.def !== 'function') return out;
             var globalDef = game.def('global');
@@ -107,6 +108,7 @@
                 var def = (typeof skill.getDefinition === 'function') ? skill.getDefinition() : null;
                 if (!def || !def.level_vector || !def.level_vector[lvl]) continue;
                 var effects = def.level_vector[lvl];
+                // Own walk, not hostRead.list: a throw midway keeps the effects already applied.
                 var elen = (typeof effects.length === 'number') ? effects.length : 0;
                 for (var e = 0; e < elen; e++) {
                     var eff = effects[e];
@@ -133,6 +135,7 @@
     function allSpecSkills(spec) {
         var out = [];
         if (!spec) return out;
+        // Own walk, not hostRead.list: a null v1 must throw so the catch skips v2 too.
         try {
             if (typeof spec.getSkillTree === 'function') {
                 var tree = spec.getSkillTree();
@@ -265,6 +268,7 @@
         // Walk the trait-skill collection (spec.skills); the universal
         // skill tree is excluded — biasFromTrait is about per-type traits,
         // not invested skill levels. Skip the universal premium buff.
+        // Own walk, not hostRead.list: a null traits vector throws to the caller.
         var traits = spec.skills.getItems_vector();
         var tlen = (typeof traits.length === 'number') ? traits.length : 0;
         for (var i = 0; i < tlen; i++) {
@@ -284,10 +288,9 @@
             try { if (typeof trait.getDefinition === 'function') def = trait.getDefinition(); }
             catch (e) { /* skip */ }
             if (!def || !def.level_vector || !def.level_vector[lvl - 1]) continue;
-            var effects = def.level_vector[lvl - 1];
-            var elen = (typeof effects.length === 'number') ? effects.length : 0;
-            for (var e = 0; e < elen; e++) {
-                var eff = effects[e];
+            var effs = S.kernel.hostRead.list(def.level_vector[lvl - 1]) || [];
+            for (var e = 0; e < effs.length; e++) {
+                var eff = effs[e];
                 if (!eff) continue;
                 var mod = (eff.modifier_string || '').toLowerCase();
                 var chance = (typeof eff.chance === 'number' && eff.chance) ? eff.chance : 1;
