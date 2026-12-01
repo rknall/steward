@@ -101,8 +101,8 @@
 
     // Inverse: (taskId, subTaskId) → ExplorerTask enum. Used by currentTask
     // to decode a busy explorer's GetTask().GetType()/.GetSubType() pair, and
-    // by callers that read host settings (treasure-only context — pass 1 as
-    // taskId). Built from EXPLORER_TASK_PACKET above, so it is that table
+    // by callers that read host settings (which hold the full pair, parsed
+    // by S.kernel.host). Built from EXPLORER_TASK_PACKET above, so it is that table
     // inverted and cannot drift from it.
     var RAW_TO_EXPLORER_TASK = {};
     for (var packetKey in EXPLORER_TASK_PACKET) {
@@ -1083,9 +1083,9 @@
 
     // --- Recommendations ---
 
-    // (taskId, subTaskId) → ExplorerTask enum. Both args required: pass 1
-    // when reading a treasure-only host setting (host's `explDefTask` /
-    // `explDefTaskByType` store just the subTaskID, family is implicit).
+    // (taskId, subTaskId) → ExplorerTask enum. Both args required. The
+    // host's `explDefTask` / `explDefTaskByType` settings hold the full
+    // pair; S.kernel.host parses them into [taskId, subTaskId].
     function rawToExplorerTask(taskId, subTaskId) {
         if (typeof taskId !== 'number' || typeof subTaskId !== 'number') return null;
         var byTask = RAW_TO_EXPLORER_TASK[taskId];
@@ -1201,17 +1201,18 @@
     // --- Dispatch (low-level passthrough to dispatch.js) ---
     //
     // Server packet: SendServerAction(95, taskId, 0, 0, dStartSpecialistTaskVO)
-    //   - taskId    = "task category" int. For explorers and geologists the
-    //                 host's user-config (mainSettings.explDefTask /
-    //                 geoDefTask) stores this directly. 0 = treasure search
-    //                 / deposit search; non-zero = adventure searches and
-    //                 specials.
+    //   - taskId    = "task category" int. For explorers 1 = treasure
+    //                 search, 2 = adventure-zone search; for geologists
+    //                 0 = deposit search. The host's explorer settings
+    //                 (mainSettings.explDefTask / explDefTaskByType) hold
+    //                 the full '<taskId>,<subTaskId>' pair.
     //   - subTaskId = variant within the category. For explorers: short=0,
     //                 medium=1, long=2, evenLonger=3, prolonged=6. For
     //                 geologists: deposit-type index.
     //
     // Modules pass either Steward.{ExplorerTask,GeologistTask} enum values
-    // (in which case we map to their raw subTaskId and assume taskId=0) or
+    // (mapped through EXPLORER_TASK_PACKET / GEOLOGIST_TASK_PACKET to their
+    // full (taskId, subTaskId) pair) or
     // explicit (taskId, subTaskId) integers.
 
     function send(spec, taskOrEnum, subTaskIdOpt, responder) {

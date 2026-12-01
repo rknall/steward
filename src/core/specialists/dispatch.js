@@ -13,9 +13,10 @@
  *   t.uniqueID   = spec.GetUniqueID();         // dUniqueID — NOT a string
  *   game.gi.SendServerAction(95, taskId, 0, 0, t);
  *
- *   - taskId   = which "task type" (0 = explorer search; 0 = geologist search;
- *                non-zero = adventure search etc.). The numeric int the host
- *                stores in mainSettings.explDefTask / geoDefTask.
+ *   - taskId   = which "task type" (explorers: 1 = treasure search,
+ *                2 = adventure-zone search; geologists: 0 = deposit search).
+ *                The host's explorer settings store the '<taskId>,<subTaskId>'
+ *                string, not a bare taskId.
  *   - subTaskId = the variant within taskId (0 short, 1 medium, … for explorers;
  *                 deposit type index for geologists).
  *

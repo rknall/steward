@@ -60,24 +60,43 @@
         return ms.menuStyle || 'grouped';
     }
 
-    // The ByName / Global pair is split deliberately so callers (pickTask /
+    // The per-type / global split is deliberate so callers (pickTask /
     // pickDeposits) can apply precedence: per-spec → event-aware → global default.
     // Each function returns null when the host hasn't set a value, so callers
     // can chain falsy checks cleanly.
+    //
+    // Explorer defaults: the host keys explDefTaskByType by the kind's
+    // GetType() number and stores each value, like explDefTask, in its select's
+    // option format '<taskId>,<subTaskId>'. Both explorer accessors return
+    // [taskId, subTaskId] or null. The geologist twins below still use the
+    // older plain-number check.
 
-    function explDefTaskByName(name) {
+    // Parse the host's '<taskId>,<subTaskId>' option value. '0' is the host's
+    // "no default" option and an untouched setting is the number 0; both, and
+    // anything malformed, give null. Mapping the pair to a task is core's job.
+    function parseTaskPair(value) {
+        if (typeof value !== 'string') return null;
+        var parts = value.split(',');
+        if (parts.length !== 2) return null;
+        if (!/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) return null;
+        return [parseInt(parts[0], 10), parseInt(parts[1], 10)];
+    }
+
+    // A kind without its own key falls back to the global in the host, so a
+    // missing key returns null and the caller chains on.
+    function explDefTaskByType(kind) {
         var ms = hostMainSettings();
-        if (!ms || !name) return null;
-        if (ms.explDefTaskByType && typeof ms.explDefTaskByType[name] === 'number') {
-            return ms.explDefTaskByType[name];
-        }
-        return null;
+        if (!ms || typeof kind !== 'number' || !isFinite(kind)) return null;
+        var map = ms.explDefTaskByType;
+        if (!map || typeof map !== 'object') return null;
+        var key = String(kind);
+        if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
+        return parseTaskPair(map[key]);
     }
 
     function explDefTaskGlobal() {
         var ms = hostMainSettings();
-        if (!ms) return null;
-        return typeof ms.explDefTask === 'number' ? ms.explDefTask : null;
+        return ms ? parseTaskPair(ms.explDefTask) : null;
     }
 
     function geoDefTaskByName(name) {
@@ -130,7 +149,7 @@
         snapshot:           snapshot,
         experimental:       experimental,
         menuStyle:          menuStyle,
-        explDefTaskByName:  explDefTaskByName,
+        explDefTaskByType:  explDefTaskByType,
         explDefTaskGlobal:  explDefTaskGlobal,
         geoDefTaskByName:   geoDefTaskByName,
         geoDefTaskGlobal:   geoDefTaskGlobal,

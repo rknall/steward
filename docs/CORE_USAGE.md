@@ -219,10 +219,10 @@ var deposits = Steward.core.specialists.pickDeposits(geologist);
 
 These methods consult, in order:
 
-1. **Host per-spec overrides** — `mainSettings.explDefTaskByType[name]` / `geoDefTaskByType[name]`. If the user has configured a specific explorer/geologist's preferred task in the host UI, Steward respects it.
+1. **Host per-type overrides** — `mainSettings.explDefTaskByType[GetType()]` for explorers, `geoDefTaskByType[name]` for geologists. If the user has configured a specific explorer's preferred task in the host UI, Steward respects it, provided the explorer can actually run that task; otherwise the lookup falls through.
 2. **Event-aware optimization** — for treasure events, picks the task with the best items-per-hour rate. For deposit-affecting events, returns the prioritized deposit list.
-3. **Host global default** — `mainSettings.explDefTask` / `geoDefTask`.
-4. **Hard-coded baseline** — `ExplorerTask.Short` / empty list.
+3. **Host global default** — `mainSettings.explDefTask` / `geoDefTask`. For explorers, it applies only to explorers with no trait family, after steward's own `explorers.defaultTask`, and only when the explorer can run it.
+4. **Hard-coded baseline** — `ExplorerTask.Prolonged` for explorers, an empty list for geologists.
 
 For explorers, modules call `Steward.core.specialists.chooseTask(explorer)`, which wraps `pickTask` with the user's per-kind allowed searches (`steward.explorers.kinds`, keyed by GetType). The explorers module's full precedence is: its by-name override, then the kind's allowed searches (`chooseTask`), then the `pickTask` steps above. An explorer that can run none of its kind's allowed searches (level or skill) is left idle and logged once per change, never sent on another task.
 

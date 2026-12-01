@@ -608,8 +608,9 @@
         // trait-bearing explorer. Host global only applies to vanilla
         // explorers (no per-type trait, biasFromTrait returns null).
         //
-        //   1. mainSettings.explDefTaskByType[<name>] — per-type host
-        //      override (user explicitly chose, always respected).
+        //   1. mainSettings.explDefTaskByType[<GetType>] — per-type host
+        //      override (user explicitly chose, respected whenever the
+        //      explorer can run it; a task it cannot run is skipped).
         //   2. Trait-aware family selection via biasFromTrait:
         //        - adventure family → AdventureZoneVeryLong (longest)
         //        - treasure family + treasure-event live → bestTaskForEvent
@@ -617,7 +618,9 @@
         //        - treasure family off-event → Erudite/BeanACollada
         //          when learned, else Prolonged (longest treasure)
         //   3. Vanilla / null-family fallback chain:
-        //        - mainSettings.explDefTask — host's global default
+        //        - explorers.defaultTask — steward's own default
+        //        - mainSettings.explDefTask — host's global default, when
+        //          the explorer can run it
         //        - ExplorerTask.Prolonged — longest-available baseline
         //
         // Cooldown ("_Shop only, no _Content") is treated as no event
@@ -628,10 +631,16 @@
         var baseline = S.ExplorerTask.Prolonged;
         if (!explorer) return baseline;
 
-        // 1. Per-spec host override (host stores treasure-only — taskId=1).
+        // 1. Per-type host override. The host stores the full
+        //    (taskId, subTaskId) pair, so it can name a treasure or an
+        //    adventure-zone search. A task this explorer cannot run (skill
+        //    or level gate) would be refused, so it falls through instead.
         if (S.kernel.host) {
-            var fromHostByName = c.rawToExplorerTask(1, S.kernel.host.explDefTaskByName(c.name(explorer)));
-            if (fromHostByName) return fromHostByName;
+            var hostPair = S.kernel.host.explDefTaskByType(c.kind(explorer));
+            var fromHostByType = hostPair ? c.rawToExplorerTask(hostPair[0], hostPair[1]) : null;
+            if (fromHostByType && c.availableTasks(explorer).indexOf(fromHostByType) !== -1) {
+                return fromHostByType;
+            }
         }
 
         // 2. Trait-aware selection. Build the active-event context once
@@ -677,9 +686,9 @@
             // (explorers.defaultTask), otherwise return the
             // longest treasure variant per the "rule of thumb: longer
             // is better off-event" decision in docs/traits/EXPLORER.md. The
-            // host global default is intentionally NOT consulted here —
-            // autoTSO-installed hosts ship `mainSettings.explDefTask = Short`
-            // by default and that conflicts with the algorithm.
+            // host global default is intentionally NOT consulted here:
+            // a trait explorer's pick comes from the algorithm, and the
+            // global applies only to explorers with no trait family.
             var userTreasure = userDefaultTask();
             if (userTreasure && taskFamilyOf(userTreasure) === 'treasure') {
                 return userTreasure;
@@ -693,8 +702,11 @@
         var userDefault = userDefaultTask();
         if (userDefault) return userDefault;
         if (S.kernel.host) {
-            var fromHostGlobal = c.rawToExplorerTask(1, S.kernel.host.explDefTaskGlobal());
-            if (fromHostGlobal) return fromHostGlobal;
+            var globalPair = S.kernel.host.explDefTaskGlobal();
+            var fromHostGlobal = globalPair ? c.rawToExplorerTask(globalPair[0], globalPair[1]) : null;
+            if (fromHostGlobal && c.availableTasks(explorer).indexOf(fromHostGlobal) !== -1) {
+                return fromHostGlobal;
+            }
         }
         return baseline;
     }

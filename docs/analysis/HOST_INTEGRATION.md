@@ -56,7 +56,7 @@ Selected fields relevant to Steward:
 |---|---|---|
 | `menuStyle` | `'grouped'` | Drives `99-menu.js` between grouped (sub-menus) vs flat layout. |
 | `experimental` | `false` | Gates host-experimental features. Userscripts should respect. |
-| `explDefTask`, `explDefTaskByType` | `0`, `{}` | Default explorer tasks. Per-type overrides keyed by explorer name. |
+| `explDefTask`, `explDefTaskByType` | `0`, `{}` | Default explorer tasks. Per-type overrides keyed by the kind's `GetType()`; values are `'<taskId>,<subTaskId>'` strings, `'0'` / `0` = none. A missing key falls back to the global. |
 | `geoDefTask`, `geoDefTaskByType` | `0`, `{}` | Same for geologists. |
 | `specDefTimeType` | `false` | Display-time mode. |
 | `highlight*` | various | Building-highlight visual config. |
@@ -65,7 +65,7 @@ Selected fields relevant to Steward:
 | `infoBarResources` | `[Tool, Coin, Plank, RealPlank, Stone, Marble]` | Top info-bar resource slots. |
 
 Userscripts read these to *cooperate* with the host's defaults (e.g.
-`pickTask` should prefer `mainSettings.explDefTaskByType[name]` before falling
+`pickTask` should prefer `mainSettings.explDefTaskByType[GetType()]` before falling
 back to its own logic).
 
 ## How the host's settings system works
