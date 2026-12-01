@@ -168,6 +168,9 @@ Examples:
 | L5c | ui | warn `ui` | `second hide of <rawId> while it closes: the game may now cover steward windows; restart the client if the game stops reacting` | a `hide.bs.modal` event on a steward modal that is not shown |
 | L6a | lifecycle | log `lifecycle` | `boot complete — <buildLabel> — modules: <n> — state: <active|paused> — dialogs visible: <list>` | end of `boot()` |
 | L6b | lifecycle | warn `lifecycle` | `<n> dialog(s) visible at boot: <list>; queued actions wait until they close` | at boot when the list is not empty |
+| L7a | scheduler | log `scheduler` | `home-only modules held: <reason>` | the first context, and when the home gate shuts; only when a registered module is `homeOnly`. `<reason>` is `zone loading`, `zone unreadable`, `not on the home island`, `home still loading`, `home settling` or `home check threw` |
+| L7b | scheduler | log `scheduler` | `home ready: home-only modules run` | the first context with the gate open, and when it opens again |
+| L7c | queue | log `queue` | `dropping pending action(s) of <id>: <reason>` | the queue drops the pending entries of a held `homeOnly` module before firing the head entry |
 
 `<s>` is whole seconds, `<m>` whole minutes. No line is written per 2 s poll.
 

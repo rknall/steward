@@ -17,6 +17,7 @@
   <li>Check the menu's status line. <code>queue held N min</code> means a dialog on screen is holding the actions; close it. If no steward window is visible, the game layer may be covering it, and restarting the client clears that.</li>
   <li>Look in the log for a <code>heartbeat</code> line about every 15 minutes. No heartbeat for longer means the timer stopped.</li>
   <li>A <code>tick gap</code> warning says the timer was held back, for example by a locked or disconnected session.</li>
+  <li>Explorers, Geologists, Mining and Production work only on your home island. On an adventure map, while a map loads, and for about 20 seconds after you return home, they wait by design. The log then has <code>home-only modules held</code> with the reason, and <code>home ready</code> when they resume.</li>
 </ul>
 
 <h2>There is no log file</h2>
