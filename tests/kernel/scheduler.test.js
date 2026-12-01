@@ -636,3 +636,140 @@ t.test('homeHeld is null for a plain or unknown module and the reason for a home
     o.clock.T += HOME_SETTLE;
     t.assert.strictEqual(o.K.scheduler.homeHeld('homey'), null);
 });
+
+// ---- connection hold ------------------------------------------------------------
+
+function connLines(o) {
+    return o.H.logs().filter(function (l) {
+        return l.category === 'scheduler' && /^connection/.test(l.args.join(' '));
+    }).map(function (l) { return l.level + ': ' + l.args.join(' '); });
+}
+
+// Settles home so both modules are runnable, then plans once to start clean.
+function settledSetup() {
+    var o = homeGateSetup();
+    o.tick();
+    o.clock.T += HOME_SETTLE;
+    o.tick();
+    t.assert.strictEqual(o.homePlan, 1);
+    t.assert.strictEqual(o.plainPlan, 2);
+    return o;
+}
+
+t.test('a lost connection holds every module on a tick but still drains the queue', function () {
+    var o = settledSetup();
+    var drained = 0;
+    o.K.queue.drain = function () { drained++; };
+    var plain = o.plainPlan, readyCalls = o.homeReady, home = o.homePlan;
+    o.gi.mConnectionLost = true;
+    o.tick();
+    o.tick();
+    t.assert.strictEqual(o.plainPlan, plain);
+    t.assert.strictEqual(o.homePlan, home);
+    t.assert.strictEqual(o.homeReady, readyCalls);
+    t.assert.strictEqual(drained, 2);
+});
+
+t.test('a wake during a connection hold neither plans nor leaves a pending wake', function () {
+    var o = settledSetup();
+    var drained = 0;
+    o.K.queue.drain = function () { drained++; };
+    o.gi.mConnectionLost = true;
+    var plans = o.homePlan;
+    o.wakeHomey();
+    t.assert.strictEqual(o.homePlan, plans);
+    t.assert.strictEqual(o.K.scheduler.state.wakes.homey, undefined);
+    t.assert.strictEqual(drained, 0);
+});
+
+t.test('the connection hold logs one line per change and resumes plain modules at once', function () {
+    var o = settledSetup();
+    o.H.clearLogs();
+    o.gi.mConnectionLost = true;
+    o.tick();
+    o.tick();
+    o.tick();
+    t.assert.deepStrictEqual(connLines(o), ['warn: connection lost: holding all modules and the queue']);
+    o.clock.T += 5000;
+    o.gi.mConnectionLost = false;
+    var plain = o.plainPlan;
+    o.tick();
+    o.tick();
+    t.assert.deepStrictEqual(connLines(o), [
+        'warn: connection lost: holding all modules and the queue',
+        'log: connection restored after 5 s: modules and queue resume'
+    ]);
+    t.assert.strictEqual(o.plainPlan, plain + 2);
+});
+
+t.test('a homeOnly module waits the full settle after the connection is back', function () {
+    var o = settledSetup();
+    o.gi.mConnectionLost = true;
+    o.tick();
+    o.gi.mConnectionLost = false;
+    var home = o.homePlan;
+    o.tick();
+    t.assert.strictEqual(o.homePlan, home);
+    o.clock.T += HOME_SETTLE - 1000;
+    o.tick();
+    t.assert.strictEqual(o.homePlan, home);
+    o.clock.T += 1000;
+    o.tick();
+    t.assert.strictEqual(o.homePlan, home + 1);
+});
+
+t.test('ctx.session.connectionLost follows the flag', function () {
+    var o = homeGateSetup();
+    var seen = [];
+    o.K.register({
+        id: 'spy', priority: o.S.Priority.Normal,
+        isReady: function (ctx) { seen.push(ctx.session.connectionLost); return true; },
+        plan: function () {}
+    });
+    o.tick();
+    o.gi.mConnectionLost = true;
+    o.tick();                    // held: not consulted
+    o.gi.mConnectionLost = false;
+    o.tick();
+    t.assert.deepStrictEqual(seen, [false, false]);
+    t.assert.strictEqual(o.K.scheduler.connectionLost(), false);
+    o.gi.mConnectionLost = true;
+    t.assert.strictEqual(o.K.scheduler.connectionLost(), true);
+});
+
+t.test('the heartbeat carries the hold duration only while connection is lost', function () {
+    var o = clockSetup();
+    var K = o.K;
+    var HB = K.TIMEOUTS.HEARTBEAT_MS;
+    var lost = { v: false };
+    o.H.Steward.core = { zone: { connectionLost: function () { return lost.v; } } };
+    K.scheduler.start();
+    o.H.clearLogs();
+    function beats() {
+        return o.lines('log').filter(function (s) { return s.indexOf('heartbeat:') === 0; });
+    }
+    o.tickAt(0);
+    o.tickAt(HB);
+    t.assert.ok(!/connection lost/.test(beats()[0]));
+    lost.v = true;
+    o.tickAt(2 * HB - 4000);
+    o.tickAt(2 * HB);
+    var b = beats();
+    t.assert.strictEqual(b.length, 2);
+    t.assert.ok(/, connection lost 4 s$/.test(b[1]), b[1]);
+    t.assert.ok(/, connection lost \d+(\.\d+)? s$/.test(b[1]), b[1]);
+});
+
+t.test('a missing or throwing connection reader fails open', function () {
+    var o = homeGateSetup();
+    o.clock.T += HOME_SETTLE;
+    o.gi.mConnectionLost = true;
+    delete o.S.core.zone.connectionLost;
+    var plain = o.plainPlan;
+    o.tick();
+    t.assert.strictEqual(o.plainPlan, plain + 1);
+    o.S.core.zone.connectionLost = function () { throw new Error('boom'); };
+    o.tick();
+    t.assert.strictEqual(o.plainPlan, plain + 2);
+    t.assert.strictEqual(o.K.scheduler.connectionLost(), false);
+});

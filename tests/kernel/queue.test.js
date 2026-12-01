@@ -458,3 +458,61 @@ t.test('a homeOnly module\'s entries run while home is ready', function () {
     while (R.step()) { /* paced timers */ }
     t.assert.strictEqual(ran, 2);
 });
+
+// ---- connection hold ------------------------------------------------------------
+
+// The queue under test with a stub zone helper whose connection flag the test sets.
+function connQueue(lost) {
+    var R = realQueue();
+    var state = { lost: lost };
+    R.S.core = { zone: { connectionLost: function () { return state.lost; } } };
+    R.state = state;
+    return R;
+}
+
+t.test('a lost connection holds every entry, tagged or not, without consuming', function () {
+    var R = connQueue(true);
+    var ran = [];
+    R.Q.action('a', function () { ran.push('a'); });
+    R.Q.action('b', function () { ran.push('b'); });
+    R.Q.action('c', function () { ran.push('c'); });
+    addAs(R, 'mining', 'a', 10);
+    R.Q.add('b', [], 10);
+    addAs(R, 'adventures', 'c', 10);
+    R.Q.drain();
+    for (var i = 0; i < 5; i++) R.step();
+    t.assert.deepStrictEqual(ran, []);
+    t.assert.strictEqual(R.Q.depth(), 3);
+    t.assert.ok(R.timers.length > 0);
+    t.assert.strictEqual(R.timers[R.timers.length - 1].ms, R.S.kernel.TIMEOUTS.QUEUE_MODAL_RECHECK_MS);
+    t.assert.strictEqual(R.Q.deferral(), null);
+});
+
+t.test('the held entries run in their original order once the connection is back', function () {
+    var R = connQueue(true);
+    var ran = [];
+    R.Q.action('a', function () { ran.push('a'); });
+    R.Q.action('b', function () { ran.push('b'); });
+    R.Q.action('c', function () { ran.push('c'); });
+    addAs(R, 'mining', 'a', 10);
+    R.Q.add('b', [], 10);
+    addAs(R, 'adventures', 'c', 10);
+    R.Q.drain();
+    R.step();
+    R.step();
+    t.assert.deepStrictEqual(ran, []);
+    R.state.lost = false;
+    while (R.step()) { /* paced timers */ }
+    t.assert.deepStrictEqual(ran, ['a', 'b', 'c']);
+    t.assert.strictEqual(R.Q.depth(), 0);
+});
+
+t.test('without S.core the queue runs entries as before', function () {
+    var R = realQueue();
+    var ran = 0;
+    R.Q.action('a', function () { ran++; });
+    R.Q.add('a', [], 10);
+    R.Q.drain();
+    while (R.step()) { /* paced timers */ }
+    t.assert.strictEqual(ran, 1);
+});

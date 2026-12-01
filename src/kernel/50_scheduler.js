@@ -18,6 +18,12 @@
  * drops its pending entries at fire time while home is held. Each change of
  * that state is logged once, and only when a homeOnly module is registered.
  *
+ * While the client reports a lost server connection (zone.connectionLost()),
+ * no module gets isReady or plan, from a tick or a wake, and the queue fires
+ * nothing, since every send would fail. One line marks each change of that
+ * state. A missing or unreadable flag counts as connected, so a client build
+ * without it never freezes steward. ctx.session.connectionLost carries it.
+ *
  * isReady/plan throws are caught and logged — never propagate to the kernel
  * tick. A misbehaving module does not stop the system.
  *
@@ -48,7 +54,8 @@
         wakes:           {},     // { moduleId: { timer, due } }
         lastTickAt:      null,   // start of the last tick, for the gap check
         lastHeartbeatAt: null,   // last heartbeat line
-        homeReady:       null    // last logged home gate state; null before the first
+        homeReady:       null,   // last logged home gate state; null before the first
+        connectionLostAt: null   // start of the current connection hold; null while connected
     };
 
     // The one home rule for the scheduler gate and the queue check: the zone
@@ -63,14 +70,57 @@
         }
     }
 
+    // The connection rule for the scheduler gate and the queue: true only when
+    // the zone helper reports a lost connection. Unlike zoneHomeHold() this is
+    // fail-open: a missing helper or a throw counts as connected, so a client
+    // build without the flag never holds steward forever.
+    function connectionHeld() {
+        try {
+            if (!S.core || !S.core.zone || typeof S.core.zone.connectionLost !== 'function') return false;
+            return S.core.zone.connectionLost() === true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // One line when the hold starts and one when it ends, whichever of the
+    // scheduler or the queue reads the change first.
+    function noteConnection(lost) {
+        try {
+            if (lost) {
+                if (state.connectionLostAt !== null) return;
+                state.connectionLostAt = S.kernel.now();
+                S.kernel.warn('scheduler', 'connection lost: holding all modules and the queue');
+            } else {
+                if (state.connectionLostAt === null) return;
+                var since = state.connectionLostAt;
+                state.connectionLostAt = null;
+                S.kernel.log('scheduler', 'connection restored after ' + S.kernel.text.seconds(S.kernel.now() - since) +
+                    ' s: modules and queue resume');
+            }
+        } catch (e) { /* logging never stops the tick */ }
+    }
+
+    // The live connection state; also records and logs its changes.
+    function connectionLost() {
+        var lost = connectionHeld();
+        noteConnection(lost);
+        return lost;
+    }
+
     function buildContext() {
         var ctx = {
             now:     S.kernel.now(),
             tick:    state.tickCount,
             zone:    { id: null, isHome: false, isAdventure: false, isFriend: false,
                        homeReady: false, homeHold: null },
-            session: {}
+            session: { connectionLost: false }
         };
+        try {
+            ctx.session.connectionLost = connectionLost();
+        } catch (e) {
+            ctx.session.connectionLost = false;
+        }
         try {
             // Read before the view, so a view fault still leaves a reason.
             var hold = zoneHomeHold();
@@ -243,8 +293,11 @@
         }
         var ids = busyModules();
         var busy = ids === null ? '?' : (ids.length > 0 ? ids.join(', ') : 'none');
+        // Appended only during a hold, so the connected line stays as it was.
+        var conn = state.connectionLostAt === null ? ''
+            : ', connection lost ' + S.kernel.text.seconds(S.kernel.now() - state.connectionLostAt) + ' s';
         return 'heartbeat: tick ' + state.tickCount + ', queue ' + depth + ' (' + draining +
-            '), deferring ' + deferring + ', busy ' + busy;
+            '), deferring ' + deferring + ', busy ' + busy + conn;
     }
 
     // A manual tick without start() has no stamp yet; it sets one and writes
@@ -269,12 +322,17 @@
         noteHomeGate(ctx);
         S.kernel.debug('scheduler', 'tick', state.tickCount, 'modules:', S.kernel.registry.count());
 
-        // One throwing tier still lets the later tiers and the drain run.
-        for (var i = 0; i < S.kernel.PRIORITY_ORDER.length; i++) {
-            try {
-                walkTier(S.kernel.PRIORITY_ORDER[i], ctx);
-            } catch (e) {
-                noteTickThrew(e);
+        // While the connection is lost no tier is walked, so no cursor moves.
+        // The drain still runs: the queue holds itself and its poll sees the
+        // restore.
+        if (ctx.session.connectionLost !== true) {
+            // One throwing tier still lets the later tiers and the drain run.
+            for (var i = 0; i < S.kernel.PRIORITY_ORDER.length; i++) {
+                try {
+                    walkTier(S.kernel.PRIORITY_ORDER[i], ctx);
+                } catch (e) {
+                    noteTickThrew(e);
+                }
             }
         }
 
@@ -348,6 +406,9 @@
         }
         var ctx = buildContext();
         noteHomeGate(ctx);
+        // During a connection hold the wake is dropped like a home hold: no
+        // plan, no re-arm, no drain; the next tick picks the module up.
+        if (ctx.session.connectionLost === true) return;
         // A held home-only module is not re-armed; the next tick picks it up,
         // as for an ended chain, and drains the queue.
         if (homeGated(mod, ctx)) return;
@@ -393,6 +454,7 @@
         wake:      wake,           // one extra plan() of one module, between ticks
         busyModules: busyModules,  // ids with pending or in-flight work, null if unknown
         homeHeld:  homeHeld,       // home hold reason of a homeOnly module, else null
+        connectionLost: connectionLost, // true while the client reports a lost connection
         configure: configure,
         state:     state
     };

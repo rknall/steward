@@ -276,3 +276,60 @@ t.test('homeHold never reports ready on a fault', function () {
     assert.strictEqual(s.Z.homeHold(), 'home check threw');
     assert.strictEqual(s.Z.isHomeReady(), false);
 });
+
+// ---- connection flag ------------------------------------------------------------
+
+t.test('connectionLost is true only for a real true', function () {
+    var s = setup();
+    var gi = s.game.gi;
+    var Z = s.S.core.zone;
+    assert.strictEqual(Z.connectionLost(), false);
+    gi.mConnectionLost = true;
+    assert.strictEqual(Z.connectionLost(), true);
+    gi.mConnectionLost = false;
+    assert.strictEqual(Z.connectionLost(), false);
+    gi.mConnectionLost = 1;
+    assert.strictEqual(Z.connectionLost(), false);
+    gi.mConnectionLost = 'true';
+    assert.strictEqual(Z.connectionLost(), false);
+});
+
+t.test('connectionLost reads false for a throwing getter and with no game.gi', function () {
+    var s = setup();
+    Object.defineProperty(s.game.gi, 'mConnectionLost', {
+        configurable: true,
+        get: function () { throw new Error('boom'); }
+    });
+    assert.strictEqual(s.S.core.zone.connectionLost(), false);
+    s.game.gi = null;
+    assert.strictEqual(s.S.core.zone.connectionLost(), false);
+});
+
+t.test('connectionLost writes one debug line for repeated non-boolean reads', function () {
+    var s = setup();
+    s.H.clearLogs();
+    s.S.core.zone.connectionLost();
+    s.S.core.zone.connectionLost();
+    s.game.gi.mConnectionLost = 'x';
+    s.S.core.zone.connectionLost();
+    var lines = s.H.logs().filter(function (l) {
+        return l.level === 'debug' && l.category === 'zone' && /mConnectionLost/.test(l.args.join(' '));
+    });
+    assert.strictEqual(lines.length, 1);
+});
+
+t.test('homeHold holds on a lost connection and restarts the settle after it clears', function () {
+    var s = homeSetup();
+    s.Z.homeHold();
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeHold(), null);
+    s.game.gi.mConnectionLost = true;
+    assert.strictEqual(s.Z.homeHold(), 'connection lost');
+    assert.strictEqual(s.Z.isHomeReady(), false);
+    s.game.gi.mConnectionLost = false;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    s.clock.T += SETTLE - 1;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    s.clock.T += 1;
+    assert.strictEqual(s.Z.homeHold(), null);
+});

@@ -17,6 +17,9 @@
  * A home-only module's entries fire only while the scheduler finds home ready;
  * at the head of the queue while home is held they are all dropped, and the
  * module plans them again once it is back on a settled home island.
+ *
+ * The queue also waits, without consuming, while the scheduler reports a lost
+ * server connection, and resumes in order once it is back.
  */
 
 (function (S) {
@@ -195,6 +198,14 @@
             noteDeferralEnd('empty');
             return null;
         }
+        // Every send fails while the client has lost the server connection, so
+        // the whole queue waits without consuming, whatever the entry's module.
+        // This runs before the modal guard so the client's own disconnect dialog
+        // does not start a dialog deferral; the scheduler logs the change.
+        var Sch = S.kernel.scheduler;
+        if (Sch && typeof Sch.connectionLost === 'function' && Sch.connectionLost() === true) {
+            return S.kernel.TIMEOUTS.QUEUE_MODAL_RECHECK_MS;
+        }
         // Modal guard — defer (do NOT consume) while a host modal is visible.
         // The user has a window open; firing SelectBuilding / similar would
         // close it. Re-poll on a short cadence; resume the moment they close.
@@ -209,7 +220,6 @@
         // in-flight attempt like a reload does; other modules' entries keep
         // their order and delays, and the next one is polled at once.
         var heldId = queue[0].moduleId;
-        var Sch = S.kernel.scheduler;
         if (heldId && Sch && typeof Sch.homeHeld === 'function') {
             var held = Sch.homeHeld(heldId);
             if (held) {

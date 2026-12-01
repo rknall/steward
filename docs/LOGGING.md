@@ -159,7 +159,7 @@ Examples:
 | L1d | queue | log `queue` | `resumed after <s> s` | the first poll with no visible dialog after a deferral |
 | L1e | queue | log `queue` | `deferral ended after <s> s: queue empty` | the queue emptied while deferred (cancel) |
 | L1f | queue | log `queue` | `reset while deferring after <s> s, <depth> action(s) dropped` | `reset()` while deferred |
-| L2 | scheduler | log `scheduler` | `heartbeat: tick <n>, queue <depth> (<draining|idle>), deferring <no|<s> s by <list>>, busy <ids|none>` | at most once per `HEARTBEAT_MS`, from `tick()` |
+| L2 | scheduler | log `scheduler` | `heartbeat: tick <n>, queue <depth> (<draining|idle>), deferring <no|<s> s by <list>>, busy <ids|none>[, connection lost <s> s]` | at most once per `HEARTBEAT_MS`, from `tick()`; the `connection lost` suffix only while the connection hold is on |
 | L3 | scheduler | warn `scheduler` | `tick gap <s> s (interval <i> s): the timer was held, e.g. by a locked or disconnected session` | a tick more than `TICK_GAP_FACTOR` intervals after the last one |
 | L4a | scheduler | error `scheduler` | `tick threw[ (<n> more since the last line)]: <e>` | a throw in the tick body, rate-limited |
 | L4b | queue | error `queue` | `runOne threw[ (<n> more since the last line)]: <e>` | a throw outside the action call, rate-limited |
@@ -168,11 +168,13 @@ Examples:
 | L5c | ui | warn `ui` | `second hide of <rawId> while it closes: the game may now cover steward windows; restart the client if the game stops reacting` | a `hide.bs.modal` event on a steward modal that is not shown |
 | L6a | lifecycle | log `lifecycle` | `boot complete — <buildLabel> — modules: <n> — state: <active|paused> — dialogs visible: <list>` | end of `boot()` |
 | L6b | lifecycle | warn `lifecycle` | `<n> dialog(s) visible at boot: <list>; queued actions wait until they close` | at boot when the list is not empty |
-| L7a | scheduler | log `scheduler` | `home-only modules held: <reason>` | the first context, and when the home gate shuts; only when a registered module is `homeOnly`. `<reason>` is `zone loading`, `zone unreadable`, `not on the home island`, `home still loading`, `home settling` or `home check threw` |
+| L7a | scheduler | log `scheduler` | `home-only modules held: <reason>` | the first context, and when the home gate shuts; only when a registered module is `homeOnly`. `<reason>` is `connection lost`, `zone loading`, `zone unreadable`, `not on the home island`, `home still loading`, `home settling` or `home check threw` |
 | L7b | scheduler | log `scheduler` | `home ready: home-only modules run` | the first context with the gate open, and when it opens again |
 | L7c | queue | log `queue` | `dropping pending action(s) of <id>: <reason>` | the queue drops the pending entries of a held `homeOnly` module before firing the head entry |
 | L7d | production | log `production` | `<name> is held, nothing sent` | a production order reaches its send while the building is still held (30 min order hold); nothing goes out |
 | L7e | sendguard | debug `<owner>` (`explorers` or `geologists`) | `send to <label> (uid <uid>) reads Idle after a map change - dropped unjudged` | a send noted before a map jump reads Idle once its verify window has passed; no miss, hold or breaker count. The earlier line `... carried over a map change - judged afresh` marks the first read after the jump |
+| L8a | scheduler | warn `scheduler` | `connection lost: holding all modules and the queue` | the first check (tick, wake or queue poll) that sees the client's connection flag set; once per hold |
+| L8b | scheduler | log `scheduler` | `connection restored after <s> s: modules and queue resume` | the first check after the flag clears; `<s>` is the length of the hold |
 
 `<s>` is whole seconds, `<m>` whole minutes. No line is written per 2 s poll.
 

@@ -19,7 +19,9 @@
  * loaded with readable specialist and building lists, and have stayed so for
  * TIMEOUTS.HOME_SETTLE_MS within one epoch, because the lists still fill in
  * for a while after the zone object appears. The scheduler and the queue hold
- * home-only modules on it.
+ * home-only modules on it. connectionLost() reads the client's connection flag
+ * (true only on a real true), and homeHold() also holds, and restarts the
+ * settle, while it is set.
  */
 
 (function (S) {
@@ -73,6 +75,22 @@
             if (z && z.mAdventureName && z.mAdventureName !== 'Home') return true;
         } catch (e2) { /* swallow */ }
         return false;
+    }
+
+    // Fail-open on purpose: only a real true counts, so a client build without
+    // the field (or with another type) never freezes steward.
+    var connFlagNoted = false;
+    function connectionLost() {
+        var g = gi();
+        if (!g) return false;
+        var v;
+        try { v = g.mConnectionLost; }
+        catch (e) { return false; }
+        if (typeof v !== 'boolean' && !connFlagNoted) {
+            connFlagNoted = true;
+            S.kernel.debug('zone', 'mConnectionLost is ' + typeof v + ', not a boolean: treated as connected');
+        }
+        return v === true;
     }
 
     // What the last view read saw. homeSince is when the home island was
@@ -195,6 +213,8 @@
     // over. A fault never reads as ready.
     function homeHold() {
         try {
+            // A reconnect restarts the settle because the lists may refill.
+            if (connectionLost()) { seen.homeSince = null; return 'connection lost'; }
             var v = view();
             if (!R.isOk(v)) {
                 seen.homeSince = null;
@@ -287,6 +307,7 @@
         id:           id,
         isHome:       isHome,
         isAdventure:  isAdventure,
+        connectionLost: connectionLost,
         homePlayer:   homePlayer,
         playerId:     playerId,
         homeId:       homeId,

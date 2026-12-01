@@ -73,6 +73,7 @@ game.gi.mCurrentPlayer                   // player object for the currently view
 game.gi.mCurrentPlayerZone               // zone object for the currently viewed zone
 game.gi.mHomePlayer                      // home player
 game.gi.mCurrentViewedZoneID             // zone ID
+game.gi.mConnectionLost                  // true while the client has lost the server connection
 game.gi.isOnHomzone()                    // true on home island
 game.zone                                // shorthand for current zone
 game.player                              // shorthand for current player
@@ -113,6 +114,7 @@ Host calls behind the core write actions (each is wrapped by `Steward.core.packe
 | `game.zone.mStreetDataMap.mLandingFields_vector[i].GetGrid()` (not yet confirmed in steward logs; the vector also lists other players' fields, `lf.mId` differs, so steward's callers leave the choice to the placeable test) | `zone.landingGrids` (returns an array of grid numbers, empty when unreadable or while the zone view is not ok) |
 | `ServiceManager.getInstance().specialist.sendToZone(general, zoneId)`, home to an adventure and back home from one (the client's battle window uses the same call for Return home) | `specialists.orders.sendToZone` |
 | `game.player.GetHomeZoneId()`, else `game.gi.mCurrentPlayer.GetHomeZoneId()` | `zone.homeId` (returns a number or null) |
+| `game.gi.mConnectionLost` | `zone.connectionLost` (returns `true` only for a real `true`; a missing or unreadable field reads as connected) |
 | `mMouseCursor.CheckIfGarrisonIsPlacableInGame(grid, true)` in cursor edit mode 86; `mPathFinder.CalculatePath` | `orders.placeCode` (the raw code), `orders.isPlaceable` (code 0 is placeable), `orders.hasPath` (prechecks). On an adventure a general with no garrison (at the star) is placeable only on a free landing field of the player's own landing zone; a general with a garrison goes through the normal rules. |
 | `general.GetTask().GetOriginalType()` (4, 5, 6 recovering, 7, 12), `.GetNewGarrisonGridIdx()` | `orders.rawTaskType`, `.taskKind`, `.newGrid` (verification) |
 | `general.GetTask().GetRemainingTime()` (unit assumed to be ms, not yet confirmed in steward logs; the raw value is logged) | `specialists.orders.remaining` (returns a number or null) |

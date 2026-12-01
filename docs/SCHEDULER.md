@@ -70,7 +70,7 @@ Steward.kernel.register({
   - `ctx.now` — `Steward.kernel.now()` at tick start (wall clock, ms).
   - `ctx.tick` — monotonically incrementing integer.
   - `ctx.zone` — `{ id, state, isHome, isAdventure, isFriend, homeReady, homeHold }` snapshot. `state` is the zone view's Result state (`ok`, `partial`, `unreadable`, `notReady`); `isHome` and `isAdventure` are true only when it is `ok`. `homeReady` is true only when the home gate is open (see Home-only modules); `homeHold` is `null` then, else the reason it is shut.
-  - `ctx.session` — module-shared session flags (read-only).
+  - `ctx.session` — module-shared session flags (read-only). `connectionLost` is `true` while the client reports a lost server connection (see Connection hold).
 
 ### `plan(ctx)` contract
 
@@ -183,11 +183,22 @@ Steward.kernel.scheduler.wake(id, delayMs);   // true when a new wake was armed
 
 A module registered with `homeOnly: true` acts only on the home island, and only once the home map has stayed loaded for a settle window. The flag is set in the `register` spec; `S.kernel.scheduler.homeHeld(id)` reports the live reason for such a module (`null` when it may act, or when it is not `homeOnly`).
 
-- **The rule.** `S.core.zone.homeHold()` returns `null` when the home island is viewed, fully loaded, has its specialist and building lists readable, and has stayed that way for `TIMEOUTS.HOME_SETTLE_MS` (20 s) since it was first seen in the current zone epoch. Otherwise it returns a reason: `zone loading`, `zone unreadable`, `not on the home island`, `home still loading` or `home settling`. A map jump, or a reload, starts the settle again.
+- **The rule.** `S.core.zone.homeHold()` returns `null` when the home island is viewed, fully loaded, has its specialist and building lists readable, and has stayed that way for `TIMEOUTS.HOME_SETTLE_MS` (20 s) since it was first seen in the current zone epoch. Otherwise it returns a reason: `connection lost`, `zone loading`, `zone unreadable`, `not on the home island`, `home still loading` or `home settling`. A map jump, or a reload, starts the settle again, and so does a lost connection: the settle restarts after the reconnect, because the lists may refill while the game reconnects.
 - **The gate.** A held `homeOnly` module gets neither `isReady` nor `plan()` on a tick. A wake on it returns without planning and without re-arming; the next tick picks the module up once the gate opens, as for any ended chain.
 - **Queued work.** The queue checks a module's pending entries before it fires the head one. When the module is held, its entries are dropped (`cancelByModule`) and the queue moves on at once. Other modules keep their FIFO order and delays, so adventures are not starved. A dropped `core.attempt` entry ends that attempt without its `onDone`, the same as after a reload; the module re-derives its state when it is planned again at home. A module whose send must not repeat sets its hold before the send, so a drop leaves the hold in place: mining builds persist it, production orders keep it in memory. The send guard ignores Idle readings of sends made before the map changed, so a search that finished while the player was away is not counted as a miss.
 - **Non-home modules are unaffected.** Modules without `homeOnly` (adventures, scenarios, diagnostics) keep acting on other maps. A module that mixes both, such as `collect`, stays ungated and reads `ctx.zone.homeReady` in its own `isReady`.
 - **Logs.** Only when at least one registered module is `homeOnly`, the scheduler logs once on the first context and then on each change of the gate: `home-only modules held: <reason>` and `home ready: home-only modules run`. The queue logs `dropping pending action(s) of <id>: <reason>` for each drop. See [LOGGING.md](LOGGING.md) for the lines.
+
+## Connection hold
+
+While the client reports that it has lost the server connection (`game.gi.mConnectionLost === true`, read through `S.core.zone.connectionLost()`), steward holds all work and resumes by itself once the flag reads anything else. Every send fails while the connection is down, so planning and firing would only count misses and open breakers.
+
+- **The rule.** Only a real `true` counts as lost. A missing `game.gi`, a missing field, a non-boolean value or a throwing read counts as connected (fail-open). A client build without the field must never freeze steward. Unlike the home gate, which fails closed, this check fails open for that reason.
+- **The gate.** While held, a tick skips every tier, so no module gets `isReady` or `plan()` and the round-robin cursors do not advance. The tick still drains the queue and writes its heartbeat. A wake returns without planning and without re-arming. Read-only modules are held too.
+- **The queue.** While held, the queue fires nothing, whatever the entry's module, including untagged entries. It returns its poll interval without consuming the head entry, so the order is kept and no entry is dropped. The check runs before the modal guard, so the client's own disconnect dialog does not start a dialog deferral; once the flag clears, the modal guard applies as usual. Module busy state is kept, so modules do not re-plan into the hold. Attempt verify windows count only polls that ran, so a hold does not use one up.
+- **Home re-settle.** The home gate returns `connection lost` while the flag is set and restarts its settle, so home-only modules wait the full `HOME_SETTLE_MS` again after a reconnect, even when the client keeps the same zone object.
+- **Logs.** One WARN when the hold begins and one INFO line with its length when it ends. The heartbeat carries `connection lost <s> s` while held. See [LOGGING.md](LOGGING.md).
+- **Known limits.** Module timers keep running during a hold (adventure gate and settle windows, breaker cooldowns) and may expire right after it. Misses counted before the flag flips can still open a breaker. Whether the client reconnects in the same session varies; a script reload also clears the hold.
 
 ## Starvation, fairness, and back-pressure
 
