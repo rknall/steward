@@ -113,12 +113,8 @@
     // Searches per kind.
     // ---------------------------------------------------------------
 
-    function isArray(v) {
-        return Object.prototype.toString.call(v) === '[object Array]';
-    }
-
     function hasOwn(o, k) {
-        return !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
+        return !!o && typeof o === 'object' && S.kernel.is.has(o, k);
     }
 
     function taskLabels(tasks) {
@@ -149,28 +145,20 @@
         for (i = 0; i < stored.length; i++) add(stored[i]);
         var hints = S.core.specialists.KIND_HINTS || [];
         for (i = 0; i < hints.length; i++) {
-            if (hints[i] && typeof hints[i].kind === 'number' && isFinite(hints[i].kind)) add(String(hints[i].kind));
+            if (hints[i] && S.kernel.is.finite(hints[i].kind)) add(String(hints[i].kind));
         }
         return out;
     }
 
     // What a kind row shows from the given kinds map: { state: 'auto' |
-    // 'suggested' | 'set', tasks, events, note }. Mirrors core kindSetting,
-    // but over the unsaved buffer so the editor shows what Save would store.
+    // 'suggested' | 'set', tasks, events, note }. Maps core kindSettingFrom
+    // over the unsaved buffer to the row's state word, so the editor shows
+    // what Save would make the dispatcher do.
     function kindRow(kinds, key) {
-        var c = S.core.specialists;
-        var row = hasOwn(kinds, key) ? kinds[key] : null;
-        if (row && typeof row === 'object' && isArray(row.tasks)) {
-            var tasks = c.normalizeKindTasks(row.tasks);
-            return { state: tasks.length ? 'set' : 'auto', tasks: tasks,
-                     events: tasks.length ? row.events === true : false, note: '' };
-        }
-        var hint = c.kindHint(Number(key));
-        if (hint) {
-            var hinted = c.normalizeKindTasks(hint.tasks);
-            if (hinted.length) return { state: 'suggested', tasks: hinted, events: hint.events, note: hint.note };
-        }
-        return { state: 'auto', tasks: [], events: false, note: '' };
+        var s = S.core.specialists.kindSettingFrom(kinds, Number(key));
+        if (!s) return { state: 'auto', tasks: [], events: false, note: '' };
+        return { state: s.source === 'user' ? 'set' : 'suggested',
+                 tasks: s.tasks, events: s.events, note: s.note };
     }
 
     function shownKinds(h) {

@@ -93,10 +93,8 @@
         if (idleNoted[key] === result.sig) return;
         idleNoted[key] = result.sig;
         var c = S.core.specialists;
-        var label = '';
         var k = result.choice ? result.choice.kind : null;
-        try { label = c.kindLabel(k); } catch (e) { label = ''; }
-        if (!label) label = 'Kind ' + (k === null || k === undefined ? '?' : k);
+        var label = c.indexedKindName(null, (k === null || k === undefined) ? '?' : k);
         var names = [];
         var set = result.choice ? result.choice.set : [];
         for (var i = 0; i < set.length; i++) names.push(c.taskLabel(set[i]) || set[i]);

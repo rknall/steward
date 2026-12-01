@@ -17,8 +17,9 @@
  *     activeEventContext / forceTreasureOnEventsEnabled / userDefaultTask
  *   - pickTask — the trait-aware explorer routing (precedence chain
  *     described inline)
- *   - KIND_HINTS / kindHint / normalizeKindTasks / kindSetting /
- *     restrictionFor / chooseTask / taskAllowed — the per-kind allowed
+ *   - KIND_HINTS / kindHint / normalizeKindTasks / kindSettingFrom /
+ *     kindSetting / restrictionFor / chooseTask / taskAllowed — the
+ *     per-kind allowed
  *     searches (settings `explorers.kinds`) layered over pickTask; every
  *     caller that shows or sends a task goes through chooseTask so the
  *     task shown is the task sent
@@ -725,7 +726,7 @@
     // A copy of the KIND_HINTS entry for `kind`, or null. Reads the table at
     // call time so an entry added later is seen.
     function kindHint(kind) {
-        if (typeof kind !== 'number' || !isFinite(kind)) return null;
+        if (!S.kernel.is.finite(kind)) return null;
         for (var i = 0; i < KIND_HINTS.length; i++) {
             var h = KIND_HINTS[i];
             if (!h || typeof h.kind !== 'number' || h.kind !== kind) continue;
@@ -739,9 +740,7 @@
         return null;
     }
 
-    function isArray(v) {
-        return Object.prototype.toString.call(v) === '[object Array]';
-    }
+    function isArray(v) { return S.kernel.is.array(v); }
 
     // Clean a stored task list: known ExplorerTask values only, each once,
     // in the core task order (longest last within a family). A non-array
@@ -757,19 +756,14 @@
         return out;
     }
 
-    // The kind's allowed-search row: { tasks, events, source: 'user' |
-    // 'hint', note }, or null when the kind runs on the plain routing (no
-    // stored set and no hint, or a stored explicit auto).
-    function kindSetting(kind) {
-        if (typeof kind !== 'number' || !isFinite(kind)) return null;
-        var kinds = null;
-        try {
-            var s = S.kernel.settings.read('explorers') || {};
-            kinds = s.kinds;
-        } catch (e) { kinds = null; }
+    // The kind's allowed-search row from a given `kinds` map (the saved
+    // settings or the dashboard's unsaved buffer), so the dispatcher and the
+    // editor share one rule. Same shape and nulls as kindSetting.
+    function kindSettingFrom(kinds, kind) {
+        if (!S.kernel.is.finite(kind)) return null;
         var key = String(kind);
         var row = (kinds && typeof kinds === 'object' &&
-                   Object.prototype.hasOwnProperty.call(kinds, key)) ? kinds[key] : null;
+                   S.kernel.is.has(kinds, key)) ? kinds[key] : null;
         if (row && typeof row === 'object' && isArray(row.tasks)) {
             var tasks = normalizeKindTasks(row.tasks);
             if (!tasks.length) return null;
@@ -780,6 +774,19 @@
         var hinted = normalizeKindTasks(hint.tasks);
         if (!hinted.length) return null;
         return { tasks: hinted, events: hint.events, source: 'hint', note: hint.note };
+    }
+
+    // The kind's allowed-search row: { tasks, events, source: 'user' |
+    // 'hint', note }, or null when the kind runs on the plain routing (no
+    // stored set and no hint, or a stored explicit auto). Reads the saved
+    // settings; see kindSettingFrom.
+    function kindSetting(kind) {
+        var kinds = null;
+        try {
+            var s = S.kernel.settings.read('explorers') || {};
+            kinds = s.kinds;
+        } catch (e) { kinds = null; }
+        return kindSettingFrom(kinds, kind);
     }
 
     // Whether the kind restriction applies to `spec` now. Returns { active,
@@ -905,6 +912,7 @@
     S.core.specialists.KIND_HINTS       = KIND_HINTS;
     S.core.specialists.kindHint         = kindHint;
     S.core.specialists.normalizeKindTasks = normalizeKindTasks;
+    S.core.specialists.kindSettingFrom  = kindSettingFrom;
     S.core.specialists.kindSetting      = kindSetting;
     S.core.specialists.restrictionFor   = restrictionFor;
     S.core.specialists.chooseTask       = chooseTask;

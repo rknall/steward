@@ -108,6 +108,43 @@ t.test('kindSetting reads a stored row as a user source and ignores stale keys',
     t.assert.strictEqual(c.kindSetting(KIND), null);
 });
 
+t.test('kindSettingFrom reads the given map, not the saved settings', function () {
+    var H = boot();
+    var T = H.Steward.ExplorerTask;
+    var c = H.Steward.core.specialists;
+    setKinds(H, { '77': { tasks: [T.Short], events: false } });
+    var row = c.kindSettingFrom({ '77': { tasks: [T.Prolonged, T.Long], events: true } }, KIND);
+    t.assert.strictEqual(row.source, 'user');
+    same(row.tasks, [T.Long, T.Prolonged]);
+    t.assert.strictEqual(row.events, true);
+    t.assert.strictEqual(c.kindSettingFrom({}, KIND), null);
+    same(c.kindSetting(KIND).tasks, [T.Short]);
+});
+
+t.test('kindSettingFrom handles bad input like kindSetting', function () {
+    var H = boot();
+    var T = H.Steward.ExplorerTask;
+    var c = H.Steward.core.specialists;
+    t.assert.strictEqual(c.kindSettingFrom(null, KIND), null);
+    t.assert.strictEqual(c.kindSettingFrom('junk', KIND), null);
+    t.assert.strictEqual(c.kindSettingFrom({ '77': 'junk' }, KIND), null);
+    t.assert.strictEqual(c.kindSettingFrom({ '77': { tasks: [] } }, KIND), null);
+    var good = { '77': { tasks: [T.Long], events: true } };
+    t.assert.strictEqual(c.kindSettingFrom(good, '77'), null);
+    t.assert.strictEqual(c.kindSettingFrom(good, null), null);
+});
+
+t.test('kindSettingFrom falls back to a hint and an explicit auto silences it', function () {
+    var H = boot();
+    var T = H.Steward.ExplorerTask;
+    var c = H.Steward.core.specialists;
+    c.KIND_HINTS.push({ kind: 77, tasks: [T.Long], events: true, note: 'x' });
+    var row = c.kindSettingFrom({}, KIND);
+    t.assert.strictEqual(row.source, 'hint');
+    t.assert.strictEqual(row.note, 'x');
+    t.assert.strictEqual(c.kindSettingFrom({ '77': { tasks: [], events: false } }, KIND), null);
+});
+
 t.test('chooseTask with a single allowed task sends that task', function () {
     var H = boot();
     var T = H.Steward.ExplorerTask;
