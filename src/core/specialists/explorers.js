@@ -714,25 +714,40 @@
     // Suggested allowed searches per kind, used while the user has stored
     // nothing for that kind. An entry whose kind is not a number never
     // matches, so it changes nothing until its GetType is filled in.
+    // `tasks` names ExplorerTask keys rather than values: this file loads
+    // before src/core/specialists.js fills S.ExplorerTask, so the values
+    // are looked up when kindHint runs. An entry may also hold values.
     var KIND_HINTS = [
         // Dorina, The Ederly Explorer (Christmas 2026). Her GetType is not
         // confirmed yet; set `kind` once it is read from a live client.
         { kind: null,
-          tasks: [S.ExplorerTask.Long, S.ExplorerTask.EvenLonger, S.ExplorerTask.Prolonged],
+          tasks: ['Long', 'EvenLonger', 'Prolonged'],
           events: true,
           note: 'Books (Manuscript, Tome, Codex) drop only on Long, Very Long and Prolonged treasure searches.' }
     ];
 
-    // A copy of the KIND_HINTS entry for `kind`, or null. Reads the table at
-    // call time so an entry added later is seen.
+    // An ExplorerTask value from a hint's task entry: a key name resolves
+    // through S.ExplorerTask now; anything else (a value) passes through,
+    // and normalizeKindTasks drops what is not a known task.
+    function hintTaskValue(t) {
+        return (typeof t === 'string' && S.kernel.is.has(S.ExplorerTask, t)) ? S.ExplorerTask[t] : t;
+    }
+
+    // A copy of the KIND_HINTS entry for `kind`, or null, with its tasks
+    // resolved to ExplorerTask values. Reads the table at call time so an
+    // entry added later is seen.
     function kindHint(kind) {
         if (!S.kernel.is.finite(kind)) return null;
         for (var i = 0; i < KIND_HINTS.length; i++) {
             var h = KIND_HINTS[i];
             if (!h || typeof h.kind !== 'number' || h.kind !== kind) continue;
+            var tasks = [];
+            if (h.tasks && typeof h.tasks.length === 'number') {
+                for (var j = 0; j < h.tasks.length; j++) tasks.push(hintTaskValue(h.tasks[j]));
+            }
             return {
                 kind:   h.kind,
-                tasks:  (h.tasks && typeof h.tasks.length === 'number') ? h.tasks.slice() : [],
+                tasks:  tasks,
                 events: h.events === true,
                 note:   h.note || ''
             };

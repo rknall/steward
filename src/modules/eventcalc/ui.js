@@ -353,7 +353,7 @@
         if (est.untilEnd !== null && typeof est.untilEnd !== 'undefined') {
             text += ', ≈ ' + est.untilEnd + ' until ' + formatDate(est.endTime);
         }
-        text += ' (' + est.counted + ' explorers, best allowed task each)';
+        text += ' (best allowed task per explorer, ' + est.counted + ' of ' + est.explorers + ' counted)';
         return text;
     }
 

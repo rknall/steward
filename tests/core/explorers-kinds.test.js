@@ -266,6 +266,24 @@ t.test('the shipped hint table matches no number kind', function () {
     t.assert.strictEqual(c.kindSetting(KIND), null);
 });
 
+t.test('the shipped Dorina hint gives Long, EvenLonger and Prolonged once its kind is a number', function () {
+    var H = boot();
+    var T = H.Steward.ExplorerTask;
+    var c = H.Steward.core.specialists;
+    var entry = c.KIND_HINTS[0];
+    var saved = entry.kind;
+    entry.kind = 4242;
+    try {
+        var row = c.kindSetting(4242);
+        t.assert.ok(row, 'the shipped hint matches its kind');
+        t.assert.strictEqual(row.source, 'hint');
+        same(row.tasks, [T.Long, T.EvenLonger, T.Prolonged]);
+        t.assert.strictEqual(row.events, true);
+    } finally {
+        entry.kind = saved;
+    }
+});
+
 t.test('a pushed hint is the default for its kind, auto silences it, a stored set wins', function () {
     var H = boot();
     var T = H.Steward.ExplorerTask;
