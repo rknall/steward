@@ -171,6 +171,8 @@ Examples:
 | L7a | scheduler | log `scheduler` | `home-only modules held: <reason>` | the first context, and when the home gate shuts; only when a registered module is `homeOnly`. `<reason>` is `zone loading`, `zone unreadable`, `not on the home island`, `home still loading`, `home settling` or `home check threw` |
 | L7b | scheduler | log `scheduler` | `home ready: home-only modules run` | the first context with the gate open, and when it opens again |
 | L7c | queue | log `queue` | `dropping pending action(s) of <id>: <reason>` | the queue drops the pending entries of a held `homeOnly` module before firing the head entry |
+| L7d | production | log `production` | `<name> is held, nothing sent` | a production order reaches its send while the building is still held (30 min order hold); nothing goes out |
+| L7e | sendguard | debug `<owner>` (`explorers` or `geologists`) | `send to <label> (uid <uid>) reads Idle after a map change - dropped unjudged` | a send noted before a map jump reads Idle once its verify window has passed; no miss, hold or breaker count. The earlier line `... carried over a map change - judged afresh` marks the first read after the jump |
 
 `<s>` is whole seconds, `<m>` whole minutes. No line is written per 2 s poll.
 
