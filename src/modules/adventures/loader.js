@@ -823,10 +823,11 @@
         return !!b && b.key === '' && typeof b.reason === 'string' && b.reason.indexOf(WAIT_PREFIX) === 0;
     }
 
-    // The one plan of Supply and Verify: both must agree on what is short. A
-    // wave's own generals may donate their surplus only with untilIdle.
+    // The one plan of Supply and Verify: both must agree on what is short, so
+    // the flag is read only here. A run's own generals may donate their
+    // surplus with untilIdle (a wave) or surplus (at home).
     function planOf(lines, inv, opts) {
-        return S.core.army.planSupply(lines, inv, { surplus: !!(opts && opts.untilIdle) });
+        return S.core.army.planSupply(lines, inv, { surplus: !!(opts && (opts.untilIdle || opts.surplus)) });
     }
 
     // Holds a wave's Supply that the plan cannot cover; true when the step
@@ -850,7 +851,8 @@
         return true;
     }
 
-    // opts: { waitQueued, waitMaxMs, untilIdle, transit, onShort }, optional.
+    // opts: { waitQueued, waitMaxMs, untilIdle, surplus, transit, onShort },
+    // optional.
     // With waitQueued, troops that are short but already in production are
     // waited for (up to waitMaxMs since the step began) instead of pausing at
     // once. transit is an army map of troops on the way home, which count like
@@ -858,7 +860,9 @@
     // pause of a plain short and of exhausted unload cycles; it is called only
     // on a readable free pool and readable queues of every short unit, and an
     // unreadable one waits for the read. The production wait limit still
-    // pauses.
+    // pauses. surplus lets the run's own idle generals donate what they hold
+    // beyond their own line, without any of the untilIdle rules: no busy wait,
+    // donors only when they cover, and MAX_UNLOAD_CYCLES applies.
     //
     // untilIdle is the wave's Supply. A plan that cannot cover then goes, in
     // this order: an unreadable read holds; a busy general is waited for; a

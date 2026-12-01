@@ -624,11 +624,13 @@
     // themselves. From the second run on, troops short at home mean the
     // earlier maps' losses were not replaced, which no Resume can fix, so the
     // series stops instead of pausing. The loader calls onShort only on a
-    // readable count.
+    // readable count. Troops the loadout needs but which sit on the wrong
+    // loadout general count too: when they, with outside donors, cover the
+    // plan, those generals are unloaded like any donor.
     function supplyStep(r, inv) {
         var sup = loadoutSupply(r);
         if (!sup) return;
-        var opts = { waitQueued: true, waitMaxMs: PRODUCTION_WAIT_MAX_MS, transit: pendingTransit(r), untilIdle: true };
+        var opts = { waitQueued: true, waitMaxMs: PRODUCTION_WAIT_MAX_MS, transit: pendingTransit(r), surplus: true };
         if (st().finishedRuns() >= 1) {
             opts.onShort = function (message) { st().stop(message + '; ' + shortHint()); };
         }

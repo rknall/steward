@@ -571,6 +571,42 @@ t.test('Home load: partial donors still pause without an unload', function () {
     assertPaused(w, w.S.RunPause.TroopsShort, /troops short: /);
     assert.deepStrictEqual(w.unloads, []);
 });
+t.test('Home load: troops spread over loadout generals are unloaded and the loadout loads', function () {
+    var w = homeWorld({ free: { Rifle: 0, Bow: 0 },
+        loadout: { '1.1': { grid: 10, army: { Rifle: 5 } }, '1.2': { grid: 20, army: { Bow: 3 } } } });
+    w.g1.state.army = { Bow: 3 };
+    w.g2.state.army = { Rifle: 5 };
+    series(w, { step: w.S.RunStep.Supply, run: { snapshot: { Rifle: 5, Bow: 3 } } });
+    drive(w, { until: at('StartMap') });
+    assertStep(w, 'StartMap');
+    assert.strictEqual(w.st.run().cycles, 1);
+    assert.ok(w.unloads.indexOf('1.1') >= 0 && w.unloads.indexOf('1.2') >= 0);
+    assert.deepStrictEqual(plain(w.g1.state.army), { Rifle: 5 });
+    assert.deepStrictEqual(plain(w.g2.state.army), { Bow: 3 });
+});
+t.test('Home load: surplus that does not cover still pauses TroopsShort with no unload', function () {
+    var w = homeWorld({ free: { Rifle: 0, Bow: 0 },
+        loadout: { '1.1': { grid: 10, army: { Rifle: 5 } }, '1.2': { grid: 20, army: { Bow: 3 } } } });
+    w.g1.state.army = { Bow: 1 };
+    w.g2.state.army = { Rifle: 5 };
+    series(w, { step: w.S.RunStep.Supply, run: { snapshot: { Rifle: 5, Bow: 1 } } });
+    tick(w);
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    tick(w);
+    assertPaused(w, w.S.RunPause.TroopsShort, /troops short: 2 Bow/);
+    assert.deepStrictEqual(w.unloads, []);
+});
+t.test('Home load: a loadout general\'s own partial troops are reused and the loadout loads', function () {
+    var w = homeWorld({ free: { Rifle: 0, Bow: 0 },
+        loadout: { '1.1': { grid: 10, army: { Rifle: 5 } }, '1.2': { grid: 20, army: { Bow: 3, Rifle: 3 } } } });
+    w.g1.state.army = { Rifle: 2, Bow: 4 };
+    w.g2.state.army = { Rifle: 6 };
+    series(w, { step: w.S.RunStep.Supply, run: { snapshot: { Rifle: 8, Bow: 4 } } });
+    drive(w, { until: at('StartMap') });
+    assertStep(w, 'StartMap');
+    assert.deepStrictEqual(plain(w.g1.state.army), { Rifle: 5 });
+    assert.deepStrictEqual(plain(w.g2.state.army), { Bow: 3, Rifle: 3 });
+});
 
 // ---- 6. StartMap ----------------------------------------------------------------
 
