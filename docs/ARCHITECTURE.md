@@ -124,7 +124,7 @@ The kernel UI is five files that rely on that order. `89_ui_style.js` loads firs
 
 `36_hostread.js` holds `Steward.kernel.hostRead`: the single member read (`call`), the host vector copy (`list`) and the read-pass memo (`pass`, `cached`, `inPass`). It sits after `35_host.js` and before `40_registry.js`, needs only the namespace, and core readers call it at run time, so no later file is needed at load time.
 
-`37_read.js` holds `Steward.kernel.read`: the Result type (`ok`, `partial`, `unreadable`, `notReady`), the source registry (`source`, `get`) and the bounded `wait`. It sits after `36_hostread.js` and before `40_registry.js`. At load it needs the namespace, `TIMEOUTS`, `LIMITS` and `hostRead`; the zone reader, the registry and the scheduler are called only at run time, so every core file can register its sources while it loads.
+`37_read.js` holds `Steward.kernel.read`: the Result type (`ok`, `partial`, `unreadable`, `notReady`), the source registry (`source`, `get`) and the bounded `wait`. Every non-static Result is stamped with the zone epoch; `epoch`, `inEpoch` and `fresh` let a consumer reject a result or stored stamp from before a map jump. It sits after `36_hostread.js` and before `40_registry.js`. At load it needs the namespace, `TIMEOUTS`, `LIMITS` and `hostRead`; the zone reader, the registry and the scheduler are called only at run time, so every core file can register its sources while it loads.
 
 `16_text.js` holds the host-string cleaner and the shared time, duration and count formatters (`pad2`, `date`, `clock`, `dateTime`, `seconds`, `minutes`, `minText`, `hoursMinutes`, `plural`, all under `Steward.kernel.text`). It has no kernel dependencies, so it sits before everything that reads names or writes log lines.
 
