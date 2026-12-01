@@ -435,6 +435,7 @@
     S.kernel.register({
         id:       'geologists',
         priority: S.Priority.Normal,
+        homeOnly: true,
         boot:     boot,
         isReady:  isReady,
         plan:     plan,

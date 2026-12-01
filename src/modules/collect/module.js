@@ -67,7 +67,9 @@
         if (!s || !s.enabled) return false;
         if (!ctx.zone) return false;
         if (ctx.zone.isHome) {
-            return !!(s.namePatterns && s.namePatterns.length);
+            // The home branch waits for a loaded, settled home, as the
+            // home-only modules do; collect itself stays ungated for adventures.
+            return ctx.zone.homeReady === true && !!(s.namePatterns && s.namePatterns.length);
         }
         if (ctx.zone.isAdventure) {
             if (s.adventureZones !== true) return false;

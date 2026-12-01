@@ -288,6 +288,9 @@
             plan:         spec.plan,
             boot:         isFunction(spec.boot) ? spec.boot : null,
             experimental: spec.experimental === true,
+            // Home-island modules: the scheduler and the queue hold them
+            // unless the home map is loaded and settled.
+            homeOnly:     spec.homeOnly === true,
             ui:           validateUi(spec.id, spec.ui),
             menu:         validateMenu(spec.id, spec.menu),
             barMenu:      validateMenu(spec.id, spec.barMenu)

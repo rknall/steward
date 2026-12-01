@@ -666,6 +666,7 @@
     S.kernel.register({
         id:       'mining',
         priority: S.Priority.Normal,
+        homeOnly: true,
         boot:     boot,
         isReady:  isReady,
         plan:     plan,

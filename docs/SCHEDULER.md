@@ -69,7 +69,7 @@ Steward.kernel.register({
 - Receives `ctx`:
   - `ctx.now` — `Steward.kernel.now()` at tick start (wall clock, ms).
   - `ctx.tick` — monotonically incrementing integer.
-  - `ctx.zone` — `{ id, state, isHome, isAdventure, isFriend }` snapshot. `state` is the zone view's Result state (`ok`, `partial`, `unreadable`, `notReady`); `isHome` and `isAdventure` are true only when it is `ok`.
+  - `ctx.zone` — `{ id, state, isHome, isAdventure, isFriend, homeReady, homeHold }` snapshot. `state` is the zone view's Result state (`ok`, `partial`, `unreadable`, `notReady`); `isHome` and `isAdventure` are true only when it is `ok`. `homeReady` is true only when the home gate is open (see Home-only modules); `homeHold` is `null` then, else the reason it is shut.
   - `ctx.session` — module-shared session flags (read-only).
 
 ### `plan(ctx)` contract
@@ -178,6 +178,16 @@ Steward.kernel.scheduler.wake(id, delayMs);   // true when a new wake was armed
 - **Not persistent.** `scheduler.stop()` clears pending wakes. Kernel Pause and script reload both reach it, so no wake survives them.
 - **Chains end by themselves.** A wake whose module reports `isReady` false stops there; the next tick restarts it. A `plan()` may call `wake` again to continue a chain.
 - **Unknown module or stopped scheduler:** `wake` returns `false` and arms nothing. Throws are swallowed as in a tick.
+
+## Home-only modules
+
+A module registered with `homeOnly: true` acts only on the home island, and only once the home map has stayed loaded for a settle window. The flag is set in the `register` spec; `S.kernel.scheduler.homeHeld(id)` reports the live reason for such a module (`null` when it may act, or when it is not `homeOnly`).
+
+- **The rule.** `S.core.zone.homeHold()` returns `null` when the home island is viewed, fully loaded, has its specialist and building lists readable, and has stayed that way for `TIMEOUTS.HOME_SETTLE_MS` (20 s) since it was first seen in the current zone epoch. Otherwise it returns a reason: `zone loading`, `zone unreadable`, `not on the home island`, `home still loading` or `home settling`. A map jump, or a reload, starts the settle again.
+- **The gate.** A held `homeOnly` module gets neither `isReady` nor `plan()` on a tick. A wake on it returns without planning and without re-arming; the next tick picks the module up once the gate opens, as for any ended chain.
+- **Queued work.** The queue checks a module's pending entries before it fires the head one. When the module is held, its entries are dropped (`cancelByModule`) and the queue moves on at once. Other modules keep their FIFO order and delays, so adventures are not starved. A dropped `core.attempt` entry ends that attempt without its `onDone`, the same as after a reload; the module re-derives its state when it is planned again at home.
+- **Non-home modules are unaffected.** Modules without `homeOnly` (adventures, scenarios, diagnostics) keep acting on other maps. A module that mixes both, such as `collect`, stays ungated and reads `ctx.zone.homeReady` in its own `isReady`.
+- **Logs.** Only when at least one registered module is `homeOnly`, the scheduler logs once on the first context and then on each change of the gate: `home-only modules held: <reason>` and `home ready: home-only modules run`. The queue logs `dropping pending action(s) of <id>: <reason>` for each drop. See [LOGGING.md](LOGGING.md) for the lines.
 
 ## Starvation, fairness, and back-pressure
 

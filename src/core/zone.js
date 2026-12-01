@@ -10,6 +10,16 @@
  * known (ok, { id, home, adventure }). current/id/isHome/isAdventure keep their
  * plain contracts, where a failed read looks like "not home"; a caller that
  * must not act on such a guess reads view() instead.
+ *
+ * Every view read also records what it saw. epoch() is a counter that bumps
+ * on each change of the observed map load: loaded after loading (or the
+ * reverse), another viewed zone id, or a new player zone object for the same
+ * id, so a cache stamped with it goes stale on any map jump. homeHold() says
+ * why the home island is not ready yet (null once it is): it must be viewed,
+ * loaded with readable specialist and building lists, and have stayed so for
+ * TIMEOUTS.HOME_SETTLE_MS within one epoch, because the lists still fill in
+ * for a while after the zone object appears. The scheduler and the queue hold
+ * home-only modules on it.
  */
 
 (function (S) {
@@ -65,19 +75,55 @@
         return false;
     }
 
+    // What the last view read saw. homeSince is when the home island was
+    // first found loaded with readable lists in the current epoch.
+    var seen = { ok: false, id: null, obj: null, epoch: 0, homeSince: null };
+
+    // Records one view read. The player zone object is compared too because a
+    // trip away and back between two reads keeps the id but loads a new zone.
+    function note(ok, zid, obj) {
+        try {
+            var changed = ok
+                ? (!seen.ok || seen.id !== zid || seen.obj !== obj)
+                : seen.ok;
+            seen.ok = ok;
+            seen.id = ok ? zid : null;
+            seen.obj = ok ? obj : null;
+            if (changed) {
+                seen.epoch++;
+                seen.homeSince = null;
+            }
+        } catch (e) { /* bookkeeping must never fail a read */ }
+    }
+
     // A read that throws is left to the read engine, which reports it as
     // unreadable and does not memoize it, so the next read in the pass retries.
+    // The throw is noted as a non-ok read first.
     function readView() {
         var g = gi();
-        if (!g) return R.notReady('no game.gi');
-        // The player zone is null while the client loads a zone; the other
-        // members may still describe the previous one.
-        if (!g.mCurrentPlayerZone) return R.notReady('zone loading');
-        var zid = g.mCurrentViewedZoneID;
-        if (typeof zid !== 'number') return R.unreadable('viewed zone id is not a number');
-        if (typeof g.isOnHomzone !== 'function') return R.unreadable('isOnHomzone missing');
-        var home = !!g.isOnHomzone();
-        return R.ok({ id: zid, home: home, adventure: isAdventure() }, zid);
+        if (!g) { note(false); return R.notReady('no game.gi'); }
+        try {
+            // The player zone is null while the client loads a zone; the other
+            // members may still describe the previous one.
+            var obj = g.mCurrentPlayerZone;
+            if (!obj) { note(false); return R.notReady('zone loading'); }
+            var zid = g.mCurrentViewedZoneID;
+            if (typeof zid !== 'number') {
+                note(false);
+                return R.unreadable('viewed zone id is not a number');
+            }
+            if (typeof g.isOnHomzone !== 'function') {
+                note(false);
+                return R.unreadable('isOnHomzone missing');
+            }
+            var home = !!g.isOnHomzone();
+            var adventure = isAdventure();
+            note(true, zid, obj);
+            return R.ok({ id: zid, home: home, adventure: adventure }, zid);
+        } catch (e) {
+            note(false);
+            throw e;
+        }
     }
 
     R.source('zone.view', { read: readView, scope: 'pass' });
@@ -127,6 +173,51 @@
             }
         } catch (e2) { /* swallow */ }
         return null;
+    }
+
+    // The map-load counter, after a view read so it reflects the current state
+    // (live outside a pass, the pass's read inside one).
+    function epoch() {
+        view();
+        return seen.epoch;
+    }
+
+    function listsReadable() {
+        var sp = S.core.specialists;
+        var bl = S.core.buildings;
+        return !!(sp && typeof sp.listReadable === 'function' && sp.listReadable() &&
+                  bl && typeof bl.readable === 'function' && bl.readable());
+    }
+
+    // null when the home island is viewed, loaded and settled, else why not.
+    // The lists are read only until they first come up in an epoch, which
+    // keeps a check per queue step cheap; a reload bumps the epoch and starts
+    // over. A fault never reads as ready.
+    function homeHold() {
+        try {
+            var v = view();
+            if (!R.isOk(v)) {
+                seen.homeSince = null;
+                return v.state === R.NOT_READY ? 'zone loading' : 'zone unreadable';
+            }
+            var hid = homeId();
+            if (v.value.home !== true || typeof hid !== 'number' || hid !== v.value.id) {
+                seen.homeSince = null;
+                return 'not on the home island';
+            }
+            if (seen.homeSince === null) {
+                if (!listsReadable()) return 'home still loading';
+                seen.homeSince = S.kernel.now();
+            }
+            if (S.kernel.now() - seen.homeSince < S.kernel.TIMEOUTS.HOME_SETTLE_MS) return 'home settling';
+            return null;
+        } catch (e) {
+            return 'home check threw';
+        }
+    }
+
+    function isHomeReady() {
+        return homeHold() === null;
     }
 
     function adventureName() {
@@ -205,6 +296,9 @@
         scrollTo:     scrollTo,
         landingGrids: landingGrids,
         view:         view,
+        epoch:        epoch,
+        homeHold:     homeHold,
+        isHomeReady:  isHomeReady,
         UNREADABLE:   UNREADABLE
     };
 

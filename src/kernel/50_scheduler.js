@@ -11,6 +11,13 @@
  * plans from one consistent set of reads. ctx.zone carries the zone view's
  * state; isHome and isAdventure are true only when that view is ok.
  *
+ * ctx.zone.homeReady is true only while the home map is loaded and has stayed
+ * loaded for the settle window (zone.homeHold() is null); ctx.zone.homeHold
+ * carries the reason otherwise. A module registered homeOnly gets neither
+ * isReady nor plan, from a tick or a wake, until home is ready, and the queue
+ * drops its pending entries at fire time while home is held. Each change of
+ * that state is logged once, and only when a homeOnly module is registered.
+ *
  * isReady/plan throws are caught and logged — never propagate to the kernel
  * tick. A misbehaving module does not stop the system.
  *
@@ -40,17 +47,35 @@
         cursors:         {},     // { priority: number }
         wakes:           {},     // { moduleId: { timer, due } }
         lastTickAt:      null,   // start of the last tick, for the gap check
-        lastHeartbeatAt: null    // last heartbeat line
+        lastHeartbeatAt: null,   // last heartbeat line
+        homeReady:       null    // last logged home gate state; null before the first
     };
+
+    // The one home rule for the scheduler gate and the queue check: the zone
+    // helper's reason, or null when home is ready. A missing helper or a throw
+    // is a hold, never ready on a fault.
+    function zoneHomeHold() {
+        try {
+            if (!S.core.zone || typeof S.core.zone.homeHold !== 'function') return 'zone helper missing';
+            return S.core.zone.homeHold();
+        } catch (e) {
+            return 'home check threw';
+        }
+    }
 
     function buildContext() {
         var ctx = {
             now:     S.kernel.now(),
             tick:    state.tickCount,
-            zone:    { id: null, isHome: false, isAdventure: false, isFriend: false },
+            zone:    { id: null, isHome: false, isAdventure: false, isFriend: false,
+                       homeReady: false, homeHold: null },
             session: {}
         };
         try {
+            // Read before the view, so a view fault still leaves a reason.
+            var hold = zoneHomeHold();
+            ctx.zone.homeHold = hold;
+            ctx.zone.homeReady = hold === null;
             if (S.core.zone && typeof S.core.zone.view === 'function') {
                 // One readiness-aware read: while the client loads a zone the
                 // raw members may still describe the previous one, so isHome
@@ -97,6 +122,39 @@
         S.kernel._currentModule = null;
     }
 
+    // A homeOnly module waits for a loaded, settled home island.
+    function homeGated(mod, ctx) {
+        return mod.homeOnly === true && ctx.zone.homeReady !== true;
+    }
+
+    function anyHomeOnly() {
+        var mods = S.kernel.registry.list();
+        for (var i = 0; i < mods.length; i++) {
+            if (mods[i].homeOnly === true) return true;
+        }
+        return false;
+    }
+
+    // One line on the first context and on each flip of homeReady, so the log
+    // says why home-only modules are quiet without a line per tick.
+    function noteHomeGate(ctx) {
+        try {
+            if (!anyHomeOnly()) return;
+            var ready = ctx.zone.homeReady === true;
+            if (state.homeReady === ready) return;
+            state.homeReady = ready;
+            if (ready) S.kernel.log('scheduler', 'home ready: home-only modules run');
+            else S.kernel.log('scheduler', 'home-only modules held: ' + ctx.zone.homeHold);
+        } catch (e) { /* logging never stops the tick */ }
+    }
+
+    // The live home hold of one module: null unless it is registered homeOnly.
+    function homeHeld(moduleId) {
+        var mod = S.kernel.registry.get(moduleId);
+        if (!mod || mod.homeOnly !== true) return null;
+        return zoneHomeHold();
+    }
+
     function walkTier(priority, ctx) {
         var inTier = S.kernel.registry.byTier(priority);
         if (inTier.length === 0) return;
@@ -110,6 +168,7 @@
             // slower than tick rate (e.g. user has a host modal open).
             // See docs/SCHEDULER.md "Module busy contract".
             if (S.kernel.queue.isModuleBusy(mod.id)) continue;
+            if (homeGated(mod, ctx)) continue;
             if (safeIsReady(mod, ctx)) safePlan(mod, ctx);
         }
         state.cursors[priority] = (cursor + 1) % inTier.length;
@@ -207,6 +266,7 @@
         noteGap(now);
         state.tickCount++;
         var ctx = buildContext();
+        noteHomeGate(ctx);
         S.kernel.debug('scheduler', 'tick', state.tickCount, 'modules:', S.kernel.registry.count());
 
         // One throwing tier still lets the later tiers and the drain run.
@@ -287,6 +347,10 @@
             return;
         }
         var ctx = buildContext();
+        noteHomeGate(ctx);
+        // A held home-only module is not re-armed; the next tick picks it up,
+        // as for an ended chain, and drains the queue.
+        if (homeGated(mod, ctx)) return;
         if (safeIsReady(mod, ctx)) safePlan(mod, ctx);
         // A pending gap keeps the queue draining, so this cannot shorten it.
         drainQueue();
@@ -305,6 +369,8 @@
         // A resume after a pause is no gap, and needs no immediate heartbeat.
         state.lastTickAt = null;
         state.lastHeartbeatAt = S.kernel.now();
+        // A resume logs the home gate state once more.
+        state.homeReady = null;
         S.kernel.log('scheduler', 'started, tickInterval=' + state.tickIntervalMs + 'ms');
         // Defer the first tick to next loop turn so callers can finish setting up.
         state.timer = setTimeout(tick, 0);
@@ -326,6 +392,7 @@
         tick:      tick,           // manual trigger (mostly for diagnostics)
         wake:      wake,           // one extra plan() of one module, between ticks
         busyModules: busyModules,  // ids with pending or in-flight work, null if unknown
+        homeHeld:  homeHeld,       // home hold reason of a homeOnly module, else null
         configure: configure,
         state:     state
     };

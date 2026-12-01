@@ -113,6 +113,7 @@ That's a complete module. After `npm run build` it'll be bundled into `user_stew
 | `boot`     | no       | `()→void` | One-shot, called after registration completes.                   |
 | `ui`       | no       | object    | Dashboard section: `{ tab, section: { id, title, icon, render, ... }, dashboard }`. `dashboard` picks the window (`Steward.Dashboard.General` by default, or `Economy`). See [UI](#ui). |
 | `menu`     | no       | object    | Native `~Steward~` submenu: `{ title, items }`; `items` is an array or a function returning one. See [UI](#ui). |
+| `homeOnly` | no       | boolean   | `true` for a module whose actions belong to the home island. It then acts only while the home map is loaded and settled, and its queued actions are dropped while it is held. See [SCHEDULER.md](SCHEDULER.md#home-only-modules). Default `false`. |
 
 See [`SCHEDULER.md`](SCHEDULER.md) for the contract details.
 

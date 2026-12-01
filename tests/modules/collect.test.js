@@ -13,7 +13,7 @@ var harness = require('../harness');
 var AC = require('../stubs/actions');
 
 var ZONE = 7;
-var HOME = { zone: { isHome: true } };
+var HOME = { zone: { isHome: true, homeReady: true } };
 var ADVENTURE = { zone: { isHome: false, isAdventure: true } };
 
 function trig(name, idx) {
@@ -315,6 +315,13 @@ t.test('isReady is false while the adventures module has queue work in flight', 
     t.assert.strictEqual(w.mod.isReady(ADVENTURE), false);
     w.busy = false;
     t.assert.strictEqual(w.mod.isReady(ADVENTURE), true);
+});
+
+t.test('the home branch waits for a loaded, settled home', function () {
+    var w = boot({ objects: [egg(1)], collectibles: ['BuildingStripedEggs'] });
+    settings(w);
+    t.assert.strictEqual(w.mod.isReady({ zone: { isHome: true, homeReady: false } }), false);
+    t.assert.strictEqual(w.mod.isReady(HOME), true);
 });
 
 t.test('the adventures guard does not hold the home island', function () {

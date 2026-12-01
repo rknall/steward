@@ -472,3 +472,167 @@ t.test('ctx.zone.state is notReady and isHome false while the zone loads', funct
     K.scheduler.tick();
     t.assert.deepStrictEqual(zones[1], { state: 'ok', id: 5, isHome: true });
 });
+
+// ---- home-only gate -------------------------------------------------------------
+
+var HOME_SETTLE = 20000;
+
+// Boots kernel and core with a movable clock and a loaded home zone 5, plus a
+// homeOnly module and a plain one that count isReady and plan calls.
+function homeGateSetup() {
+    var timers = makeTimers();
+    var clock = { T: 1000 };
+    var H = harness.boot({ sections: ['kernel', 'core'], timers: timers, now: function () { return clock.T; } });
+    var S = H.Steward;
+    var K = S.kernel;
+    var gi = H.host.game.gi;
+    H.host.game.player = { GetHomeZoneId: function () { return 5; } };
+    gi.mCurrentPlayerZone = {};
+    gi.mCurrentViewedZoneID = 5;
+    gi.isOnHomzone = function () { return gi.mCurrentViewedZoneID === 5; };
+    S.core.specialists.listReadable = function () { return true; };
+    S.core.buildings.readable = function () { return true; };
+    var o = { H: H, S: S, K: K, gi: gi, clock: clock, timers: timers,
+              homeReady: 0, homePlan: 0, plainPlan: 0, homeCtx: [] };
+    K.register({
+        id: 'homey', priority: S.Priority.Normal, homeOnly: true,
+        isReady: function () { o.homeReady++; return true; },
+        plan: function (ctx) { o.homePlan++; o.homeCtx.push(ctx.zone.homeReady); }
+    });
+    K.register({
+        id: 'plain', priority: S.Priority.Normal,
+        isReady: function () { return true; },
+        plan: function () { o.plainPlan++; }
+    });
+    K.scheduler.state.running = true;
+    o.tick = function () { K.scheduler.tick(); };
+    o.wakeHomey = function () {
+        K.scheduler.wake('homey', 1000);
+        var w = K.scheduler.state.wakes.homey;
+        if (w) o.timers.fire(w.timer);
+    };
+    o.homeLines = function () {
+        return H.logs().filter(function (l) {
+            return l.category === 'scheduler' && /^home/.test(l.args.join(' '));
+        }).map(function (l) { return l.args.join(' '); });
+    };
+    return o;
+}
+
+t.test('a homeOnly module is held while the zone loads, off home and while home settles', function () {
+    var o = homeGateSetup();
+    o.gi.mCurrentPlayerZone = null;
+    o.tick();
+    t.assert.strictEqual(o.homeReady, 0);
+    t.assert.strictEqual(o.homePlan, 0);
+    o.gi.mCurrentPlayerZone = {};
+    o.gi.mCurrentViewedZoneID = 9;        // an adventure zone
+    o.tick();
+    t.assert.strictEqual(o.homeReady, 0);
+    t.assert.strictEqual(o.homePlan, 0);
+    o.gi.mCurrentViewedZoneID = 5;
+    o.gi.mCurrentPlayerZone = {};
+    o.clock.T += 5000;
+    o.tick();                              // loaded, inside the settle window
+    t.assert.strictEqual(o.homeReady, 0);
+    t.assert.strictEqual(o.homePlan, 0);
+});
+
+t.test('a homeOnly module plans once home is loaded and settled', function () {
+    var o = homeGateSetup();
+    o.tick();
+    t.assert.strictEqual(o.homePlan, 0);
+    o.clock.T += HOME_SETTLE;
+    o.tick();
+    t.assert.strictEqual(o.homeReady, 1);
+    t.assert.strictEqual(o.homePlan, 1);
+    t.assert.deepStrictEqual(o.homeCtx, [true]);
+});
+
+t.test('home to adventure to home holds the module again until settled', function () {
+    var o = homeGateSetup();
+    o.tick();
+    o.clock.T += HOME_SETTLE;
+    o.tick();
+    t.assert.strictEqual(o.homePlan, 1);
+    o.gi.mCurrentViewedZoneID = 9;
+    o.gi.mCurrentPlayerZone = {};
+    o.tick();
+    t.assert.strictEqual(o.homePlan, 1);
+    o.gi.mCurrentViewedZoneID = 5;
+    o.gi.mCurrentPlayerZone = {};
+    o.clock.T += 10000;
+    o.tick();
+    t.assert.strictEqual(o.homePlan, 1);
+    o.clock.T += HOME_SETTLE;
+    o.tick();
+    t.assert.strictEqual(o.homePlan, 2);
+});
+
+t.test('a plain module plans on an adventure zone throughout', function () {
+    var o = homeGateSetup();
+    o.gi.mCurrentViewedZoneID = 9;
+    o.tick();
+    o.tick();
+    t.assert.strictEqual(o.plainPlan, 2);
+    o.gi.mCurrentPlayerZone = null;
+    o.tick();
+    t.assert.strictEqual(o.plainPlan, 3);
+    t.assert.strictEqual(o.homePlan, 0);
+});
+
+t.test('wake of a held homeOnly module skips isReady and plan and does not re-arm', function () {
+    var o = homeGateSetup();
+    o.tick();                              // home loaded, settling
+    var readyBefore = o.homeReady;
+    o.wakeHomey();
+    t.assert.strictEqual(o.homeReady, readyBefore);
+    t.assert.strictEqual(o.homePlan, 0);
+    t.assert.strictEqual(o.K.scheduler.state.wakes.homey, undefined);
+    o.clock.T += HOME_SETTLE;
+    o.wakeHomey();
+    t.assert.strictEqual(o.homePlan, 1);
+});
+
+t.test('the home gate logs once per transition', function () {
+    var o = homeGateSetup();
+    o.tick();
+    o.tick();
+    t.assert.deepStrictEqual(o.homeLines(), ['home-only modules held: home settling']);
+    o.clock.T += HOME_SETTLE;
+    o.tick();
+    o.tick();
+    t.assert.deepStrictEqual(o.homeLines(), [
+        'home-only modules held: home settling',
+        'home ready: home-only modules run'
+    ]);
+    o.gi.mCurrentPlayerZone = null;
+    o.tick();
+    t.assert.strictEqual(o.homeLines().length, 3);
+    t.assert.strictEqual(o.homeLines()[2], 'home-only modules held: zone loading');
+});
+
+t.test('no home gate lines without a homeOnly module', function () {
+    var timers = makeTimers();
+    var H = harness.boot({ sections: ['kernel', 'core'], timers: timers });
+    H.Steward.kernel.register({
+        id: 'plain', priority: H.Steward.Priority.Normal,
+        isReady: function () { return true; },
+        plan: function () {}
+    });
+    H.Steward.kernel.scheduler.state.running = true;
+    H.Steward.kernel.scheduler.tick();
+    var lines = H.logs().filter(function (l) {
+        return l.category === 'scheduler' && /^home/.test(l.args.join(' '));
+    });
+    t.assert.strictEqual(lines.length, 0);
+});
+
+t.test('homeHeld is null for a plain or unknown module and the reason for a homeOnly one', function () {
+    var o = homeGateSetup();
+    t.assert.strictEqual(o.K.scheduler.homeHeld('plain'), null);
+    t.assert.strictEqual(o.K.scheduler.homeHeld('nobody'), null);
+    t.assert.strictEqual(o.K.scheduler.homeHeld('homey'), 'home settling');
+    o.clock.T += HOME_SETTLE;
+    t.assert.strictEqual(o.K.scheduler.homeHeld('homey'), null);
+});

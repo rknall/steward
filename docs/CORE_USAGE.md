@@ -172,6 +172,16 @@ if (!Steward.kernel.read.isOk(r)) return;   // loading or unreadable: retry late
 
 Use `Steward.kernel.is.*` (`has`, `array`, `plainObject`, `str`, `trim`, `num`, `finite`) and `Steward.kernel.enumKey(E, v)` / `enumHas(E, v)` instead of a private copy. A file may keep a one-line local wrapper under its own name, as long as the body only delegates. Pick the member by its contract: `num` lets `Infinity` through and `finite` does not; `str` gives `''` for a non-string. A contract that differs from these gets its own name in the kernel, never a widened shared one.
 
+## Rule 3.10: stamp caches with the map epoch, and gate home work on home readiness
+
+`Steward.core.zone` keeps one signal for the map the client shows. Every view read feeds it, so it is current on every call.
+
+- `zone.epoch()` is an integer that bumps on each map jump it sees: a loading to loaded change, a loaded to loading change, a different viewed zone id, or a different player-zone object. Stamp a cache with it and compare on use; a stale stamp means the map changed. It starts at 0 and calls `view()` first.
+- `zone.homeHold()` is `null` when the home island is viewed, loaded and has stayed loaded for `TIMEOUTS.HOME_SETTLE_MS`; otherwise it returns a short reason (`zone loading`, `zone unreadable`, `not on the home island`, `home still loading`, `home settling`, `home check threw`).
+- `zone.isHomeReady()` is `homeHold() === null`.
+
+Known residual: a round trip to the same home id between two reads, when the zone object is reused by the client, is not seen. A module that needs that case must read live near the action. Home-only modules (see [SCHEDULER.md](SCHEDULER.md#home-only-modules)) rely on these helpers, so new home-island logic should use them rather than a private check.
+
 ## Rule 4: use the locale wrapper
 
 ```js

@@ -13,6 +13,10 @@
  * of a deferral, a rate-limited repeat, one stale warning and the end, and it
  * never expires on its own, because a false resume would close a window the
  * user is working in.
+ *
+ * A home-only module's entries fire only while the scheduler finds home ready;
+ * at the head of the queue while home is held they are all dropped, and the
+ * module plans them again once it is back on a settled home island.
  */
 
 (function (S) {
@@ -200,6 +204,20 @@
             return S.kernel.TIMEOUTS.QUEUE_MODAL_RECHECK_MS;
         }
         noteDeferralEnd('resumed');
+        // A home-only module's action queued at home must not fire after the
+        // map jumped away or reloaded. Dropping all its entries ends an
+        // in-flight attempt like a reload does; other modules' entries keep
+        // their order and delays, and the next one is polled at once.
+        var heldId = queue[0].moduleId;
+        var Sch = S.kernel.scheduler;
+        if (heldId && Sch && typeof Sch.homeHeld === 'function') {
+            var held = Sch.homeHeld(heldId);
+            if (held) {
+                S.kernel.log('queue', 'dropping pending action(s) of ' + heldId + ': ' + held);
+                cancelByModule(heldId);
+                return 0;
+            }
+        }
         var entry = queue.shift();
         currentlyRunningModule = entry.moduleId || null;
         try {

@@ -25,6 +25,7 @@ function realQueue() {
     vm.runInContext(QUEUE_SOURCE, H.ctx, { filename: QUEUE_FILE });
     var S = H.Steward;
     return {
+        H: H,
         S: S,
         Q: S.kernel.queue,
         timers: timers,
@@ -391,4 +392,69 @@ t.test('a throw inside the step is logged rate-limited and the queue keeps polli
     R.fire();
     t.assert.strictEqual(R.lines('error')[1],
         'runOne threw (1 more since the last line): Error: bad timeout');
+});
+
+// ---- home-only fire-time check --------------------------------------------------
+
+// The queue under test with a homeOnly module 'homey' registered and a stub
+// zone helper whose hold reason the test sets.
+function homeQueue(hold) {
+    var R = realQueue();
+    var state = { hold: hold };
+    R.S.core = { zone: { homeHold: function () { return state.hold; } } };
+    R.S.kernel.register({
+        id: 'homey', priority: R.S.Priority.Normal, homeOnly: true,
+        isReady: function () { return true; },
+        plan: function () {}
+    });
+    R.state = state;
+    return R;
+}
+
+function addAs(R, moduleId, name, delay) {
+    R.S.kernel._currentModule = moduleId;
+    R.Q.add(name, [], delay);
+    R.S.kernel._currentModule = null;
+}
+
+t.test('a held homeOnly module\'s entries are dropped at step while other entries run in order', function () {
+    var R = homeQueue('zone loading');
+    var ran = [];
+    R.Q.action('h', function () { ran.push('h'); });
+    R.Q.action('u', function () { ran.push('u'); });
+    R.Q.action('a', function () { ran.push('a'); });
+    addAs(R, 'homey', 'h', 10);
+    addAs(R, 'homey', 'h', 10);
+    addAs(R, null, 'u', 10);
+    addAs(R, 'adventures', 'a', 10);
+    R.Q.drain();
+    while (R.step()) { /* paced timers */ }
+    t.assert.deepStrictEqual(ran, ['u', 'a']);
+    t.assert.strictEqual(R.Q.depth(), 0);
+    t.assert.strictEqual(R.Q.depth(), 0);
+    var drops = R.S.kernel.queue && R.S.kernel.queue.depthByModule('homey');
+    t.assert.strictEqual(drops, 0);
+});
+
+t.test('the drop is logged with the reason', function () {
+    var R = homeQueue('home settling');
+    R.Q.action('h', noopAction);
+    addAs(R, 'homey', 'h', 10);
+    R.Q.drain();
+    t.assert.strictEqual(R.Q.depthByModule('homey'), 0);
+    var lines = R.H.logs().filter(function (l) {
+        return l.category === 'queue' && /dropping pending action\(s\) of homey: home settling/.test(l.args.join(' '));
+    });
+    t.assert.strictEqual(lines.length, 1);
+});
+
+t.test('a homeOnly module\'s entries run while home is ready', function () {
+    var R = homeQueue(null);
+    var ran = 0;
+    R.Q.action('h', function () { ran++; });
+    addAs(R, 'homey', 'h', 10);
+    addAs(R, 'homey', 'h', 10);
+    R.Q.drain();
+    while (R.step()) { /* paced timers */ }
+    t.assert.strictEqual(ran, 2);
 });

@@ -153,3 +153,126 @@ t.test('landingGrids is empty while view is not ok', function () {
     s.game.gi.mCurrentViewedZoneID = 5;
     assert.deepStrictEqual(JSON.parse(JSON.stringify(s.S.core.zone.landingGrids())), [12]);
 });
+
+// ---- epoch and home readiness ---------------------------------------------------
+
+var SETTLE = 20000;
+
+// A booted Steward with a movable clock, a loaded home zone 5 and readable lists.
+function homeSetup() {
+    var clock = { T: 1000 };
+    var H = harness.boot({ now: function () { return clock.T; } });
+    var S = H.Steward;
+    var game = H.host.game;
+    game.player = { GetHomeZoneId: function () { return 5; } };
+    game.gi.mCurrentPlayerZone = {};
+    game.gi.mCurrentViewedZoneID = 5;
+    game.gi.isOnHomzone = function () { return true; };
+    var lists = { ready: true };
+    S.core.specialists.listReadable = function () { return lists.ready; };
+    S.core.buildings.readable = function () { return lists.ready; };
+    return { H: H, S: S, game: game, clock: clock, lists: lists, Z: S.core.zone };
+}
+
+t.test('epoch bumps on loading to loaded and back, a new id and a new zone object', function () {
+    var s = homeSetup();
+    var gi = s.game.gi;
+    gi.mCurrentPlayerZone = null;
+    var e0 = s.Z.epoch();
+    gi.mCurrentPlayerZone = {};
+    var e1 = s.Z.epoch();
+    assert.ok(e1 > e0);
+    gi.mCurrentPlayerZone = null;
+    var e2 = s.Z.epoch();
+    assert.ok(e2 > e1);
+    gi.mCurrentPlayerZone = {};
+    var e3 = s.Z.epoch();
+    assert.ok(e3 > e2);
+    gi.mCurrentViewedZoneID = 6;
+    var e4 = s.Z.epoch();
+    assert.ok(e4 > e3);
+    gi.mCurrentPlayerZone = {};
+    assert.ok(s.Z.epoch() > e4);
+});
+
+t.test('epoch does not bump on a repeated identical read', function () {
+    var s = homeSetup();
+    var e = s.Z.epoch();
+    s.Z.view();
+    s.Z.view({ live: true });
+    assert.strictEqual(s.Z.epoch(), e);
+    assert.strictEqual(s.Z.epoch(), e);
+});
+
+t.test('epoch reflects a change without a prior view call', function () {
+    var s = homeSetup();
+    var e = s.Z.epoch();
+    s.game.gi.mCurrentViewedZoneID = 8;
+    assert.ok(s.Z.epoch() > e);
+});
+
+t.test('homeHold says the zone is loading or unreadable', function () {
+    var s = homeSetup();
+    s.game.gi.mCurrentPlayerZone = null;
+    assert.strictEqual(s.Z.homeHold(), 'zone loading');
+    s.game.gi.mCurrentPlayerZone = {};
+    delete s.game.gi.isOnHomzone;
+    assert.strictEqual(s.Z.homeHold(), 'zone unreadable');
+    assert.strictEqual(s.Z.isHomeReady(), false);
+});
+
+t.test('homeHold holds off the home island, on an id mismatch and with no home id', function () {
+    var s = homeSetup();
+    s.game.gi.isOnHomzone = function () { return false; };
+    assert.strictEqual(s.Z.homeHold(), 'not on the home island');
+    s.game.gi.isOnHomzone = function () { return true; };
+    s.game.gi.mCurrentViewedZoneID = 6;
+    assert.strictEqual(s.Z.homeHold(), 'not on the home island');
+    s.game.gi.mCurrentViewedZoneID = 5;
+    s.game.player = {};
+    s.game.gi.mCurrentPlayer = null;
+    assert.strictEqual(s.Z.homeHold(), 'not on the home island');
+});
+
+t.test('homeHold holds while the lists are unreadable, then settles, then is null', function () {
+    var s = homeSetup();
+    s.lists.ready = false;
+    assert.strictEqual(s.Z.homeHold(), 'home still loading');
+    s.lists.ready = true;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    s.clock.T += SETTLE - 1;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    assert.strictEqual(s.Z.isHomeReady(), false);
+    s.clock.T += 1;
+    assert.strictEqual(s.Z.homeHold(), null);
+    assert.strictEqual(s.Z.isHomeReady(), true);
+});
+
+t.test('a loading blip restarts the settle window', function () {
+    var s = homeSetup();
+    s.Z.homeHold();
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeHold(), null);
+    s.game.gi.mCurrentPlayerZone = null;
+    assert.strictEqual(s.Z.homeHold(), 'zone loading');
+    s.game.gi.mCurrentPlayerZone = {};
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeHold(), null);
+});
+
+t.test('a new zone object at the same id restarts the settle window', function () {
+    var s = homeSetup();
+    s.Z.homeHold();
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeHold(), null);
+    s.game.gi.mCurrentPlayerZone = {};
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+});
+
+t.test('homeHold never reports ready on a fault', function () {
+    var s = homeSetup();
+    s.S.core.buildings.readable = function () { throw new Error('boom'); };
+    assert.strictEqual(s.Z.homeHold(), 'home check threw');
+    assert.strictEqual(s.Z.isHomeReady(), false);
+});

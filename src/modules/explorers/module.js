@@ -215,6 +215,7 @@
     S.kernel.register({
         id:       'explorers',
         priority: S.Priority.Normal,
+        homeOnly: true,
         boot:     boot,
         isReady:  isReady,
         plan:     plan,

@@ -506,3 +506,23 @@ t.test('DASHBOARD_ORDER lists every Steward.Dashboard value once', function () {
     }
     t.assert.strictEqual(K.enumHas(H.Steward.Dashboard, 'DashboardNope'), false);
 });
+
+t.test('homeOnly true is stored true', function () {
+    var H = harness.boot({ sections: ['kernel'] });
+    var spec = validSpec('homey');
+    spec.homeOnly = true;
+    H.Steward.kernel.register(spec);
+    t.assert.strictEqual(H.Steward.kernel.registry.get('homey').homeOnly, true);
+});
+
+t.test('homeOnly absent or not a boolean is stored false', function () {
+    var H = harness.boot({ sections: ['kernel'] });
+    H.Steward.kernel.register(validSpec('none'));
+    var str = validSpec('str'); str.homeOnly = 'yes';
+    var one = validSpec('one'); one.homeOnly = 1;
+    H.Steward.kernel.register(str);
+    H.Steward.kernel.register(one);
+    t.assert.strictEqual(H.Steward.kernel.registry.get('none').homeOnly, false);
+    t.assert.strictEqual(H.Steward.kernel.registry.get('str').homeOnly, false);
+    t.assert.strictEqual(H.Steward.kernel.registry.get('one').homeOnly, false);
+});
