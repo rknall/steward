@@ -133,7 +133,7 @@
     // Unknown.
     var RAW_TYPES = [
         [S.MailKind.Player,           [0]],
-        [S.MailKind.Loot,            [6, 25, 26, 27, 28, 41, 42, 43, 44, 45]],
+        [S.MailKind.Loot,             [6, 25, 26, 27, 28, 41, 42, 43, 44, 45]],
         [S.MailKind.Geologist,        [32]],
         [S.MailKind.AdventureLoot,    [7, 19, 24, 30, 33, 46]],
         [S.MailKind.AdventureMessage, [8, 29, 63]],

@@ -88,7 +88,7 @@
             name: ra.name === undefined ? null : ra.name,
             base: ra.base === undefined ? null : ra.base,
             isDynamic: ra.isDynamic === 'true',
-            extends: [],
+            superClasses: [],
             accessors: [],
             variables: [],
             constants: [],
@@ -99,7 +99,7 @@
         var re = /<extendsClass\b([^>]*)>/g;
         while ((m = re.exec(text)) !== null) {
             a = attrs(m[1]);
-            if (a.type !== undefined) out.extends.push(a.type);
+            if (a.type !== undefined) out.superClasses.push(a.type);
         }
         re = /<accessor\b([^>]*)\/?>/g;
         while ((m = re.exec(text)) !== null) {
@@ -185,7 +185,7 @@
             className: desc.name,
             base: desc.base,
             isDynamic: desc.isDynamic,
-            extends: desc.extends,
+            superClasses: desc.superClasses,
             own: own,
             framework: { count: count, byClass: byClass }
         };
@@ -195,6 +195,7 @@
         utils: utils,
         className: className,
         parse: parse,
+        byName: byName,
         describe: describe,
         isFramework: isFramework,
         summary: summary,

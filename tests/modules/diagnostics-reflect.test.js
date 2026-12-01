@@ -41,13 +41,13 @@ function fakeUtils(H, utils) {
     H.ctx.window = { runtime: { flash: { utils: utils } } };
 }
 
-t.test('parse reads root, extends, members sorted, entities decoded', function () {
+t.test('parse reads root, superClasses, members sorted, entities decoded', function () {
     var R = reflectOf(boot());
     var d = R.parse(XML);
     assert.strictEqual(d.name, 'Game.UI::MailWin');
     assert.strictEqual(d.base, 'mx.core::UIComponent');
     assert.strictEqual(d.isDynamic, false);
-    same(d.extends, ['mx.core::UIComponent', 'Object']);
+    same(d.superClasses, ['mx.core::UIComponent', 'Object']);
     same(d.accessors.map(function (a) { return a.name; }),
         ['alpha', 'caption', 'width', 'zShown']);
     same(d.variables.map(function (a) { return a.name; }), ['mList', 'mTab']);

@@ -100,12 +100,6 @@
                NON_OBJECT_TYPES.indexOf(t) < 0 && t.indexOf('__AS3__.vec::Vector') !== 0;
     }
 
-    function byName(a, b) {
-        if (a.name < b.name) return -1;
-        if (a.name > b.name) return 1;
-        return 0;
-    }
-
     // Members whose value can be read: accessors that are not write-only and
     // every variable.
     function readable(desc) {
@@ -119,7 +113,7 @@
             var v = desc.variables[i];
             out.push({ name: v.name, type: v.type, declaredBy: v.declaredBy });
         }
-        out.sort(byName);
+        out.sort(R().byName);
         return out;
     }
 
@@ -258,7 +252,7 @@
         for (var c = 0; c < desc.constants.length; c++) {
             list.push({ name: desc.constants[c].name, type: desc.constants[c].type });
         }
-        list.sort(byName);
+        list.sort(R().byName);
         var members = {};
         var n = 0;
         for (var i = 0; i < list.length; i++) {
@@ -338,7 +332,7 @@
         for (i = 0; i < sum.own.variables.length; i++) {
             members.push({ name: sum.own.variables[i].name, type: sum.own.variables[i].type });
         }
-        members.sort(byName);
+        members.sort(R().byName);
         out.members = members;
         out.framework = sum.framework.count;
         return out;
