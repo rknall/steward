@@ -154,10 +154,18 @@
     // the zone helpers that state lasts until they land, so once is enough.
     var noLiftLogged = {};
 
+    // A pass that does not run breaks every vacancy chain, as a failed
+    // readiness check does: its sightings must be consecutive evidence.
+    function resetVacancy() {
+        if (S.modules.mining.vacancy) S.modules.mining.vacancy.resetAll();
+    }
+
     function isReady(ctx) {
         var s = readSettings();
-        if (!s || !s.enabled) return false;
-        if (!ctx.zone || !ctx.zone.isHome) return false;
+        if (!s || !s.enabled || !ctx.zone || !ctx.zone.isHome) {
+            resetVacancy();
+            return false;
+        }
         return true;
     }
 
@@ -255,7 +263,8 @@
     // S.modules.mining._phases — see tests/modules/mining.test.js.
     //
     // tryBuild guards before it builds. Every pass where buildReady passed
-    // walks the deposit grids of each enabled type, whatever cfg.build, the
+    // walks the deposit grids of every mine type while Mining is on (a type
+    // that is off only guards, see guardOnly), whatever cfg.build, the
     // breaker, the slots or the licences say, and guards every grid it
     // reads occupied. A mine seen only while those were closed (a full
     // build queue is common) would otherwise stay unguarded, and a
@@ -278,32 +287,8 @@
             if (!grid) continue;
             if (ctx.assigned[grid]) continue;
 
-            // A building (any building, including a depleted shell) on
-            // this grid means the deposit is covered, and guards the grid
-            // so a later empty read alone never rebuilds it; this runs on
-            // every grid, before any build gate. Our own mine
-            // seen there also clears the grid's build hold. An empty grid
-            // is built only once its vacancy evidence confirms; an
-            // unreadable or disagreeing read breaks that evidence. A
-            // depleted shell resolves the same way: the shell goes, the
-            // grid reads empty long enough, and the send lifts the guard.
             var key = builds.buildKey(grid);
-            var occ = S.core.buildings.occupantRead(grid);
-            if (!S.kernel.read.isOk(occ)) {
-                vacancy.reset(grid);
-                continue;
-            }
-            if (occ.value) {
-                vacancy.reset(grid);
-                var occName = S.core.buildings.name(occ.value);
-                if (occName === info.mineName) {
-                    builds.seen(key, info.mineName + ' grid ' + grid);
-                }
-                // The guard file keeps only string names; an unnamed
-                // building still guards the grid.
-                builds.markBuilt(grid, occName || 'unnamed building');
-                continue;
-            }
+            if (!guardRead(info, grid)) continue;
             if (!buildOpen(cfg, ctx)) continue;
             // A build sent earlier may still land unseen.
             if (builds.held(key)) continue;
@@ -350,6 +335,56 @@
                  guarded ? builds.guardName(grid) : null],
                 delay);
             vacancy.reset(grid);
+        }
+    }
+
+    // A building (any building, including a depleted shell) on a deposit
+    // grid means the deposit is covered, and guards the grid so a later
+    // empty read alone never rebuilds it; this runs on every grid, before
+    // any build gate. Our own mine seen there also clears the grid's build
+    // hold. An empty grid is built only once its vacancy evidence confirms;
+    // an unreadable or disagreeing read breaks that evidence. A depleted
+    // shell resolves the same way: the shell goes, the grid reads empty
+    // long enough, and the send lifts the guard. True only when the grid
+    // reads empty.
+    function guardRead(info, grid) {
+        var builds = S.modules.mining.builds;
+        var vacancy = S.modules.mining.vacancy;
+        var occ = S.core.buildings.occupantRead(grid);
+        if (!S.kernel.read.isOk(occ)) {
+            vacancy.reset(grid);
+            return false;
+        }
+        if (occ.value) {
+            vacancy.reset(grid);
+            var occName = S.core.buildings.name(occ.value);
+            if (occName === info.mineName) {
+                builds.seen(builds.buildKey(grid), info.mineName + ' grid ' + grid);
+            }
+            // The guard file keeps only string names; an unnamed
+            // building still guards the grid.
+            builds.markBuilt(grid, occName || 'unnamed building');
+            return false;
+        }
+        return true;
+    }
+
+    // A type that is off still guards the mines on its deposits, so turning
+    // it on after a return with a half-loaded list cannot rebuild one. It
+    // gathers no vacancy evidence and stays quiet: an unreadable deposit
+    // list neither waits nor warns.
+    function guardOnly(info, ctx) {
+        if (!info.mineId || !info.mineName) return;
+        if (!buildReady(ctx)) return;
+        var r = S.core.deposits.byTypeRead(info.name);
+        if (!S.kernel.read.isOk(r) || !r.value) return;
+        for (var i = 0; i < r.value.length; i++) {
+            var depo = r.value[i];
+            if (!depo) continue;
+            var grid = S.core.deposits.grid(depo);
+            if (!grid) continue;
+            guardRead(info, grid);
+            S.modules.mining.vacancy.reset(grid);
         }
     }
 
@@ -576,7 +611,10 @@
         for (var t = 0; t < types.length; t++) {
             var info = types[t];
             var cfg = depCfg[info.name];
-            if (!cfg || !cfg.enabled) continue;
+            if (!cfg || !cfg.enabled) {
+                guardOnly(info, ctx);
+                continue;
+            }
 
             // Phase order per deposit:
             //   tryBuild → tryUpgrade → tryPause → tryBuff → tryRefill
@@ -603,7 +641,10 @@
     // later from the kernel queue, outside the pass, and read live.
     function plan(ctx) {
         var s = readSettings();
-        if (!s || !s.enabled) return;
+        if (!s || !s.enabled) {
+            resetVacancy();
+            return;
+        }
         S.kernel.hostRead.pass(function () { planPass(s, ctx); });
     }
 

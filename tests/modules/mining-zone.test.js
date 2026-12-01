@@ -40,6 +40,21 @@ function settings() {
     return { enabled: true, actionDelay: 0, deposits: deposits };
 }
 
+// Turns the BronzeOre type on or off; its build flag stays on, so only the
+// type switch keeps a build from being queued.
+function bronzeOn(s, on) {
+    var v = settings();
+    v.deposits.BronzeOre.enabled = on;
+    s.H.settings.write('mining', v);
+}
+
+// Turns the whole Mining module on or off.
+function miningOn(s, on) {
+    var v = settings();
+    v.enabled = on;
+    s.H.settings.write('mining', v);
+}
+
 // A home zone with the BronzeOre deposit on GRID and one Woodcutter, so the
 // building list reads non-empty. opts.mine adds the BronzeMine on GRID.
 function homeZone(opts) {
@@ -137,6 +152,8 @@ function logged(s, level, re) {
         return l.level === level && l.category === 'mining' && re.test(l.args.join(' '));
     });
 }
+
+function vacancy(s) { return s.S.modules.mining.vacancy; }
 
 function addMine(z) {
     z.building(Z.building({ name: 'BronzeMine', grid: GRID }));
@@ -288,12 +305,13 @@ t.test('provider: a buildMine planned before a map jump sends nothing', function
     } finally { p.restore(); }
 });
 
-t.test('legit rebuild, provider: a guarded grid that stays empty is built once after the confirm window', function () {
+t.test('legit rebuild, provider: a guarded grid that stays empty is built once after the 2 min confirm window', function () {
     var s = setup();
     var p = provider(s);
     try {
         s.builds.markBuilt(GRID, 'BronzeMine');
         var vacancy = s.S.modules.mining.vacancy;
+        assert.strictEqual(vacancy.BUILT_CONFIRM_MS, 120000, 'the guarded window is 2 min');
         var settledAt = T0 + settleMs(s);
         var found = null;
         var total = 0;
@@ -308,10 +326,15 @@ t.test('legit rebuild, provider: a guarded grid that stays empty is built once a
         }
         assert.ok(found, 'built in the end');
         assert.strictEqual(total, 1, 'exactly one buildMine');
-        assert.ok(found.at - settledAt >= vacancy.BUILT_CONFIRM_MS, 'not before the confirm window');
-        assert.ok(found.at - settledAt < vacancy.BUILT_CONFIRM_MS + 2 * TICK_MS, 'right after it');
-        assert.strictEqual(logged(s, 'log',
-            /^grid 6775 \(BronzeMine stood here\) reads empty; no build before 10 min/).length, 1);
+        // Measured from the settled moment: the first sighting can lag it by
+        // up to a tick, and confirmation lands on the next tick boundary.
+        assert.ok(found.at - settledAt >= 120000, 'not before the 2 min window');
+        assert.ok(found.at - settledAt <= 120000 + 2 * TICK_MS, 'right after it');
+        var wait = 'grid 6775 (BronzeMine stood here) reads empty; no build before ' +
+            s.S.kernel.text.minText(vacancy.BUILT_CONFIRM_MS);
+        assert.strictEqual(s.H.logs().filter(function (l) {
+            return l.level === 'log' && l.category === 'mining' && l.args.join(' ').indexOf(wait) === 0;
+        }).length, 1, 'the wait is logged once with the window length');
         assert.strictEqual(logged(s, 'log', /^grid 6775 build guard \(BronzeMine\) lifted: /).length, 1);
         assert.strictEqual(places(s).length, 1, 'one place packet');
         assert.strictEqual(s.builds.guarded(GRID), true, 'the new mine guards the grid again');
@@ -467,8 +490,9 @@ t.test('persistence: a re-boot reads the guard back; a v1 file is rewritten as v
 // script: built by hand, by an older version, or seen only on passes where
 // no slot or licence was left. Whatever kept the plan from queuing, the
 // grid must be guarded while the mine is seen, so the half-loaded list
-// after the return cannot rebuild it. prepare(s) sets the pre-trip state.
-function existingMineTrip(mode, prepare) {
+// after the return cannot rebuild it. prepare(s) sets the pre-trip state;
+// the optional afterReturn(s) runs once home is back, before any plan.
+function existingMineTrip(mode, prepare, afterReturn) {
     var s = setup();
     var p = null;
     var restore = null;
@@ -482,16 +506,19 @@ function existingMineTrip(mode, prepare) {
         assert.strictEqual(s.builds.guarded(GRID), true, 'guarded while the mine stands');
         goAway(s, 6);
         var z2 = comeBack(s);   // free queue and licences, mine missing from list and lookup
+        if (afterReturn) afterReturn(s);
         var back = s.clock.now;
         var filled = false;
         var perTick = null;
         if (p) {
             p.epoch();
-            // The mine shows up two minutes after the settle time: long
-            // enough for the unguarded two-tick rule, well short of the
-            // guarded window.
+            // The mine shows up half the guarded window after the settle
+            // time: long enough for the unguarded two-tick rule to have
+            // queued a build, short of the guarded window.
+            var showAt = settleMs(s) + Math.floor(vacancy(s).BUILT_CONFIRM_MS / 2);
+            assert.ok(vacancy(s).BUILT_CONFIRM_MS / 2 >= 3 * TICK_MS, 'half the window spans the two-tick rule');
             perTick = function () {
-                if (!filled && s.clock.now - back >= settleMs(s) + 2 * 60000) {
+                if (!filled && s.clock.now - back >= showAt) {
                     filled = true;
                     addMine(z2);
                 }
@@ -587,4 +614,100 @@ t.test('provider: a confirmed guarded rebuild whose send is refused keeps the gu
         assert.strictEqual(s.builds.guarded(GRID), true, 'guard stays after the refusal');
         assert.strictEqual(logged(s, 'log', /build guard \(BronzeMine\) lifted/).length, 0, 'never lifted');
     } finally { p.restore(); }
+});
+
+t.test('type off, Mining on: a standing mine on its deposit is guarded and nothing is queued', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        bronzeOn(s, false);
+        addMine(s.z);
+        for (var i = 0; i < 3; i++) assert.strictEqual(buildsOf(next(s)).length, 0, 'nothing queued');
+        assert.strictEqual(s.builds.guarded(GRID), true, 'the mine of a type that is off is guarded');
+        assert.strictEqual(logged(s, 'log', /^grid 6775: build guard set for BronzeMine$/).length, 1, 'set once');
+    } finally { restore(); }
+});
+
+// The guard is set while the type is off; the type is turned on right after
+// the return, while the list still lacks the mine.
+function offThenOnTrip(mode) {
+    existingMineTrip(mode, function (s) {
+        bronzeOn(s, false);
+    }, function (s) {
+        bronzeOn(s, true);
+    });
+}
+
+t.test('type off, turned on after a round trip with a half-loaded list, degraded: nothing is built', function () {
+    offThenOnTrip('degraded');
+});
+
+t.test('type off, turned on after a round trip with a half-loaded list, provider: nothing is built', function () {
+    offThenOnTrip('provider');
+});
+
+t.test('type off: an empty deposit grid gathers no evidence', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        bronzeOn(s, false);
+        for (var i = 0; i < 5; i++) {
+            assert.strictEqual(buildsOf(next(s)).length, 0, 'nothing queued while off');
+            assert.ok(!vacancy(s).entries()[String(GRID)], 'no chain while off');
+        }
+        bronzeOn(s, true);
+        assert.strictEqual(buildsOf(next(s)).length, 0, 'first plan after turning on: first sighting');
+        assert.strictEqual(buildsOf(next(s)).length, 1, 'second plan: queued');
+    } finally { restore(); }
+});
+
+t.test('type off: an unreadable deposit read logs no warn', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    var deps = s.S.core.deposits;
+    var orig = deps.byTypeRead;
+    try {
+        bronzeOn(s, false);
+        deps.byTypeRead = function () { return s.S.kernel.read.unreadable('x'); };
+        assert.strictEqual(planAfterReturn(s, 30 * 60000), 0);
+        assert.strictEqual(s.H.logs().filter(function (l) {
+            return l.level === 'warn' && /deposits still not readable/.test(l.args.join(' '));
+        }).length, 0, 'no deposit warn for a type that is off');
+    } finally {
+        deps.byTypeRead = orig;
+        restore();
+    }
+});
+
+t.test('Mining off: no guard written, chains dropped, stored guards stay', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    var mod = s.H.module('mining');
+    try {
+        assert.strictEqual(buildsOf(next(s)).length, 0);
+        assert.ok(vacancy(s).entries()[String(GRID)], 'a chain on the empty grid');
+        s.builds.markBuilt(4242, 'IronMine');
+        miningOn(s, false);
+        assert.strictEqual(mod.isReady({ zone: { isHome: true } }), false, 'not ready while off');
+        assert.deepStrictEqual(plain(vacancy(s).entries()), {}, 'every chain dropped');
+        addMine(s.z);
+        assert.strictEqual(buildsOf(next(s)).length, 0);
+        assert.strictEqual(s.builds.guarded(GRID), false, 'no guard written while off');
+        assert.strictEqual(s.builds.guarded(4242), true, 'a stored guard stays');
+        miningOn(s, true);
+        assert.strictEqual(mod.isReady({ zone: { isHome: true } }), true);
+        assert.strictEqual(buildsOf(next(s)).length, 0);
+        assert.strictEqual(s.builds.guarded(GRID), true, 'the first ready plan guards the mine');
+    } finally { restore(); }
+});
+
+t.test('away drops every chain (degraded)', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        assert.strictEqual(buildsOf(next(s)).length, 0);
+        assert.ok(vacancy(s).entries()[String(GRID)], 'one empty sighting');
+        assert.strictEqual(s.H.module('mining').isReady({ zone: { isHome: false } }), false);
+        assert.deepStrictEqual(plain(vacancy(s).entries()), {}, 'chains dropped away');
+    } finally { restore(); }
 });

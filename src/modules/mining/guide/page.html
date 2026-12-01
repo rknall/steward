@@ -150,7 +150,7 @@
   <li>The Mining card shows the build queue (slots used of total) and your licences, plus <strong>Buffed now</strong> and the <strong>Buff breaker</strong>.</li>
   <li>If buffs are applied but not seen on their building several times in a row, the breaker opens and the tab shows a "Buffing paused" notice. Only buffing stops; building, upgrading and pausing keep running. It tries again with one probe every few minutes, and reloading scripts resets it.</li>
   <li>A building whose buff apply was not seen is held for a while, because the buff may have landed unseen.</li>
-  <li>Steward remembers every deposit that holds one of its mines, also across a script reload. A remembered deposit is not rebuilt until the game has shown it empty on a fully loaded home island for about 10 minutes, so a mine that really vanished (for example a depleted one that was removed) is rebuilt after that wait, not at once.</li>
+  <li>Steward remembers every deposit that holds a mine (its own or one you built, also on deposits of mine types you have not turned on, as long as Mining is on), also across a script reload. While Mining is switched off nothing new is remembered, and what was remembered before still counts. A remembered deposit is not rebuilt until the game has shown it empty on a fully loaded home island for about 2 minutes, so a mine that really vanished (for example a depleted one that was removed) is rebuilt after that wait, not at once.</li>
   <li>A new mine can go out one pass (about 10 seconds) later than before, because an empty deposit must be seen on two passes first.</li>
   <li>The Geologists module finds the deposits; this module builds on them on a later pass.</li>
 </ul>

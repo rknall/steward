@@ -208,6 +208,43 @@ t.test('build: the send lifts the guard it was queued against and sends', functi
     assert.strictEqual(s.builds.guarded(12), false, 'guard lifted');
 });
 
+t.test('build: a send that returns false puts the lifted guard back', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    assert.strictEqual(b.length, 1);
+    s.builds.markBuilt(12, 'IronMine');
+    s.H.host.game.gi.SendServerAction = null;
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3], { name: 'IronMine', why: 'read empty' });
+    AC.drive(s.H);
+    assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) lifted: read empty$/).length, 1);
+    assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) restored, send not confirmed$/).length, 1);
+    assert.strictEqual(s.builds.guarded(12), true, 'guard back');
+    assert.strictEqual(holdFile(s).built['12'].name, 'IronMine', 'guard back on disk');
+    assert.ok(fileHolds(s)['build|12'], 'hold kept');
+    assert.strictEqual(builds50(s).length, 0, 'no packet');
+});
+
+t.test('build: a send whose host call throws puts the lifted guard back', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    assert.strictEqual(b.length, 1);
+    s.builds.markBuilt(12, 'IronMine');
+    var tries = 0;
+    s.H.host.game.gi.SendServerAction = function () {
+        tries++;
+        throw new Error('host down');
+    };
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3], { name: 'IronMine', why: 'read empty' });
+    AC.drive(s.H);
+    assert.strictEqual(tries, 1);
+    assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) restored, send not confirmed$/).length, 1);
+    assert.strictEqual(s.builds.guarded(12), true, 'guard back');
+    assert.strictEqual(holdFile(s).built['12'].name, 'IronMine', 'guard back on disk');
+    assert.ok(fileHolds(s)['build|12'], 'hold kept');
+});
+
 t.test('build: a guard that differs from the queued one refuses the send and stays', function () {
     var s = setup({ build: true });
     var b = named(confirmPlan(s), 'mining.buildMine');

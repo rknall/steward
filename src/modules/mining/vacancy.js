@@ -45,9 +45,11 @@
     var MIN_SIGHTINGS = 2;
 
     // A grid that held a building must read empty this long on a settled
-    // home before its guard lifts; a half-filled building list right after
-    // a return reads the same as a gone mine, a sustained absence does not.
-    var BUILT_CONFIRM_MS = 600000;
+    // home before its guard lifts. A half-filled building list right after
+    // a return lasts seconds and sightings start only once home has settled,
+    // so two minutes of agreeing empty reads (a dozen ticks) show the
+    // building is really gone. Whole minutes keep the log text exact.
+    var BUILT_CONFIRM_MS = 120000;
 
     var chains = {};    // String(grid) -> { first, tick, count, epoch }
 

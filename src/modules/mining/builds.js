@@ -394,12 +394,12 @@
         return breaker.admit(1) > 0;
     }
 
-    // Puts a guard entry taken off by the send back, for a send that made no
-    // host call: the grid was never built on, so the guard must still stand.
-    function restore(grid, entry) {
+    // Puts back a guard the send took off when the send did not confirm that
+    // anything went out; a guard only blocks, so back is the safe side.
+    function restore(grid, entry, note) {
         built[String(grid)] = entry;
         write();
-        S.kernel.log('mining', 'grid ' + grid + ' build guard (' + entry.name + ') restored, nothing sent');
+        S.kernel.log('mining', 'grid ' + grid + ' build guard (' + entry.name + ') restored, ' + note);
     }
 
     // guardGrid is the grid for a build and null for an upgrade, which goes
@@ -426,7 +426,8 @@
             }
             // The guard comes off only here, after the precheck passed, and
             // only when it is still the one the caller's evidence was read
-            // against; a guard set since then refuses the send.
+            // against; a guard set since then refuses the send. It comes back
+            // unless the send returns true.
             var lifting = false;
             if (guardGrid !== null && guarded(guardGrid)) {
                 if (!liftGuard || guardName(guardGrid) !== liftGuard.name) {
@@ -447,14 +448,18 @@
             } catch (e) {
                 // Whether anything went out is unknown; a guard only blocks,
                 // so putting it back is the safe side.
-                if (entry) restore(guardGrid, entry);
+                if (entry) restore(guardGrid, entry, 'send threw');
                 throw e;
             }
             if (res === S.core.actions.NOT_SENT) {
                 drop(key);
-                if (entry) restore(guardGrid, entry);
+                if (entry) restore(guardGrid, entry, 'nothing sent');
             } else if (res === true) {
                 S.kernel.log('mining', sentLine);
+            } else {
+                // false can also mean the host call threw after the packet
+                // left, so the hold stays as for any failed send.
+                if (entry) restore(guardGrid, entry, 'send not confirmed');
             }
             return res;
         };
