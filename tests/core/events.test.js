@@ -67,3 +67,17 @@ t.test('HW depositInfo is data-driven and has no depositsPerRefill', function ()
     t.assert.strictEqual(info.fieldsPerType, 3);
     t.assert.strictEqual(typeof info.depositsPerRefill, 'undefined');
 });
+
+t.test('XMAS treasure values equal the wiki expected values', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var values = H.Steward.core.events.data.events.XMAS.treasureValues;
+    // Each value is 0.8 * n1 + 0.2 * n2 for the two item counts of a search.
+    var counts = [[2, 3], [4, 7], [8, 14], [16, 28], [24, 40]];
+    t.assert.strictEqual(values.length, counts.length);
+    for (var i = 0; i < counts.length; i++) {
+        var expected = 0.8 * counts[i][0] + 0.2 * counts[i][1];
+        t.assert.ok(Math.abs(values[i] - expected) < 1e-9,
+            'value ' + i + ': ' + values[i] + ' vs ' + expected);
+    }
+    t.assert.strictEqual(JSON.stringify(values), JSON.stringify([2.2, 4.6, 9.2, 18.4, 27.2]));
+});

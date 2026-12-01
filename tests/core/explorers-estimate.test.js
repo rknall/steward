@@ -140,3 +140,38 @@ t.test('estimateEventItems counts only explorers with a computable rate', functi
     t.assert.strictEqual(est.explorers, 2);
     t.assert.strictEqual(est.counted, 1);
 });
+
+function restrict(H, kinds) {
+    H.settings.write('explorers', { kinds: kinds });
+}
+
+t.test('estimateEventItems rates a restricted explorer on its allowed searches only', function () {
+    var H = bootEstimate();
+    var T = H.Steward.ExplorerTask;
+    restrict(H, { '77': { tasks: [T.Long], events: true } });
+    setExplorers(H, [H.specs.explorer({ kind: 77 }), H.specs.explorer()]);
+    var est = H.Steward.core.specialists.estimateEventItems(TREASURE_END - 10 * 3600000);
+    t.assert.strictEqual(est.counted, 2);
+    // Long 6.5 / 4h = 1.625 for the restricted one, Medium 1.95 for the other.
+    near(est.perHour, 1.625 + 1.95);
+});
+
+t.test('estimateEventItems skips a restricted explorer with no treasure search left', function () {
+    var H = bootEstimate();
+    var T = H.Steward.ExplorerTask;
+    restrict(H, { '77': { tasks: [T.AdventureZoneShort], events: true } });
+    setExplorers(H, [H.specs.explorer({ kind: 77 }), H.specs.explorer()]);
+    var est = H.Steward.core.specialists.estimateEventItems(TREASURE_END - 3600000);
+    t.assert.strictEqual(est.explorers, 2);
+    t.assert.strictEqual(est.counted, 1);
+    near(est.perHour, 1.95);
+});
+
+t.test('estimateEventItems ignores a set whose events switch is off', function () {
+    var H = bootEstimate();
+    var T = H.Steward.ExplorerTask;
+    restrict(H, { '77': { tasks: [T.Long], events: false } });
+    setExplorers(H, [H.specs.explorer({ kind: 77 })]);
+    var est = H.Steward.core.specialists.estimateEventItems(TREASURE_END - 3600000);
+    near(est.perHour, 1.95);
+});

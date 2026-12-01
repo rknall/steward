@@ -211,6 +211,8 @@ These methods consult, in order:
 3. **Host global default** — `mainSettings.explDefTask` / `geoDefTask`.
 4. **Hard-coded baseline** — `ExplorerTask.Short` / empty list.
 
+For explorers, modules call `Steward.core.specialists.chooseTask(explorer)`, which wraps `pickTask` with the user's per-kind allowed searches (`steward.explorers.kinds`, keyed by GetType). The explorers module's full precedence is: its by-name override, then the kind's allowed searches (`chooseTask`), then the `pickTask` steps above. An explorer that can run none of its kind's allowed searches (level or skill) is left idle and logged once per change, never sent on another task.
+
 If you're tempted to compute your own preferred task, check whether the desired behaviour is "the canonical answer plus a constraint" — if so, filter the result of `pickTask` rather than recomputing it. Modules add their own override at most as the *last* word, never bypassing host preferences entirely.
 
 ## Rule 6: dispatch composition is module concern

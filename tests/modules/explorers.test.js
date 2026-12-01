@@ -82,14 +82,14 @@ t.test('plan skips an explorer whose key turns null after the idle filter', func
     mount(H, [flip, explorer(H, { name: 'two', uid: 'e2' })]);
     H.settings.write('explorers', { enabled: true, dispatchDelay: 0 });
     // The task pick sits between the idle filter and the second key read.
-    var pick = c.pickTask;
-    c.pickTask = function (spec) {
+    var pick = c.chooseTask;
+    c.chooseTask = function (spec) {
         if (spec === flip) key = null;
         return pick.apply(this, arguments);
     };
 
     H.module('explorers').plan({ zone: { isHome: true } });
-    c.pickTask = pick;
+    c.chooseTask = pick;
 
     var q = H.queued();
     t.assert.strictEqual(key, null, 'the flip should have happened during the pass');

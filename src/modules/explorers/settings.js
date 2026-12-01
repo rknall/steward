@@ -7,8 +7,17 @@
  *   {
  *     enabled:       true,
  *     overrides:     { '<explorer name>': 'TaskExplorerShort', ... },
+ *     kinds:         { '<GetType>': { tasks: ['TaskExplorerLong', ...],
+ *                                     events: true|false }, ... },
  *     dispatchDelay: QUEUE_ACTION_GAP_MS (1500)  // ms between queued sends
  *   }
+ *
+ * `kinds` restricts every explorer of one kind (host GetType, as a string
+ * key) to an allowed set of searches; core/specialists.chooseTask picks
+ * one of them per explorer. `tasks: []` is an explicit Auto (also turns a
+ * suggested set off); a missing key means no setting. `events: false`
+ * leaves the kind on the normal routing while a treasure event drops
+ * items. A by-name override still wins over its kind's set.
  *
  * Naming the override map by explorer NAME (not by GetType) is intentional:
  *   - The host's mainSettings.explDefTaskByType uses GetType keys, but
@@ -27,6 +36,11 @@
     S.modules.explorers.defaultSettings = {
         enabled:       false,        // off by default — must be explicitly turned on
         overrides:     {},           // { 'Snowy Explorer': 'TaskExplorerShort', ... }
+        // Allowed searches per explorer kind, keyed by GetType string:
+        // { '<GetType>': { tasks: [ExplorerTask, ...], events: bool } }.
+        // tasks: [] = explicit Auto. Always written as a whole map, since a
+        // saved top-level key replaces the default whole.
+        kinds:         {},
         // Delay between dispatch actions. Match the kernel's default queue
         // gap so a roster of 300 explorers takes ~7-8 minutes rather than
         // 25. The kernel still pace-protects against server flooding.

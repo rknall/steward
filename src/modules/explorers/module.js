@@ -6,6 +6,9 @@
  *
  *   1. settings.overrides[<name>]                  — Steward's per-explorer
  *                                                     override (most specific)
+ *   1b. kind allowed searches                       — settings.kinds[<GetType>]
+ *      (core.specialists.chooseTask); an explorer that can run none of
+ *      its kind's allowed searches is left idle and logged once
  *   2. mainSettings.explDefTaskByType[<GetType>]   — host's per-type override
  *      (consulted inside core.specialists.pickTask)
  *   3. event-aware optimisation                     — pickTask
@@ -36,12 +39,20 @@
         return S.modules.explorers.readSettings();
     }
 
+    // Kinds already reported as "left idle", keyed by GetType string, with
+    // the signature of what was reported. Memory only: a reload logs again
+    // once, which is wanted after a script update.
+    var idleNoted = {};
+
     // Per-explorer overrides accept ANY known ExplorerTask — both treasure
     // searches and adventure-zone searches. Dispatch packet selection
     // (taskId=1 vs taskId=2) is handled inside core.specialists.send via
     // EXPLORER_TASK_PACKET. Validation goes through core.specialists.knownTask
     // so we don't duplicate the enum list here.
-    function pickForExplorer(explorer) {
+    // Returns { task, idle, kindKey, sig, choice }: `idle` when the kind's
+    // allowed searches hold nothing this explorer can run; `kindKey` and
+    // `sig` feed the once-per-change idle log.
+    function pickForExplorer(explorer, ctx) {
         var s = readSettings();
         var c = S.core.specialists;
 
@@ -50,19 +61,47 @@
             var name = c.name(explorer);
             var enumVal = c.namedOverride(s.overrides, name);
             if (enumVal) {
-                if (c.knownTask(enumVal)) return enumVal;
+                if (c.knownTask(enumVal)) {
+                    return { task: enumVal, idle: false, kindKey: null, sig: null, choice: null };
+                }
                 S.kernel.warn('explorers',
                     'override for', name, 'is not a recognised ExplorerTask value:', enumVal);
             }
         }
 
-        // 2-5. Host per-type, event-aware, host global, baseline — all in pickTask.
-        try {
-            return c.pickTask(explorer) || S.ExplorerTask.Short;
-        } catch (e) {
-            S.kernel.warn('explorers', 'pickTask threw:', e);
-            return S.ExplorerTask.Short;
+        // 2-5. Kind allowed searches, then host per-type, event-aware, host
+        // global, baseline — all behind chooseTask, which never throws.
+        var choice = c.chooseTask(explorer, ctx ? { ctx: ctx } : undefined);
+        var kindKey = (choice.kind === null || choice.kind === undefined) ? null : String(choice.kind);
+        if (choice.idle) {
+            return {
+                task: null, idle: true, kindKey: kindKey, choice: choice,
+                sig: choice.set.join(',') + '|' + choice.events + '|' + choice.tasks.join(',')
+            };
         }
+        // The Short fallback only covers an unrestricted pick that failed;
+        // a restricted choice always names an allowed task.
+        return { task: choice.task || S.ExplorerTask.Short, idle: false,
+                 kindKey: kindKey, sig: null, choice: choice };
+    }
+
+    // One log line per kind and per change of its allowed set, events flag
+    // or runnable part, so an explorer left idle every pass does not flood
+    // the log.
+    function noteIdle(kindKey, result) {
+        var key = kindKey === null ? '?' : kindKey;
+        if (idleNoted[key] === result.sig) return;
+        idleNoted[key] = result.sig;
+        var c = S.core.specialists;
+        var label = '';
+        var k = result.choice ? result.choice.kind : null;
+        try { label = c.kindLabel(k); } catch (e) { label = ''; }
+        if (!label) label = 'Kind ' + (k === null || k === undefined ? '?' : k);
+        var names = [];
+        var set = result.choice ? result.choice.set : [];
+        for (var i = 0; i < set.length; i++) names.push(c.taskLabel(set[i]) || set[i]);
+        S.kernel.log('explorers', label + ': no allowed search can be sent (' +
+            names.join(', ') + '; level/skill) - left idle');
     }
 
     function isReady(ctx) {
@@ -125,10 +164,24 @@
         var s = readSettings();
         var delay = (typeof s.dispatchDelay === 'number') ? s.dispatchDelay : S.modules.explorers.defaultSettings.dispatchDelay;
         var dispatched = 0;
+        // Kinds with an explorer left idle in this pass. Another explorer of
+        // the same kind that can run the set (a skill the first lacks) must
+        // not clear the note, or every pass would log the idle one again.
+        var idleThisPass = {};
 
         for (var i = 0; i < idleExplorers.length && dispatched < room; i++) {
             var spec = idleExplorers[i];
-            var task = pickForExplorer(spec);
+            var picked = pickForExplorer(spec);
+            if (picked.idle) {
+                // Not sent, so it takes no room from the explorers after it.
+                noteIdle(picked.kindKey, picked);
+                idleThisPass[picked.kindKey === null ? '?' : picked.kindKey] = true;
+                continue;
+            }
+            if (picked.kindKey !== null && !idleThisPass[picked.kindKey]) {
+                delete idleNoted[picked.kindKey];
+            }
+            var task = picked.task;
             if (!task) continue;
 
             // Capture uniqueID (a stable per-instance key) so the queue
@@ -154,6 +207,8 @@
     }
 
     function boot() {
+        idleNoted = {};
+
         // Seed defaults on first run.
         if (!S.kernel.settings.read('explorers')) {
             S.kernel.settings.write('explorers',
@@ -194,6 +249,20 @@
                     st === S.SpecialistStatus.Unknown
                         ? 'status unknown — skipping'
                         : 'no longer idle — skipping');
+                return;
+            }
+
+            // A Save between plan and send can take the task out of the
+            // kind's allowed searches. A task that came from the by-name
+            // override still naming it is the user's explicit choice and is
+            // not checked against the kind.
+            var fromOverride = false;
+            try {
+                fromOverride = c.namedOverride(readSettings().overrides, c.name(spec)) === taskEnum;
+            } catch (eOv) { fromOverride = false; }
+            if (!fromOverride && !c.taskAllowed(spec, taskEnum)) {
+                S.kernel.log('explorers', displayName, 'task', taskEnum,
+                    'no longer allowed — skipping');
                 return;
             }
 
