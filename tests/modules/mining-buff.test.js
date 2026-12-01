@@ -5,6 +5,7 @@ var harness = require('../harness');
 var A = require('../stubs/army');
 var AC = require('../stubs/actions');
 var Z = require('../stubs/zone');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -50,6 +51,10 @@ function settingsFor(on, extra) {
 function setup(o) {
     o = o || {};
     var H = harness.boot();
+    // Buff and upgrade logic, not the home gate: no zone-helper provider, so
+    // the home settle window does not hold the upgrade pass. Each boot is a
+    // fresh Steward, so nothing needs restoring.
+    ZG.degraded(H.Steward);
     A.install(H, {
         buffs:    [{ type: 'MineBuff', amount: typeof o.stock === 'number' ? o.stock : 5, uid: 'u1' }],
         buffDefs: DEFS
