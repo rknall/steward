@@ -724,9 +724,10 @@ t.test('choosing a buff writes deposits.<Type>.buff and keeps the row', function
 t.test('the buff list offers None first and only offered buffs with stock', function () {
     var H = withBuffs();
     var $main = build(H, 'render');
+    var fx = function (n) { return ': ' + H.Steward.core.buffs.effectText(n); };
     ['IronOre', 'Granite'].forEach(function (name) {
         var $r = rowFor($main, name);
-        t.assert.deepStrictEqual(optionLabels($r), ['None', 'EmptyBuff (0)', 'MineBuff (5)'], name);
+        t.assert.deepStrictEqual(optionLabels($r), ['None', 'EmptyBuff (0)' + fx('EmptyBuff'), 'MineBuff (5)' + fx('MineBuff')], name);
         t.assert.strictEqual($r.find('option').eq(0).attr('value'), '', name);
         t.assert.strictEqual($r.find('select').val(), '', name);
         t.assert.strictEqual(statusOf($r).text(), 'off', name);
@@ -933,7 +934,8 @@ t.test('an unreadable stock shows ? in every option and the status says unreadab
     var labels = optionLabels($r);
     t.assert.ok(labels.length > 1);
     for (var i = 1; i < labels.length; i++) {
-        t.assert.ok(/\(\?\)$/.test(labels[i]), labels[i]);
+        var want = ' (?): ' + H.Steward.core.buffs.effectText(['EmptyBuff', 'MineBuff'][i - 1]);
+        t.assert.ok(labels[i].indexOf(want) !== -1, labels[i]);
     }
     t.assert.strictEqual(statusOf($r).text(), 'stock unreadable');
 });
