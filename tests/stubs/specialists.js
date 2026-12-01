@@ -140,16 +140,20 @@ function geologist(opts) {
 
 // Fake Specialists::cSpecialist class for kind labels: the static
 // GetSpecialistDescriptionForType(t) answers { getBaseType, getName_string }
-// for every key of labels and null for any other type. The core caches the
-// class per context, so a test installs it before the first specialist read:
+// for every key of labels and null for any other type. baseType is the value
+// every listed type answers from getBaseType (default 2, the geologist base);
+// explorer tests pass 1 to model an explorer kind. Label values are strings.
+// The core caches the class per context, so a test installs it before the
+// first specialist read:
 //   H.host.game.def = function (n) { return n === 'Specialists::cSpecialist' ? cls : null; };
-function kindClass(labels) {
+function kindClass(labels, baseType) {
     labels = labels || {};
+    var base = typeof baseType === 'number' ? baseType : 2;
     return {
         GetSpecialistDescriptionForType: function (t) {
             if (!Object.prototype.hasOwnProperty.call(labels, String(t))) return null;
             return {
-                getBaseType:    function () { return 2; },
+                getBaseType:    function () { return base; },
                 getName_string: function () { return labels[t]; }
             };
         }

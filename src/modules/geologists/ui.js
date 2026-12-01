@@ -70,30 +70,6 @@
     // Geologist kinds (host GetType numbers).
     // ---------------------------------------------------------------
 
-    // Owned geologists grouped by kind: `order` lists the kinds by the name
-    // order of their first geologist, `byKind` holds that geologist's name
-    // as the label and how many of the kind are owned. A geologist whose
-    // kind cannot be read belongs to no group.
-    function indexGeos(geos) {
-        var c = S.core.specialists;
-        var out = { ok: true, order: [], byKind: {} };
-        var list = (geos || []).slice();
-        list.sort(c.compareByName);
-        for (var i = 0; i < list.length; i++) {
-            var k = null, nm = '';
-            try { k = c.kind(list[i]); nm = c.name(list[i]) || ''; }
-            catch (e) { k = null; }
-            if (k === null) continue;
-            var key = String(k);
-            if (!out.byKind[key]) {
-                out.byKind[key] = { label: nm, count: 0 };
-                out.order.push(k);
-            }
-            out.byKind[key].count++;
-        }
-        return out;
-    }
-
     // One read of the geologists per deposits draw; `ok` is false when the
     // list could not be read.
     function kindIndex() {
@@ -104,18 +80,12 @@
             S.kernel.warn('geologists', 'could not list geologists:', e);
             return { ok: false, order: [], byKind: {} };
         }
-        return indexGeos(geos);
+        return c.indexKinds(geos);
     }
 
-    // The label of a kind everywhere it is shown: an owned geologist's
-    // name, else the host's label of the kind, else its number.
+    // The label of a kind everywhere it is shown (shared core helper).
     function kindName(index, k) {
-        var e = index.byKind[String(k)];
-        if (e && e.label) return e.label;
-        var lbl = '';
-        try { lbl = S.core.specialists.kindLabel(k); }
-        catch (err) { lbl = ''; }
-        return lbl || ('Kind ' + k);
+        return S.core.specialists.indexedKindName(index, k);
     }
 
     function kindNames(index, ks) {
@@ -167,7 +137,7 @@
         // The dispatcher's own rule, so the log ranks only geologists the
         // dispatcher could send to each type.
         var rule = S.modules.geologists.kindRule(s.deposits || {}, types);
-        var index = indexGeos(allGeos);
+        var index = S.core.specialists.indexKinds(allGeos);
         S.kernel.log('geologists', '--- per-deposit ranking (capacity / time) ---');
         for (var t = 0; t < types.length; t++) {
             var info = types[t];

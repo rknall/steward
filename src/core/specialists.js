@@ -523,6 +523,41 @@
         return an < bn ? -1 : (an > bn ? 1 : 0);
     }
 
+    // Groups a specialist list by kind for the per-kind settings editors:
+    // { ok: true, order: [kind numbers, first seen in name order], byKind:
+    // { '<kind>': { label: first owned name, count } } }. A specialist
+    // without a readable kind is skipped.
+    function indexKinds(list) {
+        var out = { ok: true, order: [], byKind: {} };
+        var sorted = (list || []).slice();
+        sorted.sort(compareByName);
+        for (var i = 0; i < sorted.length; i++) {
+            var k = null, nm = '';
+            try { k = specKind(sorted[i]); nm = specName(sorted[i]) || ''; }
+            catch (e) { k = null; }
+            if (k === null) continue;
+            var key = String(k);
+            if (!out.byKind[key]) {
+                out.byKind[key] = { label: nm, count: 0 };
+                out.order.push(k);
+            }
+            out.byKind[key].count++;
+        }
+        return out;
+    }
+
+    // The label of a kind everywhere it is shown: an owned specialist's
+    // name from an indexKinds result, else the host's label of the kind,
+    // else its number.
+    function indexedKindName(index, k) {
+        var e = index && index.byKind ? index.byKind[String(k)] : null;
+        if (e && e.label) return e.label;
+        var lbl = '';
+        try { lbl = kindLabel(k); }
+        catch (err) { lbl = ''; }
+        return lbl || ('Kind ' + k);
+    }
+
     // Looks up a hand-edited settings map keyed by specialist name. The exact
     // key wins. Otherwise keys are cleaned the way name() is, which also
     // accepts keys saved with entities or the host's raw markup.
@@ -1119,6 +1154,15 @@
         return out;
     }
 
+    // Every explorer task, skill-gated ones included, in the host dropdown
+    // order. Pickers list them in this order and kind task sets are sorted
+    // by it, so "longest last within a family" holds everywhere.
+    function explorerTasks() {
+        var out = [];
+        for (var i = 0; i < TASK_REQUIREMENTS.length; i++) out.push(TASK_REQUIREMENTS[i][0]);
+        return out;
+    }
+
     // List of ExplorerTask enums this explorer is eligible for, mirroring
     // the host's createExplorerDropdown filter exactly. A task qualifies if:
     //   - it requires Erudite and the explorer has Erudite, OR
@@ -1255,6 +1299,7 @@
     S.core.specialists.rawToExplorerTask = rawToExplorerTask;
     S.core.specialists.availableTasks   = availableTasks;
     S.core.specialists.unskilledTasks   = unskilledTasks;
+    S.core.specialists.explorerTasks    = explorerTasks;
     // pickTask / biasFromTrait / familyFromBias / bestTaskForEvent /
     // taskFamilyOf are exported from core/specialists/explorers.js.
     // pickDeposits is exported from core/specialists/geologists.js.
@@ -1267,6 +1312,8 @@
     S.core.specialists.kindLabel        = kindLabel;
     S.core.specialists.portraitTag      = portraitTag;
     S.core.specialists.compareByName    = compareByName;
+    S.core.specialists.indexKinds       = indexKinds;
+    S.core.specialists.indexedKindName  = indexedKindName;
     S.core.specialists.namedOverride    = namedOverride;
     S.core.specialists.uniqueIdKey      = uniqueIdKey;
 

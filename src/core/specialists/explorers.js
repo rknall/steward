@@ -15,8 +15,13 @@
  *     day and until the item-drop phase ends, best variant per explorer
  *   - familyFromBias / pickAdventureSubtask / bestTaskForEvent /
  *     activeEventContext / forceTreasureOnEventsEnabled / userDefaultTask
- *   - pickTask — the explorer-routing entry point (precedence chain
+ *   - pickTask — the trait-aware explorer routing (precedence chain
  *     described inline)
+ *   - KIND_HINTS / kindHint / normalizeKindTasks / kindSetting /
+ *     restrictionFor / chooseTask / taskAllowed — the per-kind allowed
+ *     searches (settings `explorers.kinds`) layered over pickTask; every
+ *     caller that shows or sends a task goes through chooseTask so the
+ *     task shown is the task sent
  *   - taskFamilyOf(taskEnum) — explorer enum → 'treasure' | 'adventure'
  *
  * What stays in `core/specialists.js`:
@@ -375,7 +380,11 @@
     // estimate both read this list so the dispatch choice and the displayed
     // estimate cannot diverge. Returns [] when host data isn't reachable or
     // the event has no treasure value table.
-    function eventTaskRates(spec, eventCode) {
+    //
+    // `allowed` (optional array of ExplorerTask values) drops every variant
+    // not in it, so a kind restricted to some searches is rated only on
+    // those. Without it every variant is rated.
+    function eventTaskRates(spec, eventCode, allowed) {
         var out = [];
         if (!spec || !eventCode) return out;
         var values = (S.core.events && S.core.events.treasureValues)
@@ -392,6 +401,7 @@
 
         for (var i = 0; i < tasks.length && i < values.length; i++) {
             var t = tasks[i];
+            if (allowed && indexOfValue(allowed, t.enumVal) === -1) continue;
             var applied = applySkills(t, skillList);
             var hours = applied.duration / timeBonus / 36000;
             if (!(hours > 0)) continue;
@@ -408,6 +418,14 @@
         return out;
     }
 
+    // Position of `value` in `list` (strict equality), -1 when absent or
+    // when `list` is not an array-like.
+    function indexOfValue(list, value) {
+        if (!list || typeof list.length !== 'number') return -1;
+        for (var i = 0; i < list.length; i++) if (list[i] === value) return i;
+        return -1;
+    }
+
     // Index of the highest-perHour entry in an eventTaskRates list, or -1
     // when empty. First maximum wins so ties keep the shorter variant.
     function bestRateIndex(rates) {
@@ -421,9 +439,10 @@
 
     // Best treasure-search variant for this explorer during a treasure-
     // event-active context: the enumVal of the highest items/hour entry
-    // of eventTaskRates. Returns null when no rate is computable.
-    function bestTaskForEvent(spec, eventCode) {
-        var rates = eventTaskRates(spec, eventCode);
+    // of eventTaskRates, limited to `allowed` when given. Returns null when
+    // no rate is computable.
+    function bestTaskForEvent(spec, eventCode, allowed) {
+        var rates = eventTaskRates(spec, eventCode, allowed);
         var idx = bestRateIndex(rates);
         return idx === -1 ? null : rates[idx].enumVal;
     }
@@ -457,6 +476,9 @@
     // { code, name, resource, explorers, counted, perHour, perDay, endTime,
     // hoursLeft, untilEnd }; hoursLeft / untilEnd are null when the event's
     // stop date is unknown. nowMs defaults to the current epoch time.
+    // An explorer whose kind is restricted during the event is rated only on
+    // its allowed searches, and not counted when none of them is a treasure
+    // search it can run.
     function estimateEventItems(nowMs) {
         var ctx = activeEventContext();
         if (!ctx.anyTreasureEvent) return null;
@@ -483,8 +505,10 @@
         var logged = false;
         for (var i = 0; i < list.length; i++) {
             var rates;
-            try { rates = eventTaskRates(list[i], code); }
-            catch (e) { rates = []; }
+            try {
+                var r = restrictionFor(list[i], ctx);
+                rates = eventTaskRates(list[i], code, r.active ? r.tasks : null);
+            } catch (e) { rates = []; }
             var idx = bestRateIndex(rates);
             if (idx === -1) continue;
             counted++;
@@ -576,6 +600,9 @@
     }
 
     function pickTask(explorer) {
+        // Callers go through chooseTask, which applies the kind's allowed
+        // searches (settings `explorers.kinds`) on top of this result.
+        //
         // Precedence — algorithm wins over host global default for any
         // trait-bearing explorer. Host global only applies to vanilla
         // explorers (no per-type trait, biasFromTrait returns null).
@@ -671,6 +698,203 @@
         return baseline;
     }
 
+    // ---------------------------------------------------------------
+    // Per-kind allowed searches.
+    //
+    // Settings `explorers.kinds` maps a kind (host GetType, as a string) to
+    // { tasks: [ExplorerTask...], events: bool }. A non-empty set limits
+    // every explorer of that kind to those searches; `events` says whether
+    // the limit also holds while a treasure event drops items (otherwise
+    // the event routing runs as without a set). `tasks: []` is an explicit
+    // "auto" and also silences a hint. An absent key falls back to the
+    // kind's hint, if any.
+    // ---------------------------------------------------------------
+
+    // Suggested allowed searches per kind, used while the user has stored
+    // nothing for that kind. An entry whose kind is not a number never
+    // matches, so it changes nothing until its GetType is filled in.
+    var KIND_HINTS = [
+        // Dorina, The Ederly Explorer (Christmas 2026). Her GetType is not
+        // confirmed yet; set `kind` once it is read from a live client.
+        { kind: null,
+          tasks: [S.ExplorerTask.Long, S.ExplorerTask.EvenLonger, S.ExplorerTask.Prolonged],
+          events: true,
+          note: 'Books (Manuscript, Tome, Codex) drop only on Long, Very Long and Prolonged treasure searches.' }
+    ];
+
+    // A copy of the KIND_HINTS entry for `kind`, or null. Reads the table at
+    // call time so an entry added later is seen.
+    function kindHint(kind) {
+        if (typeof kind !== 'number' || !isFinite(kind)) return null;
+        for (var i = 0; i < KIND_HINTS.length; i++) {
+            var h = KIND_HINTS[i];
+            if (!h || typeof h.kind !== 'number' || h.kind !== kind) continue;
+            return {
+                kind:   h.kind,
+                tasks:  (h.tasks && typeof h.tasks.length === 'number') ? h.tasks.slice() : [],
+                events: h.events === true,
+                note:   h.note || ''
+            };
+        }
+        return null;
+    }
+
+    function isArray(v) {
+        return Object.prototype.toString.call(v) === '[object Array]';
+    }
+
+    // Clean a stored task list: known ExplorerTask values only, each once,
+    // in the core task order (longest last within a family). A non-array
+    // gives [].
+    function normalizeKindTasks(list) {
+        var out = [];
+        if (!isArray(list)) return out;
+        var c = S.core.specialists;
+        var order = c.explorerTasks();
+        for (var i = 0; i < order.length; i++) {
+            if (indexOfValue(list, order[i]) !== -1 && c.knownTask(order[i])) out.push(order[i]);
+        }
+        return out;
+    }
+
+    // The kind's allowed-search row: { tasks, events, source: 'user' |
+    // 'hint', note }, or null when the kind runs on the plain routing (no
+    // stored set and no hint, or a stored explicit auto).
+    function kindSetting(kind) {
+        if (typeof kind !== 'number' || !isFinite(kind)) return null;
+        var kinds = null;
+        try {
+            var s = S.kernel.settings.read('explorers') || {};
+            kinds = s.kinds;
+        } catch (e) { kinds = null; }
+        var key = String(kind);
+        var row = (kinds && typeof kinds === 'object' &&
+                   Object.prototype.hasOwnProperty.call(kinds, key)) ? kinds[key] : null;
+        if (row && typeof row === 'object' && isArray(row.tasks)) {
+            var tasks = normalizeKindTasks(row.tasks);
+            if (!tasks.length) return null;
+            return { tasks: tasks, events: row.events === true, source: 'user', note: '' };
+        }
+        var hint = kindHint(kind);
+        if (!hint) return null;
+        var hinted = normalizeKindTasks(hint.tasks);
+        if (!hinted.length) return null;
+        return { tasks: hinted, events: hint.events, source: 'hint', note: hint.note };
+    }
+
+    // Whether the kind restriction applies to `spec` now. Returns { active,
+    // source, kind, set, events, tasks }: `set` is the kind's allowed list,
+    // `tasks` the part of it this explorer can run (level and skills), in
+    // set order. Inactive for an unknown kind, a kind without a row, or a
+    // treasure event when the row does not ask to bind during events.
+    // `ctx` is an activeEventContext(), built here when omitted. Never
+    // throws.
+    function restrictionFor(spec, ctx) {
+        var out = { active: false, source: null, kind: null, set: [], events: false, tasks: [] };
+        try {
+            var c = S.core.specialists;
+            var kind = c.kind(spec);
+            out.kind = kind;
+            if (kind === null) return out;
+            var row = kindSetting(kind);
+            if (!row) return out;
+            out.source = row.source;
+            out.set = row.tasks.slice();
+            out.events = row.events;
+            if (!ctx) ctx = activeEventContext();
+            if (ctx.anyTreasureEvent && row.events !== true) return out;
+            out.active = true;
+            var avail = [];
+            try { avail = c.availableTasks(spec) || []; }
+            catch (e) { avail = []; }
+            for (var i = 0; i < out.set.length; i++) {
+                if (indexOfValue(avail, out.set[i]) !== -1) out.tasks.push(out.set[i]);
+            }
+        } catch (e) {
+            S.kernel.warn('specialists', 'restrictionFor threw:', e);
+        }
+        return out;
+    }
+
+    // The task to send `spec` on, with the kind's allowed searches applied.
+    // Returns { task, idle, restricted, source, set, events, tasks, kind,
+    // why }. Unrestricted: task = pickTask(spec), or null when that fails
+    // (the caller supplies its own fallback). Restricted: the best allowed
+    // task, or idle with task null when the explorer can run none of them
+    // (`why` 'none') or the choice threw (`why` 'error'). Never throws.
+    // opts.ctx: one activeEventContext() shared by a caller's whole pass.
+    //
+    // Restricted order: during a treasure event, the allowed treasure task
+    // with the best items/hour; else pickTask's choice when allowed (keeps
+    // the trait family, Erudite/Bean preference and the default task); else
+    // the longest allowed task of pickTask's family; else the longest
+    // allowed task.
+    function chooseTask(spec, opts) {
+        opts = opts || {};
+        var out = { task: null, idle: false, restricted: false, source: null,
+                    set: [], events: false, tasks: [], kind: null, why: null };
+        var ctx = opts.ctx || activeEventContext();
+        var r = restrictionFor(spec, ctx);
+        out.kind = r.kind;
+        if (!r.active) {
+            try { out.task = pickTask(spec) || null; }
+            catch (e) {
+                S.kernel.warn('specialists', 'chooseTask: pickTask threw:', e);
+                out.task = null;
+            }
+            return out;
+        }
+        out.restricted = true;
+        out.source = r.source;
+        out.set = r.set;
+        out.events = r.events;
+        out.tasks = r.tasks;
+        try {
+            var tasks = r.tasks;
+            if (!tasks.length) {
+                out.idle = true;
+                out.why = 'none';
+                return out;
+            }
+            if (ctx.anyTreasureEvent) {
+                var treasure = [];
+                for (var i = 0; i < tasks.length; i++) {
+                    if (taskFamilyOf(tasks[i]) === 'treasure') treasure.push(tasks[i]);
+                }
+                if (treasure.length) {
+                    var best = bestTaskForEvent(spec, ctx.treasureEventCode, treasure);
+                    if (best) { out.task = best; return out; }
+                }
+            }
+            var p = null;
+            try { p = pickTask(spec) || null; }
+            catch (e) { p = null; }
+            if (p && indexOfValue(tasks, p) !== -1) { out.task = p; return out; }
+            var fam = p ? taskFamilyOf(p) : null;
+            if (fam) {
+                for (var j = tasks.length - 1; j >= 0; j--) {
+                    if (taskFamilyOf(tasks[j]) === fam) { out.task = tasks[j]; return out; }
+                }
+            }
+            out.task = tasks[tasks.length - 1];
+        } catch (e) {
+            S.kernel.warn('specialists', 'chooseTask threw:', e);
+            out.task = null;
+            out.idle = true;
+            out.why = 'error';
+        }
+        return out;
+    }
+
+    // Send-time check: true when `task` may still be sent to `spec`, i.e.
+    // the kind restriction is inactive or the task is one this explorer can
+    // run from its allowed set. A Save between plan and send can remove it.
+    function taskAllowed(spec, task, ctx) {
+        var r = restrictionFor(spec, ctx);
+        if (!r.active) return true;
+        return indexOfValue(r.tasks, task) !== -1;
+    }
+
     S.core.specialists.pickTask         = pickTask;
     S.core.specialists.biasFromTrait    = biasFromTrait;
     S.core.specialists.familyFromBias   = familyFromBias;
@@ -678,5 +902,12 @@
     S.core.specialists.eventTaskRates   = eventTaskRates;
     S.core.specialists.estimateEventItems = estimateEventItems;
     S.core.specialists.taskFamilyOf     = taskFamilyOf;
+    S.core.specialists.KIND_HINTS       = KIND_HINTS;
+    S.core.specialists.kindHint         = kindHint;
+    S.core.specialists.normalizeKindTasks = normalizeKindTasks;
+    S.core.specialists.kindSetting      = kindSetting;
+    S.core.specialists.restrictionFor   = restrictionFor;
+    S.core.specialists.chooseTask       = chooseTask;
+    S.core.specialists.taskAllowed      = taskAllowed;
 
 }(Steward));
