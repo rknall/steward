@@ -32,11 +32,16 @@
  * (an adventure and back) bumps the epoch, and the first list read after it
  * may be half-loaded: a specialist reads Idle or is missing although the send
  * worked. So an entry from an older epoch is never judged on that read; it is
- * restamped with the current epoch and its miss clock (judgeFrom) restarts,
- * while its age for the stale drop keeps counting from sentAt. A verify or a
- * stale drop would unblock the uid for a duplicate send, and a miss would
- * hold a healthy specialist and feed the shared breaker. Without an epoch
- * provider every stamp is null and always in epoch, so nothing changes.
+ * restamped with the current epoch, marked carried, and its miss clock
+ * (judgeFrom) restarts, while its age for the stale drop keeps counting from
+ * sentAt. A verify or a stale drop would unblock the uid for a duplicate send,
+ * and a miss would hold a healthy specialist and feed the shared breaker.
+ * A carried entry that later reads Idle where it would count as a miss is
+ * dropped unjudged instead: the search may have run and finished while the
+ * player was away from home. It still waits VERIFY_MS from judgeFrom, so a
+ * send made just before a map jump is not freed for a resend before its task
+ * could show. A busy reading still verifies. Without an epoch provider every
+ * stamp is null and always in epoch, so nothing changes.
  *
  * State is memory only and built fresh each time this file runs, so a script
  * reload resets every pending entry, hold and the breaker.
@@ -69,7 +74,7 @@
 
     var has = Object.prototype.hasOwnProperty;
 
-    var pending     = {};   // uid -> { owner, label, tag, sentAt, judgeFrom, epoch }
+    var pending     = {};   // uid -> { owner, label, tag, sentAt, judgeFrom, epoch, carried }
     var holds       = {};   // uid -> { until, misses }
 
     var guard = {};
@@ -114,6 +119,7 @@
         if (S.kernel.read.inEpoch(entry.epoch)) return false;
         entry.epoch = S.kernel.read.epoch();
         entry.judgeFrom = t;
+        entry.carried = true;
         S.kernel.debug(owner, 'send to ' + entry.label + ' (uid ' + key +
             ') carried over a map change - judged afresh');
         return true;
@@ -146,6 +152,7 @@
     function settle(owner, list, complete) {
         var t = now();
         var judged = [];
+        var unjudged = [];
         var seen = {};
         var v = 0;
         var m = 0;
@@ -173,7 +180,10 @@
                     judged.push({ key: key, entry: entry, verified: true });
                 } else if (complete && t - entry.judgeFrom >= VERIFY_MS && age <= STALE_MS) {
                     seen[key] = true;
-                    judged.push({ key: key, entry: entry, verified: false });
+                    // Idle after a map change is no evidence of a miss: the
+                    // task may have finished while the player was away.
+                    if (entry.carried) unjudged.push({ key: key, entry: entry });
+                    else judged.push({ key: key, entry: entry, verified: false });
                 }
             }
         }
@@ -186,6 +196,11 @@
             delete pending[k];
             S.kernel.debug(owner, 'send to ' + p.label + ' (uid ' + k + ') not judged after ' +
                 S.kernel.text.seconds(t - p.sentAt) + ' s - dropped');
+        }
+        for (i = 0; i < unjudged.length; i++) {
+            delete pending[unjudged[i].key];
+            S.kernel.debug(owner, 'send to ' + unjudged[i].entry.label + ' (uid ' + unjudged[i].key +
+                ') reads Idle after a map change - dropped unjudged');
         }
         judged.sort(function (a, b) { return a.entry.sentAt - b.entry.sentAt; });
         for (i = 0; i < judged.length; i++) {

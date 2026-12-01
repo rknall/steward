@@ -302,7 +302,7 @@ t.test('an entry noted in epoch N is not judged on the first read after a bump',
     env.restore();
 });
 
-t.test('a carried-over Idle entry misses only VERIFY_MS after the restamp', function () {
+t.test('a carried-over Idle entry is dropped unjudged VERIFY_MS after the restamp', function () {
     var env = withEpoch(setup());
     var g = env.g;
     var a = spec(env, 'a');
@@ -313,9 +313,17 @@ t.test('a carried-over Idle entry misses only VERIFY_MS after the restamp', func
     env.T += g.VERIFY_MS - 1;
     same(g.settle('explorers', [a], true), { verified: 0, missed: 0 }, 'before VERIFY_MS since the restamp');
     t.assert.strictEqual(g.blocked('a'), true);
+    t.assert.strictEqual(g.snapshot().pending, 1);
     env.T += 1;
-    same(g.settle('explorers', [a], true), { verified: 0, missed: 1 }, 'after VERIFY_MS since the restamp');
-    t.assert.strictEqual(g.snapshot().run, 1);
+    env.H.clearLogs();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 }, 'after VERIFY_MS since the restamp');
+    t.assert.strictEqual(g.blocked('a'), false);
+    var snap = g.snapshot();
+    t.assert.strictEqual(snap.run, 0);
+    t.assert.strictEqual(snap.held, 0);
+    t.assert.strictEqual(snap.pending, 0);
+    t.assert.strictEqual(lines(env, 'debug', 'explorers', /dropped unjudged/).length, 1);
+    t.assert.strictEqual(lines(env, 'log', 'explorers', /did not leave Idle/).length, 0);
     env.restore();
 });
 
@@ -332,6 +340,22 @@ t.test('a busy specialist on the first post-bump read is verified on the next', 
     env.T += 1000;
     same(g.settle('explorers', [a], true), { verified: 1, missed: 0 });
     t.assert.strictEqual(g.blocked('a'), false);
+    env.restore();
+});
+
+t.test('a carried-over entry that turns busy past VERIFY_MS still verifies', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    var a = spec(env, 'a');
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += 10000;
+    env.zg.bump();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 0 });
+    a.setBusy(true);
+    env.T += g.VERIFY_MS;
+    same(g.settle('explorers', [a], true), { verified: 1, missed: 0 });
+    t.assert.strictEqual(g.blocked('a'), false);
+    t.assert.strictEqual(g.snapshot().pending, 0);
     env.restore();
 });
 
@@ -375,5 +399,58 @@ t.test('an entry noted after a bump is judged on its own epoch without a carry-o
     env.H.clearLogs();
     same(g.settle('explorers', [a], true), { verified: 0, missed: 1 });
     t.assert.strictEqual(lines(env, 'debug', 'explorers', /carried over/).length, 0);
+    t.assert.strictEqual(lines(env, 'debug', 'explorers', /dropped unjudged/).length, 0);
+    env.restore();
+});
+
+t.test('an incomplete read keeps a carried-over entry until the stale drop', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    var a = spec(env, 'a');
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += 10000;
+    env.zg.bump();
+    same(g.settle('explorers', [a], false), { verified: 0, missed: 0 });
+    env.T += g.VERIFY_MS;
+    same(g.settle('explorers', [a], false), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.blocked('a'), true);
+    env.T += g.STALE_MS;
+    env.H.clearLogs();
+    same(g.settle('explorers', [a], false), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.blocked('a'), false);
+    t.assert.strictEqual(g.snapshot().run, 0);
+    t.assert.strictEqual(lines(env, 'debug', 'explorers', /not judged after/).length, 1);
+    t.assert.strictEqual(lines(env, 'debug', 'explorers', /dropped unjudged/).length, 0);
+    env.restore();
+});
+
+t.test('without an epoch provider an Idle entry at VERIFY_MS is still a miss', function () {
+    var env = setup();
+    var g = env.g;
+    var a = spec(env, 'a');
+    g.note('explorers', 'a', 'A', 'Short');
+    env.T += g.VERIFY_MS;
+    env.H.clearLogs();
+    same(g.settle('explorers', [a], true), { verified: 0, missed: 1 });
+    t.assert.strictEqual(g.snapshot().run, 1);
+    t.assert.strictEqual(lines(env, 'debug', 'explorers', /carried over|dropped unjudged/).length, 0);
+    env.restore();
+});
+
+t.test('a carried-over drop between two misses keeps the breaker run', function () {
+    var env = withEpoch(setup());
+    var g = env.g;
+    missAll(env, 'explorers', ['m1']);
+    t.assert.strictEqual(g.snapshot().run, 1);
+    var d = spec(env, 'd');
+    g.note('explorers', 'd', 'D', 'Short');
+    env.zg.bump();
+    same(g.settle('explorers', [d], true), { verified: 0, missed: 0 });
+    env.T += g.VERIFY_MS;
+    same(g.settle('explorers', [d], true), { verified: 0, missed: 0 });
+    t.assert.strictEqual(g.snapshot().pending, 0);
+    t.assert.strictEqual(g.snapshot().run, 1);
+    missAll(env, 'explorers', ['m2']);
+    t.assert.strictEqual(g.snapshot().run, 2);
     env.restore();
 });

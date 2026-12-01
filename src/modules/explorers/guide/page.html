@@ -152,7 +152,7 @@
 <h2 id="notes">Notes</h2>
 <ul>
   <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting, and it resumes by itself after you are back home.</li>
-  <li>Explorers that are busy, or were just sent and have not left idle yet, are skipped. If sends repeatedly change nothing, steward holds the explorer back and pauses sending for a while instead of retrying in a loop.</li>
+  <li>Explorers that are busy, or were just sent and have not left idle yet, are skipped. A search that may have finished while you were away from home is not counted as a failed send. If sends repeatedly change nothing, steward holds the explorer back and pauses sending for a while instead of retrying in a loop.</li>
   <li>A plan made before you saved is checked again when it is sent: a search that is no longer allowed is skipped and logged, not sent.</li>
   <li>The Events-tab estimate counts the search an explorer would actually be sent, so it can read lower than before for restricted explorers.</li>
   <li>An explorer with an unreadable name or identity is left out of the list.</li>

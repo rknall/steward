@@ -41,7 +41,9 @@ function setup(o) {
         buffName:  o.buffName || {},
         state:     o.state || {},
         attempts:  [],
-        orders:    []
+        orders:    [],
+        sends:     [],
+        sendResult: true
     };
     var P = S.core.production;
     P.queueTypes = function () {
@@ -89,7 +91,10 @@ function setup(o) {
         return out;
     };
     P.orderIn = function (type, item, n, opts) {
-        var def = { label: 'order ' + n + ' ' + item + ' (queue ' + type + ')' };
+        var def = {
+            label: 'order ' + n + ' ' + item + ' (queue ' + type + ')',
+            send: function (base) { world.sends.push(base); return world.sendResult; }
+        };
         world.orders.push({ type: type, item: item, n: n, opts: opts, def: def });
         return def;
     };
@@ -921,6 +926,71 @@ t.test('an unseen order holds the building for 30 min and counts a miss', functi
     assert.strictEqual(named(env.plan(), 'production.order').length, 0);
     env.T += 1800001;
     assert.strictEqual(named(env.plan(), 'production.order').length, 1);
+});
+
+function barracksOrder() {
+    var env = setup({
+        types: [{ type: 0, buildings: BARRACKS }],
+        costs: { Rifleman: [] },
+        buildings: { Barracks: row('Rifleman', 5) }
+    });
+    var q = named(env.plan(), 'production.order');
+    env.handlers['production.order'](q[0].params);
+    return env;
+}
+
+function hasHold(env, name) {
+    return Object.prototype.hasOwnProperty.call(env.mod.orderHolds(), name);
+}
+
+t.test('the order hold is set at the send, not when the attempt is queued', function () {
+    var env = barracksOrder();
+    assert.strictEqual(hasHold(env, 'Barracks'), false);
+    env.world.attempts[0].def.send();
+    assert.strictEqual(env.mod.orderHolds().Barracks, env.T + 1800000);
+    assert.strictEqual(env.world.sends.length, 1);
+});
+
+t.test('an order dropped after the send keeps the building held without a miss', function () {
+    var env = barracksOrder();
+    env.world.attempts[0].def.send();
+    // No onDone: the queue dropped the attempt after the send.
+    assert.strictEqual(named(env.plan(), 'production.order').length, 0);
+    assert.strictEqual(env.mod.lastPass().rows[0].status, env.S.DemandStatus.Held);
+    assert.strictEqual(env.mod.orderBreaker.snapshot().run, 0);
+    env.T += 1800001;
+    assert.strictEqual(named(env.plan(), 'production.order').length, 1);
+});
+
+t.test('a send that made no host call leaves no hold', function () {
+    var env = barracksOrder();
+    env.world.sendResult = env.S.core.actions.NOT_SENT;
+    env.world.attempts[0].def.send();
+    assert.strictEqual(hasHold(env, 'Barracks'), false);
+});
+
+t.test('a held name sends nothing and keeps its hold', function () {
+    var env = barracksOrder();
+    env.mod.orderHolds().Barracks = env.T + 1000;
+    var res = env.world.attempts[0].def.send();
+    assert.strictEqual(res, env.S.core.actions.NOT_SENT);
+    assert.strictEqual(env.world.sends.length, 0);
+    assert.strictEqual(env.mod.orderHolds().Barracks, env.T + 1000);
+});
+
+t.test('refused clears the hold its own send put', function () {
+    var env = barracksOrder();
+    env.world.attempts[0].def.send();
+    finish(env, 'Refused');
+    assert.strictEqual(hasHold(env, 'Barracks'), false);
+});
+
+t.test('an unseen order after the send counts one miss', function () {
+    var env = barracksOrder();
+    env.world.attempts[0].def.send();
+    finish(env, 'Failed', { unseen: true });
+    assert.strictEqual(env.mod.orderBreaker.snapshot().run, 1);
+    assert.strictEqual(env.mod.orderHolds().Barracks, env.T + 1800000);
 });
 
 t.test('an order is never retried inside the action, so a gap order is not sent twice', function () {

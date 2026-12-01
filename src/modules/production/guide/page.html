@@ -176,7 +176,7 @@
   <li>Only buildings with a production queue are covered. Farms and sawmills without a queue, and mines and masons, are not.</li>
   <li>The window refuses to open over unsaved dashboard or Settings changes, and the dashboard refuses to open over unsaved changes in the window. A new zone closes the window, so an unsaved draft is dropped.</li>
   <li>A buff that has run out of stock reads <strong>None</strong> in the list. A Save writes what the window shows, so it clears such a buff on every row, and the change note names it.</li>
-  <li>An order that does not show up in its queue holds that building for 30 minutes. Five misses in a row open the breaker and pause all automatic queues; the dashboard then shows a "Production paused" banner with a <strong>Reset</strong> link, and the module tries again by itself later. Buffs have a breaker of their own.</li>
+  <li>An order that does not show up in its queue holds that building for 30 minutes. The hold starts when the order is sent, so an order sent just before you leave home is not placed again when you come back. Five misses in a row open the breaker and pause all automatic queues; the dashboard then shows a "Production paused" banner with a <strong>Reset</strong> link, and the module tries again by itself later. Buffs have a breaker of their own.</li>
   <li>An adventure run keeps the resources it needs, so an automatic queue waits when a run holds them.</li>
   <li>The Overview tab has a Production tile with a <strong>Manager</strong> link.</li>
 </ul>

@@ -72,8 +72,10 @@
  * another name. Five misses in a row pause all
  * automatic queues until a probe is verified or the user resets the
  * breaker. The buff engine keeps its own breaker and grid holds the same
- * way. Breakers, holds and the placed set are memory only, so a script
- * reload resets them.
+ * way. The order hold is set right before the send and cleared when the
+ * order is verified or refused, so an order the queue drops after it went
+ * out (leaving home) still holds the building for 30 min. Breakers, holds
+ * and the placed set are memory only, so a script reload resets them.
  *
  * Off (enabled false) stops only this module's own work: its queued
  * actions are cancelled and its needs dropped. Adventure runs keep
@@ -620,8 +622,30 @@
         var def = S.core.production.orderIn(type, item, runs, { stack: stack, grid: grid });
         // An order can leave the queue for the star menu before a poll sees
         // it, and stay out of both for minutes. A retry inside this action
-        // would order it twice. The hold below is the one try-again.
+        // would order it twice. The hold set at the send is the one
+        // try-again.
         def.retries = 0;
+        var mine = false;   // true while this attempt owns holds[name]
+        if (typeof def.send === 'function') {
+            var send = def.send;
+            // The hold is in place before the host call, so an attempt the
+            // queue drops after the send (leaving home ends it without
+            // onDone) still holds the building, as an unseen order does.
+            def.send = function (base) {
+                if (orderHeld(name)) {
+                    S.kernel.log('production', name + ' is held, nothing sent');
+                    return S.core.actions.NOT_SENT;
+                }
+                holds[name] = clock() + ORDER_HOLD_MS;
+                mine = true;
+                var res = send(base);
+                if (res === S.core.actions.NOT_SENT) {
+                    delete holds[name];
+                    mine = false;
+                }
+                return res;
+            };
+        }
 
         function onDone(r) {
             var R = S.ActionResult;
@@ -640,6 +664,9 @@
             } else if (r.status === R.Failed) {
                 holds[name] = clock() + ORDER_HOLD_MS;
             } else if (r.status === R.Refused) {
+                // A refusal never leaves behind a hold this attempt put;
+                // an older hold of another attempt stays.
+                if (mine) delete holds[name];
                 S.kernel.debug('production', r.label, 'refused:', r.reason);
             }
         }
