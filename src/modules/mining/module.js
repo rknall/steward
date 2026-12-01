@@ -253,12 +253,17 @@
 
     // Phase functions; tryRefill is still a stub. Tests inject stubs via
     // S.modules.mining._phases — see tests/modules/mining.test.js.
+    //
+    // tryBuild guards before it builds. Every pass where buildReady passed
+    // walks the deposit grids of each enabled type, whatever cfg.build, the
+    // breaker, the slots or the licences say, and guards every grid it
+    // reads occupied. A mine seen only while those were closed (a full
+    // build queue is common) would otherwise stay unguarded, and a
+    // half-loaded list after a return could rebuild it on two empty reads.
+    // Build switch, breaker, slots and licences only decide what is queued.
     function tryBuild(info, cfg, ctx) {
-        if (!cfg.build) return;
         if (!info.mineId || !info.mineName) return;
-        if (ctx.buildStop) return;
         if (!buildReady(ctx)) return;
-        if (ctx.slotsRemaining <= 0 || ctx.licensesRemaining <= 0) return;
         var builds = S.modules.mining.builds;
         var vacancy = S.modules.mining.vacancy;
 
@@ -275,7 +280,8 @@
 
             // A building (any building, including a depleted shell) on
             // this grid means the deposit is covered, and guards the grid
-            // so a later empty read alone never rebuilds it. Our own mine
+            // so a later empty read alone never rebuilds it; this runs on
+            // every grid, before any build gate. Our own mine
             // seen there also clears the grid's build hold. An empty grid
             // is built only once its vacancy evidence confirms; an
             // unreadable or disagreeing read breaks that evidence. A
@@ -298,6 +304,7 @@
                 builds.markBuilt(grid, occName || 'unnamed building');
                 continue;
             }
+            if (!buildOpen(cfg, ctx)) continue;
             // A build sent earlier may still land unseen.
             if (builds.held(key)) continue;
 
@@ -325,8 +332,8 @@
 
             if (!canAffordMine(info.mineName)) continue;
             if (!builds.admit()) {
-                ctx.buildStop = true;
-                return;
+                ctx.buildStop = true;           // the rest of the grids are still guarded
+                continue;
             }
 
             ctx.assigned[grid] = true;
@@ -335,13 +342,21 @@
             ctx.queued++;
 
             var delay = (ctx.queued === 1) ? 0 : ctx.actionDelay;
+            // The last entry names the guard this grid held when its
+            // evidence confirmed (null when unguarded): the send may lift
+            // that guard and no other.
             S.kernel.queue.add('mining.buildMine',
-                [info.mineId, grid, info.name, info.mineName, S.kernel.read.epoch()],
+                [info.mineId, grid, info.name, info.mineName, S.kernel.read.epoch(),
+                 guarded ? builds.guardName(grid) : null],
                 delay);
             vacancy.reset(grid);
-
-            if (ctx.slotsRemaining <= 0 || ctx.licensesRemaining <= 0) return;
         }
+    }
+
+    // Whether this pass may still queue a build of this type.
+    function buildOpen(cfg, ctx) {
+        return !!cfg.build && !ctx.buildStop &&
+            ctx.slotsRemaining > 0 && ctx.licensesRemaining > 0;
     }
     function tryUpgrade(info, cfg, ctx) {
         if (!cfg.upgrade) return;
@@ -606,6 +621,7 @@
             var depoName = params[2];
             var mineName = params[3];
             var planned  = params[4];
+            var planGuard = (typeof params[5] === 'string') ? params[5] : null;
             var builds   = S.modules.mining.builds;
 
             // The plan's evidence holds only for the map it was read on;
@@ -628,16 +644,25 @@
                 S.kernel.log('mining', 'no longer affordable — skipping', mineName);
                 return;
             }
-            // The plan queued this grid only after its vacancy evidence
-            // confirmed, which for a guarded grid means sustained empty
-            // reads on a settled home map; this send is the one place a
-            // guard comes off.
-            if (builds.guarded(grid)) {
-                builds.lift(grid, 'read empty for ' +
-                            S.kernel.text.minText(S.modules.mining.vacancy.BUILT_CONFIRM_MS) +
-                            ' on a settled home map');
+            // A guard that appeared after the plan (a building read there
+            // since, or a verified build) was never weighed by the evidence
+            // that queued this, so one live empty read must not remove it.
+            if (builds.guarded(grid) &&
+                    (planGuard === null || builds.guardName(grid) !== planGuard)) {
+                S.kernel.log('mining', 'grid ' + grid + ' gained a build guard (' +
+                             builds.guardName(grid) + ') since the plan - skipping ' + mineName);
+                return;
             }
-            if (!builds.build(mineId, grid, depoName, mineName)) {
+            // A guarded grid was queued only after sustained empty reads on
+            // a settled home map. The send lifts the guard itself, once the
+            // hold and precheck let it out, so a refused send keeps it.
+            var liftGuard = (planGuard === null) ? null : {
+                name: planGuard,
+                why:  'read empty for ' +
+                      S.kernel.text.minText(S.modules.mining.vacancy.BUILT_CONFIRM_MS) +
+                      ' on a settled home map'
+            };
+            if (!builds.build(mineId, grid, depoName, mineName, liftGuard)) {
                 S.kernel.error('mining', 'could not start build of', mineName, 'on grid', grid);
             }
         });

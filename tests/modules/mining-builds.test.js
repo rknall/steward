@@ -195,6 +195,31 @@ t.test('build: the send refuses while its grid is guarded', function () {
     assert.strictEqual(logged(s, 'log', /^grid 12 holds a guarded building, nothing sent$/).length, 1);
 });
 
+t.test('build: the send lifts the guard it was queued against and sends', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    assert.strictEqual(b.length, 1);
+    s.builds.markBuilt(12, 'IronMine');
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3], { name: 'IronMine', why: 'read empty' });
+    AC.drive(s.H);
+    assert.strictEqual(builds50(s).length, 1, 'build sent');
+    assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) lifted: read empty$/).length, 1);
+    assert.strictEqual(s.builds.guarded(12), false, 'guard lifted');
+});
+
+t.test('build: a guard that differs from the queued one refuses the send and stays', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    s.builds.markBuilt(12, 'IronMine');
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3], { name: 'OtherMine', why: 'read empty' });
+    AC.drive(s.H);
+    assert.strictEqual(builds50(s).length, 0, 'nothing sent');
+    assert.strictEqual(s.builds.guarded(12), true, 'guard kept');
+    assert.strictEqual(logged(s, 'log', /^grid 12 holds a guarded building, nothing sent$/).length, 1);
+});
+
 t.test('build: a reload reads the guard back; a lift removes it from the file', function () {
     var s = setup({ build: true });
     s.builds.markBuilt(12, 'IronMine');
@@ -322,6 +347,9 @@ function upgradeOnce(s, driveOpts) {
     var u = named(plan(s), 'mining.upgradeMine');
     assert.strictEqual(u.length, 1, 'one upgrade queued');
     assert.deepStrictEqual(plain(u[0].params), [12, 'IronMine', 2]);
+    // The plan pass guards every standing mine; what the upgrade adds on top
+    // is compared against this.
+    s.guardsBefore = plain(s.builds.builtEntries());
     s.handlers['mining.upgradeMine'](u[0].params);
     return AC.drive(s.H, driveOpts);
 }
@@ -335,7 +363,7 @@ t.test('upgrade: one host call with the hold on disk first, verified on upgradin
     assert.strictEqual(logged(s, 'log', /^upgrading IronMine on grid 12 to level 2$/).length, 1);
     assert.ok(!fileHolds(s)['upgrade|12|2'], 'verified: hold cleared');
     assert.strictEqual(logged(s, 'log', /upgrade to level 2 seen, hold cleared/).length, 1);
-    assert.deepStrictEqual(plain(s.builds.builtEntries()), {}, 'an upgrade writes no guard');
+    assert.deepStrictEqual(plain(s.builds.builtEntries()), s.guardsBefore, 'an upgrade writes no guard');
 });
 
 t.test('upgrade: a second handler call 2 s after the first sends nothing', function () {

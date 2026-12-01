@@ -360,6 +360,12 @@
         return has(built, g) ? built[g].name : null;
     }
 
+    // A lift request names the guard it was confirmed against.
+    function isLiftGuard(v) {
+        return !!v && typeof v === 'object' && typeof v.name === 'string' &&
+            typeof v.why === 'string';
+    }
+
     // Removes the guard for grid. False when there was none.
     function lift(grid, why) {
         var g = String(grid);
@@ -388,9 +394,19 @@
         return breaker.admit(1) > 0;
     }
 
+    // Puts a guard entry taken off by the send back, for a send that made no
+    // host call: the grid was never built on, so the guard must still stand.
+    function restore(grid, entry) {
+        built[String(grid)] = entry;
+        write();
+        S.kernel.log('mining', 'grid ' + grid + ' build guard (' + entry.name + ') restored, nothing sent');
+    }
+
     // guardGrid is the grid for a build and null for an upgrade, which goes
-    // onto a mine that stands and so is never guarded against.
-    function run(def, key, grid, name, sentLine, okLine, unseenLine, guardGrid) {
+    // onto a mine that stands and so is never guarded against. liftGuard is
+    // null, or { name, why } when the caller's evidence confirmed the grid
+    // empty while it held the guard named name.
+    function run(def, key, grid, name, sentLine, okLine, unseenLine, guardGrid, liftGuard) {
         var orig = def.send;
         var label = def.label;
         def.category = 'mining';
@@ -408,17 +424,38 @@
                 S.kernel.log('mining', key + ' is held, nothing sent');
                 return S.core.actions.NOT_SENT;
             }
+            // The guard comes off only here, after the precheck passed, and
+            // only when it is still the one the caller's evidence was read
+            // against; a guard set since then refuses the send.
+            var lifting = false;
             if (guardGrid !== null && guarded(guardGrid)) {
-                S.kernel.log('mining', 'grid ' + guardGrid + ' holds a guarded building, nothing sent');
-                return S.core.actions.NOT_SENT;
+                if (!liftGuard || guardName(guardGrid) !== liftGuard.name) {
+                    S.kernel.log('mining', 'grid ' + guardGrid + ' holds a guarded building, nothing sent');
+                    return S.core.actions.NOT_SENT;
+                }
+                lifting = true;
             }
             if (!put(key, name)) {
                 S.kernel.warn('mining', 'could not write the build hold for ' + key + ', nothing sent');
                 return S.core.actions.NOT_SENT;
             }
-            var res = orig(base);
-            if (res === S.core.actions.NOT_SENT) drop(key);
-            else if (res === true) S.kernel.log('mining', sentLine);
+            var entry = lifting ? built[String(guardGrid)] : null;
+            if (lifting) lift(guardGrid, liftGuard.why);
+            var res;
+            try {
+                res = orig(base);
+            } catch (e) {
+                // Whether anything went out is unknown; a guard only blocks,
+                // so putting it back is the safe side.
+                if (entry) restore(guardGrid, entry);
+                throw e;
+            }
+            if (res === S.core.actions.NOT_SENT) {
+                drop(key);
+                if (entry) restore(guardGrid, entry);
+            } else if (res === true) {
+                S.kernel.log('mining', sentLine);
+            }
             return res;
         };
 
@@ -448,14 +485,18 @@
         return S.core.actions.attempt(def, onDone);
     }
 
-    function build(mineId, grid, depoName, mineName) {
+    // liftGuard: null, or { name: <guardName(grid) read when the evidence
+    // chain ran>, why: <text for the lift log line> }. With it the send lifts
+    // a guard of that name right before the host call; without it a guarded
+    // grid refuses the send.
+    function build(mineId, grid, depoName, mineName, liftGuard) {
         return run(S.core.construction.place(mineId, grid, mineName),
             buildKey(grid), grid, mineName,
             // "placed" is the wording the log scans look for.
             'placed ' + mineName + ' on grid ' + grid + ' (' + depoName + ')',
             mineName + ' on grid ' + grid + ' seen, build hold cleared',
             mineName + ' on grid ' + grid + ' was not seen after the build',
-            grid);
+            grid, isLiftGuard(liftGuard) ? liftGuard : null);
     }
 
     function upgrade(grid, mineName, nextLvl) {
@@ -464,7 +505,7 @@
             'upgrading ' + mineName + ' on grid ' + grid + ' to level ' + nextLvl,
             mineName + ' on grid ' + grid + ' upgrade to level ' + nextLvl + ' seen, hold cleared',
             mineName + ' on grid ' + grid + ' upgrade to level ' + nextLvl + ' was not seen',
-            null);
+            null, null);
     }
 
     api.HOLD_MS      = HOLD_MS;

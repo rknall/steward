@@ -462,3 +462,129 @@ t.test('persistence: a re-boot reads the guard back; a v1 file is rewritten as v
     assert.deepStrictEqual(f3.built, {});
     assert.ok(f3.holds['build|6775'], 'the hold survives the rewrite');
 });
+
+// A mine that stood before the round trip and was never placed by this
+// script: built by hand, by an older version, or seen only on passes where
+// no slot or licence was left. Whatever kept the plan from queuing, the
+// grid must be guarded while the mine is seen, so the half-loaded list
+// after the return cannot rebuild it. prepare(s) sets the pre-trip state.
+function existingMineTrip(mode, prepare) {
+    var s = setup();
+    var p = null;
+    var restore = null;
+    if (mode === 'provider') p = provider(s);
+    else restore = ZG.degraded(s.S);
+    try {
+        addMine(s.z);
+        prepare(s);
+        // In provider mode the first plans fall inside the settle time.
+        for (var i = 0; i < 8; i++) assert.strictEqual(buildsOf(next(s)).length, 0, 'nothing built at home');
+        assert.strictEqual(s.builds.guarded(GRID), true, 'guarded while the mine stands');
+        goAway(s, 6);
+        var z2 = comeBack(s);   // free queue and licences, mine missing from list and lookup
+        var back = s.clock.now;
+        var filled = false;
+        var perTick = null;
+        if (p) {
+            p.epoch();
+            // The mine shows up two minutes after the settle time: long
+            // enough for the unguarded two-tick rule, well short of the
+            // guarded window.
+            perTick = function () {
+                if (!filled && s.clock.now - back >= settleMs(s) + 2 * 60000) {
+                    filled = true;
+                    addMine(z2);
+                }
+            };
+        }
+        var queued = planAfterReturn(s, 15 * 60000, perTick);
+        assert.strictEqual(queued, 0, 'no buildMine queued after the return');
+        assert.strictEqual(places(s).length, 0, 'no place packet');
+        assert.strictEqual(s.builds.guarded(GRID), true, 'guard stays');
+    } finally {
+        if (p) p.restore();
+        else restore();
+    }
+}
+
+function queueFull(s) { s.z.buildQueue(10, 10); }
+
+function licencesFull(s) {
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    player.mCurrentBuildingsCountAll = player.GetMaxBuildingCount();
+}
+
+function asFound() {}
+
+t.test('existing mine seen only while the build queue was full, degraded: round trip builds nothing', function () {
+    existingMineTrip('degraded', queueFull);
+});
+
+t.test('existing mine seen only while the build queue was full, provider: round trip builds nothing', function () {
+    existingMineTrip('provider', queueFull);
+});
+
+t.test('existing mine seen only while the licences were full, degraded: round trip builds nothing', function () {
+    existingMineTrip('degraded', licencesFull);
+});
+
+t.test('existing mine seen only while the licences were full, provider: round trip builds nothing', function () {
+    existingMineTrip('provider', licencesFull);
+});
+
+t.test('hand-built mine never placed by steward, degraded: round trip builds nothing', function () {
+    existingMineTrip('degraded', asFound);
+});
+
+t.test('hand-built mine never placed by steward, provider: round trip builds nothing', function () {
+    existingMineTrip('provider', asFound);
+});
+
+// A grid queued on the unguarded two-tick rule that gets a guard before the
+// action fires: the plan never confirmed a guarded chain, so the action
+// must not lift the guard on its single live read.
+function guardBeforeFire(s) {
+    var b = planUntilBuild(s, 20);
+    assert.ok(b, 'queued on the unguarded rule');
+    s.builds.markBuilt(GRID, 'BronzeMine');
+    runBuild(s, b);
+    assert.strictEqual(places(s).length, 0, 'no place packet');
+    assert.strictEqual(s.builds.guarded(GRID), true, 'guard stays');
+    assert.strictEqual(s.builds.guardName(GRID), 'BronzeMine');
+    assert.strictEqual(logged(s, 'log', /build guard \(BronzeMine\) lifted/).length, 0, 'never lifted');
+}
+
+t.test('degraded: a guard set between queue and fire skips the build and stays', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try { guardBeforeFire(s); } finally { restore(); }
+});
+
+t.test('provider: a guard set between queue and fire skips the build and stays', function () {
+    var s = setup();
+    var p = provider(s);
+    try { guardBeforeFire(s); } finally { p.restore(); }
+});
+
+t.test('provider: a confirmed guarded rebuild whose send is refused keeps the guard', function () {
+    var s = setup();
+    var p = provider(s);
+    var zone = s.S.core.zone;
+    try {
+        s.builds.markBuilt(GRID, 'BronzeMine');
+        var vacancy = s.S.modules.mining.vacancy;
+        var b = planUntilBuild(s, Math.ceil((settleMs(s) + vacancy.BUILT_CONFIRM_MS) / TICK_MS) + 10);
+        assert.ok(b, 'queued after the guarded window');
+        // The home map stops being settled between the action's own checks
+        // and the send: the place precheck refuses.
+        var hold = zone.homeHold;
+        zone.homeHold = function () { return 'home settling'; };
+        try { runBuild(s, b); } finally { zone.homeHold = hold; }
+        assert.strictEqual(places(s).length, 0, 'nothing sent');
+        assert.ok(s.H.logs().filter(function (l) {
+            return l.category === 'mining' && /refused/.test(l.args.join(' '));
+        }).length > 0, 'the send was refused, not skipped earlier');
+        assert.strictEqual(s.builds.guarded(GRID), true, 'guard stays after the refusal');
+        assert.strictEqual(logged(s, 'log', /build guard \(BronzeMine\) lifted/).length, 0, 'never lifted');
+    } finally { p.restore(); }
+});
