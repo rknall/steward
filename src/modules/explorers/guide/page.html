@@ -98,9 +98,9 @@
 <ol>
   <li>A fixed task you gave that explorer by name (see <code>overrides</code> below).</li>
   <li>The allowed searches you set for that explorer's kind (see <code>kinds</code> below). Steward picks one of them; if none can be sent, the explorer stays idle and the later rules are not tried.</li>
-  <li>The default the game itself holds for that explorer type.</li>
+  <li>The default the game itself holds for that explorer type, if you set one in the game and the explorer can run it.</li>
   <li>The explorer's trait. An explorer that leans toward adventures gets the longest adventure search. One that leans toward treasure gets, during a treasure event, the search with the best items per hour, otherwise a skill search it has learned, otherwise your <strong>Default task</strong> if it is a treasure search, otherwise the longest treasure search.</li>
-  <li>An explorer without a trait gets your <strong>Default task</strong>, then the game's global default, then the longest treasure search.</li>
+  <li>An explorer without a trait gets your <strong>Default task</strong>, then the game's global default (ignored when unset or not runnable by that explorer), then the longest treasure search.</li>
 </ol>
 
 <h2 id="settings">Settings</h2>
