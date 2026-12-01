@@ -267,3 +267,10 @@ t.test('the Events cards use the spacing classes and set no inline spacing', fun
         });
     });
 });
+
+t.test('the estimate card says the best allowed task is counted', function () {
+    var spy = liveWithRows([field('f1', 5)]);
+    var text = spy.$p.text();
+    t.assert.ok(text.indexOf('Best allowed task per explorer') >= 0, 'card wording');
+    t.assert.ok(text.indexOf('an explorer left with no treasure search is not counted') >= 0);
+});

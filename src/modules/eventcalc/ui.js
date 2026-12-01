@@ -3,7 +3,7 @@
  *
  * Renders inside the Events tab, top to bottom:
  *   - Explorer event items (only while an event is live): the core estimate
- *     (best task per explorer, summed) as items per day and until the
+ *     (best allowed task per explorer, summed) as items per day and until the
  *     item-drop phase ends.
  *   - Refill calculator: one row per event field with the amount it holds,
  *     its production per 12 h, the buffed rate in its own column while some
@@ -137,7 +137,7 @@
             { k: 'Until items stop', v: textOrDash(est.untilEnd),
               small: est.untilEnd === null ? '' : res },
             { k: 'How it is counted', $v: $('<span>', { 'class': 'steward-muted' }).text(
-                'Best task per explorer. Traits that change the loot count are not included.') }
+                'Best allowed task per explorer: each explorer is counted at its best item rate among the searches it may run. A kind with a set during the event uses only that set; an explorer left with no treasure search is not counted. Traits that change the loot count are not included.') }
         ]));
         return $card;
     }
@@ -353,7 +353,7 @@
         if (est.untilEnd !== null && typeof est.untilEnd !== 'undefined') {
             text += ', ≈ ' + est.untilEnd + ' until ' + formatDate(est.endTime);
         }
-        text += ' (' + est.counted + ' explorers, best task each)';
+        text += ' (' + est.counted + ' explorers, best allowed task each)';
         return text;
     }
 
