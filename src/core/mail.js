@@ -124,12 +124,16 @@
     S.MailKind.Trade            = 'MailKindTrade';
     S.MailKind.TradeResult      = 'MailKindTradeResult';
     S.MailKind.Invite           = 'MailKindInvite';
+    S.MailKind.Player           = 'MailKindPlayer';
     S.MailKind.Unknown          = 'MailKindUnknown';
 
-    // Host mail type numbers per kind. The groups are autoTSO's; what the
-    // types left out mean is not known, so they read as Unknown.
+    // Host mail type numbers per kind. The groups are autoTSO's, except type 0,
+    // which was seen live as a mail written by a player of the own guild;
+    // whether other player mails share it is not known. Types left out read as
+    // Unknown.
     var RAW_TYPES = [
-        [S.MailKind.Loot,             [6, 25, 26, 27, 28, 41, 42, 43, 44, 45]],
+        [S.MailKind.Player,           [0]],
+        [S.MailKind.Loot,            [6, 25, 26, 27, 28, 41, 42, 43, 44, 45]],
         [S.MailKind.Geologist,        [32]],
         [S.MailKind.AdventureLoot,    [7, 19, 24, 30, 33, 46]],
         [S.MailKind.AdventureMessage, [8, 29, 63]],
@@ -139,8 +143,9 @@
         [S.MailKind.Invite,           [23]]
     ];
 
-    // Kinds a dismiss must never touch: they need their own answer.
-    var NOT_DISMISSABLE = [S.MailKind.Trade, S.MailKind.TradeResult, S.MailKind.Invite];
+    // Kinds a dismiss must never touch, because they need their own answer or
+    // were written by a player, and steward never deletes a player's mail.
+    var NOT_DISMISSABLE = [S.MailKind.Trade, S.MailKind.TradeResult, S.MailKind.Invite, S.MailKind.Player];
 
     var KIND_OF_TYPE = {};
     (function () {

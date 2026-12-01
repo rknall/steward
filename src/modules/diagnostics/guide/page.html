@@ -47,7 +47,7 @@
       <li>Wait about 10 seconds and press Run again.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Each press writes a JSON file named <code>mail-&lt;zone&gt;-&lt;time&gt;.json</code> into the <code>steward/dumps</code> folder. It lists whether the mail window is open, the mail service state, how many mails of each type the inbox holds and the state of the header request. The first press asks the game for the inbox headers, so the answer is in the second file. The dump holds counts and names only, never the text of a mail.</dd>
+    <dd>Each press writes a JSON file named <code>mail-&lt;zone&gt;-&lt;time&gt;.json</code> into the <code>steward/dumps</code> folder. It lists whether the mail window is open, the mail service state, how many mails of each type the inbox holds and the state of the header request. The first press asks the game for the inbox headers, so the answer is in the second file. The file also lists the mail window's class and its members with their on or off and number values, so a dump taken with the window open and one taken with it closed can be compared. The dump holds counts and names only, never the text of a mail.</dd>
   </dl>
 </div>
 <p>The probes are grouped in four cards: Specialists, This zone, Army, and Game data and steward. They only read. The one request they make is "Dump mail", which asks the game for the inbox headers; nothing else is sent.</p>

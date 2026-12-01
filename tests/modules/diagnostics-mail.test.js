@@ -142,7 +142,203 @@ t.test('no body text, subject or sender name appears in the document', function 
         assert.ok(text.indexOf('Subject 1') < 0);
         assert.ok(text.indexOf('Sender 1') < 0);
         var doc = JSON.parse(text);
-        assert.ok(doc.firstRaw.indexOf('body_string') >= 0, 'member names only');
+        assert.ok(doc.firstRaw.enumerable.indexOf('body_string') >= 0, 'member names only');
+    });
+});
+
+// Arrays built inside the host context are of another realm; compare as JSON.
+function same(actual, expected) {
+    assert.strictEqual(JSON.stringify(actual), JSON.stringify(expected));
+}
+
+var WINDOW_XML =
+    '<type name="Game.UI::MailWindow" base="mx.core::UIComponent" isDynamic="false">' +
+    '<extendsClass type="mx.core::UIComponent"/>' +
+    '<variable name="mTab" type="int"/>' +
+    '<accessor name="mIsShown" type="Boolean" access="readonly" declaredBy="Game.UI::MailWindow"/>' +
+    '<accessor name="caption" type="String" access="readonly" declaredBy="Game.UI::MailWindow"/>' +
+    '<accessor name="mPanel" type="mx.containers::Panel" access="readonly" declaredBy="Game.UI::MailWindow"/>' +
+    '<accessor name="alpha" type="Number" access="readwrite" declaredBy="mx.core::UIComponent"/>' +
+    '<accessor name="enabled" type="Boolean" access="readwrite" declaredBy="mx.core::UIComponent"/>' +
+    '<accessor name="width" type="Number" access="readwrite" declaredBy="mx.core::UIComponent"/>' +
+    '<method name="IsVisibleNow" declaredBy="Game.UI::MailWindow" returnType="Boolean"/>' +
+    '<method name="IsForId" declaredBy="Game.UI::MailWindow" returnType="Boolean">' +
+    '<parameter index="1" type="int" optional="false"/>' +
+    '</method>' +
+    '<method name="isDone" declaredBy="Game.UI::MailWindow" returnType="int"/>' +
+    '</type>';
+
+var APP_XML =
+    '<type name="Game::Application" base="Object" isDynamic="false">' +
+    '<accessor name="mailPanel" type="Game.UI::MailPanel" access="readonly" declaredBy="Game::Application"/>' +
+    '<accessor name="zoom" type="Number" access="readonly" declaredBy="Game::Application"/>' +
+    '<constant name="GAMESTATE_ID_MAIL" type="String"/>' +
+    '</type>';
+
+// Installs the fake mail window and a fake flash.utils that describes it,
+// its panel and (when given) the application by object identity.
+function reflectFixture(s, app) {
+    var spies = { IsVisibleNow: 0, IsForId: 0, isDone: 0 };
+    var panel = { visible: true, stage: {}, parent: null, numChildren: 3 };
+    var w = {
+        mIsShown: true,
+        mTab: 2,
+        caption: 'SECRETCAPTION',
+        mPanel: panel,
+        alpha: 1,
+        enabled: true,
+        width: 400,
+        IsVisibleNow: function () { spies.IsVisibleNow++; return true; },
+        IsForId: function () { spies.IsForId++; return true; },
+        isDone: function () { spies.isDone++; return 1; }
+    };
+    s.M.setWindow(w);
+    s.H.ctx.window = { runtime: { flash: { utils: {
+        describeType: function (o) {
+            if (o === w) return WINDOW_XML;
+            if (app && o === app) return APP_XML;
+            return '<type name="Object" base="Object" isDynamic="true"/>';
+        },
+        getQualifiedClassName: function (o) {
+            if (o === w) return 'Game.UI::MailWindow';
+            if (o === panel) return 'mx.containers::Panel';
+            if (app && o === app) return 'Game::Application';
+            return 'Object';
+        }
+    } } } };
+    return { w: w, panel: panel, spies: spies };
+}
+
+function docOf(s) {
+    return JSON.parse(s.fs.disk[files(s)[0]]);
+}
+
+t.test('window part records class, own members and summarised framework members', function () {
+    withSetup(null, function (s) {
+        reflectFixture(s);
+        s.mail.dump();
+        var win = docOf(s).window;
+        assert.strictEqual(win.className, 'Game.UI::MailWindow');
+        same(win.reflect.own.accessors.map(function (a) { return a.name; }),
+            ['caption', 'mIsShown', 'mPanel']);
+        assert.strictEqual(win.reflect.framework.count, 3);
+        assert.strictEqual(win.reflect.framework.byClass['mx.core::UIComponent'], 3);
+        win.reflect.own.accessors.forEach(function (a) {
+            assert.ok(['alpha', 'enabled', 'width'].indexOf(a.name) < 0, a.name + ' is not own');
+        });
+    });
+});
+
+t.test('window part records Boolean and number values and never a String value', function () {
+    withSetup(null, function (s) {
+        reflectFixture(s);
+        s.mail.dump();
+        var text = s.fs.disk[files(s)[0]];
+        var win = JSON.parse(text).window;
+        assert.strictEqual(win.values.mIsShown, true);
+        assert.strictEqual(win.values.mTab, 2);
+        assert.strictEqual(win.values.width, 400);
+        assert.ok(!Object.prototype.hasOwnProperty.call(win.values, 'caption'));
+        assert.ok(text.indexOf('SECRETCAPTION') < 0);
+    });
+});
+
+t.test('only zero-argument is/has Boolean methods are called', function () {
+    withSetup(null, function (s) {
+        var f = reflectFixture(s);
+        s.mail.dump();
+        var win = docOf(s).window;
+        assert.strictEqual(win.calls.IsVisibleNow, true);
+        assert.strictEqual(f.spies.IsVisibleNow, 1);
+        assert.strictEqual(f.spies.IsForId, 0);
+        assert.strictEqual(f.spies.isDone, 0);
+        same(Object.keys(win.calls), ['IsVisibleNow']);
+    });
+});
+
+t.test('class-typed children get class name and display fields', function () {
+    withSetup(null, function (s) {
+        reflectFixture(s);
+        s.mail.dump();
+        var win = docOf(s).window;
+        same(Object.keys(win.children), ['mPanel']);
+        var p = win.children.mPanel;
+        assert.strictEqual(p.type, 'mx.containers::Panel');
+        assert.strictEqual(p.className, 'mx.containers::Panel');
+        assert.strictEqual(p.display.visible, true);
+        assert.strictEqual(p.display.stage, '(object)');
+        assert.strictEqual(p.display.parent, null);
+        assert.strictEqual(p.display.numChildren, 3);
+    });
+});
+
+t.test('application members named mail are recorded', function () {
+    withSetup(null, function (s) {
+        var app = {
+            mailPanel: { visible: false, stage: null, parent: {}, numChildren: 0 },
+            zoom: 1,
+            GAMESTATE_ID_MAIL: 'MAILSTATEVALUE'
+        };
+        reflectFixture(s, app);
+        s.H.ctx.swmmo = { application: app, getDefinitionByName: function () { return null; } };
+        s.mail.dump();
+        var text = s.fs.disk[files(s)[0]];
+        var doc = JSON.parse(text);
+        assert.strictEqual(doc.app.present, true);
+        assert.strictEqual(doc.app.className, 'Game::Application');
+        same(Object.keys(doc.app.members), ['GAMESTATE_ID_MAIL', 'mailPanel']);
+        assert.strictEqual(doc.app.members.GAMESTATE_ID_MAIL.type, 'String');
+        assert.ok(!Object.prototype.hasOwnProperty.call(doc.app.members.GAMESTATE_ID_MAIL, 'value'));
+        assert.ok(text.indexOf('MAILSTATEVALUE') < 0);
+        assert.strictEqual(doc.app.members.mailPanel.display.stage, null);
+        assert.strictEqual(doc.app.members.mailPanel.display.visible, false);
+    });
+});
+
+t.test('a throwing describeType or no runtime leaves the rest intact', function () {
+    withSetup([MS.mail(1, 6)], function (s) {
+        reflectFixture(s);
+        s.H.ctx.window.runtime.flash.utils.describeType = function () { throw new Error('no describe'); };
+        s.mail.dump();
+        var doc = docOf(s);
+        assert.ok(/no describe/.test(doc.window.reflect.error));
+        assert.strictEqual(doc.window.values, null);
+        assert.strictEqual(doc.window.calls, null);
+        assert.strictEqual(doc.window.children, null);
+        assert.strictEqual(doc.window.className, 'Game.UI::MailWindow');
+        assert.strictEqual(doc.snapshot.state, 'ok');
+    });
+    withSetup([MS.mail(1, 6)], function (s) {
+        s.mail.dump();
+        var found = files(s);
+        assert.strictEqual(found.length, 1);
+        var doc = JSON.parse(s.fs.disk[found[0]]);
+        assert.strictEqual(doc.window.present, true);
+        assert.strictEqual(doc.window.reflect, null);
+        assert.strictEqual(doc.window.className, null);
+        assert.strictEqual(doc.window.values, null);
+        assert.strictEqual(doc.app.present, false);
+        assert.strictEqual(doc.hostTypes.present, false);
+        assert.strictEqual(doc.types['6'].count, 1);
+    });
+});
+
+t.test('hostTypes names a type when a guessed enum exists', function () {
+    withSetup([MS.mail(1, 6), MS.mail(2, 0)], function (s) {
+        s.H.ctx.swmmo = {
+            application: null,
+            getDefinitionByName: function (name) {
+                if (name === 'Enums::MAIL_TYPE') return { toString: function (t) { return 'T' + t; } };
+                return null;
+            }
+        };
+        s.mail.dump();
+        var doc = docOf(s);
+        assert.strictEqual(doc.hostTypes['Enums::MAIL_TYPE'].found, true);
+        assert.strictEqual(doc.hostTypes['Enums::MAIL_TYPE'].names['0'], 'T0');
+        assert.strictEqual(doc.hostTypes['Enums::MAIL_TYPE'].names['6'], 'T6');
+        assert.strictEqual(doc.hostTypes['Enums::MAILTYPE'].found, false);
+        assert.strictEqual(doc.app.present, false);
     });
 });
 

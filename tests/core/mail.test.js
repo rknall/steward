@@ -382,6 +382,16 @@ t.test('dismiss refuses wrong kinds, uncollectable, unknown and bad ids', functi
     assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
 });
 
+t.test('dismiss refuses a player mail (type 0) and sends nothing', function () {
+    var b = boot();
+    b.M.prime([b.M.mail(1, 6), b.M.mail(4, 0)]);
+    b.H.clearLogs();
+    b.M.setWindow({ visible: false });
+    assert.strictEqual(b.M.run(b.api.dismiss([4])).reason, b.api.WRONG_KIND);
+    assert.strictEqual(b.M.run(b.api.dismiss([1, 4])).reason, b.api.WRONG_KIND);
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});
+
 t.test('dismiss verifies once an ok snapshot requested after the send lacks the ids', function () {
     var b = dismissBoot();
     var r = b.M.run(b.api.dismiss([1, 2], { toStar: true }), {
@@ -632,6 +642,8 @@ t.test('kindOf maps known types, others are Unknown; typesOf is a copy', functio
     assert.strictEqual(b.api.kindOf(1), K.Trade);
     assert.strictEqual(b.api.kindOf(5), K.TradeResult);
     assert.strictEqual(b.api.kindOf(23), K.Invite);
+    assert.strictEqual(b.api.kindOf(0), K.Player);
+    assert.strictEqual(b.api.typesOf(K.Player).join(','), '0');
     assert.strictEqual(b.api.kindOf(99), K.Unknown);
     assert.strictEqual(b.api.kindOf(null), K.Unknown);
     var l = b.api.typesOf(K.TradeResult);

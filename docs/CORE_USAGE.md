@@ -280,6 +280,7 @@ Several owners order into the same host queues, so none of them spends the wareh
 - `mail.news()` and `subscribe` are a hint that something new arrived, never proof. Re-read the headers before acting. `unsubscribe` when the owner stops.
 - Bodies come from `requestBody(id)` and `body(id)`. `acceptInvite` refuses until the body was read; the item list of a trade mail's body comes from `parseItems`, which returns null for a malformed one.
 - Every write (`dismiss`, `trade`, `completeTrade`, `acceptInvite`) is refused with `HELD` while the game's mail window is open, and with `WINDOW_UNREADABLE` when that cannot be told. `mail.isHold(reason)` is true for those reasons: try again later, do not count it as a failure.
+- `dismiss` refuses `MailKindTrade`, `MailKindTradeResult`, `MailKindInvite` and `MailKindPlayer` with `WRONG_KIND`; steward never deletes a mail a player wrote.
 - A one-shot mail def (a trade or an invite) is sent at most once per mail. After an unseen failure the same mail is never rebuilt: refusal `ALREADY_SENT`. Dismiss is repeatable because the headers show whether the mail is gone.
 - The inbox is read only at home; elsewhere the refusal is `NOT_HOME`.
 
