@@ -91,7 +91,7 @@
         var out = {};
         var k, c;
         for (k in chains) {
-            if (!chains.hasOwnProperty(k)) continue;
+            if (!S.kernel.is.has(chains, k)) continue;
             c = chains[k];
             out[k] = { first: c.first, tick: c.tick, count: c.count, epoch: c.epoch };
         }

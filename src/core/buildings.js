@@ -148,6 +148,17 @@
         return lr;
     }
 
+    // The host's own answer for a grid, kept in one place so a renamed host
+    // method or a different null convention is fixed once. has is false when the
+    // host offers no lookup; a throw from the host propagates to the caller.
+    function gridLookup(targetGrid) {
+        var g = typeof game !== 'undefined' ? game : null;
+        if (g && g.zone && typeof g.zone.GetBuildingFromGridPosition === 'function') {
+            return { has: true, value: g.zone.GetBuildingFromGridPosition(targetGrid) || null };
+        }
+        return { has: false, value: null };
+    }
+
     // Whether the grid holds a building, as a read that can be trusted: ok with
     // the building or null for an empty grid, notReady/unreadable otherwise.
     // The list and the host's grid lookup must agree about the grid; either
@@ -164,11 +175,9 @@
         var hasFast = false;
         var fast = null;
         try {
-            var g = typeof game !== 'undefined' ? game : null;
-            if (g && g.zone && typeof g.zone.GetBuildingFromGridPosition === 'function') {
-                hasFast = true;
-                fast = g.zone.GetBuildingFromGridPosition(targetGrid) || null;
-            }
+            var gl = gridLookup(targetGrid);
+            hasFast = gl.has;
+            fast = gl.value;
         } catch (e) {
             var u = R.unreadable('grid lookup threw: ' + R.message(e), lr.zoneId);
             u.epoch = lr.epoch;
@@ -437,10 +446,8 @@
         if (!opts.zone) {
             // Fast path: ask the game directly when on the current zone.
             try {
-                var g = typeof game !== 'undefined' ? game : null;
-                if (g && g.zone && typeof g.zone.GetBuildingFromGridPosition === 'function') {
-                    return g.zone.GetBuildingFromGridPosition(targetGrid) || null;
-                }
+                var gl = gridLookup(targetGrid);
+                if (gl.has) return gl.value;
             } catch (e) { /* fall through */ }
         }
         var src = readAll(opts);

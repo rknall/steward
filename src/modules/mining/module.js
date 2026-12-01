@@ -314,8 +314,8 @@
                 } else {
                     S.kernel.log('mining', 'grid ' + grid + ' (' + builds.guardName(grid) +
                                  ' stood here) reads empty; no build before ' +
-                                 Math.round(vacancy.BUILT_CONFIRM_MS / 60000) +
-                                 ' min of consistent reads on this map');
+                                 S.kernel.text.minText(vacancy.BUILT_CONFIRM_MS) +
+                                 ' of consistent reads on this map');
                 }
             } else if (v.started) {
                 S.kernel.debug('mining', 'grid ' + grid + ' reads empty; ' + info.mineName +
@@ -634,8 +634,8 @@
             // guard comes off.
             if (builds.guarded(grid)) {
                 builds.lift(grid, 'read empty for ' +
-                            Math.round(S.modules.mining.vacancy.BUILT_CONFIRM_MS / 60000) +
-                            ' min on a settled home map');
+                            S.kernel.text.minText(S.modules.mining.vacancy.BUILT_CONFIRM_MS) +
+                            ' on a settled home map');
             }
             if (!builds.build(mineId, grid, depoName, mineName)) {
                 S.kernel.error('mining', 'could not start build of', mineName, 'on grid', grid);
