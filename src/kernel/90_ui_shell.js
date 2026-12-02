@@ -1260,7 +1260,7 @@
                 var id = $tip.attr('id');
                 var live = false;
                 if (id) {
-                    $el.find('[aria-describedby="' + id + '"]').each(function (j, owner) {
+                    $('[aria-describedby="' + id + '"]', $el[0]).each(function (j, owner) {
                         if ($(owner).is('[title]')) live = true;
                     });
                 }
