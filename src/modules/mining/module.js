@@ -557,6 +557,19 @@
         return (S.core.buildings.grid(a) || 0) - (S.core.buildings.grid(b) || 0);
     }
 
+    // A mine type's deposits, read without waiting or warning, for the
+    // callers that only draw or dump: the dashboard and the diagnostics
+    // must never wait or warn. null means the read failed; [] means there
+    // is nothing to search. buildingsOf treats both as by-name only, so a
+    // failed read still finds the regular mines.
+    function quietDeposits(info) {
+        if (!info || !info.mineName) return [];
+        try {
+            var r = S.core.deposits.byTypeRead(info.name);
+            return (S.kernel.read.isOk(r) && r.value) ? r.value : null;
+        } catch (e) { return null; }
+    }
+
     // The buildings of one deposit type, in grid order: the mason for a
     // mason type; for a mine type the regular mines by name plus every
     // special mine standing on one of the given deposit grids. Special
@@ -867,11 +880,14 @@
     }
 
     // The one settings reader, shared with ui.js, diagnostics and the
-    // tests; the others are exposed for ui.js and the tests.
+    // tests. buildingsOf and quietDeposits are shared with ui.js and
+    // diagnostics, so both read the same building list; the buff handles
+    // are exposed for ui.js and the tests.
     S.modules.mining.readSettings = mergeSettings;
     S.modules.mining.buffBreaker  = buffEngine.breaker;
     S.modules.mining.buffHolds    = buffEngine.holds;
     S.modules.mining.buildingsOf  = buildingsOf;
+    S.modules.mining.quietDeposits = quietDeposits;
 
     S.kernel.register({
         id:       'mining',

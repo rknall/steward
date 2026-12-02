@@ -45,25 +45,17 @@
         return h.shown('mining', readSettings(), { deposits: 'fields' });
     }
 
-    // A mine type's deposits, only to find the special mines standing on
-    // them. Drawing must never wait or warn, so an unreadable list reads as
-    // empty and only the regular mines are counted.
-    function quietDeposits(info) {
-        if (!info || !info.mineName) return [];
-        try {
-            var r = S.core.deposits.byTypeRead(info.name);
-            return (S.kernel.read.isOk(r) && r.value) ? r.value : [];
-        } catch (e) { return []; }
-    }
-
     // The buildings the module works on for this type: the module's own
     // list, so the counts match what buff and pause see. Callers catch.
+    // The deposits come from the module's quiet read, so drawing never
+    // waits or warns.
     function typeBuildings(info) {
         if (!buildingOf(info)) return [];
         if (!S.core.buildings || !S.core.buildings.byName) return [];
         var of = S.modules.mining.buildingsOf;
         if (typeof of !== 'function') return [];
-        return of(info, quietDeposits(info));
+        var quiet = S.modules.mining.quietDeposits;
+        return of(info, typeof quiet === 'function' ? quiet(info) : null);
     }
 
     function activeCount(info) {

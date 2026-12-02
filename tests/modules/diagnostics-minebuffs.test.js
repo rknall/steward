@@ -6,6 +6,7 @@ var airfs = require('../stubs/airfs');
 var A = require('../stubs/army');
 var AC = require('../stubs/actions');
 var Z = require('../stubs/zone');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -21,8 +22,9 @@ function plain(v) { return JSON.parse(JSON.stringify(v)); }
 
 // A booted setup with an in-memory disk, a packet recorder, a controllable
 // clock (the dump file name carries the epoch ms) and a zone holding the
-// given buildings. The caller restores the clock.
-function setup(buildings) {
+// given buildings (and, optionally, deposits: type -> list of Z.deposit).
+// The caller restores the clock.
+function setup(buildings, deposits) {
     var RealDate = Date;
     var clock = { now: 1000000 };
     function FakeDate(a) {
@@ -35,6 +37,7 @@ function setup(buildings) {
 
     var fs = airfs.make();
     var H = harness.boot({ host: { air: fs.air } });
+    if (deposits) ZG.degraded(H.Steward);
     A.install(H, {
         buffs: [{ type: 'MineBuff', amount: 2, uid: 'u1' }, { type: 'ZoneBuff', amount: 1 }],
         buffDefs: { MineBuff: bdef(0, 'Workyard'), ZoneBuff: bdef(8, 'IronMine, Workyard') }
@@ -42,6 +45,7 @@ function setup(buildings) {
     var sent = AC.wire(H);
     var z = H.zone.zone();
     for (var i = 0; i < buildings.length; i++) z.building(buildings[i]);
+    for (var type in (deposits || {})) z.deposits(type, deposits[type]);
     H.installZone(z);
     H.Steward.core.zone.isHome = function () { return true; };
     return {
@@ -51,8 +55,8 @@ function setup(buildings) {
     };
 }
 
-function withSetup(buildings, fn) {
-    var s = setup(buildings);
+function withSetup(buildings, fn, deposits) {
+    var s = setup(buildings, deposits);
     try { fn(s); } finally { s.restore(); }
 }
 
@@ -180,5 +184,73 @@ t.test('a null inventory dumps as unreadable', function () {
         assert.strictEqual(found.length, 1);
         var doc = JSON.parse(s.fs.disk[found[0]]);
         assert.deepStrictEqual(doc.inventory, { unreadable: true });
+    });
+});
+
+function gridsOf(rec) { return rec.buildings.map(function (b) { return b.grid; }); }
+function depo(type, grid) { return Z.deposit({ name: type, grid: grid, amount: 500 }); }
+
+function specialCase(special, regular, type) {
+    var deps = {};
+    deps[type] = [depo(type, 3), depo(type, 4)];
+    withSetup([Z.building({ name: regular, grid: 3, productionState: 0 }),
+               Z.building({ name: special, grid: 4, productionState: 0 })], function (s) {
+        var doc = plain(s.mb.record());
+        var rec = typeOf(doc, type);
+        var buffs = s.H.Steward.core.buffs;
+        assert.deepStrictEqual(gridsOf(rec), [3, 4]);
+        assert.deepStrictEqual(rec.buildings.map(function (b) { return b.name; }), [regular, special]);
+        assert.deepStrictEqual(rec.buildings.map(function (b) { return b.kind; }),
+            [s.H.Steward.MineKind.Regular, s.H.Steward.MineKind.Special]);
+        assert.strictEqual(rec.depositsRead, true);
+        assert.deepStrictEqual(rec.specialCandidates[special], plain(buffs.buildingBuffCandidates(special, true)));
+        assert.deepStrictEqual(Object.keys(rec.specialCandidates), [special]);
+        assert.deepStrictEqual(rec.candidates, plain(buffs.buildingBuffCandidates(regular, true)));
+    }, deps);
+}
+
+t.test('record lists a special mine on a deposit with its name, kind and candidates', function () {
+    specialCase('EpicIronMine', 'IronMine', 'IronOre');
+});
+
+t.test('record lists an arctic special mine', function () {
+    specialCase('ArcticIronMine', 'IronMine', 'IronOre');
+});
+
+t.test('record lists an event special mine in its own type', function () {
+    specialCase('SpookyBronzeMine', 'BronzeMine', 'BronzeOre');
+});
+
+t.test('a special mine off the deposit grids is not listed', function () {
+    withSetup([mine(3), Z.building({ name: 'EpicIronMine', grid: 7, productionState: 0 })], function (s) {
+        var rec = typeOf(plain(s.mb.record()), 'IronOre');
+        assert.deepStrictEqual(gridsOf(rec), [3]);
+        assert.deepStrictEqual(rec.specialCandidates, {});
+    }, { IronOre: [depo('IronOre', 3)] });
+});
+
+t.test('an unreadable or throwing deposit read lists the regular mines only', function () {
+    withSetup([mine(3), Z.building({ name: 'EpicIronMine', grid: 4, productionState: 0 })], function (s) {
+        var R = s.H.Steward.kernel.read;
+        s.H.Steward.core.deposits.byTypeRead = function () { return R.unreadable('test'); };
+        var rec = typeOf(plain(s.mb.record()), 'IronOre');
+        assert.strictEqual(rec.depositsRead, false);
+        assert.deepStrictEqual(rec.buildings.map(function (b) { return b.name; }), ['IronMine']);
+        assert.deepStrictEqual(rec.specialCandidates, {});
+
+        s.H.Steward.core.deposits.byTypeRead = function () { throw new Error('gone'); };
+        rec = typeOf(plain(s.mb.record()), 'IronOre');
+        assert.strictEqual(rec.depositsRead, false);
+        assert.deepStrictEqual(rec.buildings.map(function (b) { return b.name; }), ['IronMine']);
+    }, { IronOre: [depo('IronOre', 3), depo('IronOre', 4)] });
+});
+
+t.test('a mason type has no deposit read, no special candidates and no kind', function () {
+    withSetup([Z.building({ name: 'Mason', grid: 4 })], function (s) {
+        var rec = typeOf(plain(s.mb.record()), 'Stone');
+        assert.strictEqual(rec.depositsRead, null);
+        assert.deepStrictEqual(rec.specialCandidates, {});
+        assert.strictEqual(rec.buildings[0].kind, null);
+        assert.strictEqual(rec.buildings[0].name, 'Mason');
     });
 });

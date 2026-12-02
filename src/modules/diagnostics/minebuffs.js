@@ -2,10 +2,13 @@
  * Mine buff probe.
  *
  * Read-only dump of everything the mining buff feature decides on: for each
- * mine and mason of the viewed zone its production state, why a buff may or
- * may not be applied and the buff already running; the buff inventory with
- * each entry's buff type and targets; the buffs offered per building; the
- * stored per-deposit buff settings and the circuit breaker. Written as JSON
+ * building the mining module works on (regular mines by name plus special
+ * mines on the type's deposits, the mason for a mason type) its production
+ * state, why a buff may or may not be applied and the buff already running;
+ * per type depositsRead (did the deposit read work), specialCandidates (the
+ * buffs matched per special mine name) and per building name and kind; the
+ * buff inventory with each entry's buff type and targets; the buffs offered
+ * per building; the stored per-deposit buff settings and the circuit breaker. Written as JSON
  * under steward/dumps/ as minebuffs-<zone>-<epoch ms>.json.
  *
  * Nothing time-based is stored except each building's remainingMs, so a dump
@@ -63,9 +66,12 @@
         return out;
     }
 
-    function buildingRecord(x) {
+    function buildingRecord(x, info) {
         var bl = S.core.buildings;
+        var nm = bl.name(x);
         return {
+            name:           nm,
+            kind:           info.mineName ? S.core.deposits.mineKind(info.name, nm) : null,
             grid:           bl.grid(x),
             level:          bl.level(x),
             state:          guard(function () { return bl.buffState(x); }),
@@ -74,24 +80,50 @@
         };
     }
 
-    function buildingsRecord(name) {
-        var all = S.core.buildings.byName(name);
+    // The mining module's own list, so the dump shows what it works on.
+    function buildingsRecord(info, depos) {
+        var all = S.modules.mining.buildingsOf(info, depos);
         var out = [];
         for (var i = 0; i < all.length; i++) {
             var x = all[i];
-            out.push(guard(function () { return buildingRecord(x); }));
+            out.push(guard(function () { return buildingRecord(x, info); }));
         }
         out.sort(S.modules.diagnostics.inspect.gridOrder);
         return out;
     }
 
+    // The buffs matched for each distinct special mine name in the list, the
+    // same per-name match the buff phase makes.
+    function specialCandidates(records) {
+        var out = {};
+        if (!records || typeof records.length !== 'number') return out;
+        function add(n) {
+            out[n] = guard(function () { return S.core.buffs.buildingBuffCandidates(n, true); });
+        }
+        for (var i = 0; i < records.length; i++) {
+            var r = records[i];
+            if (!r || r.error !== undefined) continue;
+            if (r.kind === S.MineKind.Special && !Object.prototype.hasOwnProperty.call(out, r.name)) {
+                add(r.name);
+            }
+        }
+        return out;
+    }
+
     function typeRecord(info) {
         var building = info.mineName || info.masonName;
+        // Null when the read failed: the dump then lists regular mines only.
+        var depos = info.mineName
+            ? guard(function () { return S.modules.mining.quietDeposits(info); }) : null;
+        if (depos && depos.error !== undefined) depos = null;
+        var buildings = guard(function () { return buildingsRecord(info, depos); });
         return {
-            deposit:    info.name,
-            building:   building,
-            candidates: guard(function () { return S.core.buffs.buildingBuffCandidates(building, true); }),
-            buildings:  guard(function () { return buildingsRecord(building); })
+            deposit:           info.name,
+            building:          building,
+            candidates:        guard(function () { return S.core.buffs.buildingBuffCandidates(building, true); }),
+            depositsRead:      info.mineName ? (depos !== null) : null,
+            buildings:         buildings,
+            specialCandidates: guard(function () { return specialCandidates(buildings); })
         };
     }
 
