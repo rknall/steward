@@ -183,13 +183,14 @@
   <h3><code>retrain</code></h3>
   <p class="ug-def">Default: off</p>
   <p>The <strong>Retrain lost troops</strong> switch, in the card <strong>After each map</strong>: orders the troops lost on a map back, for every run. It is read again each time a run reaches the retrain step, so changing it takes effect in the middle of a run. A running queue can override it with its own retrain option.</p>
+    <p>If free settlers run short, the run tops them up with population buffs. When the game's population limit stops a buff short, no more buffs are bought: the run retrains the lost unit types the free settlers cover and skips the rest, and the log says which (unless <strong>Only with enough settlers</strong> is on).</p>
   <p><em>Change it when</em> you want every run to restore its army without your help.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>retrainSettlersOnly</code></h3>
   <p class="ug-def">Default: off</p>
-  <p>The <strong>Only with enough settlers</strong> switch, also in <strong>After each map</strong>. While retraining is on, a run that lacks the free settlers for the orders, and cannot top them up with a population buff, skips retraining and carries on instead of pausing. It is greyed out, with the note <em>Needs Retrain lost troops</em>, while retraining is off; its stored value is kept.</p>
+  <p>The <strong>Only with enough settlers</strong> switch, also in <strong>After each map</strong>. While retraining is on, a run that lacks the free settlers for the orders, and cannot top them up with a population buff, skips retraining and carries on instead of pausing. This includes the game's population limit: when a population buff raises free settlers by less than it asked, no further buff is bought and the retrain is skipped. It is greyed out, with the note <em>Needs Retrain lost troops</em>, while retraining is off; its stored value is kept.</p>
   <p><em>Change it when</em> an unattended series should keep going even if it cannot retrain every map.</p>
 </div>
 
