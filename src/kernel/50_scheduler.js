@@ -129,6 +129,9 @@
     // an unregistered owner, a missing or non-positive deadline, an owner whose
     // expired hold is not yet acknowledged, or while another owner holds.
     // Renewal keeps since and deadline, so a hold never outlives maxMs.
+    // A disabled owner is refused a new hold: modules are visited while
+    // disabled, so an owner that renews before its own enabled check would
+    // otherwise retake the hold checkHold() just dropped, on every tick.
     function hold(ownerId, reason, maxMs) {
         if (!ownerId || !S.kernel.registry.get(ownerId)) return false;
         if (!S.kernel.is.finite(maxMs) || maxMs <= 0) return false;
@@ -138,6 +141,12 @@
             state.hold.renewed = true;
             state.hold.reason = reason;
             return true;
+        }
+        try {
+            var cfg = S.kernel.settings.read(ownerId);
+            if (cfg && cfg.enabled === false) return false;
+        } catch (e) {
+            return false;
         }
         var now = S.kernel.now();
         state.hold = { owner: ownerId, reason: reason, since: now, deadline: now + maxMs, renewed: true };

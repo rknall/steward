@@ -934,11 +934,17 @@ t.test('hold: an owner that is unregistered or disabled voids the hold', functio
     t.assert.strictEqual(o.grep('log', 'owner not registered').length, 1);
     o.K.registry.get = get;
 
-    // No renewal here: a disabled module would not call hold() again.
+    // The scheduler still visits a disabled module, and the owner renews on
+    // that visit: the refused hold() must not retake the hold.
     var o2 = holdSetup();
+    o2.renew = true;
     o2.K.scheduler.hold('a', 'step', HOLD_MAX);
     o2.H.settings.write('a', { enabled: false });
     o2.H.clearLogs();
+    o2.tick();
+    t.assert.ok(o2.ready.a >= 1, 'the disabled owner was visited');
+    t.assert.strictEqual(o2.holdResult, false);
+    t.assert.strictEqual(o2.K.scheduler.heldBy(), null);
     o2.tick();
     t.assert.strictEqual(o2.K.scheduler.heldBy(), null);
     t.assert.strictEqual(o2.grep('log', 'owner disabled').length, 1);

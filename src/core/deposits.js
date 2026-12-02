@@ -193,7 +193,7 @@
         var live = zone.GetBuildingFromGridPosition(g);
         if (!live || !isManagedDepleted(live)) return false;
         if (S.core.packets && typeof S.core.packets.noteSend === 'function') S.core.packets.noteSend();
-        zone.SendDestructBuildingCommand(live,'minimalInfoPanel');
+        zone.SendDestructBuildingCommand(live, 'minimalInfoPanel');
         return true;
     }
 
