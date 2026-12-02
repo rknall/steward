@@ -218,4 +218,13 @@
         Stop: 'BuffStop'
     };
 
+    // Which kind of mine a building is for a deposit type. Regular is the
+    // type's plain mine (IronMine), Special is any event or industrial variant
+    // of it (EpicIronMine, ArcticIronMine, ...).
+    // Users: core/deposits/types.js, modules/mining.
+    S.MineKind = {
+        Regular: 'MineRegular',
+        Special: 'MineSpecial'
+    };
+
 }(Steward));

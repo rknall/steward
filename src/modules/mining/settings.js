@@ -7,6 +7,7 @@
  *     enabled:        false,
  *     actionDelay:    QUEUE_ACTION_GAP_MS (1500),
  *     pauseThreshold: 50,
+ *     pauseSpecialOnly: false,
  *     buffVersion:    1,
  *     deposits: {
  *       <Name>: { enabled, build?, upgrade?, targetLevel?, pause?, buff, refill }
@@ -18,6 +19,9 @@
  * amount drops below this threshold. tryPause never resumes a mine, and
  * `pause: false` leaves mines (and manual pauses) alone. Resuming belongs
  * to the refill phase (still a stub), after a refill Steward sent.
+ * `pauseSpecialOnly` narrows which mines that is: off pauses every mine of
+ * a type whose Pause is on, on pauses only its special mines (industrial,
+ * arctic, event; see S.core.deposits.mineKind).
  *
  * The deposit rows are derived from the deposit types
  * (core/deposits/types.js), in their order. A type with a mine
@@ -66,6 +70,7 @@
         enabled:        false,
         actionDelay:    S.kernel.TIMEOUTS.QUEUE_ACTION_GAP_MS,
         pauseThreshold: 50,
+        pauseSpecialOnly: false,
         buffVersion:    1,
         deposits:       deposits
     };

@@ -19,6 +19,9 @@
  * 'FindDeposit' + name (e.g. 'FindDepositIronOre'). Use
  * S.core.deposits.depositTypeStringFor(name) rather than concatenating
  * inline.
+ *
+ * S.core.deposits.mineKind(depositName, buildingName) tells a type's regular
+ * mine from its special (industrial, arctic, event) variants.
  */
 
 (function (S) {
@@ -94,6 +97,24 @@
     S.core.deposits.depositTypeStringFor = function (depositName) {
         if (typeof depositName !== 'string' || !depositName) return '';
         return 'FindDeposit' + depositName;
+    };
+
+    // Whether a building is the regular or a special mine of a deposit type.
+    // Every special host name contains the type's mineName (EpicIronMine,
+    // ArcticIronMine, IronMineEndless contain IronMine; SpookyBronzeMine
+    // contains BronzeMine), so the rule is derived from the one table and no
+    // list of special names is kept: event mines come and go. A depleted
+    // shell (MineDepletedDepositIronOre) does not contain the mine name and
+    // reads null, as do a type without a mine, an unknown deposit name and a
+    // non-string or empty building name.
+    S.core.deposits.mineKind = function (depositName, buildingName) {
+        if (!Object.prototype.hasOwnProperty.call(MINE_DATA, depositName)) return null;
+        var mineName = MINE_DATA[depositName].mineName;
+        if (!mineName) return null;
+        if (typeof buildingName !== 'string' || !buildingName) return null;
+        if (buildingName === mineName) return S.MineKind.Regular;
+        if (buildingName.indexOf(mineName) !== -1) return S.MineKind.Special;
+        return null;
     };
 
 }(Steward));

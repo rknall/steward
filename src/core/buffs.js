@@ -53,8 +53,9 @@
     // target but are not production buffs, so only this type is offered.
     var PRODUCTION_BUFF_TYPE = 0;
 
-    // Target-description token that stands for every non-epic workyard, which
-    // covers every mine and mason.
+    // Target-description token that stands for every workyard, which covers
+    // every mine and mason, industrial (Epic*) mines included (confirmed in
+    // game).
     var WORKYARD_TARGET = 'Workyard';
 
     // Host definition that resolves a buff's target group to building names.

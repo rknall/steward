@@ -7,7 +7,8 @@
  *   build    places a mine on every deposit grid that has no building,
  *            subject to build-queue slots, building licenses and
  *            per-mine affordability.
- *   upgrade  raises mines below the configured target level.
+ *   upgrade  raises mines below the configured target level. Special
+ *            mines (industrial, arctic, event) are never upgraded.
  *
  *            Each build and upgrade of a grid goes out once, through
  *            S.core.construction and S.core.actions with no retry. A grid
@@ -33,10 +34,13 @@
  *   pause    stops producing mines whose deposit fell below the global
  *            pause threshold, verified through S.core.production.setActive
  *            so the pause counts only once the mine reads paused.
+ *            Special mines are paused too; pauseSpecialOnly limits the
+ *            pause to them.
  *   buff     applies the configured production buff (deposits.<Type>.buff)
  *            to every mine or mason that is producing, unbuffed and not
  *            upgrading, through S.core.buffs and S.core.actions, so each
- *            apply is verified on the building itself.
+ *            apply is verified on the building itself. Special mines on
+ *            the type's deposits are buffed like the regular mine.
  *   refill   still a stub.
  *
  * The buff phase owns its own engine from the shared S.core.buffing:
@@ -153,6 +157,10 @@
     // Grids whose "guard kept" line was already logged this boot: without
     // the zone helpers that state lasts until they land, so once is enough.
     var noLiftLogged = {};
+
+    // Grids whose "special mine - not upgraded" line was already logged this
+    // boot: the mine stays special, so repeating it every pass adds nothing.
+    var specialUpgradeLogged = {};
 
     // A pass that does not run breaks every vacancy chain, as a failed
     // readiness check does: its sightings must be consecutive evidence.
@@ -415,7 +423,18 @@
 
             var bld = S.core.buildings.byGrid(grid);
             if (!bld) continue;                                              // no mine to upgrade
-            if (S.core.buildings.name(bld) !== info.mineName) continue;      // wrong building (depleted shell, etc.)
+            var hostName = S.core.buildings.name(bld);
+            var kind = S.core.deposits.mineKind(info.name, hostName);
+            if (kind === S.MineKind.Special) {
+                // Special mines cannot be upgraded in game.
+                if (!specialUpgradeLogged[grid]) {
+                    specialUpgradeLogged[grid] = true;
+                    S.kernel.debug('mining', 'grid ' + grid + ': ' + hostName +
+                                   ' is a special mine - not upgraded');
+                }
+                continue;
+            }
+            if (kind !== S.MineKind.Regular) continue;                       // wrong building (depleted shell, etc.)
 
             // An unread level is never level 0: skip the grid, the next pass
             // reads it again.
@@ -480,12 +499,17 @@
         // by hand without Steward second-guessing them.
         //
         // Pause/resume is a state toggle, not construction — no slot gate.
+        //
+        // The global pauseSpecialOnly switch picks the mines: off pauses
+        // every mine of the type (regular and special), on pauses only the
+        // special ones. Either way the phase stays pause-only.
         if (cfg.pause !== true) return;
         if (!info.mineName) return;
 
         var settings  = readSettings();
         var threshold = (typeof settings.pauseThreshold === 'number')
             ? settings.pauseThreshold : S.modules.mining.defaultSettings.pauseThreshold;
+        var specialOnly = settings.pauseSpecialOnly === true;
 
         // Walk deposits (not buildings) so we can read GetAmount() for the
         // threshold gate. Mines on depleted shells (no on-map deposit) are
@@ -507,7 +531,10 @@
 
             var bld = S.core.buildings.byGrid(grid);
             if (!bld) continue;
-            if (S.core.buildings.name(bld) !== info.mineName) continue;
+            var hostName = S.core.buildings.name(bld);
+            var kind = S.core.deposits.mineKind(info.name, hostName);
+            if (!kind) continue;                           // depleted shell or another building
+            if (specialOnly && kind !== S.MineKind.Special) continue;
 
             var isActive = (typeof bld.IsProductionActive === 'function')
                 ? !!bld.IsProductionActive() : true;
@@ -522,7 +549,7 @@
 
             var delay = (ctx.queued === 1) ? 0 : ctx.actionDelay;
             S.kernel.queue.add('mining.setProduction',
-                [grid, info.mineName, false],              // always pause direction
+                [grid, hostName, false],                   // always pause direction
                 delay);
         }
     }
@@ -530,41 +557,82 @@
         return (S.core.buildings.grid(a) || 0) - (S.core.buildings.grid(b) || 0);
     }
 
+    // The buildings of one deposit type, in grid order: the mason for a
+    // mason type; for a mine type the regular mines by name plus every
+    // special mine standing on one of the given deposit grids. Special
+    // names (industrial, arctic, event) are not known up front, so they are
+    // found by deposit grid instead. The by-name part does not need the
+    // deposits, so a regular mine is still found when the deposit read
+    // missed it; a null or empty depos gives only that part. byName may
+    // throw, so callers keep their try/catch.
+    function buildingsOf(info, depos) {
+        var bName = info.mineName || info.masonName;
+        if (!bName) return [];
+        var out = S.core.buildings.byName(bName).slice();
+        if (info.mineName && depos && depos.length) {
+            var seen = {};
+            var g;
+            for (var i = 0; i < out.length; i++) {
+                g = S.core.buildings.grid(out[i]);
+                if (g !== null) seen[g] = true;
+            }
+            for (var j = 0; j < depos.length; j++) {
+                if (!depos[j]) continue;
+                g = S.core.deposits.grid(depos[j]);
+                if (!g || Object.prototype.hasOwnProperty.call(seen, g)) continue;
+                var b = S.core.buildings.byGrid(g);
+                if (!b) continue;
+                if (S.core.deposits.mineKind(info.name, S.core.buildings.name(b)) !==
+                        S.MineKind.Special) continue;
+                seen[g] = true;
+                out.push(b);
+            }
+        }
+        out.sort(gridOrder);
+        return out;
+    }
+
     // Mine OR mason: each deposit type names exactly one of the two.
     // Whether a building can take a buff (producing, unbuffed, not
     // upgrading) is S.core.buildings' call; this phase only adds the
     // per-pass limit, the grids other phases claimed, the holds and the
-    // breaker.
+    // breaker. The buff is matched per host name, because a special mine
+    // carries its own name and a buff may name some mines and not others.
     function tryBuff(info, cfg, ctx) {
         // Stale buff names from before the buff UI must never buff.
         if (ctx.buffsCurrent !== true) return;
         if (typeof cfg.buff !== 'string' || !cfg.buff) return;
-        var bName = info.mineName || info.masonName;
-        if (!bName) return;
+        if (!info.mineName && !info.masonName) return;
         if (ctx.buffs >= BUFFS_PER_PLAN) return;
         if (S.core.zone.isHome() !== true) return;
-        if (!S.core.buffs.buildingBuffMatch(cfg.buff, bName, true)) {
-            S.kernel.debug('mining', 'buff', cfg.buff, 'does not target', bName,
-                           '— skipping buff');
-            return;
-        }
         // Stock is read once per buff per pass and counted down locally,
         // because the applies queued so far have not left the stock yet.
+        // An empty stock is acted on at the first matching building, so a
+        // buff that targets none of them still logs why.
         var stock = Object.prototype.hasOwnProperty.call(ctx.buffStock, cfg.buff)
             ? ctx.buffStock[cfg.buff]
             : S.core.buffs.stock(cfg.buff, '');
-        if (!(stock > 0)) return;
 
         var list;
-        try { list = S.core.buildings.byName(bName).slice(); }
+        try { list = buildingsOf(info, info.mineName ? depositsOf(info, ctx) : null); }
         catch (e) {
-            S.kernel.warn('mining', 'byName threw for', bName, ':', e);
+            S.kernel.warn('mining', 'byName threw for', info.mineName || info.masonName, ':', e);
             return;
         }
-        list.sort(gridOrder);
 
+        var match = {};                                  // host name -> buff targets it, this pass
         for (var i = 0; i < list.length; i++) {
             var b = list[i];
+            var hostName = S.core.buildings.name(b);
+            if (!Object.prototype.hasOwnProperty.call(match, hostName)) {
+                match[hostName] = !!S.core.buffs.buildingBuffMatch(cfg.buff, hostName, true);
+                if (!match[hostName]) {
+                    S.kernel.debug('mining', 'buff', cfg.buff, 'does not target', hostName,
+                                   '— skipping buff');
+                }
+            }
+            if (!match[hostName]) continue;
+            if (!(stock > 0)) return;
             // The grids build/upgrade/pause claimed are skipped as well.
             var verdict = buffEngine.eligible(b, ctx.assigned);
             if (verdict === S.BuffVerdict.Stop) {                            // open and no probe due
@@ -582,7 +650,7 @@
 
             var delay = (ctx.queued === 1) ? 0 : ctx.actionDelay;
             S.kernel.queue.add('mining.buffBuilding',
-                [grid, bName, cfg.buff, info.name],
+                [grid, hostName, cfg.buff, info.name],
                 delay);
 
             if (ctx.buffs >= BUFFS_PER_PLAN || stock <= 0) return;
@@ -799,10 +867,11 @@
     }
 
     // The one settings reader, shared with ui.js, diagnostics and the
-    // tests; the other two are exposed for ui.js and the tests.
+    // tests; the others are exposed for ui.js and the tests.
     S.modules.mining.readSettings = mergeSettings;
     S.modules.mining.buffBreaker  = buffEngine.breaker;
     S.modules.mining.buffHolds    = buffEngine.holds;
+    S.modules.mining.buildingsOf  = buildingsOf;
 
     S.kernel.register({
         id:       'mining',

@@ -51,3 +51,26 @@ t.test('types() rows expose mineId / mineName / masonName fields', function () {
     t.assert.strictEqual(stone.mineName, null);
     t.assert.strictEqual(stone.masonName, 'Mason');
 });
+
+t.test('S.MineKind has Regular and Special', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    t.assert.strictEqual(H.Steward.MineKind.Regular, 'MineRegular');
+    t.assert.strictEqual(H.Steward.MineKind.Special, 'MineSpecial');
+});
+
+t.test('mineKind tells regular, special and other buildings apart', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var S = H.Steward;
+    var kind = S.core.deposits.mineKind;
+    t.assert.strictEqual(kind('IronOre', 'IronMine'), S.MineKind.Regular);
+    t.assert.strictEqual(kind('IronOre', 'EpicIronMine'), S.MineKind.Special);
+    t.assert.strictEqual(kind('IronOre', 'ArcticIronMine'), S.MineKind.Special);
+    t.assert.strictEqual(kind('IronOre', 'IronMineEndless'), S.MineKind.Special);
+    t.assert.strictEqual(kind('BronzeOre', 'SpookyBronzeMine'), S.MineKind.Special);
+    t.assert.strictEqual(kind('IronOre', 'MineDepletedDepositIronOre'), null);
+    t.assert.strictEqual(kind('IronOre', 'GoldMine'), null);
+    t.assert.strictEqual(kind('Stone', 'Mason'), null);
+    t.assert.strictEqual(kind('Mythril', 'IronMine'), null);
+    t.assert.strictEqual(kind('IronOre', ''), null);
+    t.assert.strictEqual(kind('IronOre', undefined), null);
+});
