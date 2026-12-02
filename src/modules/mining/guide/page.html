@@ -41,7 +41,21 @@
       <li>Click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone.</dd>
+    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone. Special mines (industrial, arctic, spooky and endless) are paused the same way.</dd>
+  </dl>
+</div>
+
+<div class="ug-story">
+  <p class="ug-want">You want only your special mines paused, and your regular mines left running.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Set <strong>Pause threshold</strong> and turn on <strong>Pause</strong> for the deposit, as above.</li>
+      <li>In the <strong>Mining</strong> card, turn on <strong>Pause special mines only</strong>.</li>
+      <li>Click <strong>Save</strong>.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Only special mines whose deposit has less than the threshold left are paused; regular mines of the same deposit keep producing. With the switch off, regular and special mines are paused alike.</dd>
   </dl>
 </div>
 
@@ -55,7 +69,7 @@
       <li>Check the line under the list: it shows the stock and how many buildings are buffed.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The buff is applied to every mine or mason of that type that is producing, has no buff and is not being upgraded, a few at a time, and each apply is checked on the building. The list offers only the buffs the game offers for that building and shows, for each, the stock count and what it does; <strong>None</strong> switches buffing off for the type. Steward does not build masons, it only buffs them.</dd>
+    <dd>The buff is applied to every mine or mason of that type that is producing, has no buff and is not being upgraded, a few at a time, and each apply is checked on the building. The list offers only the buffs the game offers for that building and shows, for each, the stock count and what it does; <strong>None</strong> switches buffing off for the type. Special mines (industrial, arctic, spooky and endless) are buffed like regular mines, with the same buff choice for their deposit type. Steward does not build masons, it only buffs them.</dd>
   </dl>
 </div>
 
@@ -86,6 +100,13 @@
   <p class="ug-def">Default: 50 units</p>
   <p>The <strong>Pause threshold</strong>, shared by all deposits: a mine with <strong>Pause</strong> on is paused once its deposit has less than this left.</p>
   <p><em>Change it when</em> you want mines stopped earlier or later.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>pauseSpecialOnly</code></h3>
+  <p class="ug-def">Default: Off</p>
+  <p>The <strong>Pause special mines only</strong> switch (industrial, arctic, spooky, endless). Off: the pause threshold applies to all mines, regular and special. On: it applies only to special mines, and regular mines are not paused.</p>
+  <p><em>Change it when</em> you want to protect special mines from running dry but let regular mines run on.</p>
 </div>
 
 <div class="ug-set">
@@ -153,5 +174,6 @@
   <li>A building whose buff apply was not seen is held for a while, because the buff may have landed unseen.</li>
   <li>Steward remembers every deposit that holds a mine (its own or one you built, also on deposits of mine types you have not turned on, as long as Mining is on), also across a script reload. While Mining is switched off nothing new is remembered, and what was remembered before still counts. A remembered deposit is not rebuilt until the game has shown it empty on a fully loaded home island for about 2 minutes, so a mine that really vanished (for example a depleted one that was removed) is rebuilt after that wait, not at once.</li>
   <li>A new mine can go out one pass (about 10 seconds) later than before, because an empty deposit must be seen on two passes first. Leaving your home island or switching Mining off throws that waiting away, so it starts again when you are back.</li>
+  <li>Special mines (industrial <code>Epic</code> mines, arctic, spooky and endless mines) are buffed and paused, but never upgraded. In the <strong>Active</strong> column and the buffed counts they show as "regular + n special", for example "3 + 1 special". A special mine whose deposit cannot be read is not counted.</li>
   <li>The Geologists module finds the deposits; this module builds on them on a later pass.</li>
 </ul>

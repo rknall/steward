@@ -365,7 +365,7 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
   offered, and so does type 9 (the permanent default skin). Type 1 (military) is excluded by
   the same rule and was not seen live.
 - Targets come from `GetTargetDescription_string()`: a comma list of building names, or the
-  token `Workyard` (every non-epic workyard). Confirmed live: `Workyard` reaches all nine
+  token `Workyard` (every workyard, industrial mines included). Confirmed live: `Workyard` reaches all nine
   deposit types, and named targets match by name. `GetTargetGroup_string()` is empty for these
   buffs; when it is not, `BuffSystem.cBuffDefinition` `targetGroups.groupContains` decides.
   Target groups: not seen live.
