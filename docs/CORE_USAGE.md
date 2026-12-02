@@ -284,6 +284,14 @@ Several owners order into the same host queues, so none of them spends the wareh
 - A one-shot mail def (a trade or an invite) is sent at most once per mail. After an unseen failure the same mail is never rebuilt: refusal `ALREADY_SENT`. Dismiss is repeatable because the headers show whether the mail is gone.
 - The inbox is read only at home; elsewhere the refusal is `NOT_HOME`.
 
+## Rule 6.7: last-send and last-order records
+
+Both records live in memory only and are forgotten on a script reload.
+
+- `Steward.core.packets.lastSent(exceptId)` returns `{ at, moduleId }` for the latest send by any module other than `exceptId` (`moduleId` is null for an untagged send), or null when there is none.
+- `Steward.core.packets.noteSend()` stamps a send under the module making it. The packet wrappers call it themselves; a core send that calls the host directly (the deposits demolish, the construction upgrade) must call it too, guarded by `typeof === 'function'`. It never blocks a send.
+- `Steward.core.construction.lastOrderAt()` is the time of the latest place or upgrade order, or null when none. Callers use it to let the server settle after a build; the cores set no policy on how long.
+
 ## Rule 7: wrap risky calls
 
 Every game-API call can throw — the API surface is large and not all of it is documented. Wrap calls in try/catch and log the failure:
