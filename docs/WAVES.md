@@ -17,12 +17,25 @@ Supported:
   opens the path to a later camp: Settle waits until the path reads.
 - A wave that mixes Buff and Attack lines aimed at different camps.
 
+## Optional waves
+
+A template wave entry is a file path string or `{ "file": "...", "optional": true }`.
+On an optional wave an unsent Attack line whose target camp is proven gone (list
+and grid both read it empty) is dropped with an info log ("optional drop") and the
+run goes on; other waves hold as before. A standing camp, a path problem or a
+non-enemy target is never skipped, and a server refusal after a real send still
+pauses. `optional: false` is stored as the plain string. The run menu shows
+`name (optional)`.
+
 ## Known limits
 
 - Same wave, an Attack line whose path opens only when a Buff line of that wave
   kills a blocking camp. Reach checks the path before any line is sent, so the
   wave waits in Settle and pauses Unreachable after the quiet limit. Put the buff
   kill in an earlier wave.
+- Optional waves: a line whose target grid never held a camp (wrong grid in the
+  wave file) is skipped as well. An older build drops the flagged wave entry when
+  it loads the template; a build without the steps registry pauses safely.
 - Same wave, a Buff and then an Attack on the same camp, where the buff kills
   it. The attack is refused ("no building at") and the run pauses AttackRefused.
   Drop the attack line from the file, or move the buff to an earlier wave.

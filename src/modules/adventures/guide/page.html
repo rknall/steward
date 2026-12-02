@@ -28,6 +28,7 @@
       <li>Fill the <strong>Template</strong> card: a <strong>Label</strong> (the name shown in the menu), the <strong>Adventure</strong>, and the <strong>Loadout</strong> battle file (<strong>Choose&hellip;</strong>).</li>
       <li>In <strong>Speed</strong>, switch <strong>Use a horseshoe</strong> on if you want one, and pick it in <strong>Horseshoe</strong>. In <strong>On arrival</strong>, <strong>Send all to the star on arrival</strong> is on by default.</li>
       <li>In <strong>Waves and steps</strong>, choose <strong>Add waves&hellip;</strong> and pick the battle files in the order they run. Drag a row or use the arrows to reorder them.</li>
+      <li>Optionally switch <strong>Optional</strong> on for a wave row (the switch sits before the arrows). On an optional wave, an attack line whose target camp is already gone is skipped instead of holding the run. See Wave runs.</li>
       <li>Choose <strong>Save template</strong>. It stays disabled until the template has everything it needs, and the footer says what is missing.</li>
       <li>Go home, or view the adventure island, then open <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> and choose the template. Answer how many consecutive runs you want. From the island steward also asks <strong>Start at which wave</strong>.</li>
     </ol></dd>
@@ -152,6 +153,7 @@
 <ul>
   <li><strong>Buff lines.</strong> A buff line aimed at a camp is applied from the star menu. It counts as done when your stock drops, not when the camp dies, so a buff that only weakens a camp does not hold the wave. A later line on a camp that a buff killed is dropped.</li>
   <li><strong>Send all to the star.</strong> After arrival every general goes to the star empty, so each wave loads from a known state. The <strong>Send all to the star on arrival</strong> switch in the template turns this off, and the run menu then shows <code>Send all to the star</code> as <code>not used</code>.</li>
+  <li><strong>Optional waves.</strong> With the <strong>Optional</strong> switch on a wave row, an attack line whose target camp is gone (for example a boss that survived an earlier run) is dropped with an info line in the log and the run goes on. A camp that still stands, a blocked path or a refusal after a real send still pauses as usual. The switch is off by default, is saved in the template and travels with the wave when you reorder it, and the run menu shows the wave as <code>name (optional)</code>. A wave file whose target grid never held a camp is skipped too on an optional wave, so check the grids. A template saved with the switch on loses that wave when an older build loads it.</li>
   <li><strong>Starting in the middle.</strong> From the island you choose a start wave. Wave 1 runs the steps before it as well. A later wave starts at its own battle file and skips the steps before it, because they belong to the part of the map already played.</li>
 </ul>
 
