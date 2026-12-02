@@ -198,3 +198,43 @@ t.test('byType gives an empty result for a vector that is not array-like', funct
     var got = s.H.Steward.core.deposits.byType('IronOre');
     t.assert.strictEqual(got.length, 0);
 });
+
+// removeDepleted bypasses the packets wrapper, so it stamps the packet record itself.
+function removalSetup(home) {
+    var H = harness.boot({ now: function () { return 5000; } });
+    var zb = H.zone.zone();
+    zb.building(H.zone.building({ name: 'DepletedIronOre', grid: 7 }));
+    zb.building(H.zone.building({ name: 'IronMine', grid: 8 }));
+    var z = zb.mountOnPlayer((H.host.game.gi.mCurrentPlayer = {}));
+    H.host.game.gi.mCurrentPlayerZone = z.zone;
+    H.host.game.gi.mCurrentViewedZoneID = 1;
+    H.host.game.gi.isOnHomzone = function () { return home !== false; };
+    z.zone.sent = [];
+    z.zone.SendDestructBuildingCommand = function (b, src) { z.zone.sent.push([b.GetGrid(), src]); };
+    var restore = zonegen.degraded(H.Steward);
+    return { H: H, zone: z.zone, restore: restore };
+}
+
+t.test('removeDepleted stamps the packet record under the calling module', function () {
+    var s = removalSetup();
+    s.H.Steward.kernel._currentModule = 'geologists';
+    var ok = s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7), { zone: s.zone });
+    s.H.Steward.kernel._currentModule = null;
+    t.assert.strictEqual(ok, true);
+    t.assert.strictEqual(s.zone.sent.length, 1);
+    var got = s.H.Steward.core.packets.lastSent('adventures');
+    t.assert.strictEqual(got.moduleId, 'geologists');
+    t.assert.strictEqual(got.at, 5000);
+    s.restore();
+});
+
+t.test('a refused removeDepleted stamps nothing', function () {
+    var away = removalSetup(false);
+    t.assert.strictEqual(away.H.Steward.core.deposits.removeDepleted(away.zone.GetBuildingFromGridPosition(7)), false);
+    t.assert.strictEqual(away.H.Steward.core.packets.lastSent(null), null);
+    away.restore();
+    var s = removalSetup();
+    t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(8)), false);
+    t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
+    s.restore();
+});

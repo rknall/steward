@@ -17,6 +17,8 @@
  *     and mCurrentBuildingsCountAll on the same player
  * The upgrade state, level and permission of a building are read through
  * S.core.buildings (upgrading, levelOf, isUpgradable).
+ * The time of the last place or upgrade order is kept in memory only
+ * (lastOrderAt), so a caller can let the server settle after a build.
  *
  * Failure contract: only positive reads count. A missing or unreadable
  * building never verifies a send and never clears the way for one: placing
@@ -53,6 +55,14 @@
     var LEVEL_UNREADABLE = R.readRefusal('upgrade level unreadable');
     // IsUpgradeAllowed could not be read on the building.
     var PERMISSION_UNREADABLE = R.readRefusal('upgrade permission unreadable');
+
+    // Stamp of the last place or upgrade order sent, from the kernel clock.
+    // Memory only; a reload starts with no order.
+    var lastOrder = null;
+
+    function noteOrder() {
+        lastOrder = S.kernel.now();
+    }
 
     function homeView() {
         return S.core.zone.view();
@@ -128,6 +138,7 @@
                 return null;
             },
             send: function () {
+                noteOrder();
                 var ok = S.core.packets.sendAction(ACTION_SET_BUILDING, buildingId, grid, 0, null);
                 S.core.buildings.invalidate();
                 return ok;
@@ -175,6 +186,13 @@
                 var z = (typeof game !== 'undefined' && game) ? game.zone : null;
                 if (!z || typeof z.UpgradeBuildingOnGridPosition !== 'function') {
                     return S.core.actions.NOT_SENT;
+                }
+                noteOrder();
+                // This host call bypasses packets.js, so the packet record is
+                // told here; a plain place goes through sendAction, which
+                // records itself.
+                if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+                    S.core.packets.noteSend();
                 }
                 try {
                     z.UpgradeBuildingOnGridPosition(grid);
@@ -240,7 +258,8 @@
         homeRead:            homeRead,
         place:               place,
         upgrade:             upgrade,
-        capacity:            capacity
+        capacity:            capacity,
+        lastOrderAt:         function () { return lastOrder; }
     };
 
 }(Steward));

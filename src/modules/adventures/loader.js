@@ -496,13 +496,21 @@
     // action: a burst passes all its grids' marks and every key gets the same
     // result, each with its own unseen, while after runs once. The attempt
     // holds its check while another zone is viewed, so a result only arrives
-    // off-zone once that hold ran out.
+    // off-zone once that hold ran out. A result dropped for the zone change is
+    // logged, so a lost verify can be told from one never received.
     function record(round, keys, after) {
         return function (result) {
             var rs = st().current();
             var r = rs.run;
             if (rs.round !== round || !r || r.id !== round.runId) return;
-            if (S.core.zone.id() !== round.zoneId) return;
+            if (S.core.zone.id() !== round.zoneId) {
+                try {
+                    S.kernel.warn(CATEGORY, st().label() + ': result of ' + keys.join(', ') + ' (' + result.status +
+                        (result.reason ? ': ' + result.reason : '') + ') dropped: viewed zone ' +
+                        S.core.zone.id() + ', round zone ' + round.zoneId);
+                } catch (e) { /* logging never stops the result path */ }
+                return;
+            }
             for (var i = 0; i < keys.length; i++) {
                 var stored = { status: result.status, reason: result.reason || '' };
                 if (result.unseen === true && marked(r, keys[i])) stored.unseen = true;

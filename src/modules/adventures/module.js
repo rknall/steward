@@ -74,6 +74,13 @@
 
     var WAIT_MS = 2000;   // next pass while a short wait polls the game
 
+    // Starting value, to be tuned in game: the deadline of the hold over the
+    // other modules while the map start is pending. It covers the build settle,
+    // the draining of in-flight work, a gap remainder inside StartMap, the
+    // start's verify, the unseen-start and listed waits, and Depart with a
+    // star-placed general plus the Jump load (about 10 min), plus margin.
+    var HOLD_MAX_MS = 900000;
+
     // Late-bound: state.js loads after this file in name order, and a script
     // reload may replace any part.
     function currentRun() {
@@ -81,9 +88,58 @@
         return st ? st.run() : null;
     }
 
+    // The map start window: StartMap up to, not including, Arrive (StartMap,
+    // Depart, Jump), read from the one step table. It ends on the adventure
+    // map, not when the map is merely listed.
+    function inWindow(run) {
+        var state = S.modules.adventures.state;
+        var p = state.position(run.step);
+        var from = state.position(S.RunStep.StartMap);
+        var to = state.position(S.RunStep.Arrive);
+        return p >= 0 && from >= 0 && to >= 0 && p >= from && p < to;
+    }
+
+    // Holds the other modules while the map start is pending, so nothing else
+    // plans or sends while the server verifies it, and releases them on every
+    // other run state. Called on every visit, which renews the hold. When the
+    // kernel expired the hold and the client is still home, the map did not
+    // load: the series stops and the expiry is acknowledged. On another or a
+    // loading zone the map may still be loading, so the hold stays refused
+    // (others stay free) until the run leaves the window.
+    function syncHold() {
+        var sch = S.kernel.scheduler;
+        if (!sch || typeof sch.hold !== 'function' || typeof sch.release !== 'function') return;
+        try {
+            var st = S.modules.adventures.state;
+            var run = currentRun();
+            var why = null;
+            if (!run) why = 'no run';
+            else if (run.status === S.RunStatus.Paused) why = 'run paused';
+            else if (run.status !== S.RunStatus.Running) why = 'run done';
+            else if (!inWindow(run)) {
+                why = st.position(run.step) >= st.position(S.RunStep.Arrive) ? 'map loaded' : 'left the map start';
+            }
+            if (why !== null) {
+                sch.release('adventures', why);
+                return;
+            }
+            if (sch.hold('adventures', 'map start pending', HOLD_MAX_MS)) return;
+            if (typeof sch.holdExpired !== 'function' || !sch.holdExpired('adventures')) return;
+            var v = S.core.zone.view();
+            if (!(S.kernel.read.isOk(v) && v.value.home === true)) return;
+            st.stop('the adventure map did not load within ' +
+                S.kernel.text.minText(HOLD_MAX_MS) + ' of the map start; other modules resume');
+            sch.release('adventures', 'run stopped: map did not load');
+        } catch (e) {
+            S.kernel.error('adventures', 'syncHold threw:', e);
+        }
+    }
+
     // One log line when a Running run starts waiting for its zone and one when
-    // it may act again, so a run that sends nothing says why.
+    // it may act again, so a run that sends nothing says why. The hold is
+    // synced first, since the kernel needs a renewal on every visit.
     function isReady(ctx) {
+        syncHold();
         var state = S.modules.adventures.state;
         var run = currentRun();
         if (!run || run.status !== S.RunStatus.Running) {
@@ -138,6 +194,7 @@
             catch (e) { S.kernel.error('adventures', 'resolve.plan threw:', e); }
             a.state.passEnds();
             nextPass(run, step, since);
+            syncHold();
             return;
         }
         var name = a.state.partOf(step);
@@ -155,6 +212,9 @@
             a.state.passEnds();
             nextPass(run, step, since);
         }
+        // A pass may pause or end the run, or move it out of the map start:
+        // the hold follows in the same pass, not on the next visit.
+        syncHold();
     }
 
     // Where the run series stands, for the Overview tile and the template

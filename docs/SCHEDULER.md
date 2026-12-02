@@ -200,6 +200,21 @@ While the client reports that it has lost the server connection (`game.gi.mConne
 - **Logs.** One WARN when the hold begins and one INFO line with its length when it ends. The heartbeat carries `connection lost <s> s` while held. See [LOGGING.md](LOGGING.md).
 - **Known limits.** Module timers keep running during a hold (adventure gate and settle windows, breaker cooldowns) and may expire right after it. Misses counted before the flag flips can still open a breaker. Whether the client reconnects in the same session varies; a script reload starts a fresh hold record and drops the queued entries, and the new instance holds again while the flag is still set.
 
+## Module hold
+
+A module can hold every other module for a short, bounded step with `Steward.kernel.scheduler.hold(ownerId, reason, maxMs)`. Adventures uses it from the map start until the adventure map has loaded, so that other modules do not plan or send while the start verifies.
+
+- **API.** `hold(ownerId, reason, maxMs)` takes the hold, or renews it, and returns `true` when the owner holds. It is refused, and returns `false`, when the owner is not registered, when `maxMs` is not a finite number above zero, when another owner holds, or when the owner's expired hold has not been acknowledged yet. `release(ownerId, why)` ends the owner's hold and returns `true`; it returns `false` for any other caller. `heldBy()` returns `{ owner, reason, since, deadline }`, or `null` when no hold is active. `holdExpired(ownerId)` is `true` while that owner's expired hold is unacknowledged.
+- **The gate.** While a hold is active, every other module gets neither `isReady` nor `plan()`, from a tick or from a wake. The owner itself is not held.
+- **The queue.** Queued work is not touched. Entries already queued, including an in-flight attempt and the polls it re-enqueues, keep draining in their order, so nothing is dropped or left without an owner.
+- **The deadline.** Each hold has a deadline of `since + maxMs`, set when the hold is taken. Renewal never moves it. Past the deadline the scheduler releases the hold with a WARN and marks the owner as expired. From then on the owner's `hold()` is refused until the owner calls `release()`. That call is the acknowledgement, and it logs nothing. Without it an owner could take a fresh hold silently after a timeout.
+- **Owner gone or disabled.** The scheduler checks the hold at the start of every tick and every wake. A hold whose owner is no longer registered, or whose settings read gives `enabled === false`, is released at once.
+- **Renewal.** The owner must call `hold()` again on every visit in which the scheduler calls its `isReady`. A visit that does not renew releases the hold after it, with the reason `not renewed by its owner`. A busy owner is not visited, so its hold stands while its work runs. The rule counts visits, not time, so a gap between ticks cannot lapse the hold.
+- **Stop.** `scheduler.stop()`, which kernel Pause and a script reload both reach, releases the hold and clears any expired mark. A resume takes a fresh hold with a fresh deadline.
+- **Memory only.** The hold is not persisted. A script reload starts with no hold.
+- **Log lines.** See [LOGGING.md](LOGGING.md#kernel-health-lines), ids L9a to L9c.
+- **Adventures.** The only user today. The hold runs from the map start until the run reaches Arrive. If the adventure map has not loaded within 15 min of the hold, while the client is still on the home map, the adventure run is stopped and the other modules resume. Stop and Pause in the adventures menu release the hold at once.
+
 ## Starvation, fairness, and back-pressure
 
 - **Starvation:** prevented by the per-tier round-robin cursor. A misbehaving `Normal` module enqueueing 50 actions per tick still does not starve other `Normal` modules — they get first-look on the next tick.

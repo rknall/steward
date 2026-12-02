@@ -24,6 +24,21 @@
  * state. A missing or unreadable flag counts as connected, so a client build
  * without it never freezes steward. ctx.session.connectionLost carries it.
  *
+ * One module may hold the others with hold(ownerId, reason, maxMs), e.g. while
+ * a step must not race other modules' sends. Every other module then gets no
+ * isReady or plan, from a tick or a wake; the queue is not touched, so work
+ * already queued (in-flight attempts and their polls) still drains in order and
+ * nothing is orphaned. The hold is memory only, logs one line when it starts
+ * and one when it ends, and can never outlive a live owner: it carries a fixed
+ * deadline (since + maxMs, never extended by renewal), past which it is
+ * released with a WARN and the owner is marked expired; that owner's hold() is
+ * refused until it acknowledges with release(), so it cannot silently take a
+ * fresh one. An owner no longer registered or whose settings say
+ * enabled === false voids the hold. The owner must call hold() again on every
+ * visit in which its isReady runs, or the hold is released after that visit;
+ * a busy owner is not visited, so its hold stands. stop() releases the hold and
+ * clears the expired mark.
+ *
  * isReady/plan throws are caught and logged — never propagate to the kernel
  * tick. A misbehaving module does not stop the system.
  *
@@ -55,7 +70,9 @@
         lastTickAt:      null,   // start of the last tick, for the gap check
         lastHeartbeatAt: null,   // last heartbeat line
         homeReady:       null,   // last logged home gate state; null before the first
-        connectionLostAt: null   // start of the current connection hold; null while connected
+        connectionLostAt: null,  // start of the current connection hold; null while connected
+        hold:            null,   // { owner, reason, since, deadline, renewed } while one module holds the others
+        holdExpired:     null    // owner id whose hold expired and is not yet acknowledged
     };
 
     // The one home rule for the scheduler gate and the queue check: the zone
@@ -106,6 +123,107 @@
         var lost = connectionHeld();
         noteConnection(lost);
         return lost;
+    }
+
+    // Takes or renews the hold of ownerId over every other module. Refused for
+    // an unregistered owner, a missing or non-positive deadline, an owner whose
+    // expired hold is not yet acknowledged, or while another owner holds.
+    // Renewal keeps since and deadline, so a hold never outlives maxMs.
+    function hold(ownerId, reason, maxMs) {
+        if (!ownerId || !S.kernel.registry.get(ownerId)) return false;
+        if (!S.kernel.is.finite(maxMs) || maxMs <= 0) return false;
+        if (state.holdExpired === ownerId) return false;
+        if (state.hold !== null) {
+            if (state.hold.owner !== ownerId) return false;
+            state.hold.renewed = true;
+            state.hold.reason = reason;
+            return true;
+        }
+        var now = S.kernel.now();
+        state.hold = { owner: ownerId, reason: reason, since: now, deadline: now + maxMs, renewed: true };
+        try {
+            S.kernel.log('scheduler', 'holding other modules for ' + ownerId + ': ' + reason +
+                '; their queued work still runs; deadline ' + S.kernel.text.minText(maxMs));
+        } catch (e) { /* logging never stops the caller */ }
+        return true;
+    }
+
+    // Ends the hold of ownerId. For an owner whose hold expired this is the
+    // acknowledgement that lets it hold again; it logs nothing then.
+    function release(ownerId, why) {
+        if (ownerId && state.holdExpired === ownerId) {
+            state.holdExpired = null;
+            return true;
+        }
+        if (state.hold === null || state.hold.owner !== ownerId) return false;
+        var h = state.hold;
+        state.hold = null;
+        try {
+            S.kernel.log('scheduler', 'hold for ' + h.owner + ' released after ' +
+                S.kernel.text.seconds(S.kernel.now() - h.since) + ' s: ' + (why || 'released'));
+        } catch (e) { /* logging never stops the caller */ }
+        return true;
+    }
+
+    // Drops a hold whose owner is gone, disabled or past its deadline. Runs once
+    // per tick and once per wake, so the settings read is not paid per module.
+    // A throw drops the hold: like connectionHeld() it fails open, so a fault
+    // never leaves the other modules held.
+    function checkHold() {
+        if (state.hold === null) return;
+        var h = state.hold;
+        try {
+            if (!S.kernel.registry.get(h.owner)) {
+                release(h.owner, 'owner not registered');
+                return;
+            }
+            var cfg = S.kernel.settings.read(h.owner);
+            if (cfg && cfg.enabled === false) {
+                release(h.owner, 'owner disabled');
+                return;
+            }
+            var now = S.kernel.now();
+            if (now >= h.deadline) {
+                state.hold = null;
+                state.holdExpired = h.owner;
+                try {
+                    S.kernel.warn('scheduler', 'hold for ' + h.owner + ' expired after ' +
+                        S.kernel.text.seconds(now - h.since) + ' s: ' + h.reason + '; other modules resume');
+                } catch (e2) { /* logging never stops the tick */ }
+            }
+        } catch (e) {
+            state.hold = null;
+        }
+    }
+
+    // Why moduleId is held by another module, or null. Reads the state only;
+    // checkHold() has already run for this tick or wake.
+    function heldOut(moduleId) {
+        if (state.hold === null || state.hold.owner === moduleId) return null;
+        return state.hold.owner + ': ' + state.hold.reason;
+    }
+
+    // Around the owner's visit: its hold must be renewed by a hold() call made
+    // during the visit. The null checks matter, since this tick's checkHold()
+    // or an earlier release may already have dropped the hold.
+    function armRenewal(id) {
+        if (state.hold && state.hold.owner === id) state.hold.renewed = false;
+    }
+
+    function checkRenewal(id) {
+        if (state.hold && state.hold.owner === id && state.hold.renewed === false) {
+            release(id, 'not renewed by its owner');
+        }
+    }
+
+    function heldBy() {
+        if (state.hold === null) return null;
+        return { owner: state.hold.owner, reason: state.hold.reason,
+                 since: state.hold.since, deadline: state.hold.deadline };
+    }
+
+    function holdExpired(id) {
+        return state.holdExpired === id;
     }
 
     function buildContext() {
@@ -219,7 +337,12 @@
             // See docs/SCHEDULER.md "Module busy contract".
             if (S.kernel.queue.isModuleBusy(mod.id)) continue;
             if (homeGated(mod, ctx)) continue;
+            // Another module's hold: no isReady or plan; queued work still drains.
+            if (heldOut(mod.id)) continue;
+            armRenewal(mod.id);
             if (safeIsReady(mod, ctx)) safePlan(mod, ctx);
+            // The visit happened even when isReady said no.
+            checkRenewal(mod.id);
         }
         state.cursors[priority] = (cursor + 1) % inTier.length;
     }
@@ -296,8 +419,10 @@
         // Appended only during a hold, so the connected line stays as it was.
         var conn = state.connectionLostAt === null ? ''
             : ', connection lost ' + S.kernel.text.seconds(S.kernel.now() - state.connectionLostAt) + ' s';
+        var held = state.hold === null ? ''
+            : ', held for ' + state.hold.owner + ' ' + S.kernel.text.seconds(S.kernel.now() - state.hold.since) + ' s';
         return 'heartbeat: tick ' + state.tickCount + ', queue ' + depth + ' (' + draining +
-            '), deferring ' + deferring + ', busy ' + busy + conn;
+            '), deferring ' + deferring + ', busy ' + busy + conn + held;
     }
 
     // A manual tick without start() has no stamp yet; it sets one and writes
@@ -315,6 +440,7 @@
     }
 
     function tickBody() {
+        checkHold();
         var now = S.kernel.now();
         noteGap(now);
         state.tickCount++;
@@ -397,6 +523,7 @@
 
     function runWake(id) {
         if (!state.running) return;
+        checkHold();
         var mod = S.kernel.registry.get(id);
         if (!mod) return;
         // The busy contract of walkTier. Waits for the queue without a game read.
@@ -412,7 +539,11 @@
         // A held home-only module is not re-armed; the next tick picks it up,
         // as for an ended chain, and drains the queue.
         if (homeGated(mod, ctx)) return;
+        // Held by another module: dropped like a connection hold.
+        if (heldOut(id)) return;
+        armRenewal(id);
         if (safeIsReady(mod, ctx)) safePlan(mod, ctx);
+        checkRenewal(id);
         // A pending gap keeps the queue draining, so this cannot shorten it.
         drainQueue();
     }
@@ -444,6 +575,9 @@
             state.timer = null;
         }
         clearWakes();
+        // A kernel Pause or a reload ends every hold; a resume takes a fresh one.
+        if (state.hold !== null) release(state.hold.owner, 'scheduler stopped');
+        state.holdExpired = null;
         S.kernel.log('scheduler', 'stopped');
     }
 
@@ -455,6 +589,10 @@
         busyModules: busyModules,  // ids with pending or in-flight work, null if unknown
         homeHeld:  homeHeld,       // home hold reason of a homeOnly module, else null
         connectionLost: connectionLost, // true while the client reports a lost connection
+        hold:      hold,           // hold(ownerId, reason, maxMs): hold every other module; true if held
+        release:   release,        // release(ownerId, why): end, or acknowledge, the owner's hold
+        heldBy:    heldBy,         // { owner, reason, since, deadline } of the active hold, else null
+        holdExpired: holdExpired,  // true while the owner's expired hold is not yet acknowledged
         configure: configure,
         state:     state
     };

@@ -773,3 +773,239 @@ t.test('a missing or throwing connection reader fails open', function () {
     t.assert.strictEqual(o.plainPlan, plain + 2);
     t.assert.strictEqual(o.K.scheduler.connectionLost(), false);
 });
+
+// ---------------------------------------------------------------------------
+// Hold: one module holds every other module's isReady and plan. Recording
+// timers and a settable clock; module 'a' is the owner, 'b' and 'c' are held.
+// ---------------------------------------------------------------------------
+
+var HOLD_MAX = 600000;
+
+function holdSetup() {
+    var timers = makeTimers();
+    var clock = { T: 1000000 };
+    var H = harness.boot({ sections: ['kernel'], timers: timers, now: function () { return clock.T; } });
+    var K = H.Steward.kernel;
+    var o = { H: H, K: K, timers: timers, clock: clock, ready: { a: 0, b: 0, c: 0 }, plans: { a: 0, b: 0, c: 0 },
+              renew: false, holdResult: null };
+    ['a', 'b', 'c'].forEach(function (id) {
+        K.register({
+            id: id, priority: H.Steward.Priority.Normal,
+            isReady: function () {
+                o.ready[id]++;
+                if (id === 'a' && o.renew) o.holdResult = K.scheduler.hold('a', 'step', HOLD_MAX);
+                return true;
+            },
+            plan: function () { o.plans[id]++; }
+        });
+    });
+    K.scheduler.start();
+    timers.fire(K.scheduler.state.timer);   // the first tick
+    var others = timers.ids().filter(function (id) { return String(id) !== String(K.scheduler.state.timer); });
+    o.tick = function (advance) {
+        o.clock.T += advance || 10000;
+        timers.fire(K.scheduler.state.timer);
+    };
+    o.wakeIds = function () {
+        return timers.ids().filter(function (id) {
+            return String(id) !== String(K.scheduler.state.timer) && others.indexOf(id) < 0;
+        });
+    };
+    o.lines = function (level) {
+        return H.logs().filter(function (l) {
+            return l.level === level && l.category === 'scheduler';
+        }).map(function (l) { return l.args.join(' '); });
+    };
+    o.grep = function (level, text) {
+        return o.lines(level).filter(function (s) { return s.indexOf(text) >= 0; });
+    };
+    return o;
+}
+
+t.test('hold: another module gets no isReady, plan or wake plan; the owner is planned', function () {
+    var o = holdSetup();
+    o.renew = true;
+    t.assert.strictEqual(o.K.scheduler.hold('a', 'step', HOLD_MAX), true);
+    var rb = o.ready.b, rc = o.ready.c, pb = o.plans.b, pa = o.plans.a;
+    o.tick();
+    t.assert.strictEqual(o.ready.b, rb);
+    t.assert.strictEqual(o.ready.c, rc);
+    t.assert.strictEqual(o.plans.b, pb);
+    t.assert.strictEqual(o.plans.a, pa + 1);
+    o.K.scheduler.wake('b', 1000);
+    o.timers.fire(o.wakeIds()[0]);
+    t.assert.strictEqual(o.plans.b, pb);
+    t.assert.strictEqual(o.ready.b, rb);
+});
+
+t.test('hold: the queue is untouched, so queued work still drains during the hold', function () {
+    var o = holdSetup();
+    o.renew = true;
+    var drained = 0;
+    o.K.queue.drain = function () { drained++; };
+    o.K.scheduler.hold('a', 'step', HOLD_MAX);
+    o.tick();
+    o.tick();
+    t.assert.ok(drained >= 2, 'drain ran on every held tick, got ' + drained);
+    t.assert.ok(o.K.scheduler.heldBy() !== null);
+});
+
+t.test('hold: an owner whose isReady skips hold() loses it on its next visit', function () {
+    var o = holdSetup();
+    o.K.scheduler.hold('a', 'step', HOLD_MAX);
+    o.H.clearLogs();
+    o.tick();
+    t.assert.strictEqual(o.K.scheduler.heldBy(), null);
+    t.assert.strictEqual(o.grep('log', 'not renewed by its owner').length, 1);
+    o.tick();
+    t.assert.ok(o.ready.b >= 1);
+});
+
+t.test('hold: a busy owner keeps the hold across ticks without renewing', function () {
+    var o = holdSetup();
+    o.K.scheduler.hold('a', 'step', HOLD_MAX);
+    o.K.queue.isModuleBusy = function (id) { return id === 'a'; };
+    o.H.clearLogs();
+    o.tick();
+    o.tick();
+    o.tick();
+    t.assert.strictEqual(o.K.scheduler.heldBy().owner, 'a');
+    t.assert.strictEqual(o.grep('log', 'released').length, 0);
+});
+
+t.test('hold: refusals', function () {
+    var o = holdSetup();
+    var S = o.K.scheduler;
+    t.assert.strictEqual(S.hold('nope', 'x', HOLD_MAX), false);
+    t.assert.strictEqual(S.hold('a', 'x'), false);
+    t.assert.strictEqual(S.hold('a', 'x', 0), false);
+    t.assert.strictEqual(S.hold('a', 'x', -5), false);
+    t.assert.strictEqual(S.hold('a', 'x', Infinity), false);
+    t.assert.strictEqual(S.hold('a', 'x', NaN), false);
+    t.assert.strictEqual(S.heldBy(), null);
+    t.assert.strictEqual(S.hold('a', 'x', HOLD_MAX), true);
+    t.assert.strictEqual(S.hold('b', 'y', HOLD_MAX), false);
+    t.assert.strictEqual(S.release('b', 'nope'), false);
+    t.assert.strictEqual(S.heldBy().owner, 'a');
+});
+
+t.test('hold: past the deadline the tick releases with a WARN and the owner must acknowledge', function () {
+    var o = holdSetup();
+    o.renew = true;
+    var S = o.K.scheduler;
+    S.hold('a', 'step', HOLD_MAX);
+    o.H.clearLogs();
+    o.tick(HOLD_MAX + 1000);
+    t.assert.strictEqual(o.grep('warn', 'expired after').length, 1);
+    t.assert.strictEqual(S.heldBy(), null);
+    t.assert.strictEqual(S.holdExpired('a'), true);
+    t.assert.ok(o.plans.b >= 1, 'b plans again');
+    t.assert.strictEqual(o.holdResult, false);
+    t.assert.strictEqual(S.hold('a', 'step', HOLD_MAX), false);
+    t.assert.strictEqual(S.release('a', 'ack'), true);
+    t.assert.strictEqual(S.holdExpired('a'), false);
+    t.assert.strictEqual(S.hold('a', 'step', HOLD_MAX), true);
+});
+
+t.test('hold: renewal does not move the deadline', function () {
+    var o = holdSetup();
+    o.renew = true;
+    var S = o.K.scheduler;
+    S.hold('a', 'step', HOLD_MAX);
+    var deadline = S.heldBy().deadline;
+    o.tick(100000);
+    o.tick(100000);
+    t.assert.strictEqual(S.heldBy().deadline, deadline);
+    t.assert.strictEqual(S.hold('a', 'later', HOLD_MAX), true);
+    t.assert.strictEqual(S.heldBy().deadline, deadline);
+    t.assert.strictEqual(S.heldBy().reason, 'later');
+});
+
+t.test('hold: an owner that is unregistered or disabled voids the hold', function () {
+    var o = holdSetup();
+    o.renew = true;
+    var S = o.K.scheduler;
+    S.hold('a', 'step', HOLD_MAX);
+    var get = o.K.registry.get;
+    o.K.registry.get = function (id) { return id === 'a' ? null : get(id); };
+    o.H.clearLogs();
+    o.tick();
+    t.assert.strictEqual(S.heldBy(), null);
+    t.assert.strictEqual(o.grep('log', 'owner not registered').length, 1);
+    o.K.registry.get = get;
+
+    // No renewal here: a disabled module would not call hold() again.
+    var o2 = holdSetup();
+    o2.K.scheduler.hold('a', 'step', HOLD_MAX);
+    o2.H.settings.write('a', { enabled: false });
+    o2.H.clearLogs();
+    o2.tick();
+    t.assert.strictEqual(o2.K.scheduler.heldBy(), null);
+    t.assert.strictEqual(o2.grep('log', 'owner disabled').length, 1);
+});
+
+t.test('hold: stop releases with one line and clears the expired mark', function () {
+    var o = holdSetup();
+    var S = o.K.scheduler;
+    S.hold('a', 'step', HOLD_MAX);
+    o.H.clearLogs();
+    S.stop();
+    t.assert.strictEqual(S.heldBy(), null);
+    t.assert.strictEqual(o.grep('log', 'released').length, 1);
+
+    var o2 = holdSetup();
+    o2.K.scheduler.hold('a', 'step', HOLD_MAX);
+    o2.tick(HOLD_MAX + 1000);
+    t.assert.strictEqual(o2.K.scheduler.holdExpired('a'), true);
+    o2.K.scheduler.stop();
+    t.assert.strictEqual(o2.K.scheduler.holdExpired('a'), false);
+});
+
+t.test('hold: one start line and one release line per hold, however often renewed', function () {
+    var o = holdSetup();
+    o.renew = true;
+    o.H.clearLogs();
+    o.K.scheduler.hold('a', 'step', HOLD_MAX);
+    o.tick();
+    o.tick();
+    o.tick();
+    o.K.scheduler.hold('a', 'step', HOLD_MAX);
+    o.K.scheduler.release('a', 'done');
+    t.assert.strictEqual(o.grep('log', 'holding other modules for a').length, 1);
+    t.assert.strictEqual(o.grep('log', 'hold for a released').length, 1);
+});
+
+t.test('hold: the heartbeat carries held for the owner', function () {
+    var o = holdSetup();
+    o.renew = true;
+    o.K.scheduler.hold('a', 'step', 100 * o.K.TIMEOUTS.HEARTBEAT_MS);
+    o.H.clearLogs();
+    o.tick(o.K.TIMEOUTS.HEARTBEAT_MS);
+    var beats = o.lines('log').filter(function (s) { return s.indexOf('heartbeat:') === 0; });
+    t.assert.strictEqual(beats.length, 1);
+    t.assert.ok(beats[0].indexOf(', held for a ') >= 0, beats[0]);
+});
+
+t.test('hold: one settings read per tick however many modules are registered', function () {
+    var o = holdSetup();
+    o.renew = true;
+    o.K.scheduler.hold('a', 'step', HOLD_MAX);
+    var reads = 0;
+    var read = o.K.settings.read;
+    o.K.settings.read = function (id) { if (id === 'a') reads++; return read(id); };
+    o.tick();
+    t.assert.strictEqual(reads, 1);
+});
+
+t.test('hold: expiry before the owner visit does not throw or log not renewed', function () {
+    var o = holdSetup();
+    o.renew = true;
+    var S = o.K.scheduler;
+    S.hold('a', 'step', HOLD_MAX);
+    o.H.clearLogs();
+    o.tick(HOLD_MAX + 1000);
+    t.assert.strictEqual(o.grep('warn', 'expired after').length, 1);
+    t.assert.strictEqual(o.lines('error').length, 0);
+    t.assert.strictEqual(o.holdResult, false);
+    t.assert.strictEqual(o.grep('log', 'not renewed').length, 0);
+});

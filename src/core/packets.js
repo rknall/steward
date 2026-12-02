@@ -12,9 +12,45 @@
  * game.createResponder, the shape verified live by quests. Prefer them, with
  * sendState / answered to tell whether the latest send was answered. sendTo is
  * sendMessage for an explicit zone.
+ *
+ * Every send stamps the time under the id of the module making it, so
+ * lastSent can tell another module when the latest foreign packet left. The
+ * direct host sends of the core stamp through noteSend (the deposits demolish,
+ * the construction upgrade). The army unload does not, and neither does the
+ * adventures module's own send, which lastSent('adventures') would exclude
+ * anyway.
  */
 
 (function (S) {
+
+    // Time of the latest send per module id ('' for an untagged send).
+    var sentBy = {};
+
+    // Records a send under the module that is making it, by the same rule the
+    // queue uses to tag an entry. Core sends that call the host directly use
+    // it too, so lastSent still sees them. It never stops a send.
+    function noteSend() {
+        try {
+            var key = S.kernel._currentModule ||
+                (S.kernel.queue && typeof S.kernel.queue.runningModule === 'function' &&
+                    S.kernel.queue.runningModule()) || '';
+            sentBy[key] = S.kernel.now();
+        } catch (e) { /* a stamp must never block a send */ }
+    }
+
+    // The latest send by any module other than exceptId, as { at, moduleId }
+    // (moduleId null for an untagged send), or null when there is none.
+    function lastSent(exceptId) {
+        var best = null;
+        for (var key in sentBy) {
+            if (!Object.prototype.hasOwnProperty.call(sentBy, key)) continue;
+            if (exceptId && key === exceptId) continue;
+            if (best === null || sentBy[key] > best.at) {
+                best = { at: sentBy[key], moduleId: key === '' ? null : key };
+            }
+        }
+        return best;
+    }
 
     function gameInterface() {
         try {
@@ -29,6 +65,7 @@
             S.kernel.warn('packets', 'sendAction: game.gi.SendServerAction unavailable');
             return false;
         }
+        noteSend();
         try {
             gi.SendServerAction(actionId, p1 || 0, p2 || 0, p3 || 0, data || null);
             return true;
@@ -46,6 +83,7 @@
             S.kernel.warn('packets', who + ': mClientMessages.SendMessagetoServer unavailable');
             return false;
         }
+        noteSend();
         try {
             gi.mClientMessages.SendMessagetoServer(messageId, zoneId, data || null, responder || null);
             return true;
@@ -157,7 +195,9 @@
         hostResponder:    hostResponder,
         sendState:        sendState,
         trackedResponder: trackedResponder,
-        answered:         answered
+        answered:         answered,
+        noteSend:         noteSend,   // for core sends that call the host directly
+        lastSent:         lastSent
     };
 
 }(Steward));

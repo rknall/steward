@@ -398,3 +398,34 @@ t.test('place: with the zone helpers, a settling home refuses until HOME_SETTLE_
     assert.strictEqual(def.precheck(), null);
     p.restore();
 });
+
+t.test('lastOrderAt is null before any order', function () {
+    var s = setup({ mine: upMine() });
+    assert.strictEqual(s.S.core.construction.lastOrderAt(), null);
+});
+
+t.test('lastOrderAt is set by a place send', function () {
+    var s = setup();
+    s.S.kernel.now = function () { return 4321; };
+    run(s, s.S.core.construction.place(50, 12, 'IronMine'));
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.S.core.construction.lastOrderAt(), 4321);
+});
+
+t.test('lastOrderAt is set by an upgrade send, which also stamps the packet record', function () {
+    var s = setup({ mine: upMine() });
+    s.S.kernel.now = function () { return 777; };
+    assert.strictEqual(s.S.core.packets.lastSent(null), null);
+    run(s, s.S.core.construction.upgrade(12, 'IronMine', 2));
+    assert.strictEqual(s.host.upgrades.length, 1);
+    assert.strictEqual(s.S.core.construction.lastOrderAt(), 777);
+    assert.strictEqual(s.S.core.packets.lastSent(null).at, 777);
+});
+
+t.test('an upgrade refused as not sent stamps neither the order nor the packet record', function () {
+    var s = setup({ noUpgradeMethod: true, mine: upMine() });
+    var r = run(s, s.S.core.construction.upgrade(12, 'IronMine', 2));
+    assert.strictEqual(r.reason, s.S.core.actions.NOT_SENT);
+    assert.strictEqual(s.S.core.construction.lastOrderAt(), null);
+    assert.strictEqual(s.S.core.packets.lastSent(null), null);
+});

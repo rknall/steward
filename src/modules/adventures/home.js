@@ -304,9 +304,37 @@
         st().current().othersSeen = { tag: r.id + ':' + r.step, at: now() };
     }
 
+    // Starting values, to be tuned in game.
+    var SEND_QUIET_MS   = 20000;    // the map start waits this long after another module's last packet
+    var BUILD_SETTLE_MS = 60000;    // and this long after the last construction order
+
+    // What the map start still waits for after the last real packet of
+    // another module and the last construction order, which the server may
+    // still be settling: { ms, what } for the larger remainder, or null. A
+    // core without the record counts as no stamp.
+    function quietLeft() {
+        var best = null;
+        var t = now();
+        function take(at, span, what) {
+            if (!S.kernel.is.finite(at)) return;
+            var ms = at + span - t;
+            if (ms > 0 && (!best || ms > best.ms)) best = { ms: ms, what: what };
+        }
+        var p = S.core.packets;
+        if (p && typeof p.lastSent === 'function') {
+            var last = p.lastSent(run().MODULE_ID);
+            if (last) take(last.at, SEND_QUIET_MS, 'other modules\' last packet');
+        }
+        var c = S.core.construction;
+        if (c && typeof c.lastOrderAt === 'function') take(c.lastOrderAt(), BUILD_SETTLE_MS, 'the last build order');
+        return best;
+    }
+
     // Holds the map start while another module has queue work, and for
     // OTHERS_QUIET_MS after this step last saw it. A busy list that cannot be
     // read counts as busy: a failed read is never taken for a clear queue.
+    // It also waits out quietLeft(), counted from the last packet and build
+    // order themselves rather than from a sighting.
     // True when the step waits.
     function othersWait(r) {
         var ids = othersBusy();
@@ -324,6 +352,11 @@
         if (seen && seen.tag === r.id + ':' + r.step && now() - seen.at < OTHERS_QUIET_MS) {
             ld().waitBusy(r, null, 'map start waits ' + Math.round(OTHERS_QUIET_MS / 1000) +
                 ' s after other modules finished');
+            return true;
+        }
+        var q = quietLeft();
+        if (q) {
+            ld().waitBusy(r, null, 'map start waits for the game to settle after ' + q.what);
             return true;
         }
         return false;
@@ -1550,6 +1583,8 @@
 
     S.modules.adventures.home = {
         OTHERS_QUIET_MS:        OTHERS_QUIET_MS,
+        SEND_QUIET_MS:          SEND_QUIET_MS,
+        BUILD_SETTLE_MS:        BUILD_SETTLE_MS,
         PRODUCTION_WAIT_MAX_MS: PRODUCTION_WAIT_MAX_MS,
         DEPLOY_RETRY_MS:        DEPLOY_RETRY_MS,
         shortText:              shortText,

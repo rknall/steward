@@ -180,7 +180,8 @@
     // managed depleted deposit, so a stale reference never destroys something
     // else. Returns true when the command was sent, false when it was refused;
     // a host throw propagates. Whether the building went away is for the
-    // caller to verify on a later read.
+    // caller to verify on a later read. The send is recorded in the packet
+    // stamps first, since it bypasses the packets wrapper.
     function removeDepleted(b, opts) {
         opts = opts || {};
         if (!S.core.zone.isHome()) return false;
@@ -191,7 +192,8 @@
         if (g === null || typeof g === 'undefined') return false;
         var live = zone.GetBuildingFromGridPosition(g);
         if (!live || !isManagedDepleted(live)) return false;
-        zone.SendDestructBuildingCommand(live, 'minimalInfoPanel');
+        if (S.core.packets && typeof S.core.packets.noteSend === 'function') S.core.packets.noteSend();
+        zone.SendDestructBuildingCommand(live,'minimalInfoPanel');
         return true;
     }
 

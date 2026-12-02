@@ -746,6 +746,7 @@
             return false;
         }
         cancelQueued();
+        if (S.kernel.scheduler && S.kernel.scheduler.release) S.kernel.scheduler.release(MODULE_ID, 'run paused by you');
         return store().pause(S.RunPause.User, 'paused by you');
     }
 
@@ -803,6 +804,7 @@
         var rs = store().current();
         var label = rs.run ? rs.run.label : rs.request.label;
         cancelQueued();
+        if (S.kernel.scheduler && S.kernel.scheduler.release) S.kernel.scheduler.release(MODULE_ID, 'run stopped by you');
         store().clear();
         S.kernel.log('adventures', 'run stopped:', label);
         S.kernel.ui.notify('Run stopped.');

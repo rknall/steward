@@ -159,7 +159,7 @@ Examples:
 | L1d | queue | log `queue` | `resumed after <s> s` | the first poll with no visible dialog after a deferral |
 | L1e | queue | log `queue` | `deferral ended after <s> s: queue empty` | the queue emptied while deferred (cancel) |
 | L1f | queue | log `queue` | `reset while deferring after <s> s, <depth> action(s) dropped` | `reset()` while deferred |
-| L2 | scheduler | log `scheduler` | `heartbeat: tick <n>, queue <depth> (<draining|idle>), deferring <no|<s> s by <list>>, busy <ids|none>[, connection lost <s> s]` | at most once per `HEARTBEAT_MS`, from `tick()`; the `connection lost` suffix only while the connection hold is on |
+| L2 | scheduler | log `scheduler` | `heartbeat: tick <n>, queue <depth> (<draining|idle>), deferring <no|<s> s by <list>>, busy <ids|none>[, connection lost <s> s][, held for <owner> <s> s]` | at most once per `HEARTBEAT_MS`, from `tick()`; the `connection lost` suffix only while the connection hold is on, the `held for` suffix only while a module hold is on |
 | L3 | scheduler | warn `scheduler` | `tick gap <s> s (interval <i> s): the timer was held, e.g. by a locked or disconnected session` | a tick more than `TICK_GAP_FACTOR` intervals after the last one |
 | L4a | scheduler | error `scheduler` | `tick threw[ (<n> more since the last line)]: <e>` | a throw in the tick body, rate-limited |
 | L4b | queue | error `queue` | `runOne threw[ (<n> more since the last line)]: <e>` | a throw outside the action call, rate-limited |
@@ -175,6 +175,9 @@ Examples:
 | L7e | sendguard | debug `<owner>` (`explorers` or `geologists`) | `send to <label> (uid <uid>) reads Idle after a map change - dropped unjudged` | a send noted before a map jump reads Idle once its verify window has passed; no miss, hold or breaker count. The earlier line `... carried over a map change - judged afresh` marks the first read after the jump |
 | L8a | scheduler | warn `scheduler` | `connection lost: holding all modules and the queue` | the first check (tick, wake or queue poll) that sees the client's connection flag set; once per hold |
 | L8b | scheduler | log `scheduler` | `connection restored after <s> s: modules and queue resume` | the first check after the flag clears; `<s>` is the length of the hold |
+| L9a | scheduler | log `scheduler` | `holding other modules for <owner>: <reason>; their queued work still runs; deadline <m> min` | a module hold is taken; a renewal logs nothing |
+| L9b | scheduler | log `scheduler` | `hold for <owner> released after <s> s: <why>` | a module hold ends. `<why>` is the owner's reason, or `not renewed by its owner`, `owner not registered`, `owner disabled` or `scheduler stopped` |
+| L9c | scheduler | warn `scheduler` | `hold for <owner> expired after <s> s: <reason>; other modules resume` | the hold's deadline passes; the owner must call `release()` before it can hold again |
 
 `<s>` is whole seconds, `<m>` whole minutes. No line is written per 2 s poll.
 
