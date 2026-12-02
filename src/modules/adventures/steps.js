@@ -1,8 +1,11 @@
 /*
  * Template step registry for the adventures module.
  *
- * A template's `waves` list holds, in run order, battle-file paths (strings)
- * mixed with step entries: plain objects that run between two waves, e.g.
+ * A template's `waves` list holds, in run order, wave entries mixed with step
+ * entries. A wave entry is a battle-file path (a string), or
+ * { "file": path, "optional": true } for a wave flagged optional, written
+ * only when flagged. A step entry is a plain object that runs between two
+ * waves, e.g.
  *   [ "C:/.../wave01.txt",
  *     { "step": "unload", "generals": ["12.345"] },
  *     "C:/.../wave02.txt",
@@ -36,8 +39,9 @@
  *   validate(item, ctx)           start-check messages of one row in its
  *                                 sequence: [{ code, message, key }]
  *   skip(r, item, inv)            optional; a text skips the step. No kind
- *                                 defines it yet; an Optional wave flag would
- *                                 read the same hook
+ *                                 defines it yet. The optional wave flag is a
+ *                                 property of a wave entry, read by the
+ *                                 executor's drop rule, not by this hook
  *   done(r, item, inv)            true, false or null (unreadable, wait)
  *   blocked(r, item, inv)         null or a blocked result of the driver
  *   orders(r, item, inv)          [{ key, mark?, def }]
@@ -192,12 +196,12 @@
         var list = ctx.list || [];
         var keys = item.generals || [];
         for (var j = ctx.index + 1; j < list.length; j++) {
-            if (typeof list[j] !== 'string') continue;
+            if (!isWave(list[j])) continue;
             var used = ctx.waveKeys ? ctx.waveKeys(j) : null;
             if (!used) continue;
             for (var i = 0; i < keys.length; i++) {
                 if (!has(used, keys[i])) continue;
-                var file = ctx.fileName ? ctx.fileName(list[j]) : list[j];
+                var file = ctx.fileName ? ctx.fileName(fileOf(list[j])) : fileOf(list[j]);
                 out.push({ code: S.BattleProblem.BadLine, key: keys[i],
                     message: 'wave ' + waveNumber(list, j) + ' (' + file + ') uses ' +
                         nameOf(ctx.names, keys[i]) + ' after this step' });
@@ -482,23 +486,39 @@
 
     // ---- List helpers -----------------------------------------------------
 
+    // A wave entry: a battle-file path, or { file, optional: true } for a wave
+    // flagged optional. A step entry has a step key and is never a wave.
+    function isWave(v) {
+        return typeof v === 'string' ||
+            (isPlainObject(v) && !has(v, 'step') && typeof v.file === 'string');
+    }
+    function fileOf(v) { if (typeof v === 'string') return v; return isWave(v) ? v.file : null; }
+    function isOptional(v) { return typeof v !== 'string' && isWave(v) && v.optional === true; }
+    // The entry with the flag set or cleared; an unflagged wave is its path.
+    function withOptional(v, on) {
+        if (!isWave(v)) return v;
+        return on ? { file: fileOf(v), optional: true } : fileOf(v);
+    }
+    // The canonical form of a wave entry, or null when v is no wave.
+    function normWave(v) { return isWave(v) ? withOptional(v, isOptional(v)) : null; }
+
     function waveCount(list) {
         var n = 0;
-        for (var i = 0; list && i < list.length; i++) if (typeof list[i] === 'string') n++;
+        for (var i = 0; list && i < list.length; i++) if (isWave(list[i])) n++;
         return n;
     }
 
     // Battle files at or before entry i.
     function waveNumber(list, i) {
         var n = 0;
-        for (var j = 0; list && j <= i && j < list.length; j++) if (typeof list[j] === 'string') n++;
+        for (var j = 0; list && j <= i && j < list.length; j++) if (isWave(list[j])) n++;
         return n;
     }
 
     function indexOfWave(list, n) {
         var c = 0;
         for (var i = 0; list && i < list.length; i++) {
-            if (typeof list[i] !== 'string') continue;
+            if (!isWave(list[i])) continue;
             c++;
             if (c === n) return i;
         }
@@ -526,7 +546,7 @@
 
     function rowLabel(list, i) {
         var v = list[i];
-        if (typeof v === 'string') return 'wave ' + waveNumber(list, i);
+        if (isWave(v)) return 'wave ' + waveNumber(list, i);
         var n = waveNumber(list, i);
         return titleOf(v) + (n ? ' after wave ' + n : ' before wave 1');
     }
@@ -535,7 +555,7 @@
     function nextText(list, i) {
         var j = i + 1;
         if (!list || j >= list.length) return 'the end of the map';
-        if (typeof list[j] === 'string') return 'wave ' + waveNumber(list, j);
+        if (isWave(list[j])) return 'wave ' + waveNumber(list, j);
         return isItem(list[j]) ? titleOf(list[j]) : 'the end of the map';
     }
 
@@ -592,7 +612,7 @@
         }
         for (var i = 0; list && i < list.length; i++) {
             var v = list[i];
-            if (typeof v === 'string') continue;
+            if (isWave(v)) continue;
             if (!isItem(v)) {
                 push(i, S.BattleProblem.BadLine, 'unknown step', null);
                 continue;
@@ -633,6 +653,11 @@
         MAX_MINUTES:   MAX_MINUTES,
         kinds:         kinds,
         byKind:        byKind,
+        isWave:        isWave,
+        fileOf:        fileOf,
+        isOptional:    isOptional,
+        withOptional:  withOptional,
+        normWave:      normWave,
         isItem:        isItem,
         normItem:      normItem,
         itemProblems:  itemProblems,

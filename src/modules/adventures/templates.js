@@ -25,10 +25,13 @@
  * run between waves. The step kinds, their parsing and their problems come
  * from the step registry (S.modules.adventures.steps); an entry of an unknown
  * kind is dropped on load, as a build without steps drops every object.
- * Waves keep their numbers counting battle files only. `starAll` switches
+ * Waves keep their numbers counting battle files only. A wave flagged
+ * optional (skip a line whose camp is already gone) is written as
+ * { "file": path, "optional": true }; an unflagged wave stays a plain path,
+ * so files without the flag read and write as before. `starAll` switches
  * the send-all-to-the-star step on arrival; a file without it reads as on,
  * so templates written before the switch keep their behaviour. The format
- * stays version 1 because both additions are additive.
+ * stays version 1 because all these additions are additive.
  *
  * A file that cannot be read or parsed is listed as a broken entry
  * { id, path, error } instead of being skipped, so the user sees it and can
@@ -134,6 +137,28 @@
         return st && st.normItem ? st.normItem(raw) : null;
     }
 
+    // A battle-file entry in its canonical form (a plain path, or a flagged
+    // { file, optional: true }), or null when raw is no wave. Without a step
+    // registry only a plain path is a wave, so a flagged entry is dropped as
+    // every object is.
+    function waveEntry(raw) {
+        var st = stepsApi();
+        if (st && st.normWave) return st.normWave(raw);
+        return typeof raw === 'string' ? raw : null;
+    }
+
+    // Whether entry v is a battle file (plain or flagged) rather than a step.
+    function isWaveEntry(v) {
+        var st = stepsApi();
+        return st && st.isWave ? st.isWave(v) : typeof v === 'string';
+    }
+
+    // The battle-file path of wave entry v.
+    function waveFileOf(v) {
+        var st = stepsApi();
+        return st && st.fileOf ? st.fileOf(v) : v;
+    }
+
     // The short name of a step entry, the same text the run menu shows. Without
     // a step registry the raw kind is the only name there is.
     function stepLabel(item) {
@@ -171,8 +196,9 @@
         if (isArray(rec.waves)) {
             for (var i = 0; i < rec.waves.length; i++) {
                 var w = rec.waves[i];
-                if (typeof w === 'string') {
-                    waves.push(w);
+                var wv = waveEntry(w);
+                if (wv !== null) {
+                    waves.push(wv);
                 } else {
                     var item = normEntry(w);
                     if (item) waves.push(item);
@@ -319,7 +345,7 @@
         } else {
             // Duplicates are valid: the same wave file may run more than once.
             for (var i = 0; i < list.length; i++) {
-                if (list[i] === '') {
+                if (waveFileOf(list[i]) === '') {
                     out.push({ field: 'waves', message: 'Wave ' + waveNumberAt(list, i) + ' has no file' });
                 }
             }
@@ -345,7 +371,7 @@
         var st = stepsApi();
         for (var i = 0; i < list.length; i++) {
             var v = list[i];
-            if (typeof v === 'string') continue;
+            if (isWaveEntry(v)) continue;
             var row = 'Row ' + (i + 1);
             if (!st || !st.isItem || !st.isItem(v)) {
                 out.push({ field: 'steps', index: i, message: row + ': unknown step' });

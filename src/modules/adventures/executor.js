@@ -38,6 +38,11 @@
  * wave, general, target and reason; Resume re-enters Gate of the same wave.
  * A line whose camp was beaten earlier in the run is dropped, which is no
  * skipped wave: its fight is over, and the rest of the wave still runs.
+ * On a wave flagged optional in the template, an attack or buff line whose
+ * camp is proven gone (the building list and the grid lookup agree that the
+ * grid is empty) and that no earlier line named is skipped the same way:
+ * someone else beat that camp, so nothing is left to fight there. The wave
+ * itself still runs, and a camp that still stands holds as on any wave.
  * After the last wave is confirmed the run hands over to the end of the
  * map (RunStep.PackStar); the series steps run elsewhere.
  *
@@ -98,7 +103,22 @@
     // Parsed lines of the run's current wave, cached for the wave by the
     // loader together with the loadout check against the run's keys.
     function linesFor(r) {
-        return ld().linesOf(r, r.paths[r.waveIndex], r.waveIndex, 'wave');
+        return ld().linesOf(r, waveFile(r), r.waveIndex, 'wave');
+    }
+
+    // The battle file of the run's current wave entry; the entry itself when
+    // the registry is missing (every entry is then a path).
+    function waveFile(r) {
+        var s = sp();
+        var e = r.paths[r.waveIndex];
+        return s && typeof s.fileOf === 'function' ? s.fileOf(e) : e;
+    }
+
+    // Whether the run's current wave entry is flagged optional. The flag
+    // lives on the entry only, so a reordered wave carries it along.
+    function optionalWave(r) {
+        var s = sp();
+        return !!s && typeof s.isOptional === 'function' && s.isOptional(r.paths[r.waveIndex]);
     }
 
     // The run's record of a line; created on first use. sentOnce stays set
@@ -190,10 +210,46 @@
         var rec = r.lines && has(r.lines, l.key) ? r.lines[l.key] : null;
         if (rec && (rec.seen || rec.sentOnce)) return false;
         if (S.core.buildings.byGrid(l.target) || !campsReadable(r) || !seenEarlier(r, lines, l)) return false;
+        dropLine(r, l, inv, 'beaten earlier in the run; line dropped', true);
+        return true;
+    }
+
+    // The drop shared by dropBeaten and dropOptional: the line counts as seen
+    // with no sentAt, and the reason goes to the log. warn marks a drop the
+    // user did not ask for (a beaten camp may hide a wave-file bug); a skip
+    // on a wave the user flagged optional is expected and logs as info.
+    function dropLine(r, l, inv, why, warn) {
         lineRec(r, l.key).seen = true;
         st().save();
-        S.kernel.warn(CATEGORY, st().waveLabel() + ': camp ' + targetText(l) + ' of ' + who(l, inv) +
-            ' beaten earlier in the run; line dropped');
+        var msg = st().waveLabel() + ': camp ' + targetText(l) + ' of ' + who(l, inv) + ' ' + why;
+        if (warn) S.kernel.warn(CATEGORY, msg);
+        else S.kernel.log(CATEGORY, msg);
+    }
+
+    // Whether a camp is gone with proof. Nothing else in the run backs the
+    // absence up (no earlier line named the camp) and a drop lasts for the
+    // wave, so the building list must read and the host's grid lookup must
+    // agree with it that the grid is empty. A camp the list still shows is
+    // answered first, without re-reading the list.
+    function campGone(r, grid) {
+        if (S.core.buildings.byGrid(grid) || !campsReadable(r)) return false;
+        var o = S.core.buildings.occupantRead(grid);
+        return S.kernel.read.isOk(o) && o.value === null;
+    }
+
+    // A line that never went out on a wave the user flagged optional, whose
+    // camp is gone though no line of the run fought it (a friend or the user
+    // beat it): the line is skipped as dropBeaten drops one, and the wave
+    // goes on. Opt-in per wave; a camp that still stands (not an enemy, no
+    // path) is never dropped. Runs where dropBeaten runs, after it, and also
+    // at a refusal before the send, since the camp can fall in between.
+    // Returns true when it dropped the line.
+    function dropOptional(r, l, inv) {
+        if (!isSeqKind(l)) return false;
+        var rec = r.lines && has(r.lines, l.key) ? r.lines[l.key] : null;
+        if (rec && (rec.seen || rec.sentOnce)) return false;
+        if (!optionalWave(r) || !campGone(r, l.target)) return false;
+        dropLine(r, l, inv, 'gone, optional wave; line skipped', false);
         return true;
     }
 
@@ -606,7 +662,8 @@
             if (!isSeqKind(l)) continue;
             var reason = null;
             var b = S.core.buildings.byGrid(l.target);
-            if (!b && (goneAfterSend(r, l, inv) || dropBeaten(r, w.all, l, inv))) continue;
+            if (!b && (goneAfterSend(r, l, inv) || dropBeaten(r, w.all, l, inv) ||
+                dropOptional(r, l, inv))) continue;
             if (!b) reason = 'target missing';
             else if (!S.core.buildings.isEnemy(b)) reason = 'target not enemy';
             else if (l.kind === S.BattleLine.Attack) {
@@ -774,6 +831,9 @@
                     retry = true;
                     continue;
                 }
+                // The camp fell between Reach and the send; on an optional
+                // wave that line is skipped, and the next pass sees it sent.
+                if (dropOptional(r, l, inv)) continue;
                 if (l.kind === S.BattleLine.Attack) {
                     pause(S.RunPause.AttackRefused, 'attack of ' + who(l, inv) + ' on ' + targetText(l) +
                         ' refused: ' + res.reason, l, inv);
@@ -897,7 +957,9 @@
             var inv = S.core.army.inventory();
             if (ld().listHold(r, inv)) return;
             if (step === S.WaveStep.Gate) {
-                for (var i = 0; i < file.lines.length; i++) dropBeaten(r, file.lines, file.lines[i], inv);
+                for (var i = 0; i < file.lines.length; i++) {
+                    if (!dropBeaten(r, file.lines, file.lines[i], inv)) dropOptional(r, file.lines[i], inv);
+                }
             }
             fn(r, view(r, file.lines), inv);
         } catch (e) {
@@ -936,7 +998,7 @@
         if (r.status !== S.RunStatus.Running || r.step !== S.WaveStep.Attack) return;
         if (S.core.zone.id() !== r.zoneId) return;
         var c = rs.cache;
-        if (!c || c.runId !== r.id || c.waveIndex !== r.waveIndex || c.path !== r.paths[r.waveIndex] || !c.lines) return;
+        if (!c || c.runId !== r.id || c.waveIndex !== r.waveIndex || c.path !== waveFile(r) || !c.lines) return;
 
         var seq = view(r, c.lines).seq;
         var i;
@@ -1101,7 +1163,7 @@
         // row can be checked against the waves after it.
         var keysAt = {};
         for (var w = 0; w < waves.length; w++) {
-            if (typeof waves[w] !== 'string') {
+            if (steps ? !steps.isWave(waves[w]) : typeof waves[w] !== 'string') {
                 if (!steps) {
                     out.problems.push({ code: S.BattleProblem.BadLine, fatal: true, key: null, file: 'template',
                         message: 'template: row ' + (w + 1) + ' is a template step this build cannot run' });
@@ -1109,7 +1171,7 @@
                 continue;
             }
             var label = steps ? steps.rowLabel(waves, w) : 'wave ' + (w + 1);
-            var file = S.core.battles.load(waves[w]);
+            var file = S.core.battles.load(steps ? steps.fileOf(waves[w]) : waves[w]);
             sortProblems(out, label, file.problems);
             if (!file.ok) continue;
             keysAt[w] = S.core.battles.loadoutKeys(file.lines);

@@ -130,6 +130,23 @@
         return !!(st && typeof st.isItem === 'function' && st.isItem(v));
     }
 
+    // A wave entry is a plain path or a { file, optional } object; the
+    // registry knows both, the fallbacks cover a build without it.
+    function isWaveEntry(v) {
+        var st = St();
+        return st && typeof st.isWave === 'function' ? !!st.isWave(v) : typeof v === 'string';
+    }
+
+    function fileOfEntry(v) {
+        var st = St();
+        return st && typeof st.fileOf === 'function' ? st.fileOf(v) : v;
+    }
+
+    function isOptionalEntry(v) {
+        var st = St();
+        return !!(st && typeof st.isOptional === 'function' && st.isOptional(v));
+    }
+
     // Waves count battle files only, so a step row never shifts a number.
     // Without a registry no object survives normalize, so every entry is a wave.
     function waveTotal(list) {
@@ -184,7 +201,7 @@
             names:       lo ? lo.names : {},
             // By the path at index i now, so a reordered list maps correctly.
             waveKeys:    function (i) {
-                var p = draft.waves[i];
+                var p = isWaveEntry(draft.waves[i]) ? fileOfEntry(draft.waves[i]) : null;
                 if (typeof p !== 'string' || !p) return null;
                 var f = loadFile(p);
                 return f.ok ? S.core.battles.loadoutKeys(f.lines) : null;
@@ -246,7 +263,7 @@
 
     function fixPhrase(list, i) {
         if (typeof i !== 'number' || !(i >= 0 && i < list.length)) return 'a fix in the steps';
-        var what = typeof list[i] === 'string' ? 'wave ' + waveNo(list, i) : kindLabel(list[i]);
+        var what = isWaveEntry(list[i]) ? 'wave ' + waveNo(list, i) : kindLabel(list[i]);
         return 'a fix in row ' + (i + 1) + ' (' + what + ')';
     }
 
@@ -760,10 +777,35 @@
         for (var i = 0; i < n; i++) {
             var r = rows[i];
             r.$li.attr('data-idx', String(i));
-            r.$n.text(typeof list[i] === 'string' ? String(waveNo(list, i)) : '•');
+            r.$n.text(isWaveEntry(list[i]) ? String(waveNo(list, i)) : '•');
             r.$up.prop('disabled', i === 0);
             r.$down.prop('disabled', i === n - 1);
         }
+    }
+
+    // The switch of a wave row: an optional wave is skipped when its target
+    // is gone instead of pausing the run. It reads the row index at change
+    // time, as the arrows do, because a drag renumbers rows in place.
+    function optionalSwitch($li, at, entry) {
+        var $in = $('<input>', { type: 'checkbox' });
+        if (isOptionalEntry(entry)) $in.prop('checked', true);
+        var $sw = $('<label>', {
+            'class': 'switch',
+            title: 'Optional wave: skipped when its camp is gone instead of pausing the run'
+        }).append($in).append($('<span>', { 'class': 'slider' }));
+        $in.on('change', function () {
+            try {
+                var k = at($li);
+                var w = state.draft.waves;
+                if (!(k >= 0 && k < w.length)) return;
+                w[k] = St().withOptional(w[k], !isOptionalEntry(w[k]));
+                state.moved = -1;
+                render();
+            } catch (err) { S.kernel.error('adventures', 'optional switch threw:', err); }
+        });
+        return $('<span>', { 'class': 'steward-opt' })
+            .append(textEl('span', 'steward-muted', 'Optional'))
+            .append(' ').append($sw).append(' ');
     }
 
     // The first sequence problem filed against row i, or null.
@@ -811,7 +853,7 @@
         for (var i = 0; i < draft.waves.length; i++) {
             (function (idx) {
                 var entry = draft.waves[idx];
-                var file = typeof entry === 'string';
+                var file = isWaveEntry(entry);
                 var last = draft.waves.length - 1;
                 var $li = $('<li>', { 'data-idx': String(idx) });
                 var $left = $('<div>', { 'class': 'steward-waves-left' });
@@ -822,8 +864,9 @@
                 var $n = textEl('span', 'steward-wave-n', file ? String(waveNo(draft.waves, idx)) : '•');
                 $left.append($n);
                 if (file) {
-                    var counts = waveCounts(entry);
-                    var $f = $('<span>', { 'class': 'steward-wave-f', title: entry }).text(T().fileName(entry));
+                    var path = fileOfEntry(entry);
+                    var counts = waveCounts(path);
+                    var $f = $('<span>', { 'class': 'steward-wave-f', title: path }).text(T().fileName(path));
                     $f.append(counts === null ? textEl('small', 'steward-bad', 'unreadable') : textEl('small', null, counts));
                     $left.append($f);
                 } else {
@@ -838,6 +881,7 @@
                     state.moved = -1;
                     render();
                 });
+                if (file) $right.append(optionalSwitch($li, at, entry));
                 $right.append($up).append($down).append($rm);
                 rows.push({ $li: $li, $n: $n, $up: $up, $down: $down });
                 $ol.append($li);

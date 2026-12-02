@@ -2925,6 +2925,43 @@ t.test("a template's retrain key is ignored; the run has no retrain field", func
     });
 });
 
+t.test('a wave flagged optional is saved, started and counted as a wave', function () {
+    var w = homeWorld();
+    var tpl = w.S.modules.adventures.templates;
+    var flagged = { file: WAVE, optional: true };
+    w.H.ctx.prompt = function (text, def) { return def; };
+    var saved = tpl.save({
+        label: 'Black Knights', adventure: 'BlackKnights', loadout: LOADOUT, waves: [flagged],
+        speedBuff: 'SpeedBuffDefault'
+    }, 1000);
+    assert.strictEqual(saved.ok, true);
+    // The start check counts the flagged entry as a wave (not "no wave files"
+    // and not an unrunnable step).
+    var chk = w.S.modules.adventures.executor.check(tpl.get(saved.id));
+    assert.ok(!chk.problems.some(function (p) { return /no wave files|cannot run/.test(p.message); }),
+        JSON.stringify(chk.problems));
+    assert.strictEqual(w.S.modules.adventures.run.start(saved.id), true);
+    assert.strictEqual(JSON.stringify(w.st.run().paths), JSON.stringify([flagged]), 'the object is kept in the run');
+    var onDisk = JSON.parse(w.fs.disk[W.RUN_FILE]);
+    assert.strictEqual(JSON.stringify(onDisk.run.paths), JSON.stringify([flagged]), 'and persisted');
+});
+
+t.test('a wave written optional:false starts as the plain path', function () {
+    var w = homeWorld();
+    var tpl = w.S.modules.adventures.templates;
+    w.H.ctx.prompt = function (text, def) { return def; };
+    w.S.modules.adventures.executor.check = function () {
+        return { ok: true, problems: [], warnings: [], loadoutKeys: { a: 1 } };
+    };
+    var saved = tpl.save({
+        label: 'Black Knights', adventure: 'BlackKnights', loadout: LOADOUT,
+        waves: [{ file: WAVE, optional: false }], speedBuff: 'SpeedBuffDefault'
+    }, 1000);
+    assert.strictEqual(saved.ok, true);
+    assert.strictEqual(w.S.modules.adventures.run.start(saved.id), true);
+    assert.strictEqual(w.st.run().paths[0], WAVE);
+});
+
 // ---- 20. Retrain setting, troops on the way home, series stop ------------------------
 
 // Free troops of an earlier island on the way home, pending until untilMs.

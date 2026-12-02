@@ -334,3 +334,109 @@ t.test('no per-kind code outside the step rows', function () {
         });
     });
 });
+
+// ---- wave entries flagged optional --------------------------------------------
+
+var FLAGGED = { file: 'C:/b/w2.txt', optional: true };
+
+t.test('wave entry helpers: a path, a flagged object, an unflagged object, a step and junk', function () {
+    var st = setup().steps;
+    assert.strictEqual(st.isWave('a.txt'), true);
+    assert.strictEqual(st.fileOf('a.txt'), 'a.txt');
+    assert.strictEqual(st.isOptional('a.txt'), false);
+    assert.strictEqual(st.normWave('a.txt'), 'a.txt');
+
+    assert.strictEqual(st.isWave(FLAGGED), true);
+    assert.strictEqual(st.fileOf(FLAGGED), 'C:/b/w2.txt');
+    assert.strictEqual(st.isOptional(FLAGGED), true);
+    same(st.normWave(FLAGGED), FLAGGED);
+
+    var off = { file: 'a.txt', optional: false };
+    assert.strictEqual(st.isWave(off), true);
+    assert.strictEqual(st.isOptional(off), false);
+    assert.strictEqual(st.normWave(off), 'a.txt', 'an unflagged object is the plain path');
+    assert.strictEqual(st.normWave({ file: 'a.txt', optional: 'yes' }), 'a.txt', 'only true flags');
+
+    var item = { step: 'wait', minutes: 3 };
+    assert.strictEqual(st.isWave(item), false);
+    assert.strictEqual(st.fileOf(item), null);
+    assert.strictEqual(st.isOptional(item), false);
+    assert.strictEqual(st.normWave(item), null);
+    assert.strictEqual(st.isWave({ step: 'wait', file: 'a.txt' }), false, 'a step key is never a wave');
+
+    [{}, { file: 3 }, null, 7, undefined, []].forEach(function (junk) {
+        assert.strictEqual(st.isWave(junk), false);
+        assert.strictEqual(st.fileOf(junk), null);
+        assert.strictEqual(st.isOptional(junk), false);
+        assert.strictEqual(st.normWave(junk), null);
+    });
+});
+
+t.test('withOptional sets and clears the flag and leaves a non-wave alone', function () {
+    var st = setup().steps;
+    same(st.withOptional('a.txt', true), { file: 'a.txt', optional: true });
+    assert.strictEqual(st.withOptional('a.txt', false), 'a.txt');
+    assert.strictEqual(st.withOptional(FLAGGED, false), 'C:/b/w2.txt');
+    same(st.withOptional(FLAGGED, true), FLAGGED);
+    var item = { step: 'wait', minutes: 3 };
+    assert.strictEqual(st.withOptional(item, true), item);
+});
+
+t.test('list helpers count a flagged wave like a plain one', function () {
+    var st = setup().steps;
+    var item = { step: 'wait', minutes: 5 };
+    var plainList = ['C:/b/w1.txt', item, 'C:/b/w2.txt', 'C:/b/w3.txt'];
+    var flagged = ['C:/b/w1.txt', item, FLAGGED, { file: 'C:/b/w3.txt', optional: true }];
+    assert.strictEqual(st.waveCount(flagged), st.waveCount(plainList));
+    for (var i = 0; i < plainList.length; i++) {
+        assert.strictEqual(st.waveNumber(flagged, i), st.waveNumber(plainList, i), 'waveNumber ' + i);
+        assert.strictEqual(st.rowLabel(flagged, i), st.rowLabel(plainList, i), 'rowLabel ' + i);
+        assert.strictEqual(st.nextText(flagged, i), st.nextText(plainList, i), 'nextText ' + i);
+    }
+    for (var n = 1; n <= 4; n++) {
+        assert.strictEqual(st.indexOfWave(flagged, n), st.indexOfWave(plainList, n), 'indexOfWave ' + n);
+        assert.strictEqual(st.startIndex(flagged, n), st.startIndex(plainList, n), 'startIndex ' + n);
+    }
+});
+
+t.test('checkSequence: a flagged wave after Send home still names the general it uses', function () {
+    var s = setup();
+    var list = [{ step: 'home', generals: ['1.2'] }, FLAGGED];
+    var out = s.steps.checkSequence(list, {
+        loadoutKeys: { '1.1': true, '1.2': true },
+        names: { '1.1': 'Anna', '1.2': 'Bert' },
+        waveKeys: function (i) { return i === 1 ? { '1.2': true } : null; },
+        fileName: fileName
+    });
+    var hits = out.filter(function (p) { return /uses Bert after this step/.test(p.message); });
+    assert.strictEqual(hits.length, 1, JSON.stringify(out));
+    assert.ok(/wave 1 \(w2\.txt\)/.test(hits[0].message), hits[0].message);
+});
+
+t.test('templates: a flagged wave survives normalize, toFile and fromFile and optional:false reads plain', function () {
+    var s = setup();
+    var rec = s.tpl.normalize({
+        label: 'L', adventure: 'adv', loadout: 'C:/b/l.txt',
+        waves: ['C:/b/w1.txt', FLAGGED, { step: 'wait', minutes: 2 }, { file: 'C:/b/w3.txt', optional: false }]
+    });
+    same(rec.waves, ['C:/b/w1.txt', FLAGGED, { step: 'wait', minutes: 2 }, 'C:/b/w3.txt']);
+    var text = s.tpl.toFile(rec);
+    var back = s.tpl.fromFile('t1', 'p', text);
+    same(back.waves, rec.waves);
+    same(s.tpl.fromFile('t1', 'p', s.tpl.toFile(back)).waves, rec.waves);
+    var written = JSON.parse(text).waves;
+    same(written[1], FLAGGED);
+    assert.strictEqual(written[3], 'C:/b/w3.txt', 'an unflagged wave is written as a plain path');
+});
+
+t.test('templates: validate sees a flagged wave as a wave, not a step, and files an empty file', function () {
+    var s = setup();
+    var rec = s.tpl.normalize({ label: 'L', adventure: 'a', loadout: 'l', waves: [FLAGGED] });
+    var problems = s.tpl.validate(rec);
+    assert.strictEqual(problems.filter(function (p) { return p.field === 'steps'; }).length, 0, JSON.stringify(problems));
+    assert.strictEqual(problems.filter(function (p) { return p.field === 'waves'; }).length, 0, JSON.stringify(problems));
+    rec.waves = [{ file: '', optional: true }];
+    var empty = s.tpl.validate(rec).filter(function (p) { return p.field === 'waves'; });
+    assert.strictEqual(empty.length, 1);
+    assert.ok(/has no file/.test(empty[0].message), empty[0].message);
+});

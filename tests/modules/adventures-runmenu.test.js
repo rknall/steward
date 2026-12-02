@@ -750,3 +750,19 @@ t.test('a hand-over from a 3-wave template to a scenario and a 1-wave template k
     assert.strictEqual(padded[1].mark, 'skip');
     assert.strictEqual(padded[2].mark, 'skip');
 });
+
+t.test('marks: an optional wave shows the mark after its file name and keeps its Attack count', function () {
+    var w = setup({ waves: 2, waveIndex: 1, step: 'wave Attack' });
+    var r = w.st.run();
+    r.paths[1] = { file: WAVES[1], optional: true };
+    var A = w.S.BattleLine.Attack;
+    w.st.current().cache = {
+        runId: r.id, waveIndex: 1, path: WAVES[1],
+        lines: [{ key: 'a', kind: A }, { key: 'b', kind: A }]
+    };
+    r.lines = { a: { sentAt: 5, seen: false } };
+    assert.strictEqual(row(w, 'Wave 1').file, 'w1.txt');
+    assert.strictEqual(row(w, 'Wave 2').file, 'w2.txt (optional)');
+    assert.strictEqual(row(w, 'Wave 2').mark, 'now');
+    assert.strictEqual(row(w, 'Wave 2').detail, 'Attack 1/2');
+});

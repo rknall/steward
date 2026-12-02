@@ -92,10 +92,16 @@
         return b.text + (n >= 1 ? ', ' + n + ' min' : '');
     }
 
+    // The battle file of a wave entry, a plain path or a { file, optional }.
+    function fileOfEntry(v) {
+        var sp = stepsPart();
+        return sp && typeof sp.fileOf === 'function' ? sp.fileOf(v) : v;
+    }
+
     function attackText(rs, r) {
         var c = rs.cache;
         if (r.step !== S.WaveStep.Attack && r.step !== S.WaveStep.Confirm) return '';
-        if (!c || c.runId !== r.id || c.waveIndex !== r.waveIndex || c.path !== r.paths[r.waveIndex]) return '';
+        if (!c || c.runId !== r.id || c.waveIndex !== r.waveIndex || c.path !== fileOfEntry(r.paths[r.waveIndex])) return '';
         var n = S.modules.adventures.executor.attackCount(r, c.lines);
         return n.total > 0 ? n.sent + '/' + n.total : '';
     }
@@ -194,7 +200,8 @@
             }
             out.push({
                 label:  'Wave ' + (sp ? sp.waveNumber(r.paths, i) : i + 1),
-                file:   templates().fileName(r.paths[i]),
+                file:   templates().fileName(fileOfEntry(r.paths[i])) +
+                        (sp && sp.isOptional(r.paths[i]) ? ' (optional)' : ''),
                 mark:   mark,
                 detail: isCurrent(mark) ? innerText(rs, r) : ''
             });

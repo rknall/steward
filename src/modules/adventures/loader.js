@@ -736,16 +736,19 @@
 
     // Grids of the attack and buff targets of the waves before end (all waves
     // without it), deduped, with a label. A file that no longer loads adds
-    // nothing, and a template step entry (an object, not a path) has no
-    // targets.
+    // nothing, and a template step entry has no file and so no targets. A
+    // wave flagged optional is an object too; its file still counts. The
+    // steps registry loads after this file, so it is read here at call time.
     function campsOf(r, end) {
         var out = [];
         var seenGrid = {};
         var L = S.BattleLine;
         var stop = typeof end === 'number' ? Math.min(end, r.paths.length) : r.paths.length;
+        var sp = S.modules.adventures.steps;
         for (var i = 0; i < stop; i++) {
-            if (typeof r.paths[i] !== 'string') continue;
-            var f = S.core.battles.load(r.paths[i]);
+            var file = sp && typeof sp.fileOf === 'function' ? sp.fileOf(r.paths[i]) : r.paths[i];
+            if (typeof file !== 'string') continue;
+            var f = S.core.battles.load(file);
             if (!f || !f.ok) continue;
             for (var j = 0; j < f.lines.length; j++) {
                 var l = f.lines[j];

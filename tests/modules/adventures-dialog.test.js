@@ -489,3 +489,69 @@ t.test('Edit on a queue opens that queue, and Back to list returns to the queue 
     assert.ok(body(s).find('.steward-card-h').eq(0).text().indexOf('Run queues') > -1);
     assert.ok(qr.ok);
 });
+
+// ---- Optional wave switch ---------------------------------------------------
+
+var OPT_TITLE = 'Optional wave: skipped when its camp is gone instead of pausing the run';
+
+// The Optional switch label inside the wave-list row at position i, or null.
+function optionalSwitchAt(s, i) {
+    var hit = null;
+    body(s).find('.steward-waves li').eq(i).find('label').each(function () {
+        if (!hit && s.$(this).attr('title') === OPT_TITLE) hit = s.$(this);
+    });
+    return hit;
+}
+
+function flipOptional(s, i) {
+    var $sw = optionalSwitchAt(s, i);
+    assert.ok($sw, 'optional switch in row ' + i);
+    $sw.find('input').prop('checked', !$sw.find('input').prop('checked')).trigger('change');
+}
+
+t.test('a wave row has the Optional switch and a step row does not', function () {
+    var s = setup();
+    editSaved(s, ['C:/b/w1.txt', HOME_G1, 'C:/b/w2.txt']);
+    assert.ok(optionalSwitchAt(s, 0), 'wave row 0');
+    assert.strictEqual(optionalSwitchAt(s, 1), null);
+    assert.ok(optionalSwitchAt(s, 2), 'wave row 2');
+    assert.strictEqual(optionalSwitchAt(s, 0).find('input').prop('checked'), false);
+});
+
+t.test('the Optional switch flips the entry, marks the draft dirty and Save writes it', function () {
+    var s = setup();
+    editSaved(s, ['C:/b/w1.txt', 'C:/b/w2.txt']);
+    assert.strictEqual(s.dialog.hasEdits(), false);
+    flipOptional(s, 1);
+    assert.strictEqual(s.dialog.hasEdits(), true);
+    assert.strictEqual(optionalSwitchAt(s, 1).find('input').prop('checked'), true);
+    assert.strictEqual(optionalSwitchAt(s, 0).find('input').prop('checked'), false);
+    // Number and file name of the flagged row are unchanged.
+    assert.deepStrictEqual(plain(rowNumbers(s)), ['1', '2']);
+    assert.ok(body(s).find('.steward-waves li').eq(1).find('.steward-wave-f').text().indexOf('w2.txt') > -1);
+    click(footer(s), s.$, 'Save template');
+    assert.deepStrictEqual(plain(s.tpl.list()[0].waves), ['C:/b/w1.txt', { file: 'C:/b/w2.txt', optional: true }]);
+});
+
+t.test('a saved optional wave reopens with the switch on and flipping it back writes a plain path', function () {
+    var s = setup();
+    editSaved(s, ['C:/b/w1.txt', { file: 'C:/b/w2.txt', optional: true }]);
+    assert.strictEqual(optionalSwitchAt(s, 1).find('input').prop('checked'), true);
+    assert.strictEqual(s.dialog.hasEdits(), false);
+    flipOptional(s, 1);
+    assert.strictEqual(s.dialog.hasEdits(), true);
+    click(footer(s), s.$, 'Save template');
+    assert.deepStrictEqual(plain(s.tpl.list()[0].waves), ['C:/b/w1.txt', 'C:/b/w2.txt']);
+});
+
+t.test('a reorder keeps the flag on its wave', function () {
+    var s = setup();
+    editSaved(s, ['C:/b/w1.txt', { file: 'C:/b/w2.txt', optional: true }]);
+    drag(s, [1, 0]);
+    assert.strictEqual(optionalSwitchAt(s, 0).find('input').prop('checked'), true);
+    assert.strictEqual(optionalSwitchAt(s, 1).find('input').prop('checked'), false);
+    click(footer(s), s.$, 'Save template');
+    assert.deepStrictEqual(plain(s.tpl.list()[0].waves), [{ file: 'C:/b/w2.txt', optional: true }, 'C:/b/w1.txt']);
+    assert.deepStrictEqual(plain(s.tpl.reorderWaves([{ file: 'a', optional: true }, 'b'], [1, 0])),
+        ['b', { file: 'a', optional: true }]);
+});

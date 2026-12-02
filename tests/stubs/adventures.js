@@ -30,6 +30,10 @@
  * read as unreadable (core.buildings.readable() false), so no camp counts as
  * gone.
  *
+ * Set w.gridDisagree[grid] = true to make the host's grid lookup (the stricter
+ * core.buildings.occupantRead) answer not ready for that grid while the list
+ * still reads, so an empty list entry has no second witness.
+ *
  * Scenario items: o.items = { buffName: { group, yield, costs } } makes those
  * names produceable buffs (game.def('BuffSystem::cBuff')) and installs a host
  * quest pool (game.quests) built from w.quests, so core quests.itemWant reads
@@ -141,6 +145,11 @@ function patchCore(w) {
     };
     S.core.buildings.isEnemy = function (b) { return !!b && w.camps[b.grid] === true; };
     S.core.buildings.readable = function () { return w.campsUnreadable !== true; };
+    S.core.buildings.occupantRead = function (grid) {
+        if (w.campsUnreadable === true) return S.kernel.read.unreadable('stub list');
+        if (w.gridDisagree && w.gridDisagree[grid]) return S.kernel.read.notReady('stub disagree');
+        return S.kernel.read.ok(S.core.buildings.byGrid(grid));
+    };
 
     S.core.buffs.camp = function (name, grid) {
         var done = false;

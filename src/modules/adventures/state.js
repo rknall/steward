@@ -1278,19 +1278,22 @@
         return out;
     }
 
-    // The wave list of a run file: battle file paths kept as they are, every
-    // other entry through the step registry's normaliser. An entry it refuses,
-    // or any entry when the bundle has no registry, cannot be run; it is left
-    // out and bad is set, so the run pauses instead of running a list whose
-    // indexes no longer match the one validated at start.
+    // The wave list of a run file: battle files (a plain path, or one flagged
+    // optional) kept in their canonical form, every other entry through the
+    // step registry's normaliser. An entry it refuses, or any object when the
+    // bundle has no registry (a flagged wave included), cannot be run; it is
+    // left out and bad is set, so the run pauses instead of running a list
+    // whose indexes no longer match the one validated at start.
     function normPaths(v) {
         var out = [];
         var bad = false;
         if (!isArray(v)) return { paths: out, bad: false };
         var st = stepsOf();
         for (var i = 0; i < v.length; i++) {
-            if (typeof v[i] === 'string') {
-                out.push(v[i]);
+            var wave = st && st.normWave ? st.normWave(v[i]) :
+                (typeof v[i] === 'string' ? v[i] : null);
+            if (wave !== null) {
+                out.push(wave);
                 continue;
             }
             var item = st && st.normItem ? st.normItem(v[i]) : null;
