@@ -503,6 +503,8 @@
             '.steward-waves-left {display:table-cell;vertical-align: middle;text-align: left;width:70%;white-space: nowrap;}',
             '.steward-waves-left spam{display:inline-block;vertical-align: middle;text-align: left;}',
             '.steward-waves-right {display:table-cell;vertical-align: middle;text-align: right;white-space: nowrap;width:30%;}',
+            '.steward-opt{display:inline-block;vertical-align:middle;}',
+            '.steward-opt .steward-muted{vertical-align:middle;}',
             '.steward-waves-right button{display:inline-block;vertical-align: middle;text-align: center;}',
             '.steward-wave-n{display:inline-block;width:26px;height:22px;margin-right:10px;' +
                 'border-radius:11px;background:' + t.band + ';color:' + t.ink + ';' +

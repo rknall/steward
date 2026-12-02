@@ -787,21 +787,19 @@
     // is gone instead of pausing the run. It reads the row index at change
     // time, as the arrows do, because a drag renumbers rows in place.
     function optionalSwitch($li, at, entry) {
-        var $in = $('<input>', { type: 'checkbox' });
-        if (isOptionalEntry(entry)) $in.prop('checked', true);
-        var $sw = $('<label>', {
-            'class': 'switch',
-            title: 'Optional wave: skipped when its camp is gone instead of pausing the run'
-        }).append($in).append($('<span>', { 'class': 'slider' }));
-        $in.on('change', function () {
-            try {
-                var k = at($li);
-                var w = state.draft.waves;
-                if (!(k >= 0 && k < w.length)) return;
-                w[k] = St().withOptional(w[k], !isOptionalEntry(w[k]));
-                state.moved = -1;
-                render();
-            } catch (err) { S.kernel.error('adventures', 'optional switch threw:', err); }
+        var $sw = H().toggle({
+            checked:  isOptionalEntry(entry),
+            label:    'Optional wave: skipped when its camp is gone instead of pausing the run',
+            onChange: function () {
+                try {
+                    var k = at($li);
+                    var w = state.draft.waves;
+                    if (!(k >= 0 && k < w.length)) return;
+                    w[k] = St().withOptional(w[k], !isOptionalEntry(w[k]));
+                    state.moved = -1;
+                    render();
+                } catch (err) { S.kernel.error('adventures', 'optional switch threw:', err); }
+            }
         });
         return $('<span>', { 'class': 'steward-opt' })
             .append(textEl('span', 'steward-muted', 'Optional'))
