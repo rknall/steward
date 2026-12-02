@@ -40,6 +40,9 @@
  *   idleNote(); it is looked up when a screen opens, so this file never
  *   needs the later ones at load time. The stylesheet comes from
  *   89_ui_style.js through S.kernel.ui.ensureStyle.
+ *   It also owns the Bootstrap tooltips of every steward window: AIR draws
+ *   no native title tooltips, so showModal installs one delegated tooltip
+ *   per window element and every title inside it becomes a bubble.
  *
  * Settings buffer (explicit Save semantics):
  *   - Opening either screen starts one empty buffer; each namespace is a
@@ -1236,6 +1239,117 @@
         } catch (e) { /* a missing watcher only costs the log line */ }
     }
 
+    // -----------------------------------------------------------------
+    // Tooltips
+    // -----------------------------------------------------------------
+
+    // The steward-tip class is how the sweeps below and dispose find our own
+    // tips; host and other userscript tooltips never carry it.
+    var TIP_TEMPLATE = '<div class="tooltip steward-tip" role="tooltip">'
+        + '<div class="tooltip-arrow"></div><div class="tooltip-inner"></div></div>';
+    var tipsMissingLogged = false;
+
+    // A redraw can remove the element a tip belongs to before it gets its
+    // mouseleave, and a module can drop the title of the hovered element;
+    // either way Bootstrap never hides that tip. A tip stays only while an
+    // element in the window still points at it and still has a title.
+    function sweepTips($el) {
+        try {
+            $el.children('.steward-tip').each(function (i, tip) {
+                var $tip = $(tip);
+                var id = $tip.attr('id');
+                var live = false;
+                if (id) {
+                    $el.find('[aria-describedby="' + id + '"]').each(function (j, owner) {
+                        if ($(owner).is('[title]')) live = true;
+                    });
+                }
+                if (!live) $tip.remove();
+            });
+        } catch (e) { /* a stale tip only stays until the window hides */ }
+    }
+
+    // Decides on each show whether the tip may appear, and keeps its text in
+    // step with the element. Bootstrap moves title to data-original-title on
+    // the first hover, so a module that later sets title in place or removes
+    // it would otherwise leave the old text showing:
+    //   - a non-empty title is the new text: store it and empty title again;
+    //   - no title at all: the module took the hint away, so no tip;
+    //   - an empty title: the stored text still holds.
+    // A title that only repeats the start of the element's own text is the
+    // echo cell() adds to every string cell; it is only worth a bubble when
+    // its cell cuts the text off. Any other title always shows.
+    function tipAllowed(el) {
+        try {
+            var $t = $(el);
+            var title = $t.attr('title');
+            if (typeof title !== 'string') {
+                $t.removeAttr('data-original-title');
+                return false;
+            }
+            if (title !== '') {
+                $t.attr('data-original-title', title);
+                $t.attr('title', '');
+            }
+            var tip = String($t.attr('data-original-title') || '').trim();
+            if (tip === '') return true;
+            var text = String($t.text() || '').trim();
+            if (text.indexOf(tip) !== 0) return true;
+            var box = $t.closest('td,th')[0] || el;
+            return box.scrollWidth > box.clientWidth;
+        } catch (e) {
+            return true;
+        }
+    }
+
+    // One delegated Bootstrap tooltip per window element covers every title
+    // the views draw now or after any later redraw, without a call per
+    // element. It is bound to the window and never to the body, so host and
+    // other userscript tooltips keep their own setup. The data flag keeps it
+    // to one install, like watchHides: a closable window is a new element on
+    // each open, a persistent one keeps its flag. The window itself is the
+    // container, so a tip is not clipped by the overflow of a cell or card,
+    // and it goes with a closable window.
+    function installTips(modal, rawId) {
+        var name = rawId || modalRawId(modal);
+        try {
+            if (typeof $ === 'undefined' || !modal || typeof modal.id !== 'string') return;
+            var $el = $(modal.id);
+            if (!$el.length || $el.data('stewardTips')) return;
+            if (typeof $.fn.tooltip !== 'function') {
+                if (!tipsMissingLogged) {
+                    tipsMissingLogged = true;
+                    S.kernel.debug('ui', 'no Bootstrap tooltip plugin: titles stay native');
+                }
+                return;
+            }
+            $el.data('stewardTips', true);
+            $el.tooltip({
+                selector:  '[title]',
+                container: $el[0],
+                placement: 'auto top',
+                trigger:   'hover',
+                delay:     { show: S.kernel.TIMEOUTS.TIP_SHOW_MS, hide: 0 },
+                template:  TIP_TEMPLATE
+            });
+            $el.on('show.bs.tooltip.stewardtip', function (e) {
+                try {
+                    sweepTips($el);
+                    if (!tipAllowed(e.target)) e.preventDefault();
+                } catch (err) { /* the tip shows as Bootstrap decides */ }
+            });
+            $el.on('mouseover.stewardtip', function () {
+                try { sweepTips($el); } catch (err) { /* next move tries again */ }
+            });
+            // A persistent window only hides, so its tips would stay behind.
+            $el.on('hide.bs.modal.stewardtip', function () {
+                try { $el.children('.steward-tip').remove(); } catch (err) { /* hidden with the window */ }
+            });
+        } catch (e) {
+            S.kernel.debug('ui', 'tooltip install failed: ' + name, e);
+        }
+    }
+
     function showModal(modal) {
         if (!modal || typeof modal.show !== 'function') return false;
         var keep = modalRawId(modal);
@@ -1250,6 +1364,7 @@
             return false;
         }
         watchHides(modal, keep);
+        installTips(modal, keep);
         try {
             if (isModalShown(modal)) S.kernel.log('ui', 'window shown: ' + keep);
             else S.kernel.log('ui', 'window show had no effect: ' + keep + ' (still closing)');
@@ -1360,6 +1475,7 @@
     S.kernel.ui.isModalShown     = isModalShown;
     S.kernel.ui.hideModal        = hideModal;
     S.kernel.ui.showModal        = showModal;
+    S.kernel.ui.tips             = { install: installTips, allowed: tipAllowed, sweep: sweepTips };
     S.kernel.ui.bufferedSettings = bufferedSettings;
     S.kernel.ui.markDirty        = markDirty;
     S.kernel.ui.markEditing      = markEditing;
@@ -1376,10 +1492,14 @@
 
     // Called by lifecycle shutdown when a script reload replaces this bundle:
     // stops the status interval and keeps a pending init retry from building
-    // a menu for this dead instance.
+    // a menu for this dead instance. It also removes every steward tooltip
+    // still on screen, since the new bundle cannot hide tips it did not show.
     function dispose() {
         disposed = true;
         stopStatusUpdater();
+        try {
+            if (typeof $ !== 'undefined') $('.steward-tip').remove();
+        } catch (e) { /* a leftover tip goes with its window */ }
     }
 
     S.kernel.ui.stopStatusUpdater = stopStatusUpdater;

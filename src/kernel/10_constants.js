@@ -45,7 +45,8 @@
         PORTRAIT_RETRY_MS:       1000,     // one redraw of a table whose portraits were not decoded yet
         HOME_SETTLE_MS:          20000,    // home stays loaded this long after arrival before home-only modules act
         READ_RETRY_MS:           2000,     // wake of a module waiting on a read; gap between redraws of an unsettled view
-        READ_MAX_MS:             60000     // default time a read wait lasts before it expires
+        READ_MAX_MS:             60000,    // default time a read wait lasts before it expires
+        TIP_SHOW_MS:             400       // hover time before a steward tooltip shows
     };
 
     S.kernel.LIMITS = {
