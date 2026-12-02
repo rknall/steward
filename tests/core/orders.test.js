@@ -226,6 +226,71 @@ t.test('move fails after exactly two sends when nothing changes', function () {
     assert.strictEqual(s.sent.actions.length, 2);
 });
 
+// Polls that fit in a verify window of ms.
+function pollsIn(s, ms) {
+    var gap = s.S.kernel.TIMEOUTS.QUEUE_ACTION_GAP_MS;
+    return Math.ceil(ms / gap);
+}
+
+t.test('move plain sends code 4 without the placeable check', function () {
+    var g = AC.general({ uid: 'g1', grid: 5 });
+    var s = setup({ generals: [g] });
+    s.sent.placeable = 1;
+    var def = s.orders.move('g1', 42, { plain: true });
+    assert.ok(/\(plain\)$/.test(def.label));
+    var r = run(s, def, function (n) { if (n === 3) g.state.grid = 42; });
+    assert.strictEqual(r.status, s.S.ActionResult.Verified);
+    assert.strictEqual(r.sends, 1);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.sent.actions[0].p1, 4);
+    assert.strictEqual(s.sent.actions[0].p2, 42);
+});
+
+t.test('move plain fails once, unseen, when the general never arrives', function () {
+    var g = AC.general({ uid: 'g1', grid: 5 });
+    var s = setup({ generals: [g] });
+    var def = s.orders.move('g1', 42, { plain: true });
+    var result = null;
+    assert.strictEqual(s.S.core.actions.attempt(def, function (x) { result = x; }), true);
+    AC.drive(s.H, {
+        max: pollsIn(s, s.orders.WALK_TIMEOUT_MS) + 20,
+        onStep: function (n) { if (n === 1) g.state.task = { type: 4, newGrid: 42 }; }
+    });
+    assert.strictEqual(result.status, s.S.ActionResult.Failed);
+    assert.strictEqual(result.unseen, true);
+    assert.strictEqual(result.sends, 1);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.ok(/not observed within 300000 ms/.test(result.reason));
+    assert.strictEqual(warnLines(s, /task grid 42/).length, 1);
+});
+
+t.test('move plain refuses a general that is not on the map', function () {
+    var g = AC.general({ uid: 'g1', grid: 0 });
+    var s = setup({ generals: [g] });
+    var r = run(s, s.orders.move('g1', 42, { plain: true }));
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, 'not on the map');
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('move plain verifies on arrival after a walk longer than the island window', function () {
+    var g = AC.general({ uid: 'g1', grid: 5 });
+    var s = setup({ generals: [g] });
+    var arriveAt = pollsIn(s, s.orders.MOVE_TIMEOUT_MS) * 3;
+    var r = null;
+    var def = s.orders.move('g1', 42, { plain: true });
+    assert.strictEqual(s.S.core.actions.attempt(def, function (x) { r = x; }), true);
+    AC.drive(s.H, {
+        max: arriveAt + 50,
+        onStep: function (n) {
+            if (n === 1) g.state.task = { type: 4, newGrid: 42 };
+            if (n === arriveAt) g.state.grid = 42;
+        }
+    });
+    assert.strictEqual(r.status, s.S.ActionResult.Verified);
+    assert.strictEqual(r.sends, 1);
+});
+
 t.test('move does not verify while the specialist list cannot be read', function () {
     var g = AC.general({ uid: 'g1', grid: 5 });
     var s = setup({ generals: [g] });

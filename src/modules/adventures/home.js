@@ -19,11 +19,14 @@
  *
  * Regroup runs once every general is home and idle, whatever the retrain
  * setting and before the troop count: it sends each loadout general who is
- * off his loadout grid one move back to it. A grid held by another own
- * general or refused by the client is skipped, and nothing is retried,
- * waited for or paused on; unlike the other steps, an unreadable loadout or
- * grid skips the move instead of holding the step. A persisted mark keeps a
- * reload or Resume from sending the moves again.
+ * off his home grid, the one recorded at Snapshot before departure, one
+ * plain move back to it. He stands on the map, so the move skips the
+ * client's placeable check; a grid held by another own general, a general in
+ * the star menu or one with no recorded grid is skipped. A move counts only
+ * once the general arrives; it is tried once, waited for until he arrives or
+ * the walk window ends, and never paused on. Unlike the other steps, an
+ * unreadable grid skips the move instead of holding the step. A persisted
+ * mark keeps a reload or Resume from sending the moves again.
  *
  * plan() does one step per call, and only while the home island is viewed.
  * The scheduler calls it only while no adventures queue entry is pending, so
@@ -97,7 +100,7 @@
     var DEPART = 'depart:';
     var ORDER  = 'order:';
 
-    // Mark name of the one round of moves back to the loadout grids.
+    // Mark name of the one round of moves back to the home grids.
     var REGROUP = 'regroup';
 
     function has(obj, key) { return S.kernel.is.has(obj, key); }
@@ -250,7 +253,9 @@
     }
 
     // Remembers the home grid of every loadout general standing on the map,
-    // so Deploy can place one back after he was put into the star menu.
+    // so Deploy can place one back after he was put into the star menu. The
+    // grids written last before departure are also the ones Regroup returns
+    // the generals to, so nothing writes them on the way back home.
     function rememberGrids(r, inv) {
         // A run kept in memory across a script reload may predate the field.
         if (!r.homeGrids || typeof r.homeGrids !== 'object') r.homeGrids = {};
@@ -266,7 +271,10 @@
     // are waited for with no limit: he gets ready or comes back by himself, and
     // the game's remaining time runs short, so nothing is built on it. A list
     // that cannot prove his absence never reaches this step, listHold stops it.
-    function gather(r, inv, next, why) {
+    // Only with record true are the grids remembered: on return the generals
+    // stand wherever they landed, and the departure grids must stay for
+    // Regroup.
+    function gather(r, inv, next, why, record) {
         var absent = firstAbsent(r, inv);
         if (absent !== null) {
             waitAbsent(r, inv, absent);
@@ -281,7 +289,7 @@
             }
         }
         // go() saves the run, and the grids with it.
-        rememberGrids(r, inv);
+        if (record === true) rememberGrids(r, inv);
         st().go(next, why);
     }
 
@@ -395,7 +403,7 @@
         }
         // Produce is a scenario step; go() takes a template run on to
         // Validate.
-        gather(r, inv, S.RunStep.Produce, 'generals home');
+        gather(r, inv, S.RunStep.Produce, 'generals home', true);
     }
 
     function sameKeys(a, b) {
@@ -596,6 +604,12 @@
     // Every exit to Supply drops the arrival base, because troops leave home
     // from then on and a fall or rise no longer means a landing.
     function snapshot(r, inv) {
+        // Every loadout general stands on the map here, on the grid he leaves
+        // from, and no step moves him before Depart: this is the grid Regroup
+        // returns him to. It also catches one placed by hand while Deploy
+        // waited. Every exit saves through go() or pause(); a waiting exit
+        // records again on the next pass.
+        rememberGrids(r, inv);
         // Only Account, Population and Retrain read the snapshot, and taking it
         // can hold or pause the run, so a run that retrains nothing skips it.
         if (!retrainOn()) {
@@ -1042,18 +1056,18 @@
         gather(r, inv, st().isScenario(r) ? S.RunStep.Account : S.RunStep.Regroup, 'generals home');
     }
 
-    // Sends every loadout general who stands off the grid his loadout line
-    // names one move back to it, so the next map starts from the planned
-    // spots. One move per general and one round per run: a grid held by
-    // another own general (two generals on each other's grids included) or
-    // refused by the client is skipped, and a move that fails is only
-    // logged. The round is read here and never by settleRound, which pauses
-    // on a failure and counts rounds; this step must never pause or block
-    // the retrain. The persisted mark, written before any send, is the bound
-    // across a reload, a kernel Pause or Resume, which lose the round; every
-    // run starts with no marks, so the next run moves again. The walk itself
-    // is not waited for: the troop count reads each general's army wherever
-    // he stands, and the next Muster waits for idle generals anyway.
+    // Sends every loadout general who stands off his home grid, recorded
+    // before departure, one plain move back to it, so the next map starts
+    // from the same spots. One move per general and one round per run: a
+    // grid held by another own general (two generals on each other's grids
+    // included), a general in the star menu or one with no recorded grid is
+    // skipped, and a move that fails is only logged. The round is read here
+    // and never by settleRound, which pauses on a failure and counts rounds;
+    // this step must never pause or block the retrain. The round waits for
+    // each general to arrive within the plain move's walk window, then
+    // Account follows. The persisted mark, written before any send, is the
+    // bound across a reload, a kernel Pause or Resume, which lose the round;
+    // every run starts with no marks, so the next run moves again.
     function regroup(r, inv) {
         var RS = S.RunStep;
         var orders = S.core.specialists.orders;
@@ -1068,14 +1082,14 @@
                 if (res && res.status === S.ActionResult.Verified) continue;
                 failed.push(ld().who(inv, fk) + ' (' + (res && res.reason ? res.reason : 'no result') + ')');
             }
-            if (failed.length) log('back to loadout grids: not moved: ' + failed.join(', ') + '; not tried again');
+            if (failed.length) log('back to home grids: not moved: ' + failed.join(', ') + '; not tried again');
             ld().markSeen(r, REGROUP);
-            st().go(RS.Account, 'generals sent to their loadout grids');
+            st().go(RS.Account, 'generals sent to their home grids');
             return;
         }
         if (ld().marked(r, REGROUP)) {
-            log('back to loadout grids: already sent this run; not sent again');
-            st().go(RS.Account, 'generals sent to their loadout grids');
+            log('back to home grids: already sent this run; not sent again');
+            st().go(RS.Account, 'generals sent to their home grids');
             return;
         }
         var keys = ld().keysOf(r);
@@ -1083,38 +1097,26 @@
             st().go(RS.Account, 'no generals');
             return;
         }
-        // Read again rather than from the cache, which holds the last wave.
-        var ln = loadoutLines(r);
-        if (!ln.ok) {
-            log('back to loadout grids: ' + ln.message + '; generals left where they stand');
-            st().go(RS.Account, 'loadout not readable');
-            return;
-        }
-        // Star lines (grid 0 or below) and buff lines name no grid to return
-        // to; their generals stay where they are.
-        var target = {};
-        var i;
-        for (i = 0; i < ln.lines.length; i++) {
-            var line = ln.lines[i];
-            if (line.grid > 0 && has(r.loadoutKeys, line.key) && !has(target, line.key)) {
-                target[line.key] = line.grid;
-            }
-        }
-
         var moves = [];
         var sent = [];
         var skipped = [];
         var inPlace = 0;
+        var i;
         for (i = 0; i < keys.length; i++) {
             var k = keys[i];
-            if (!has(target, k)) continue;
-            var grid = target[k];
+            // A run started from the island never passed Snapshot and has no
+            // departure grid to return to.
+            var grid = homeGridOf(r, k);
+            if (grid === null) {
+                skipped.push(ld().who(inv, k) + ' (no home grid recorded)');
+                continue;
+            }
             var g = ld().gen(inv, k);
             if (g && g.grid === grid) {
                 inPlace++;
                 continue;
             }
-            var why = regroupSkip(inv, k, g, grid);
+            var why = regroupSkip(inv, g, grid);
             if (why !== null) {
                 skipped.push(ld().who(inv, k) + ' (' + why + ')');
                 continue;
@@ -1127,10 +1129,10 @@
         if (sent.length) parts.push(sent.join(', '));
         if (inPlace) parts.push('in place: ' + inPlace);
         if (skipped.length) parts.push('skipped: ' + skipped.join(', '));
-        log('back to loadout grids: ' + (sent.length || skipped.length ? parts.join('; ') : 'all in place'));
+        log('back to home grids: ' + (sent.length || skipped.length ? parts.join('; ') : 'all in place'));
 
         if (!moves.length) {
-            st().go(RS.Account, skipped.length ? 'nothing to move' : 'generals on their loadout grids');
+            st().go(RS.Account, skipped.length ? 'nothing to move' : 'generals on their home grids');
             return;
         }
         var m = ld().mark(r, REGROUP);
@@ -1139,24 +1141,20 @@
         st().save();
         var nr = ld().startRound(r, RS.Regroup, []);
         for (i = 0; i < moves.length; i++) {
-            // One try: the action's own resend is turned off.
-            var def = orders.move(moves[i].key, moves[i].grid);
-            def.retries = 0;
-            ld().attempt(nr, moves[i].key, def);
+            // A plain move is tried once and counts only on arrival.
+            ld().attempt(nr, moves[i].key, orders.move(moves[i].key, moves[i].grid, { plain: true }));
         }
     }
 
-    // Why general k (read as g) is not moved to grid, or null when he can
-    // be. A general in the star menu is moved like one on the map: the move
-    // places from the star menu too, and isPlaceable guards it.
-    function regroupSkip(inv, k, g, grid) {
+    // Why a general (read as g) is not moved to grid, or null when he can
+    // be. Only a general on the map is moved: one in the star menu would
+    // need a placement, which this step does not do.
+    function regroupSkip(inv, g, grid) {
         if (!g) return 'not listed';
         if (!ld().ready(g)) return 'busy';
-        if (!ld().onMap(g) && !offMap(g)) return 'grid not readable';
+        if (!ld().onMap(g)) return offMap(g) ? 'in the star menu' : 'grid not readable';
         var holder = ld().holderOf(inv, grid);
         if (holder !== null) return 'grid ' + grid + ' held by ' + ld().who(inv, holder);
-        var spec = specOf(k);
-        if (!spec || !S.core.specialists.orders.isPlaceable(spec, grid)) return 'not placeable at ' + grid;
         return null;
     }
 

@@ -61,6 +61,9 @@
     // Verify windows per send. The star trip includes the unload, so it gets
     // the longer window.
     var MOVE_TIMEOUT_MS   = 15000;
+    // Verify window of a plain move, which waits for the arrival itself; a
+    // walk across the home island can take minutes.
+    var WALK_TIMEOUT_MS   = 300000;
     var ATTACK_TIMEOUT_MS = 15000;
     var STAR_TIMEOUT_MS   = 30000;
     var ZONE_TIMEOUT_MS   = 15000;
@@ -241,18 +244,29 @@
             var l = S.core.specialists.lookup(key);
             if (!l.ok) return 'specialist list unreadable';
             if (!l.spec) return 'specialist not listed';
-            return 'observed task type ' + rawTaskType(l.spec) + ', grid ' + S.core.army.garrisonGrid(l.spec);
+            // The task's target grid tells an accepted task that stayed
+            // without walking from one that vanished.
+            var tg = newGrid(l.spec);
+            return 'observed task type ' + rawTaskType(l.spec) +
+                (typeof tg === 'number' ? ', task grid ' + tg : '') +
+                ', grid ' + S.core.army.garrisonGrid(l.spec);
         };
     }
 
     // --- Defs.
 
-    function move(key, grid) {
+    // opts.plain sends the same Move packet without the client's placeable
+    // check, only for a general already on the map. It verifies on arrival
+    // alone within WALK_TIMEOUT_MS and is never resent: a Move task that never
+    // walks was once counted as done on the home island, so the task alone
+    // proves nothing there.
+    function move(key, grid, opts) {
         var found = null;
-        return {
-            label:     'move ' + key + ' -> ' + grid,
+        var plain = !!(opts && opts.plain === true);
+        var def = {
+            label:     'move ' + key + ' -> ' + grid + (plain ? ' (plain)' : ''),
             category:  CATEGORY,
-            timeoutMs: MOVE_TIMEOUT_MS,
+            timeoutMs: plain ? WALK_TIMEOUT_MS : MOVE_TIMEOUT_MS,
             satisfied: function () {
                 var f = S.core.specialists.refind(key);
                 return !!f.spec && onGrid(f.spec, grid);
@@ -262,7 +276,12 @@
                 var r = ready(key);
                 if (!r.spec) return r.reason;
                 if (typeof grid !== 'number' || !(grid > 0)) return 'bad grid ' + grid;
-                if (!isPlaceable(r.spec, grid)) return 'not placeable at ' + grid;
+                if (plain) {
+                    var at = S.core.army.garrisonGrid(r.spec);
+                    if (typeof at !== 'number' || !(at > 0)) return 'not on the map';
+                } else if (!isPlaceable(r.spec, grid)) {
+                    return 'not placeable at ' + grid;
+                }
                 found = r.spec;
                 return null;
             },
@@ -276,11 +295,14 @@
             check: function () {
                 var f = S.core.specialists.refind(key);
                 if (!f.spec) return false;
+                if (plain) return onGrid(f.spec, grid);
                 if (taskKind(f.spec) === S.GeneralTask.Move && newGrid(f.spec) === grid) return true;
                 return onGrid(f.spec, grid);
             },
             describe: describeOf(key)
         };
+        if (plain) def.retries = 0;
+        return def;
     }
 
     // fromGrid (optional): the grid of the wave line the general must stand
@@ -449,6 +471,7 @@
     S.core.specialists.orders = {
         RAW_CODES:         RAW_CODES,
         MOVE_TIMEOUT_MS:   MOVE_TIMEOUT_MS,
+        WALK_TIMEOUT_MS:   WALK_TIMEOUT_MS,
         ATTACK_TIMEOUT_MS: ATTACK_TIMEOUT_MS,
         STAR_TIMEOUT_MS:   STAR_TIMEOUT_MS,
         ZONE_TIMEOUT_MS:   ZONE_TIMEOUT_MS,

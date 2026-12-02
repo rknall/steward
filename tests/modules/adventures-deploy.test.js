@@ -222,12 +222,27 @@ t.test('homeGrids: written at Muster, keeping the grid of a star general', funct
     assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 10, '1.2': 20 });
 });
 
-t.test('homeGrids: written at ArriveHome from where the generals stand', function () {
+t.test('homeGrids: ArriveHome keeps the departure grids', function () {
     var w = homeWorld({ grid1: 15 });
-    series(w, { step: w.S.RunStep.ArriveHome, run: { homeGrids: { '1.1': 10 } } });
+    series(w, { step: w.S.RunStep.ArriveHome, run: { homeGrids: { '1.1': 10, '1.2': 20 } } });
     tick(w);
     assertStep(w, 'Regroup');
-    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 15, '1.2': 20 });
+    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 10, '1.2': 20 });
+});
+
+t.test('homeGrids: written at Snapshot from where the generals stand', function () {
+    var w = homeWorld({ grid1: 12 });
+    series(w, { step: w.S.RunStep.Snapshot, run: { homeGrids: { '1.1': 10 } } });
+    tick(w);
+    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 12, '1.2': 20 });
+});
+
+t.test('homeGrids: written at Snapshot with retrain off too', function () {
+    var w = homeWorld({ grid1: 12 });
+    w.S.kernel.settings.write('adventures', { retrain: false });
+    series(w, { step: w.S.RunStep.Snapshot, run: { homeGrids: { '1.1': 10 } } });
+    tick(w);
+    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 12, '1.2': 20 });
 });
 
 t.test('homeGrids: a run kept in memory without the field is given one at Muster', function () {

@@ -1,10 +1,12 @@
 'use strict';
 
 // The Regroup step of the adventures run: once every loadout general is home
-// and idle, each one off his loadout grid gets one move back to it. A held or
-// refused grid is skipped, nothing is retried, waited for or paused on, and a
-// persisted mark keeps a reload from sending again. The home world is the one
-// of adventures-deploy.test.js.
+// and idle, each one off the home grid recorded before departure (run.homeGrids,
+// not the loadout file) gets one plain move back to it. A held grid, a general
+// in the star menu or one with no recorded grid is skipped, the move counts only
+// when he arrives, nothing is retried or paused on, and a persisted mark keeps a
+// reload from sending again. The home world is the one of
+// adventures-deploy.test.js.
 
 var t = require('../runner');
 var AC = require('../stubs/actions');
@@ -58,6 +60,7 @@ function series(w, o) {
         paths: [WAVE], loadoutPath: LOADOUT, loadoutKeys: KEYS, waveIndex: 0, speedBuff: '',
         step: o.step || w.S.RunStep.ArriveHome
     });
+    r.homeGrids = { '1.1': 10, '1.2': 20 };
     var k;
     for (k in (o.run || {})) if (Object.prototype.hasOwnProperty.call(o.run, k)) r[k] = o.run[k];
     w.st.begin({
@@ -104,7 +107,7 @@ t.test('Regroup: generals off their grids get one move each before Account', fun
     assert.strictEqual(stepName(w), 'Regroup', 'the round is out, Account not entered');
     play(w);
     assert.strictEqual(movesOf(w).length, 2);
-    assert.ok(logged(w, /back to loadout grids: 1\.1 -> 10, 1\.2 -> 20$/), 'the log names both moves');
+    assert.ok(logged(w, /back to home grids: 1\.1 -> 10, 1\.2 -> 20$/), 'the log names both moves');
     until(w, 'Account');
     assert.strictEqual(stepName(w), 'Account');
     assert.strictEqual(movesOf(w).length, 2);
@@ -120,7 +123,7 @@ t.test('Regroup: a general already on his grid gets no move', function () {
     series(w, { step: w.S.RunStep.Regroup });
     until(w, 'Account');
     assert.strictEqual(movesOf(w).length, 1);
-    assert.ok(logged(w, /back to loadout grids: 1\.1 -> 10; in place: 1$/), 'the log counts him in place');
+    assert.ok(logged(w, /back to home grids: 1\.1 -> 10; in place: 1$/), 'the log counts him in place');
 });
 
 t.test('Regroup: all in place sends nothing and goes on', function () {
@@ -129,7 +132,7 @@ t.test('Regroup: all in place sends nothing and goes on', function () {
     pass(w);
     assert.strictEqual(stepName(w), 'Account');
     assert.strictEqual(movesOf(w).length, 0);
-    assert.ok(logged(w, /back to loadout grids: all in place$/));
+    assert.ok(logged(w, /back to home grids: all in place$/));
     assert.strictEqual(w.st.run().marks.regroup, undefined, 'no mark without a send');
 });
 
@@ -138,35 +141,103 @@ t.test('Regroup: a grid held by another own fighter is skipped, the other genera
     series(w, { step: w.S.RunStep.Regroup });
     until(w, 'Account');
     assert.strictEqual(movesOf(w).length, 1, 'only Bert moves');
-    assert.ok(logged(w, /back to loadout grids: 1\.2 -> 20; skipped: Anna \(1\.1\) \(grid 10 held by Cora/), 'held by is logged');
+    assert.ok(logged(w, /back to home grids: 1\.2 -> 20; skipped: Anna \(1\.1\) \(grid 10 held by Cora/), 'held by is logged');
     assert.ok(!logged(w, /run paused/));
 });
 
-t.test('Regroup: a grid the client refuses is skipped with no pause', function () {
+t.test('Regroup: a grid the placeable check refuses is still moved, no pause', function () {
     var w = homeWorld({ grid1: 15, grid2: 20 });
     w.blocked[10] = true;
     series(w, { step: w.S.RunStep.Regroup });
-    pass(w);
-    assert.strictEqual(stepName(w), 'Account');
-    assert.strictEqual(movesOf(w).length, 0);
-    assert.ok(logged(w, /skipped: Anna \(1\.1\) \(not placeable at 10\)/));
+    until(w, 'Account');
+    assert.strictEqual(movesOf(w).length, 1);
+    assert.strictEqual(w.g1.state.grid, 10);
+    assert.ok(!logged(w, /not placeable/));
     assert.ok(!logged(w, /run paused/));
+});
+
+t.test('Regroup: targets are the recorded grids, not the loadout', function () {
+    var w = homeWorld({ grid1: 15, grid2: 25 });
+    series(w, { step: w.S.RunStep.Regroup, run: { homeGrids: { '1.1': 30, '1.2': 40 } } });
+    until(w, 'Account');
+    assert.strictEqual(movesOf(w).length, 2);
+    assert.ok(logged(w, /back to home grids: 1\.1 -> 30, 1\.2 -> 40$/));
+    assert.strictEqual(w.g1.state.grid, 30);
+    assert.strictEqual(w.g2.state.grid, 40);
+});
+
+t.test('Regroup: a general in the star menu is skipped, no order sent', function () {
+    var w = homeWorld({ grid1: 0, grid2: 25 });
+    series(w, { step: w.S.RunStep.Regroup });
+    until(w, 'Account');
+    assert.strictEqual(movesOf(w).length, 1, 'only Bert moves');
+    assert.ok(logged(w, /skipped: Anna \(1\.1\) \(in the star menu\)/));
+    assert.strictEqual(w.g1.state.grid, 0);
+});
+
+t.test('Regroup: a walk that never arrives is logged, one order, Account follows, no pause', function () {
+    var w = homeWorld({ grid1: 15 });
+    w.auto.walk = true;
+    series(w, { step: w.S.RunStep.Regroup });
+    until(w, 'Account', 600);
+    assert.strictEqual(stepName(w), 'Account');
+    assert.strictEqual(movesOf(w).length, 1, 'one order only');
+    assert.ok(logged(w, /back to home grids: not moved: Anna \(1\.1\) \(.*not observed/));
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Running);
+    assert.ok(!logged(w, /run paused/));
+});
+
+t.test('Regroup: a walk that arrives is not reported as not moved, Account follows the arrival', function () {
+    var w = homeWorld({ grid1: 15 });
+    w.auto.walk = true;
+    series(w, { step: w.S.RunStep.Regroup });
+    tick(w);
+    // Played for 30 s of the clock only: the walk is still on.
+    var from = w.t;
+    play(w, function () { return w.t - from > 30000; });
+    assert.strictEqual(movesOf(w).length, 1);
+    assert.strictEqual(stepName(w), 'Regroup', 'Account waits for the arrival');
+    w.endWalks();
+    until(w, 'Account', 30);
+    assert.strictEqual(stepName(w), 'Account');
+    assert.ok(!logged(w, /not moved/));
+    assert.strictEqual(w.g1.state.grid, 10);
+});
+
+t.test('Regroup: a general with no recorded grid gets no move and is logged', function () {
+    var w = homeWorld({ grid1: 15, grid2: 25 });
+    series(w, { step: w.S.RunStep.Regroup, run: { homeGrids: { '1.1': 10 } } });
+    until(w, 'Account');
+    assert.strictEqual(movesOf(w).length, 1, 'only Anna moves');
+    assert.ok(logged(w, /Bert \(1\.2\) \(no home grid recorded\)/));
+    assert.strictEqual(w.g2.state.grid, 25);
+});
+
+t.test('Regroup: the grids recorded at Muster survive the return and are moved back to', function () {
+    var w = homeWorld();
+    series(w, { step: w.S.RunStep.Muster, run: { homeGrids: {} } });
+    pass(w);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(w.st.run().homeGrids)), { '1.1': 10, '1.2': 20 });
+    w.g1.state.grid = 15;
+    w.g2.state.grid = 25;
+    w.st.go(w.S.RunStep.ArriveHome, 'test');
+    until(w, 'Account');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(w.st.run().homeGrids)), { '1.1': 10, '1.2': 20 });
+    assert.strictEqual(movesOf(w).length, 2);
+    assert.strictEqual(w.g1.state.grid, 10);
+    assert.strictEqual(w.g2.state.grid, 20);
 });
 
 t.test('Regroup: a move that fails is logged, not tried again, and never pauses', function () {
     var w = homeWorld({ grid1: 15 });
+    w.auto.walk = true;
     series(w, { step: w.S.RunStep.Regroup });
-    tick(w);
-    w.blocked[10] = true;
-    play(w);
-    w.blocked = {};
-    assert.strictEqual(movesOf(w).length, 0);
-    until(w, 'Account');
+    until(w, 'Account', 600);
     assert.strictEqual(stepName(w), 'Account');
     assert.strictEqual(w.st.run().status, w.S.RunStatus.Running);
-    assert.ok(logged(w, /back to loadout grids: not moved: Anna \(1\.1\) \(.*\); not tried again/), 'the failure is logged');
+    assert.ok(logged(w, /back to home grids: not moved: Anna \(1\.1\) \(.*\); not tried again/), 'the failure is logged');
     for (var i = 0; i < 20; i++) pass(w);
-    assert.strictEqual(movesOf(w).length, 0, 'no second move');
+    assert.strictEqual(movesOf(w).length, 1, 'no second move');
     assert.ok(!logged(w, /run paused/));
 });
 
@@ -214,17 +285,6 @@ t.test('Regroup: runs with retrain off, then Account goes to Next', function () 
     assert.strictEqual(movesOf(w).length, 2);
     assert.ok(logged(w, /Regroup -> Account/));
     assert.ok(logged(w, /Account -> Next \(retrain off\)/));
-});
-
-t.test('Regroup: a star line in the loadout gets no move', function () {
-    var w = homeWorld({
-        grid1: 15, grid2: 25,
-        loadout: { '1.1': { grid: 10, army: { Rifle: 5 } }, '1.2': { grid: 0, army: { Rifle: 3 } } }
-    });
-    series(w, { step: w.S.RunStep.Regroup });
-    until(w, 'Account');
-    assert.strictEqual(movesOf(w).length, 1, 'only Anna moves');
-    assert.strictEqual(w.g2.state.grid, 25, 'Bert stays where he stands');
 });
 
 t.test('Regroup: a scenario run never enters the step and sends no move', function () {

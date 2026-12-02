@@ -970,8 +970,10 @@
     // holds (null: not quiet). resolve is the zone trip in progress ({ phase,
     // at }, at being when home was loaded; null: none). stuck counts the zone
     // trips taken at one stuck position ({ step, wave, trips }; null: none).
-    // homeGrids maps a loadout key to the home grid he was last seen on, so
-    // Deploy can place him back from the star menu ({}: none known).
+    // homeGrids maps a loadout key to the grid he stood on at home before
+    // departure (written at Muster and Snapshot, not on return), read by
+    // Deploy to place him back from the star menu and by Regroup as his move
+    // target ({}: none known).
     // transit is the free troops left on earlier islands that travel home by
     // themselves, { from, army, until } each (from: the id of the run that
     // left them), counted as owned until until or until they are seen
