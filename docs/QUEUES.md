@@ -78,9 +78,9 @@ When an entry's last run is done the run state machine hands over at Next:
 - **Early.** With `early` on, when a template entry finishes and the next
   entry uses a different template (or is a scenario), the finished entry's
   retrain is skipped and the next entry starts while the generals travel home.
-  It still waits the 180 s gap after the last map before its map start.
+  It still waits the map gap (`mapGapSeconds`, 180 s by default) after the last map before its map start.
 - **Map gap.** Every entry's first run goes through the same Muster and
-  StartMap checks as a repeat: the 180 s gap after the last map (kept across
+  StartMap checks as a repeat: the map gap after the last map (kept across
   entries, Stop and restart) and no map start while the own adventures cannot
   be read.
 - **Retrain.** The `retrain` option decides for the whole queue; `settings`

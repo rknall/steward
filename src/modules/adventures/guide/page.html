@@ -122,7 +122,7 @@
   <li><strong>Production first.</strong> The run leaves home only when the items of the trip are in stock and nothing of them is still queued or on its way. An order that has left the queue but not yet reached the star menu still counts as on its way; if it shows in neither for 10 minutes, steward plans it again. The run waits as long as that takes.</li>
   <li><strong>Other modules first.</strong> The run does not start a map while another module (for example mining, production or collect) has work waiting or in flight. The status line names the module it waits for. Once they are done the run waits another 10 seconds of quiet, then starts the map. There is no time limit: the start is never skipped, so a module that keeps queuing work can delay it.</li>
   <li><strong>Only what a quest asks for.</strong> On the island an item is applied and an object picked up only while a running quest asks for it, so nothing is wasted on a quest that does not take it.</li>
-  <li><strong>Waiting between maps.</strong> The run waits 180 seconds after the last map it saw closed before it starts the next one. The wait also holds across Stop, a new start and a client restart.</li>
+  <li><strong>Waiting between maps.</strong> The run waits after the last map it saw closed before it starts the next one. The wait is 180 seconds unless you change <code>mapGapSeconds</code> (see Settings). It also holds across Stop, a new start and a client restart.</li>
   <li><strong>Your own scenario files.</strong> A scenario file with the same name as a built-in one in the <code>adventures/scenarios</code> folder of the steward data folder replaces the built-in one. A file that cannot be read is listed greyed out as a broken scenario file, so you can see why it is missing.</li>
 </ul>
 
@@ -133,7 +133,7 @@
 <p>A queue is a saved, ordered list of templates and scenarios, each with its own number of runs. It runs inside the normal run, so the same pauses, commands and restart handling apply.</p>
 
 <ul>
-  <li><strong>Hand-over.</strong> If the next entry's generals are not home yet, the queue waits for them. The 180 second wait after the last map holds across entries, so the next entry never starts a map too soon.</li>
+  <li><strong>Hand-over.</strong> If the next entry's generals are not home yet, the queue waits for them. The wait after the last map (<code>mapGapSeconds</code>, 180 seconds by default) holds across entries, so the next entry never starts a map too soon.</li>
   <li><strong>Early start.</strong> With <strong>early</strong> on, the next entry starts while the generals of the finished template travel home, as long as it uses a different template or is a scenario. The finished entry then skips its retraining.</li>
   <li><strong>Loop.</strong> A looping queue repeats from the first entry until you choose <strong>End repetition</strong> or <strong>Stop run</strong>, or until the pass limit you set is reached.</li>
   <li><strong>No map left.</strong> With <strong>pause</strong>, an entry without a map pauses the queue, as a single run does. With <strong>skip</strong>, the entry is stepped over with a log line and a notice. If every entry lacks a map the queue pauses.</li>
@@ -177,6 +177,13 @@
   <p class="ug-def">Default: 45</p>
   <p>The <strong>Stuck step limit</strong>, in minutes, in the card <strong>Running an adventure</strong>. A step on the island that has waited this long goes home and back, which makes the client refresh what it reports. <code>0</code> turns it off.</p>
   <p><em>Change it when</em> a run seems to wait for something that has already happened. Values below 10 let the trip fire during the normal waits of a scenario run, which only costs travel time.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>mapGapSeconds</code></h3>
+  <p class="ug-def">Default: 180</p>
+  <p>The <strong>Wait between maps</strong>, in seconds, in the card <strong>Running an adventure</strong>. After a map closes, a run waits this long before it starts the next one; the time is counted again right before the map start and holds across Stop, a new start and a client restart. It applies to template runs, scenario runs and queues. The value must be between 30 and 600: the settings field refuses anything else, and a stored value outside that range is read as 180. The new value is used for the wait already running, which can end earlier or later.</p>
+  <p><em>Change it when</em> the default wait is longer than you need or shorter than you want. The minimum keeps the wait from being switched off.</p>
 </div>
 
 <div class="ug-set">
