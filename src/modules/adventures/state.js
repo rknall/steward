@@ -959,7 +959,10 @@
     // none). marks are the send markers of the series steps, in the shape of
     // lines. waitUntil is the deadline of the step that is waiting. popBase
     // is the free population read before the last population buff, so the
-    // next pass can tell whether the buff took effect. settledAt is when the
+    // next pass can tell whether the buff took effect. retrainSkip lists
+    // the unit types the population limit left out of this run's retrain
+    // (null: no limit seen), so Retrain orders only the rest and a reload
+    // keeps the choice. settledAt is when the
     // island was first seen quiet in an unbroken row of passes while Settle
     // holds (null: not quiet). resolve is the zone trip in progress ({ phase,
     // at }, at being when home was loaded; null: none). stuck counts the zone
@@ -1014,6 +1017,7 @@
             marks:       {},
             waitUntil:   null,
             popBase:     null,
+            retrainSkip: null,
             resolve:     null,
             stuck:       null,
             homeGrids:   normGrids(s.homeGrids),
@@ -1456,6 +1460,7 @@
         r.marks      = normLines(v.marks);
         r.waitUntil  = num(v.waitUntil);
         r.popBase    = num(v.popBase);
+        r.retrainSkip = isArray(v.retrainSkip) ? strList(v.retrainSkip) : null;
         r.resolve    = normResolve(v.resolve);
         r.stuck      = normStuck(v.stuck);
         r.homeGrids  = normGrids(v.homeGrids);

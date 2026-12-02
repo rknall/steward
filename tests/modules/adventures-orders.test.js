@@ -107,7 +107,7 @@ function addElite(w, name) {
 // span the restart. Changes a test made to a core def do not survive it, like
 // everything else in memory.
 var SHARED = ['raises', 'claims', 'sentClaims', 'zoneSends', 'buffActions', 'productionOrders', 'closes'];
-var CARRIED = ['t', 'adventures', 'stock', 'queues', 'pop', 'popNoEffect', 'quests', 'camps', 'auto',
+var CARRIED = ['t', 'adventures', 'stock', 'queues', 'pop', 'popNoEffect', 'popLimit', 'popKeepsStock', 'quests', 'camps', 'auto',
     'travelMs', 'resources', 'costs', 'blocked', 'pickups'];
 
 function restart(w) {
@@ -252,6 +252,8 @@ function queueLags(w) {
 // comes. fail: the words of a failure that pauses at once. seen: how the site
 // ends when the send verified and its effect stays away, for the sites where
 // that is a wait of its own; resends says whether a Resume sends again then.
+// judged: a short effect is decided once the action has had its time, not waited
+// for, so the wait contract does not apply.
 // resumeSends false: a Resume after the pause never sends again (the map start).
 var SITES = [
     {
@@ -319,7 +321,7 @@ var SITES = [
     },
     {
         name: 'Population', mark: 'population', step: 'Population', next: 'Retrain', wait: 'population buff',
-        reason: 'NotObserved', text: /population buff sent but free population did not rise/,
+        judged: true,
         failure: 'RetrainFailed', fail: /population buff failed/,
         core: function (S) { return [S.core.buffs, 'population']; },
         make: function () {
@@ -328,8 +330,7 @@ var SITES = [
             return w;
         },
         sends: function (w) { return w.buffActions.filter(function (b) { return b.type === 'AddResource'; }).length; },
-        effect: function (w) { w.pop += 6; },
-        seen: { reason: 'RetrainFailed', text: /verified but free population did not rise/, resends: false }
+        effect: function (w) { w.pop += 6; }
     },
     {
         name: 'Unit order', mark: 'order:Rifle', step: 'Retrain', next: 'Next', wait: 'order of Rifle',
@@ -385,7 +386,7 @@ function assertPausesAtWait(w, site, sentAt) {
 
 // ---- slower than the attempt's window ------------------------------------------
 
-SITES.forEach(function (site) {
+SITES.filter(function (s) { return !s.judged; }).forEach(function (site) {
     t.test(site.name + ': an effect slower than the attempt window gets exactly one send and a named wait', function () {
         var w = site.make();
         slow(w, site);
@@ -452,6 +453,10 @@ SITES.forEach(function (site) {
         assert.strictEqual(site.sends(w), 2);
     });
 
+});
+
+// A refusal and a failed send pause every site, a judged one included.
+SITES.forEach(function (site) {
     t.test(site.name + ': a refused order pauses at once, nothing sent', function () {
         var w = site.make();
         refused(w, site);

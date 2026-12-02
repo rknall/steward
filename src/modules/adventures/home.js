@@ -616,7 +616,8 @@
             return 'lost troops were not retrained for lack of settlers; add settlers or population buffs, ' +
                 'or turn off "Only retrain with enough settlers", then start the run again';
         }
-        return 'the lost troops were not replaced; check the barracks, then start the run again';
+        return 'the lost troops were not all replaced (barracks, or the population limit); check the barracks ' +
+            'and free settlers, then start the run again';
     }
 
     // Troops still in production, and free troops on the way home from an
@@ -1055,6 +1056,87 @@
         st().go(S.RunStep.Next, 'retrain skipped');
     }
 
+    // The retrain orders without the unit types the population limit left
+    // out of this run (r.retrainSkip): those get no order this run. Without a
+    // limit decision the orders are returned as they are.
+    function retrainOrders(r, orders) {
+        if (!S.kernel.is.array(r.retrainSkip)) return orders;
+        var out = [];
+        for (var i = 0; i < orders.length; i++) {
+            if (r.retrainSkip.indexOf(orders[i].unit) < 0) out.push(orders[i]);
+        }
+        return out;
+    }
+
+    // Whether the population buff of mark pm has had its time: 'wait' while
+    // it may still show, 'failed' when its round failed (the failure path of
+    // the step decides), 'done' after it. The buff action verifies, or ends
+    // "not observed", within its own timeout, and a full rise shows within
+    // that window (every observed full buff did), so a rise still short
+    // after it is the population limit. With the round gone (a reload, a
+    // kernel pause) only the send time is left to count from.
+    function popJudged(r, pm) {
+        ld().dropOrphan(r);
+        var round = ld().currentRound(r, S.RunStep.Population);
+        if (round && has(round.expected, 'population')) {
+            if (!ld().complete(round)) return 'wait';
+            // A real failure is checked before the settle time so it pauses
+            // at once and never reads as the limit.
+            if (ld().firstFailure(round)) return 'failed';
+            return ld().roundSettling(round) ? 'wait' : 'done';
+        }
+        return now() - pm.sentAt >= S.core.buffs.BUFF_TIMEOUT_MS + ld().READ_LAG_MS ? 'done' : 'wait';
+    }
+
+    // Decides the retrain once a population buff raised free population by
+    // less than it asked: the game's population limit is reached, so no
+    // further buff can help. With the settlers-only setting the retrain is
+    // skipped as before. Otherwise whole unit types are taken in plan order
+    // while the free settlers cover them, priced together like the
+    // production plan does; every other cost is already covered jointly
+    // here, so only Population can reject a type. The skipped types are kept
+    // on the run (retrainSkip), which go() saves together with the step, so
+    // a reload neither sends another buff nor orders a skipped type.
+    function populationLimit(r, m, j, pm, free) {
+        var ask = typeof pm.count === 'number' ? pm.count : '?';
+        var rise = typeof r.popBase === 'number' && typeof free === 'number' ? free - r.popBase : '?';
+        var why = 'population limit reached: population buff of ' + ask + ' raised free population by ' + rise;
+        if (settlersOnly()) {
+            skipRetrain(r, why + '; ' + shortText(j));
+            return;
+        }
+        var taken = [];
+        var takenMap = {};
+        var skipped = [];
+        var skippedMap = {};
+        for (var i = 0; i < m.orders.length; i++) {
+            var o = m.orders[i];
+            var rows = S.core.production.jointShortfalls(taken.concat([o]));
+            if (rows === null) {
+                // The mark stays until the decision is saved, or the next
+                // pass would send a second buff.
+                ld().waitRead(r, 'unit costs');
+                return;
+            }
+            if (rows.length) {
+                skipped.push(o.unit);
+                skippedMap[o.unit] = o.count;
+            } else {
+                taken.push(o);
+                takenMap[o.unit] = o.count;
+            }
+        }
+        if (!taken.length) {
+            skipRetrain(r, why + '; free settlers cover no lost unit type: ' + shortText(j));
+            return;
+        }
+        r.retrainSkip = skipped;
+        ld().dropMark(r, 'population');
+        log(why + '; retraining ' + S.core.army.text(takenMap) +
+            (skipped.length ? '; skipped: ' + S.core.army.text(skippedMap) : ''));
+        st().go(S.RunStep.Retrain, 'population limit');
+    }
+
     // The rows of a joint shortfall as 'name need/have; ...' for pause and
     // wait texts. Exported so the item shortfalls of a scenario read the same.
     function shortText(list) {
@@ -1066,13 +1148,20 @@
     }
 
     // Tops up free population to what the retrain orders need, with as few
-    // buffs as the stock allows. A buff counts only once free population has
-    // risen above the value read before it: a buff the game confirms but
-    // that does not raise free population pauses, so the stock is never
-    // spent buff after buff. With the settlers-only setting on, a population
-    // shortfall that cannot be topped up (too few buffs, or a buff that
-    // fails or shows no rise) skips retraining instead of pausing; a
-    // shortage of any other cost still pauses.
+    // buffs as the stock allows. The ask of a buff is saved on its mark
+    // (count) together with the free population read before it (popBase).
+    // A buff that raised free population by its full ask re-enters the step,
+    // which may send the next stack. A rise still short once the buff had
+    // its time means the game's population limit is reached: no further buff
+    // is sent and nothing waits; with the settlers-only setting the retrain
+    // is skipped, otherwise only the unit types the free settlers cover are
+    // retrained and the rest is skipped and logged. A failed buff and a stock
+    // too small for the shortfall keep their skip or pause, and a shortage of
+    // any other cost still pauses before anything is spent. Accepted risks:
+    // a packet that never reached the game reads exactly like a zero rise,
+    // and free population that drops for another reason between popBase and
+    // the judgement makes a full buff look short; both are judged as the
+    // limit, which spends nothing and only narrows this run's retrain.
     function population(r, inv) {
         var RS = S.RunStep;
         if (!retrainOn()) {
@@ -1087,6 +1176,12 @@
         }
         if (!m.orders.length) {
             st().go(RS.Next, 'nothing to retrain');
+            return;
+        }
+        // The population limit was already decided this run: no buff, no
+        // second judgement.
+        if (S.kernel.is.array(r.retrainSkip)) {
+            st().go(RS.Retrain, 'population limit');
             return;
         }
         var j = S.core.production.jointShortfalls(m.orders);
@@ -1118,38 +1213,33 @@
         }
 
         var pm = ld().marked(r, 'population');
+        // Only a buff that went out is judged: Resume clears sentAt on a mark
+        // that was not seen and keeps its count, and such a mark must send
+        // again instead of reading as the limit.
         if (pm && typeof pm.sentAt === 'number') {
             var free = S.core.resources.freePopulation();
-            if (typeof r.popBase === 'number' && typeof free === 'number' && free > r.popBase) {
+            if (typeof free !== 'number') {
+                ld().waitRead(r, 'free population');
+                return;
+            }
+            if (typeof r.popBase === 'number' && typeof pm.count === 'number' && free - r.popBase >= pm.count) {
                 ld().dropMark(r, 'population');
                 st().go(RS.Population, 'topped up ' + (free - r.popBase));
                 return;
             }
-            if (pm.seen) {
-                // Free population may update after the buff stock does; it
-                // gets the wait of an order, from the send or from a Resume.
-                if (now() - Math.max(pm.sentAt, r.since) < ld().ORDER_WAIT_MS) {
-                    ld().waitSent(r, 'population buff');
-                    return;
-                }
-                if (settlersOnly()) {
-                    skipRetrain(r, 'population buff verified but free population did not rise');
-                    return;
-                }
-                st().pause(S.RunPause.RetrainFailed, 'population buff verified but free population did not rise');
+            // An unknown ask or popBase (a mark from an older bundle) is
+            // judged as the limit too: the covered types are read from the
+            // current free population, so nothing is spent twice.
+            var judged = popJudged(r, pm);
+            if (judged === 'wait') {
+                ld().waitSent(r, 'population buff');
                 return;
             }
-            var s = ld().staleMark(r, 'population', 'population buff');
-            if (s === 'wait') return;
-            if (s === 'stale') {
-                if (settlersOnly()) {
-                    skipRetrain(r, 'population buff sent but free population did not rise');
-                    return;
-                }
-                st().pause(S.RunPause.NotObserved,
-                    'population buff sent but free population did not rise; check the star menu, then Resume');
+            if (judged === 'done') {
+                populationLimit(r, m, j, pm, free);
                 return;
             }
+            // 'failed': the stock check and settleRound below decide.
         }
 
         var stock = S.core.buffs.populationStock();
@@ -1183,8 +1273,9 @@
         r.popBase = base;
         var amount = Math.min(popShort, stock.largest);
         var round = ld().startRound(r, RS.Population, []);
-        // wrapSend saves the run before the send, so popBase is persisted
-        // together with the mark.
+        // wrapSend saves the run before the send, so popBase and the ask
+        // (the mark's count) are persisted together with the mark.
+        ld().mark(r, 'population').count = amount;
         ld().attempt(round, 'population', ld().wrapSend(r, 'population', S.core.buffs.population(amount)),
             ld().seenOnVerified('population'));
     }
@@ -1192,7 +1283,8 @@
     // Orders every missing unit in its own queue (barracks or elite
     // barracks). An order whose units reached the queue drops out of the
     // recomputed plan, and its mark with it. A verified order keeps its mark
-    // until then, so a queue that lags gets no second order.
+    // until then, so a queue that lags gets no second order. Types the
+    // population limit left out are not ordered.
     function retrain(r, inv) {
         var RS = S.RunStep;
         if (!retrainOn()) {
@@ -1207,9 +1299,11 @@
             ld().waitRead(r, 'troops or production queues');
             return;
         }
+        // The types the population limit left out are never ordered.
+        var orders = retrainOrders(r, m.orders);
         var want = {};
         var i;
-        for (i = 0; i < m.orders.length; i++) want[m.orders[i].unit] = m.orders[i].count;
+        for (i = 0; i < orders.length; i++) want[orders[i].unit] = orders[i].count;
         var names = [];
         for (var name in (r.marks || {})) {
             if (has(r.marks, name) && name.indexOf(ORDER) === 0 && !has(want, name.substring(ORDER.length))) {
@@ -1217,13 +1311,13 @@
             }
         }
         for (i = 0; i < names.length; i++) ld().dropMark(r, names[i]);
-        if (!m.orders.length) {
+        if (!orders.length) {
             st().go(RS.Next, 'retrain ordered');
             return;
         }
         var open = [];
-        for (i = 0; i < m.orders.length; i++) {
-            var u = m.orders[i].unit;
+        for (i = 0; i < orders.length; i++) {
+            var u = orders[i].unit;
             open.push(ORDER + u);
             var s = ld().staleMark(r, ORDER + u, 'order of ' + u, { seen: true });
             if (s === 'wait') return;
@@ -1240,7 +1334,7 @@
         if (next !== 'new') return;
         log('retrain: ' + S.core.army.text(want));
         var round = ld().startRound(r, RS.Retrain, []);
-        for (i = 0; i < m.orders.length; i++) orderOne(r, round, m.orders[i]);
+        for (i = 0; i < orders.length; i++) orderOne(r, round, orders[i]);
     }
 
     function orderOne(r, round, o) {

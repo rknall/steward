@@ -44,6 +44,8 @@
     // only copy of the literal; other files read it from S.core.buffs.
     var ADD_RESOURCE_TYPE = 'AddResource';
 
+    // How long a buff action watches for its effect. Callers read it as
+    // S.core.buffs.BUFF_TIMEOUT_MS so the window is never copied.
     var BUFF_TIMEOUT_MS = 15000;
     // A camp buff has no retry, so it gets the window of a send and a retry.
     var CAMP_TIMEOUT_MS = 2 * BUFF_TIMEOUT_MS;
@@ -959,6 +961,7 @@
 
     S.core.buffs = {
         SPEED_BUFF_PREFIX: SPEED_BUFF_PREFIX,
+        BUFF_TIMEOUT_MS: BUFF_TIMEOUT_MS,
         PLAYER_GRID:   PLAYER_GRID,
         ZONE_GRID:     ZONE_GRID,
         ADD_RESOURCE_TYPE: ADD_RESOURCE_TYPE,

@@ -324,6 +324,27 @@ t.test('state: transit and transitBase round-trip through the run file; malforme
     assert.deepStrictEqual(plain(w4.st.run().transit), []);
 });
 
+t.test('state: the retrain skip list restores as unit names; a non-list restores null', function () {
+    var w = world();
+    w.st.begin({ templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights', count: 1, ended: false,
+        requested: w.t, finished: 0 },
+        w.st.newRun({ id: 42, templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights', zoneId: ZONE,
+            paths: ['C:/b/w1.txt'], loadoutPath: LOADOUT, loadoutKeys: { '1.1': true }, waveIndex: 0,
+            speedBuff: '', step: w.S.WaveStep.Attack }));
+    assert.strictEqual(w.st.run().retrainSkip, null);
+    var data = JSON.parse(w.fs.disk[RUN_FILE]);
+    data.run.retrainSkip = ['Bow', 3, 'Bow'];
+    writeJson(w.fs, RUN_FILE, data);
+    var w2 = world({ fs: w.fs });
+    w2.mod.boot();
+    assert.deepStrictEqual(plain(w2.st.run().retrainSkip), ['Bow']);
+    data.run.retrainSkip = 'bad';
+    writeJson(w.fs, RUN_FILE, data);
+    var w3 = world({ fs: w.fs });
+    w3.mod.boot();
+    assert.strictEqual(w3.st.run().retrainSkip, null);
+});
+
 t.test('state: a 0.6.0 run file loads Running at its step with the new fields defaulted', function () {
     var fs = world().fs;
     writeJson(fs, RUN_FILE, {
@@ -349,6 +370,7 @@ t.test('state: a 0.6.0 run file loads Running at its step with the new fields de
     assert.deepStrictEqual(plain(r.marks), {});
     assert.strictEqual(r.waitUntil, null);
     assert.strictEqual(r.popBase, null);
+    assert.strictEqual(r.retrainSkip, null);
     var q = w.st.current().request;
     assert.strictEqual(q.count, 2);
     assert.strictEqual(q.finished, 0);

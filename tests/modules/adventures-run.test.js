@@ -258,7 +258,7 @@ function reload(w) {
 // record arrays are shared, so counts span the restart.
 var SHARED = ['orders', 'raises', 'unloads', 'buffs', 'claims', 'zoneSends', 'buffActions', 'productionOrders',
     'closes', 'visits'];
-var CARRIED = ['t', 'adventures', 'stock', 'queues', 'pop', 'popNoEffect', 'quests', 'camps', 'auto',
+var CARRIED = ['t', 'adventures', 'stock', 'queues', 'pop', 'popNoEffect', 'popLimit', 'popKeepsStock', 'quests', 'camps', 'auto',
     'travelMs', 'resources', 'costs', 'blocked', 'pickups'];
 
 function restart(w, o) {
@@ -2415,15 +2415,89 @@ t.test('Population: stacks of 20+20 for a shortfall of 30 send 20, then 10', fun
     assert.ok(logged(w, /topped up 20/));
 });
 
-t.test('Population: a verified buff without a rise pauses RetrainFailed after one buff and ORDER_WAIT_MS (M4)', function () {
+t.test('Population: a verified buff without a rise is the population limit: one buff, no ORDER_WAIT_MS wait', function () {
     var w = homeWorld({ free: { Rifle: 10 }, pop: 0, popNoEffect: true });
     twoStacks(w);
     series(w, { step: w.S.RunStep.Population, run: { snapshot: { Rifle: 40 } } });
-    drive(w, { max: 200 });
-    assertPaused(w, w.S.RunPause.RetrainFailed, /verified but free population did not rise/);
+    drive(w, { until: at('Next'), max: 200 });
+    assertStep(w, 'Next');
     assert.deepStrictEqual(popBuffs(w), [20]);
-    var r = w.st.run();
-    assert.ok(r.pause.at - r.marks.population.sentAt >= loaderOf(w).ORDER_WAIT_MS, 'paused only after the wait');
+    assert.ok(logged(w, /population limit reached/));
+    assert.ok(logged(w, /free settlers cover no lost unit type/));
+    assert.strictEqual(w.productionOrders.length, 0);
+    var sentAt = w.buffActions[0].t;
+    assert.ok(w.t - sentAt < loaderOf(w).ORDER_WAIT_MS, 'decided before the stale-mark wait');
+    assert.ok(w.t - sentAt < w.S.core.buffs.BUFF_TIMEOUT_MS + loaderOf(w).READ_LAG_MS + 10000, 'decided soon after the buff had its time');
+});
+
+// The #169 case scaled: three lost unit types of 8 Bow, 2 Knight and 6 Rifle
+// (one Population each) with 3 free settlers; the buff asks 13 and the limit
+// caps the free population at 5, so only the Knight fits.
+function limitWorld(settings, count) {
+    var w = homeWorld({ free: { Bow: 0, Knight: 0, Rifle: 0 }, pop: 3, popLimit: 5, settings: settings });
+    addElite(w, 'Knight');
+    w.costs.Knight = [{ name_string: 'Population', amount: 1 }];
+    series(w, { step: w.S.RunStep.Population, count: count || 1, run: { snapshot: { Bow: 8, Knight: 2, Rifle: 6 } } });
+    return w;
+}
+
+t.test('Population: a buff that raises free population by less than asked: off, only the unit types the free settlers cover are ordered', function () {
+    var w = limitWorld({ retrain: true });
+    var skipSeen = null;
+    drive(w, { until: at('Next'), max: 200, on: function (w2, name) {
+        if (name === 'Retrain' && skipSeen === null) skipSeen = plain(w2.st.run().retrainSkip);
+    } });
+    assertStep(w, 'Next');
+    assert.deepStrictEqual(popBuffs(w), [13]);
+    assert.deepStrictEqual(ordersOf(w), ['Knight 2']);
+    assert.ok(logged(w, /population limit reached: population buff of 13 raised free population by 2/));
+    assert.ok(logged(w, /retraining .*Knight.*skipped: .*Bow.*Rifle/));
+    assert.deepStrictEqual(skipSeen, ['Bow', 'Rifle']);
+    assert.ok(w.t - w.buffActions[0].t < loaderOf(w).ORDER_WAIT_MS, 'decided before the stale-mark wait');
+});
+
+t.test('Population: the same limit with settlers only skips the retrain with the limit as reason', function () {
+    var w = limitWorld({ retrain: true, retrainSettlersOnly: true });
+    drive(w, { until: at('Next'), max: 200 });
+    assertStep(w, 'Next');
+    assert.deepStrictEqual(popBuffs(w), [13]);
+    assert.ok(logged(w, /retraining skipped: population limit reached/));
+    assert.strictEqual(w.productionOrders.length, 0);
+});
+
+t.test('Population: a restart with the buff verify in flight judges the limit from the send and never sends a second buff', function () {
+    var w = limitWorld({ retrain: true }, 2);
+    tick(w);
+    play(w, function () { return popBuffs(w).length === 1; });
+    inFlight(w);
+    var sentAt = w.st.run().marks.population.sentAt;
+    assert.strictEqual(w.st.run().marks.population.count, 13, 'the ask is persisted on the mark');
+    w = restart(w);
+    addElite(w, 'Knight');
+    var decided = null;
+    drive(w, { until: at('Retrain'), max: 200 });
+    decided = w.t;
+    assertStep(w, 'Retrain');
+    assert.ok(decided - sentAt >= w.S.core.buffs.BUFF_TIMEOUT_MS + loaderOf(w).READ_LAG_MS, 'not before the buff had its time');
+    assert.ok(decided - sentAt < loaderOf(w).ORDER_WAIT_MS, 'before the stale-mark wait');
+    assert.deepStrictEqual(popBuffs(w), [13]);
+});
+
+t.test('Restart: at Retrain after the limit keeps the skipped types out', function () {
+    var w = limitWorld({ retrain: true }, 2);
+    drive(w, { until: at('Retrain'), max: 200 });
+    assertStep(w, 'Retrain');
+    assert.deepStrictEqual(plain(w.st.run().retrainSkip), ['Bow', 'Rifle']);
+    tick(w);
+    play(w, function () { return w.productionOrders.length === 1; });
+    inFlight(w);
+    w = restart(w);
+    addElite(w, 'Knight');
+    drive(w, { until: at('Next'), max: 200 });
+    assertStep(w, 'Next');
+    assert.deepStrictEqual(ordersOf(w), ['Knight 2']);
+    assert.strictEqual(w.productionOrders.length, 1, 'one order across the restart');
+    assert.deepStrictEqual(popBuffs(w), [13]);
 });
 
 t.test('Population: a joint resource shortage pauses RetrainShort with the full list; nothing is spent', function () {
@@ -2698,17 +2772,18 @@ t.test('Kernel pause: Population sends one buff and goes on once free population
     assert.deepStrictEqual(popBuffs(w), [6]);
 });
 
-t.test('Kernel pause: Population with the rise withheld pauses NotObserved after ORDER_WAIT_MS', function () {
+t.test('Kernel pause: Population with the rise withheld decides the population limit with no second buff', function () {
     var w = homeWorld({ free: { Rifle: 10 }, pop: 4, popNoEffect: true });
     series(w, { step: w.S.RunStep.Population, run: { snapshot: { Rifle: 20 } } });
     tick(w);
     play(w, function () { return popBuffs(w).length === 1; });
     inFlight(w);
+    var sentAt = w.st.run().marks.population.sentAt;
     w.kernelPause();
-    drive(w, { max: 200 });
-    assertPaused(w, w.S.RunPause.NotObserved, /population buff sent/);
-    var r = w.st.run();
-    assert.ok(r.pause.at - r.marks.population.sentAt >= loaderOf(w).ORDER_WAIT_MS);
+    drive(w, { until: at('Next'), max: 200 });
+    assertStep(w, 'Next');
+    assert.ok(logged(w, /population limit reached/));
+    assert.ok(w.t - sentAt < loaderOf(w).ORDER_WAIT_MS);
     assert.deepStrictEqual(popBuffs(w), [6]);
 });
 

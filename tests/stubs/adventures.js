@@ -290,7 +290,10 @@ function homeStock(o, popName) {
 //   - production queues 0 and 8 fill from order messages; w.produce() moves
 //     them into the home free pool;
 //   - free population is w.pop (o.pop, default 100); a population buff
-//     (o.population in stock) raises it unless w.popNoEffect (o.popNoEffect);
+//     (o.population in stock) raises it unless w.popNoEffect (o.popNoEffect),
+//     and never above w.popLimit (o.popLimit, a number; null: no cap). The
+//     stock drops by the amount either way, unless w.popKeepsStock
+//     (o.popKeepsStock) keeps it, which ends the action "not observed";
 //   - unit costs are w.costs (o.costs, default one Population per unit) and
 //     other resources w.resources (o.resources);
 //   - the quest pool has a last quest that is not finished;
@@ -552,8 +555,11 @@ function world(o) {
             return;
         }
         if (e.type === POPULATION_TYPE) {
-            e.amount -= amount;
-            if (!w.popNoEffect) w.pop += amount;
+            if (!w.popKeepsStock) e.amount -= amount;
+            if (!w.popNoEffect) {
+                w.pop += amount;
+                if (typeof w.popLimit === 'number') w.pop = Math.min(w.pop, w.popLimit);
+            }
             return;
         }
         e.amount -= 1;
@@ -687,6 +693,8 @@ function installHome(w, o, gi, units) {
     w.travelMs = 600000;
     w.pop = typeof o.pop === 'number' ? o.pop : 100;
     w.popNoEffect = o.popNoEffect === true;
+    w.popLimit = typeof o.popLimit === 'number' ? o.popLimit : null;
+    w.popKeepsStock = o.popKeepsStock === true;
     w.resources = o.resources || {};
     w.costs = o.costs || {
         Rifle: [{ name_string: 'Population', amount: 1 }],
