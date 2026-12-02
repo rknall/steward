@@ -696,10 +696,13 @@
         return out;
     }
 
-    // Whether the game's own mail window is shown. Which member tells it is
-    // not confirmed live yet, so the known shapes are tried in turn and the
-    // diagnostics mail probe dumps the window's members. A window that was
-    // never created is closed.
+    // Whether the game's own mail window is shown. The live window
+    // (GUI.GAME::cMailWindow) is a sealed panel without visible or stage; its
+    // IsVisible(), declared by GUI::cGuiBaseElement, was seen live to answer
+    // true while the window is open and false once it is closed. The older
+    // shapes stay as fallbacks in case the client changes. A window that was
+    // never created is closed; a window whose answer throws, or that has none
+    // of these members, is unreadable.
     function windowOpen() {
         var gui;
         try {
@@ -711,6 +714,7 @@
         try {
             var w = gui.mMailWindow;
             if (w === null || w === undefined) return R.ok(false);
+            if (typeof w.IsVisible === 'function') return R.ok(!!w.IsVisible());
             if (typeof w.IsOpen === 'function') return R.ok(!!w.IsOpen());
             if (typeof w.isOpen === 'boolean') return R.ok(w.isOpen);
             if (typeof w.visible === 'boolean') {

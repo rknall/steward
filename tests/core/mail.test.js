@@ -362,6 +362,47 @@ t.test('dismiss is held while the mail window is open or unreadable, and refused
     assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
 });
 
+t.test('windowOpen reads the mail window\'s IsVisible() first', function () {
+    var b = dismissBoot();
+    var r;
+
+    b.M.setWindow({ IsVisible: function () { return true; } });
+    r = b.api.windowOpen();
+    assert.strictEqual(r.state, 'ok');
+    assert.strictEqual(r.value, true);
+    assert.strictEqual(b.M.run(b.api.dismiss([1])).reason, b.api.HELD);
+
+    b.M.setWindow({ IsVisible: function () { return false; } });
+    r = b.api.windowOpen();
+    assert.strictEqual(r.state, 'ok');
+    assert.strictEqual(r.value, false);
+
+    b.M.setWindow({
+        IsVisible: function () { return false; },
+        IsOpen: function () { return true; },
+        visible: true,
+        stage: {}
+    });
+    assert.strictEqual(b.api.windowOpen().value, false, 'IsVisible wins over the older shapes');
+
+    b.M.setWindow({
+        IsVisible: function () { throw new Error('boom'); },
+        IsOpen: function () { return false; }
+    });
+    r = b.api.windowOpen();
+    assert.strictEqual(r.state, 'unreadable');
+    assert.ok(String(r.why).indexOf('mail window threw') !== -1);
+    assert.strictEqual(b.M.run(b.api.dismiss([1])).reason, b.api.WINDOW_UNREADABLE);
+
+    b.M.setWindow({ IsVisible: function () { return 1; } });
+    assert.strictEqual(b.api.windowOpen().value, true);
+
+    b.M.setWindow({ IsVisible: true, visible: false });
+    assert.strictEqual(b.api.windowOpen().value, false, 'a non-function IsVisible is ignored');
+
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});
+
 t.test('dismiss refuses wrong kinds, uncollectable, unknown and bad ids', function () {
     var b = dismissBoot();
     b.M.setWindow({ visible: false });
