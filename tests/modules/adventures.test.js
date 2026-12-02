@@ -114,7 +114,7 @@ t.test('boot seeds lastDir only and ignores an old stored default horseshoe', fu
     s.H.module('adventures').boot();
     assert.strictEqual(s.H.settings.read('adventures').lastDir, 'C:/battles');
     s.H.settings.write('adventures', { lastDir: 'C:/y', defaultSpeedBuff: 'GeneralSpeedBuff_A' });
-    assert.deepStrictEqual(plain(s.tpl.settings()), { lastDir: 'C:/y', stuckMinutes: 45, retrain: false, retrainSettlersOnly: false });
+    assert.deepStrictEqual(plain(s.tpl.settings()), { lastDir: 'C:/y', stuckMinutes: 45, mapGapSeconds: 180, retrain: false, retrainSettlersOnly: false });
 });
 
 // ---- validate -----------------------------------------------------------------

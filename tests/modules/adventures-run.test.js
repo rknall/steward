@@ -285,7 +285,7 @@ function restart(w, o) {
 
 // ---- 1. full series -----------------------------------------------------------
 
-t.test('series: x2 from home runs every step once, in order, with no pause; map 2 waits GAP_MS', function () {
+t.test('series: x2 from home runs every step once, in order, with no pause; map 2 waits the map gap', function () {
     var w = homeWorld();
     w.landing([500, 501]);
     series(w, { count: 2 });
@@ -337,7 +337,7 @@ t.test('series: x2 from home runs every step once, in order, with no pause; map 
     var maps = mapStarts(w);
     assert.strictEqual(maps.length, 2);
     assert.ok(typeof closed1 === 'number', 'run 1 stored closedAt');
-    assert.ok(maps[1].t >= closed1 + w.S.modules.adventures.home.GAP_MS,
+    assert.ok(maps[1].t >= closed1 + gapOf(w),
         'map 2 at ' + maps[1].t + ', run 1 closed at ' + closed1);
     assert.strictEqual(w.closes.length, 2);
     assert.strictEqual(sendsOf(w, '1.1').length, 2, 'out twice; closing the map brings him back');
@@ -734,7 +734,7 @@ t.test('StartMap: a send that failed but spent the map is never sent again', fun
 // ---- 6b. StartMap gap and map history --------------------------------------------------
 
 function gapOf(w) {
-    return w.S.modules.adventures.home.GAP_MS;
+    return w.S.modules.adventures.mapGapSeconds() * 1000;
 }
 
 function runPath(w) {
@@ -764,7 +764,7 @@ function sendThenLose(w) {
     w.kernelPause();
 }
 
-t.test('StartMap gap: Stop after a map close, new series at once: no start until GAP_MS after the close, then one', function () {
+t.test('StartMap gap: Stop after a map close, new series at once: no start until the map gap after the close, then one', function () {
     var w = homeWorld();
     series(w, { step: w.S.RunStep.StartMap });
     var closed = w.t;
@@ -775,6 +775,56 @@ t.test('StartMap gap: Stop after a map close, new series at once: no start until
     assertStep(w, 'Depart');
     assert.strictEqual(mapStarts(w).length, 1);
     assert.ok(mapStarts(w)[0].t >= closed + gapOf(w), 'start at ' + mapStarts(w)[0].t + ', closed at ' + closed);
+});
+
+// A map closed at once, a new series waiting on it, with the stored gap given.
+function gapRun(seconds, o) {
+    var w = homeWorld({ settings: { retrain: true, mapGapSeconds: seconds } });
+    series(w, { step: w.S.RunStep.StartMap });
+    var closed = w.t;
+    w.st.maps().closedAt = closed;
+    w.S.modules.adventures.run.stop();
+    series(w, { step: w.S.RunStep.StartMap });
+    drive(w, { until: at('Depart'), max: 900, on: o && o.on ? function (ww) { o.on(ww, closed); } : undefined });
+    return { w: w, closed: closed };
+}
+
+t.test('StartMap gap: a stored 30 s gap starts the map 30 s after the close, not 180 s', function () {
+    var g = gapRun(30);
+    assertStep(g.w, 'Depart');
+    assert.strictEqual(mapStarts(g.w).length, 1);
+    assert.ok(mapStarts(g.w)[0].t >= g.closed + 30000, 'start at ' + mapStarts(g.w)[0].t + ', closed at ' + g.closed);
+    assert.ok(mapStarts(g.w)[0].t < g.closed + 180000, 'start at ' + mapStarts(g.w)[0].t + ' waited the old gap');
+    assert.ok(logged(g.w, /waiting 30 s after the last map/), 'the wait line names the set gap');
+});
+
+t.test('StartMap gap: a stored 600 s gap holds the start until 600 s after the close', function () {
+    var g = gapRun(600);
+    assertStep(g.w, 'Depart');
+    assert.strictEqual(mapStarts(g.w).length, 1);
+    assert.ok(mapStarts(g.w)[0].t >= g.closed + 600000, 'start at ' + mapStarts(g.w)[0].t + ', closed at ' + g.closed);
+    assert.ok(logged(g.w, /waiting 600 s after the last map/), 'the wait line names the set gap');
+});
+
+t.test('StartMap gap: a gap rewritten while the run waits applies to that wait', function () {
+    var rewritten = false;
+    var g = gapRun(180, { on: function (w, closed) {
+        if (!rewritten && w.t >= closed + 10000) {
+            rewritten = true;
+            w.S.kernel.settings.write('adventures', { retrain: true, mapGapSeconds: 30 });
+        }
+    } });
+    assert.ok(rewritten, 'the setting was rewritten during the wait');
+    assertStep(g.w, 'Depart');
+    assert.ok(mapStarts(g.w)[0].t >= g.closed + 30000, 'start at ' + mapStarts(g.w)[0].t + ', closed at ' + g.closed);
+    assert.ok(mapStarts(g.w)[0].t < g.closed + 180000, 'start at ' + mapStarts(g.w)[0].t + ' waited the old gap');
+});
+
+t.test('StartMap gap: a stored value below the floor reads as the 180 s default', function () {
+    var g = gapRun(29);
+    assertStep(g.w, 'Depart');
+    assert.ok(mapStarts(g.w)[0].t >= g.closed + 180000, 'start at ' + mapStarts(g.w)[0].t + ', closed at ' + g.closed);
+    assert.ok(logged(g.w, /waiting 180 s after the last map/), 'the wait line names the fallback');
 });
 
 t.test('StartMap gap: the close time survives a client restart', function () {
@@ -792,7 +842,7 @@ t.test('StartMap gap: the close time survives a client restart', function () {
     assert.ok(mapStarts(w2)[0].t >= closed + gapOf(w2), 'start at ' + mapStarts(w2)[0].t);
 });
 
-t.test('StartMap gap: a close time a day ahead waits GAP_MS from now, not a day (#111)', function () {
+t.test('StartMap gap: a close time a day ahead waits the map gap from now, not a day (#111)', function () {
     var w = homeWorld();
     series(w, { step: w.S.RunStep.StartMap });
     var t0 = w.t;
@@ -878,7 +928,7 @@ t.test('available is null while the open list is unreadable', function () {
     assert.strictEqual(run.available('BlackKnights'), 3, 'an empty list is read, not unreadable');
 });
 
-t.test('StartMap gap: no map history waits GAP_MS from the first look', function () {
+t.test('StartMap gap: no map history waits the map gap from the first look', function () {
     var w = homeWorld({ mapsUnknown: true });
     assert.strictEqual(w.st.maps().open, null);
     series(w, { step: w.S.RunStep.StartMap });
@@ -934,7 +984,7 @@ t.test('StartMap stale: dropped stock pauses MapFailed; Resume waits for the lis
     assert.strictEqual(mapStarts(w).length, 1);
 });
 
-t.test('StartMap gap: Stop within ORDER_WAIT_MS of an unseen start, new series: no start until GAP_MS after that send', function () {
+t.test('StartMap gap: Stop within ORDER_WAIT_MS of an unseen start, new series: no start until the map gap after that send', function () {
     var w = homeWorld();
     w.auto.map = false;
     series(w, { step: w.S.RunStep.StartMap });

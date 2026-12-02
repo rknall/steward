@@ -2015,7 +2015,7 @@ t.test('series of 2 maps: map 2 waits the gap and starts again at trip 1', funct
     var maps = w.buffActions.filter(function (b) { return b.type === 'Adventure'; });
     assert.strictEqual(maps.length, 2);
     assert.ok(typeof closed1 === 'number', 'run 1 stored the map closing');
-    assert.ok(maps[1].t >= closed1 + w.S.modules.adventures.home.GAP_MS, 'map 2 after the gap');
+    assert.ok(maps[1].t >= closed1 + w.S.modules.adventures.mapGapSeconds() * 1000, 'map 2 after the gap');
     var ids = [];
     produce.forEach(function (x) {
         var id = x.split(':')[0];
@@ -2025,7 +2025,7 @@ t.test('series of 2 maps: map 2 waits the gap and starts again at trip 1', funct
     assert.strictEqual(produce.filter(function (x) { return x.split(':')[0] === ids[1]; })[0], ids[1] + ':0');
 });
 
-t.test('scenario: Stop mid-map, map closed by hand, new scenario at once waits GAP_MS from the first read that lacks it', function () {
+t.test('scenario: Stop mid-map, map closed by hand, new scenario at once waits the map gap from the first read that lacks it', function () {
     var w = scenWorld();
     var rec = { id: 'visits', label: 'Visits (test)', trips: [{}] };
     W.startScenario(w, record(w, rec), { count: 1 });
@@ -2047,7 +2047,7 @@ t.test('scenario: Stop mid-map, map closed by hand, new scenario at once waits G
     drive(w, { max: 1500, until: function () { return w.buffActions.filter(function (b) { return b.type === 'Adventure'; }).length > 1; } });
     var starts = w.buffActions.filter(function (b) { return b.type === 'Adventure'; });
     assert.strictEqual(starts.length, 2, 'the new series started its map');
-    assert.ok(starts[1].t >= firstRead + w.S.modules.adventures.home.GAP_MS, 'the new map start waited the gap');
+    assert.ok(starts[1].t >= firstRead + w.S.modules.adventures.mapGapSeconds() * 1000, 'the new map start waited the gap');
 });
 
 t.test('Pause and Resume mid-trip: nothing is sent while paused, every grid once after Resume', function () {

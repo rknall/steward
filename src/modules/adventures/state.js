@@ -1112,12 +1112,10 @@
         return out.join('\n');
     }
 
-    // home.js loads before this file runs anything, but only the log text
-    // needs the gap, so a missing home module falls back to the game's 180 s.
+    // The log text reads the user's gap setting at call time, so a change
+    // shows in the next line written.
     function gapSeconds() {
-        var h = S.modules.adventures.home;
-        var ms = h && typeof h.GAP_MS === 'number' ? h.GAP_MS : 180000;
-        return Math.round(ms / 1000);
+        return Math.round(S.modules.adventures.mapGapSeconds());
     }
 
     // Observes a successful read of the own adventures. A map the record had

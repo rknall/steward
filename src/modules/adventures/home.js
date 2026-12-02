@@ -30,7 +30,7 @@
  *
  * The map start is also gated by the persisted map record of the run state:
  * an earlier lockout followed a map started soon after the last one, so the
- * gap of GAP_MS after the last map seen closed (or the last start of a run
+ * gap set by the mapGapSeconds setting after the last map seen closed (or the last start of a run
  * that is gone) is kept as a precaution, not as a known game rule. It is
  * checked at Muster and again right before every send, also before the one
  * resend after a failed send. A map start is further held while any other
@@ -73,7 +73,6 @@
     if (!S.modules.adventures) S.modules.adventures = {};
 
     // Starting values, to be tuned in game.
-    var GAP_MS                 = 180000;    // kept this long between two maps
     var OTHERS_QUIET_MS        = 10000;     // after another module's work, the map start waits this long
     var PRODUCTION_WAIT_MAX_MS = 21600000;  // the home load waits this long for queued troops
     // A failed placing round is tried again after this, so a host that keeps
@@ -277,18 +276,18 @@
 
     // ---- Before the map -----------------------------------------------------
 
-    // Time left before the game takes another map start: GAP_MS from the
+    // Time left before the game takes another map start: the set gap from the
     // later of the last map seen closed and the last start of a run that is
     // gone, both from the persisted map record, so Stop, a new start and a
     // client restart keep it. 0 when the record holds neither. A time after
-    // now is moved back to now first, so the wait is never longer than GAP_MS.
+    // now is moved back to now first, so the wait is never longer than the set gap.
     function gapLeft() {
         var m = st().clampMaps();
         var last = null;
         if (m && typeof m.closedAt === 'number') last = m.closedAt;
         if (m && typeof m.sentAt === 'number' && (last === null || m.sentAt > last)) last = m.sentAt;
         if (last === null) return 0;
-        var left = last + GAP_MS - now();
+        var left = last + S.modules.adventures.mapGapSeconds() * 1000 - now();
         return left > 0 ? left : 0;
     }
 
@@ -347,7 +346,7 @@
 
     function muster(r, inv) {
         if (gapLeft() > 0) {
-            noteOnce(r, 'waiting ' + Math.round(GAP_MS / 1000) + ' s after the last map');
+            noteOnce(r, 'waiting ' + Math.round(S.modules.adventures.mapGapSeconds()) + ' s after the last map');
             return;
         }
         // Produce is a scenario step; go() takes a template run on to
@@ -780,7 +779,7 @@
         // closed since Muster, and the resend after a failed send passes
         // here too.
         if (gapLeft() > 0) {
-            noteOnce(r, 'waiting ' + Math.round(GAP_MS / 1000) + ' s after the last map');
+            noteOnce(r, 'waiting ' + Math.round(S.modules.adventures.mapGapSeconds()) + ' s after the last map');
             return;
         }
         if (othersWait(r)) return;
@@ -1456,7 +1455,6 @@
     }
 
     S.modules.adventures.home = {
-        GAP_MS:                 GAP_MS,
         OTHERS_QUIET_MS:        OTHERS_QUIET_MS,
         PRODUCTION_WAIT_MAX_MS: PRODUCTION_WAIT_MAX_MS,
         DEPLOY_RETRY_MS:        DEPLOY_RETRY_MS,

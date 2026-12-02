@@ -462,7 +462,7 @@ t.test('the next entry waits the map gap at Muster like any start, also after an
     r = pass(q);
     assert.strictEqual(r.step, S.RunStep.Muster, 'held inside the gap');
     assert.ok(/waiting 180 s after the last map/.test(logText(q)), logText(q));
-    q.st.maps().closedAt = q.st.now() - q.home.GAP_MS - 1;
+    q.st.maps().closedAt = q.st.now() - q.S.modules.adventures.mapGapSeconds() * 1000 - 1;
     r = pass(q);
     assert.notStrictEqual(r.step, S.RunStep.Muster, 'past the gap the entry goes on');
 });

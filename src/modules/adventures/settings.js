@@ -6,6 +6,7 @@
  *   {
  *     lastDir:             '',
  *     stuckMinutes:        45,
+ *     mapGapSeconds:       180,
  *     retrain:             false,
  *     retrainSettlersOnly: false
  *   }
@@ -18,6 +19,13 @@
  * makes the host refresh what it reports. 0 switches the trip off. It is
  * edited in the Adventures group of the Settings screen. `stuckMinutes()`
  * is the reader the trip uses.
+ *
+ * `mapGapSeconds` is the wait in seconds before every map start, counted
+ * from the moment the last map seen closed (or from the last start of a run
+ * that is gone). Allowed values are 30..600 s; any other stored value, or a
+ * missing one, reads as 180. It is edited in the Adventures group of the
+ * Settings screen and read on every pass, so a change applies to a run that
+ * is already waiting. `mapGapSeconds()` is its reader.
  *
  * `retrain` switches retraining of the troops lost on a map on or off for
  * every run. It is read again each time a run reaches Snapshot, Account,
@@ -63,6 +71,7 @@
     S.modules.adventures.defaultSettings = {
         lastDir:             '',
         stuckMinutes:        45,
+        mapGapSeconds:       180,
         retrain:             false,
         retrainSettlersOnly: false
     };
@@ -80,6 +89,37 @@
         var m = s ? s.stuckMinutes : undefined;
         if (typeof m === 'number' && isFinite(m) && m >= 0) return m;
         return S.modules.adventures.defaultSettings.stuckMinutes;
+    }
+
+    // The map gap is a precaution kept since an earlier game lockout, so the
+    // floor keeps it from being switched off and the ceiling keeps a typo
+    // from stalling a series for hours.
+    var GAP_SECONDS_MIN = 30;
+    var GAP_SECONDS_MAX = 600;
+    var GAP_LABEL = 'Wait between maps';
+    var GAP_HELP = 'Time kept after a map closes before the next map starts. ' +
+        GAP_SECONDS_MIN + '-' + GAP_SECONDS_MAX + ' s.';
+
+    // One range test for both the stored value and the typed one, so the
+    // editor never accepts what the reader would discard.
+    function gapInRange(v) {
+        return typeof v === 'number' && isFinite(v) &&
+            v >= GAP_SECONDS_MIN && v <= GAP_SECONDS_MAX;
+    }
+
+    // A stored gap outside the range reads as the default instead of being
+    // clamped, so a hand-edited file never shortens the gap by surprise.
+    function gapSecondsOf(s) {
+        var v = s ? s.mapGapSeconds : undefined;
+        if (gapInRange(v)) return v;
+        return S.modules.adventures.defaultSettings.mapGapSeconds;
+    }
+
+    // Typed text outside the range is refused (null), never clamped: the
+    // field turns invalid while typing and reverts when left.
+    function parseGap(text) {
+        var n = S.kernel.ui.settingsParse.whole(text);
+        return gapInRange(n) ? n : null;
     }
 
     var SETTLERS_HELP = 'With too few settlers and no population buff, skip retraining instead of pausing the series';
@@ -103,6 +143,15 @@
                 value: minutesOf(s),
                 unit:  'min',
                 label: 'Stuck step limit'
+            })));
+        $run.append(h.field(GAP_LABEL, GAP_HELP,
+            h.number({
+                ns:    'adventures',
+                path:  'mapGapSeconds',
+                value: gapSecondsOf(s),
+                unit:  's',
+                label: GAP_LABEL,
+                parse: parseGap
             })));
         $main.append($run);
 
@@ -156,6 +205,12 @@
     // summary both read it here, so they never disagree.
     S.modules.adventures.stuckMinutes = function () {
         return minutesOf(settingsNow());
+    };
+
+    // The wait in seconds before every map start. The map-start gap and its
+    // log lines read it at call time, so a saved change reaches a waiting run.
+    S.modules.adventures.mapGapSeconds = function () {
+        return gapSecondsOf(settingsNow());
     };
 
     // Whether lost troops are retrained. The run steps, the run state and the
