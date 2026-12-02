@@ -1291,9 +1291,9 @@
                 $t.attr('data-original-title', title);
                 $t.attr('title', '');
             }
-            var tip = String($t.attr('data-original-title') || '').trim();
+            var tip = S.kernel.is.trim($t.attr('data-original-title') || '');
             if (tip === '') return true;
-            var text = String($t.text() || '').trim();
+            var text = S.kernel.is.trim($t.text() || '');
             if (text.indexOf(tip) !== 0) return true;
             var box = $t.closest('td,th')[0] || el;
             return box.scrollWidth > box.clientWidth;
