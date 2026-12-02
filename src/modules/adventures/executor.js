@@ -346,16 +346,6 @@
         st().go(S.WaveStep.Position, 'generals ready');
     }
 
-    // The key of the first listed general standing on the grid, or null.
-    // Occupancy is read from the inventory only: a placeable code says the
-    // client refuses a grid, not who is in the way.
-    function holderOf(inv, grid) {
-        for (var k in inv.byKey) {
-            if (has(inv.byKey, k) && inv.byKey[k] && inv.byKey[k].grid === grid) return k;
-        }
-        return null;
-    }
-
     function lineOf(lines, key) {
         for (var i = 0; i < lines.length; i++) {
             if (lines[i].key === key) return lines[i];
@@ -427,7 +417,7 @@
                 acting[l.key] = true;
                 continue;
             }
-            var h = holderOf(inv, l.grid);
+            var h = ld().holderOf(inv, l.grid);
             if (h !== null && h !== l.key && has(leaving, h)) {
                 waits[l.key] = h;
                 waiters.push(l);

@@ -192,6 +192,8 @@
     // Produce, which a template run skips for Validate, and StartMap goes on
     // to Depart, which a scenario run skips for Jump. The order of the rows
     // therefore decides the next step of both kinds.
+    // Regroup shares ArriveHome's group, row and option, so both show as the
+    // one "Return home" row.
     var RUN_STEPS = [
         ['Muster',     'RunMuster',     HOME,      'Home',       'Wait between maps',          '',            true],
         ['Produce',    'RunProduce',    HOME,      'Home',       'Produce items',              OPT_SCENARIO,  true],
@@ -219,6 +221,7 @@
         ['Close',      'RunClose',      ANY,       'End of map', 'Claim last quest and close', ''],
         ['JumpHome',   'RunJumpHome',   ANY,       'Back home',  'Return home',                ''],
         ['ArriveHome', 'RunArriveHome', HOME,      'Back home',  'Return home',                '',            true],
+        ['Regroup',    'RunRegroup',    HOME,      'Back home',  'Return home',                ''],
         ['Account',    'RunAccount',    HOME,      'Back home',  'Count lost troops',          OPT_RETRAIN],
         ['Population', 'RunPopulation', HOME,      'Back home',  'Retrain',                    OPT_RETRAIN],
         ['Retrain',    'RunRetrain',    HOME,      'Back home',  'Retrain',                    OPT_RETRAIN],

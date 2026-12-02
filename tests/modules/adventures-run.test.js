@@ -314,7 +314,7 @@ t.test('series: x2 from home runs every step once, in order, with no pause; map 
     assert.ok(!all.some(function (x) { return x.from === 'Next'; }), 'no transition leaves Next');
     var order = ['Muster', 'Validate', 'Snapshot', 'Supply', 'Load', 'StartMap', 'Depart', 'Jump', 'Arrive',
         'Pickups', 'StarAll', 'wave Horseshoe', 'wave Gate', 'wave Confirm', 'PackStar', 'Pack', 'Clear', 'LastQuest',
-        'Close', 'JumpHome', 'ArriveHome', 'Account', 'Population'];
+        'Close', 'JumpHome', 'ArriveHome', 'Regroup', 'Account', 'Population'];
     runs.forEach(function (list, n) {
         var seen = {};
         for (var j = 0; j < list.length; j++) {
@@ -2380,7 +2380,7 @@ t.test('Close: after the settle window the adventure is closed and verified gone
     assert.deepStrictEqual(w.zoneSends, []);
     assert.ok(w.visits.some(function (v) { return v.id === HOME; }), 'the run jumped home');
     var names = transitions(w).map(function (x) { return x.from + '->' + x.to; });
-    assert.deepStrictEqual(names, ['Close->JumpHome', 'JumpHome->ArriveHome', 'ArriveHome->Account']);
+    assert.deepStrictEqual(names, ['Close->JumpHome', 'JumpHome->ArriveHome', 'ArriveHome->Regroup', 'Regroup->Account']);
     assert.ok(logged(w, /Close -> JumpHome \(adventure closed\)$/), 'the log names the edge');
 });
 

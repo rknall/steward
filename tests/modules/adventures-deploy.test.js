@@ -226,7 +226,7 @@ t.test('homeGrids: written at ArriveHome from where the generals stand', functio
     var w = homeWorld({ grid1: 15 });
     series(w, { step: w.S.RunStep.ArriveHome, run: { homeGrids: { '1.1': 10 } } });
     tick(w);
-    assertStep(w, 'Account');
+    assertStep(w, 'Regroup');
     assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 15, '1.2': 20 });
 });
 

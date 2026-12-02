@@ -6,7 +6,7 @@
  *
  *   Muster -> Validate (-> Deploy) -> Snapshot -> Supply (-> Unload -> Supply)
  *   -> Load -> Verify -> StartBuffs -> StartMap -> Depart, then the island ...,
- *   ArriveHome -> Account -> Population -> Retrain -> Next.
+ *   ArriveHome -> Regroup -> Account -> Population -> Retrain -> Next.
  *
  * A scenario run has no generals: the run kind skips the general and
  * retrain steps, so it takes Muster -> Produce -> StartMap, then the island,
@@ -16,6 +16,14 @@
  * Deploy runs only when a loadout general stands in the star menu at home: it
  * places him back on the home grid he was last seen on, and waits with no
  * limit when it cannot.
+ *
+ * Regroup runs once every general is home and idle, whatever the retrain
+ * setting and before the troop count: it sends each loadout general who is
+ * off his loadout grid one move back to it. A grid held by another own
+ * general or refused by the client is skipped, and nothing is retried,
+ * waited for or paused on; unlike the other steps, an unreadable loadout or
+ * grid skips the move instead of holding the step. A persisted mark keeps a
+ * reload or Resume from sending the moves again.
  *
  * plan() does one step per call, and only while the home island is viewed.
  * The scheduler calls it only while no adventures queue entry is pending, so
@@ -88,6 +96,9 @@
     // Mark name prefixes: one mark per general sent and per unit ordered.
     var DEPART = 'depart:';
     var ORDER  = 'order:';
+
+    // Mark name of the one round of moves back to the loadout grids.
+    var REGROUP = 'regroup';
 
     function has(obj, key) { return S.kernel.is.has(obj, key); }
 
@@ -981,8 +992,10 @@
 
     // A scenario run with a trip left goes back to Produce for it; after its
     // last trip it ends the map like a template run, whose retrain steps its
-    // kind skips on the way to Next. An early hand-over skips the gather and
-    // the retrain; the troops still travelling go with the next entry.
+    // kind skips on the way to Next. A template run gathers into Regroup, a
+    // scenario run (no generals to move) straight into Account. An early
+    // hand-over skips the gather, the regroup and the retrain; the troops
+    // still travelling go with the next entry.
     function arriveHome(r, inv) {
         if (st().isScenario(r) && r.trip < r.trips.length) {
             st().go(S.RunStep.Produce, 'trip ' + (r.trip + 1) + ' next');
@@ -993,7 +1006,125 @@
             st().go(S.RunStep.Next, 'early hand-over: retrain skipped');
             return;
         }
-        gather(r, inv, S.RunStep.Account, 'generals home');
+        gather(r, inv, st().isScenario(r) ? S.RunStep.Account : S.RunStep.Regroup, 'generals home');
+    }
+
+    // Sends every loadout general who stands off the grid his loadout line
+    // names one move back to it, so the next map starts from the planned
+    // spots. One move per general and one round per run: a grid held by
+    // another own general (two generals on each other's grids included) or
+    // refused by the client is skipped, and a move that fails is only
+    // logged. The round is read here and never by settleRound, which pauses
+    // on a failure and counts rounds; this step must never pause or block
+    // the retrain. The persisted mark, written before any send, is the bound
+    // across a reload, a kernel Pause or Resume, which lose the round; every
+    // run starts with no marks, so the next run moves again. The walk itself
+    // is not waited for: the troop count reads each general's army wherever
+    // he stands, and the next Muster waits for idle generals anyway.
+    function regroup(r, inv) {
+        var RS = S.RunStep;
+        var orders = S.core.specialists.orders;
+        ld().dropOrphan(r);
+        var round = ld().currentRound(r, RS.Regroup);
+        if (round) {
+            if (ld().roundSettling(round)) return;
+            var failed = [];
+            for (var fk in round.expected) {
+                if (!has(round.expected, fk)) continue;
+                var res = ld().resultOf(round, fk);
+                if (res && res.status === S.ActionResult.Verified) continue;
+                failed.push(ld().who(inv, fk) + ' (' + (res && res.reason ? res.reason : 'no result') + ')');
+            }
+            if (failed.length) log('back to loadout grids: not moved: ' + failed.join(', ') + '; not tried again');
+            ld().markSeen(r, REGROUP);
+            st().go(RS.Account, 'generals sent to their loadout grids');
+            return;
+        }
+        if (ld().marked(r, REGROUP)) {
+            log('back to loadout grids: already sent this run; not sent again');
+            st().go(RS.Account, 'generals sent to their loadout grids');
+            return;
+        }
+        var keys = ld().keysOf(r);
+        if (!keys.length || st().isScenario(r)) {
+            st().go(RS.Account, 'no generals');
+            return;
+        }
+        // Read again rather than from the cache, which holds the last wave.
+        var ln = loadoutLines(r);
+        if (!ln.ok) {
+            log('back to loadout grids: ' + ln.message + '; generals left where they stand');
+            st().go(RS.Account, 'loadout not readable');
+            return;
+        }
+        // Star lines (grid 0 or below) and buff lines name no grid to return
+        // to; their generals stay where they are.
+        var target = {};
+        var i;
+        for (i = 0; i < ln.lines.length; i++) {
+            var line = ln.lines[i];
+            if (line.grid > 0 && has(r.loadoutKeys, line.key) && !has(target, line.key)) {
+                target[line.key] = line.grid;
+            }
+        }
+
+        var moves = [];
+        var sent = [];
+        var skipped = [];
+        var inPlace = 0;
+        for (i = 0; i < keys.length; i++) {
+            var k = keys[i];
+            if (!has(target, k)) continue;
+            var grid = target[k];
+            var g = ld().gen(inv, k);
+            if (g && g.grid === grid) {
+                inPlace++;
+                continue;
+            }
+            var why = regroupSkip(inv, k, g, grid);
+            if (why !== null) {
+                skipped.push(ld().who(inv, k) + ' (' + why + ')');
+                continue;
+            }
+            moves.push({ key: k, grid: grid });
+            sent.push(k + ' -> ' + grid);
+        }
+
+        var parts = [];
+        if (sent.length) parts.push(sent.join(', '));
+        if (inPlace) parts.push('in place: ' + inPlace);
+        if (skipped.length) parts.push('skipped: ' + skipped.join(', '));
+        log('back to loadout grids: ' + (sent.length || skipped.length ? parts.join('; ') : 'all in place'));
+
+        if (!moves.length) {
+            st().go(RS.Account, skipped.length ? 'nothing to move' : 'generals on their loadout grids');
+            return;
+        }
+        var m = ld().mark(r, REGROUP);
+        m.sentAt = ld().now();
+        m.sentOnce = true;
+        st().save();
+        var nr = ld().startRound(r, RS.Regroup, []);
+        for (i = 0; i < moves.length; i++) {
+            // One try: the action's own resend is turned off.
+            var def = orders.move(moves[i].key, moves[i].grid);
+            def.retries = 0;
+            ld().attempt(nr, moves[i].key, def);
+        }
+    }
+
+    // Why general k (read as g) is not moved to grid, or null when he can
+    // be. A general in the star menu is moved like one on the map: the move
+    // places from the star menu too, and isPlaceable guards it.
+    function regroupSkip(inv, k, g, grid) {
+        if (!g) return 'not listed';
+        if (!ld().ready(g)) return 'busy';
+        if (!ld().onMap(g) && !offMap(g)) return 'grid not readable';
+        var holder = ld().holderOf(inv, grid);
+        if (holder !== null) return 'grid ' + grid + ' held by ' + ld().who(inv, holder);
+        var spec = specOf(k);
+        if (!spec || !S.core.specialists.orders.isPlaceable(spec, grid)) return 'not placeable at ' + grid;
+        return null;
     }
 
     // Troops missing against the snapshot, from the game as it is now:
@@ -1520,6 +1651,7 @@
         if (step === RS.StartMap)   return startMap;
         if (step === RS.Depart)     return depart;
         if (step === RS.ArriveHome) return arriveHome;
+        if (step === RS.Regroup)    return regroup;
         if (step === RS.Account)    return account;
         if (step === RS.Population) return population;
         if (step === RS.Retrain)    return retrain;

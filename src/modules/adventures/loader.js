@@ -344,6 +344,17 @@
         return !!g && typeof g.grid === 'number' && g.grid > 0;
     }
 
+    // The key of the first listed general standing on the grid, or null.
+    // Occupancy is read from the inventory only: a placeable code says the
+    // client refuses a grid, not who is in the way.
+    function holderOf(inv, grid) {
+        if (!inv || !inv.byKey) return null;
+        for (var k in inv.byKey) {
+            if (has(inv.byKey, k) && inv.byKey[k] && inv.byKey[k].grid === grid) return k;
+        }
+        return null;
+    }
+
     // The first loadout key whose general is walking to a grid, or null. A
     // key that cannot be looked up does not count as walking. A general sent
     // home walks to no grid of this map, so he is left out.
@@ -1375,6 +1386,7 @@
         seenOnVerified:    seenOnVerified,
         leaving:           leaving,
         onMap:             onMap,
+        holderOf:          holderOf,
         movingKey:         movingKey,
         recovering:        recovering,
         chooseGrids:       chooseGrids,

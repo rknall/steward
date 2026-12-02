@@ -277,7 +277,7 @@ t.test('stepRows: neighbours fold only on equal group, label and option', functi
     assert.ok(labels.indexOf('Send generals home') < 0, 'closing the map returns the generals');
     assert.strictEqual(labels[close + 1], 'Return home');
     var ret = rows[close + 1];
-    assert.strictEqual(ret.last - ret.first, 1, 'JumpHome and ArriveHome fold');
+    assert.strictEqual(ret.last - ret.first, 2, 'JumpHome, ArriveHome and Regroup fold');
     var load = rows[labels.indexOf('Load generals')];
     assert.strictEqual(load.last - load.first, 5, 'the six load steps fold');
     var waves = rows.filter(function (x) { return x.waves; });

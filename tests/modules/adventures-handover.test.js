@@ -374,9 +374,9 @@ t.test('early skips Account and Retrain before a scenario or another template on
     a = arrive(function (q) { return [['template', q.long, 1], ['template', q.short, 1]]; });
     assert.strictEqual(a.r.step, S.RunStep.Next);
     a = arrive(function (q) { return [['template', q.long, 1], ['template', q.long, 1]]; });
-    assert.strictEqual(a.r.step, S.RunStep.Account, 'same template: gather and retrain');
+    assert.strictEqual(a.r.step, S.RunStep.Regroup, 'same template: gather and retrain');
     a = arrive(function (q) { return [['template', q.long, 2], ['scenario', 'twins', 1]]; });
-    assert.strictEqual(a.r.step, S.RunStep.Account, 'not the last run of the entry');
+    assert.strictEqual(a.r.step, S.RunStep.Regroup, 'not the last run of the entry');
 });
 
 // The run after a pass at step, with the troops unreadable and no loadout

@@ -494,7 +494,7 @@ t.test('Send home: ArriveHome waits for him until he is listed home and idle, th
     w.arrive();
     w.t += 10000;
     tick(w);
-    assertRunning(w, 'Account');
+    assertRunning(w, 'Regroup');
 });
 
 // ---- StarAll switch -----------------------------------------------------------------
