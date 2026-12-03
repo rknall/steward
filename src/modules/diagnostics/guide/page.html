@@ -7,7 +7,7 @@
     <dd><ol>
       <li>Open the <code>~Steward~</code> menu and choose <code>Settings…</code>.</li>
       <li>Select the Diagnostics group.</li>
-      <li>Press Run next to a probe, for example "Dump host snapshot" or "Dump kernel state". Each button runs at once and Save is not needed.</li>
+      <li>Press Run next to a probe, for example "Dump host snapshot" or "Dump kernel state". Each button runs at once and Save is not needed; only the two sampler fields in the Army card use Save.</li>
     </ol></dd>
     <dt>Result</dt>
     <dd>The probe writes its lines to the log and the banner at the top of the group shows which probe ran last. See <a href="logs.html">Logs and data folder</a> for where the log is.</dd>
@@ -31,10 +31,11 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>In the Diagnostics group, find "Sample generals" in the "Army" card.</li>
+      <li>Optional: set "Sample length" (minutes) and "Sample every" (seconds) in the same card and press Save.</li>
       <li>Press Start. The button then reads "Stop" with the time left, and a second press stops the sampling.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The sampler takes a reading at a fixed interval for a fixed span; the card shows both next to the button. "Dump generals" and "Dump army" take a single snapshot instead.</dd>
+    <dd>The sampler dumps the generals every "Sample every" seconds until "Sample length" is over (by default every 5 seconds for 3 minutes, 36 dumps). The number of dumps follows from the two values, rounded up, and the card shows the length and interval next to the button. A Save during a run does not change that run; it applies to the next Start. "Dump generals" and "Dump army" take a single snapshot instead.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -56,7 +57,19 @@
   <figcaption>The Diagnostics group of the Settings screen.</figcaption>
 </figure>
 <h2>Settings</h2>
-<p>Diagnostics has no settings. Its probes run only when you press a button.</p>
+<p>The probes run only when you press a button. Only the two sampler fields below are settings: they are in the Army card and apply on Save. Close discards unsaved changes.</p>
+<div class="ug-set">
+  <h3><code>sampleMinutes</code></h3>
+  <p class="ug-def">Default: 3 min</p>
+  <p>The <strong>Sample length</strong>: how long one run of Sample generals lasts. Whole minutes, 1 to 60. A value outside this range is refused, and a wrong stored value reads as the default.</p>
+  <p><em>Change it when</em> you need to watch the generals for longer or shorter than 3 minutes.</p>
+</div>
+<div class="ug-set">
+  <h3><code>sampleSeconds</code></h3>
+  <p class="ug-def">Default: 5 s</p>
+  <p>The <strong>Sample every</strong> interval between two generals dumps. Whole seconds, 2 to 60.</p>
+  <p><em>Change it when</em> you need finer or sparser readings. Each dump is a file in <code>steward/dumps</code>, so a long run at a short interval (60 min at 2 s is 1800 files) uses disk space.</p>
+</div>
 <h2>Notes</h2>
 <ul>
   <li>The module does nothing on its own and runs no automation. Apart from the header request behind "Dump mail", it never queues work for the game.</li>
