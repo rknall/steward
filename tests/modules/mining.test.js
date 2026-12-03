@@ -339,6 +339,7 @@ t.test('mining.setProduction sends a verified pause through sendAction', functio
     var mine = H.zone.building({ name: 'IronMine', grid: 12 });
     mine.IsProductionActive = function () { return state.on; };
     H.installZone(H.zone.zone().building(mine).buildQueue(0, 4));
+    viewHome(H);
     var sent = AC.wire(H);
     // The host takes the absolute state action 107 asks for.
     var gi = H.host.game.gi;

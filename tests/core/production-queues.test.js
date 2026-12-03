@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 var PS = require('../stubs/production');
 
 var assert = t.assert;
@@ -71,6 +72,7 @@ function setup() {
     };
     var H = harness.boot({ sections: ['kernel', 'core'], host: { swmmo: swmmo } });
     var sent = AC.wire(H);
+    ZG.ready(H.Steward);
 
     function entryFake(e) {
         return {
@@ -535,6 +537,23 @@ t.test('queueTypes groups by type, highest level first, and is [] off home', fun
 
     b.world.home = false;
     assert.strictEqual(b.P.queueTypes().length, 0);
+});
+
+t.test('the home rule: away is not on the home island, settling is unreadable, queueTypes follows', function () {
+    var b = setup();
+    b.world.buildings = [building('Workshop', 50, 2, 30)];
+    var def = b.P.order('Rifleman', 5);
+    var S = b.S;
+
+    b.world.home = false;
+    assert.strictEqual(def.precheck(), 'not on the home island');
+    assert.strictEqual(b.P.queueTypes().length, 0);
+
+    b.world.home = true;
+    var p = ZG.provider(S, b.H.host.game, { settleMs: 20000 });
+    assert.strictEqual(b.P.queueTypes(), null);
+    assert.strictEqual(def.precheck(), S.core.zone.UNREADABLE);
+    p.restore();
 });
 
 t.test('queueTypes is null when the building list is unreadable', function () {

@@ -1698,7 +1698,7 @@
         var r = st().run();
         if (!r || r.status !== S.RunStatus.Running) return;
         if (st().partOf(r.step) !== 'home') return;
-        if (S.core.zone.isHome() !== true) return;
+        if (S.core.zone.homeRefusal() !== null) return;
         var step = r.step;
         try {
             var fn = stepFn(step);

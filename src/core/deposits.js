@@ -104,19 +104,17 @@
         return S.kernel.read.get('deposits.byType', typeName, opts);
     }
 
-    function num(d, method) {
-        try {
-            if (!d || typeof d[method] !== 'function') return null;
-            var v = d[method]();
-            return S.kernel.is.finite(v) ? v : null;
-        } catch (e) { return null; }
-    }
-
     // Result form: a map from grid to { amount, max } for one deposit type.
     // GetMaxAmount is the deposit's maximum, and the amount can exceed it when
     // the player refilled the deposit. A value the host does not give is null,
     // so "unknown" never reads as zero.
     function amountsRead(typeName, opts) {
+        // A missing or throwing getter reads as unknown, not as zero.
+        function finiteOrNull(d, method) {
+            var v;
+            try { v = S.kernel.hostRead.call(d, method); } catch (e) { v = undefined; }
+            return S.kernel.is.finite(v) ? v : null;
+        }
         var R = S.kernel.read;
         var r = byTypeRead(typeName, opts);
         if (!R.isOk(r)) return r;
@@ -124,9 +122,9 @@
         for (var i = 0; i < r.value.length; i++) {
             var g = grid(r.value[i]);
             if (g === null) continue;
-            map[g] = { amount: num(r.value[i], 'GetAmount'), max: num(r.value[i], 'GetMaxAmount') };
+            map[g] = { amount: finiteOrNull(r.value[i], 'GetAmount'), max: finiteOrNull(r.value[i], 'GetMaxAmount') };
         }
-        return R.ok(map);
+        return R.ok(map, r.zoneId);
     }
 
     // Built from byType over the deposit-type enum, so a failed read of any
@@ -209,7 +207,7 @@
     // stamps first, since it bypasses the packets wrapper.
     function removeDepleted(b, opts) {
         opts = opts || {};
-        if (!S.core.zone.isHome()) return false;
+        if (S.core.zone.homeRefusal() !== null) return false;
         var zone = currentZone(opts.zone);
         if (!zone || typeof zone.GetBuildingFromGridPosition !== 'function' ||
             typeof zone.SendDestructBuildingCommand !== 'function') return false;

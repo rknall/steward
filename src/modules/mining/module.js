@@ -218,14 +218,9 @@
 
     // True only on a good read. A read that may still settle wakes mining
     // after the retry delay, and one that stays bad warns once per window
-    // instead of on every pass.
+    // instead of on every pass; the kernel owns that wait.
     function awaited(key, r, what) {
-        var w = S.kernel.read.wait('mining', key, r);
-        if (w === 'go') return true;
-        if (w === 'expired') {
-            S.kernel.warn('mining', what + ' still not readable:', r && r.why);
-        }
-        return false;
+        return S.kernel.read.awaited('mining', key, r, what);
     }
 
     // Gates the build and upgrade pass: a loaded home map, the build queue
@@ -246,7 +241,7 @@
     }
 
     function buildReadyChecks(ctx) {
-        var home = S.core.construction.homeRead();
+        var home = S.core.zone.homeRead();
         if (!awaited('zone', home, 'home map')) return false;
         if (home.value.home !== true) return false;                         // a real answer: away from home
         if (!awaited('capacity', ctx.capacity, 'build queue')) return false;
@@ -617,7 +612,7 @@
         if (typeof cfg.buff !== 'string' || !cfg.buff) return;
         if (!info.mineName && !info.masonName) return;
         if (ctx.buffs >= BUFFS_PER_PLAN) return;
-        if (S.core.zone.isHome() !== true) return;
+        if (S.core.zone.homeRefusal() !== null) return;
         // Stock is read once per buff per pass and counted down locally,
         // because the applies queued so far have not left the stock yet.
         // An empty stock is acted on at the first matching building, so a

@@ -53,7 +53,8 @@
                 return activeOf(S.core.buildings.byGrid(grid)) === want;
             },
             precheck: function () {
-                if (S.core.zone.isHome() !== true) return 'not on the home island';
+                var home = S.core.zone.homeRefusal();
+                if (home) return home;
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
                 if (S.core.buildings.name(b) !== buildingName) return 'building changed';

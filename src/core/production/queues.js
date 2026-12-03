@@ -217,13 +217,15 @@
     // Every production type of the home zone with its buildings, highest
     // level first: [{ type, enumName, kind, buildings: [{ name, grid, level }] }],
     // sorted by type. [] off the home zone, null when the building list
-    // cannot be read.
+    // cannot be read or the home is still settling.
     function queueTypes() {
         return S.kernel.hostRead.cached('production.queueTypes', readQueueTypes);
     }
 
     function readQueueTypes() {
-        if (S.core.zone.isHome() !== true) return [];
+        var h = S.core.zone.homeRead();
+        if (!S.kernel.read.isOk(h)) return null;
+        if (h.value.home !== true) return [];
         var r = S.core.buildings.listRead();
         // Not ok means unreadable or still loading; the next tick retries.
         if (!S.kernel.read.isOk(r)) return null;
@@ -887,7 +889,8 @@
             retries:   0,
 
             precheck: function () {
-                if (!S.core.zone.isHome()) return 'not on the home zone';
+                var home = S.core.zone.homeRefusal();
+                if (home) return home;
                 var pr = profile(type);
                 if (!pr || !pr.needsComplete) return 'not completable';
                 var list = entries(type);

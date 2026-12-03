@@ -344,6 +344,9 @@ function world(o) {
     var alerts = [];
     var H = harness.boot({ host: { air: fs.air, showGameAlert: function (m) { alerts.push(m); } } });
     var S = H.Steward;
+    // The real home rule runs; the settle only waits when a test asks for it
+    // (o.homeSettleMs), so the other tests see a home that is ready at once.
+    S.kernel.TIMEOUTS.HOME_SETTLE_MS = typeof o.homeSettleMs === 'number' ? o.homeSettleMs : 0;
     if (o.settings && typeof o.settings === 'object' && !Array.isArray(o.settings)) {
         S.kernel.settings.write('adventures', o.settings);
     }

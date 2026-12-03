@@ -104,7 +104,6 @@
         Held:    'MailRefreshHeld'
     };
 
-    var NOT_HOME = 'not on home island';
     var HELD = 'mail window open';
     var WINDOW_UNREADABLE = R.readRefusal('mail window unreadable');
     var HEADERS_UNREADABLE = R.readRefusal('mail headers unreadable');
@@ -182,17 +181,6 @@
             if (RAW_TYPES[i][0] === kind) return RAW_TYPES[i][1].slice();
         }
         return [];
-    }
-
-    // The zone view when it reads ok and is the home island, else null.
-    function homeView(opts) {
-        var v;
-        try {
-            v = S.core.zone.view(opts);
-        } catch (e) {
-            return null;
-        }
-        return (R.isOk(v) && v.value && v.value.home === true) ? v.value : null;
     }
 
     function wakeOwner(owner) {
@@ -528,7 +516,7 @@
         }
         if (inflight) return REFRESH.Pending;
         if (lastRequestAt !== null && t - lastRequestAt < MIN_REFRESH_GAP_MS) return REFRESH.Gap;
-        if (!homeView()) return REFRESH.Held;
+        if (S.core.zone.homeRefusal() !== null) return REFRESH.Held;
         requestSeq++;
         if (S.kernel.queue.add(STEP_HEADERS, [requestSeq]) !== true) return REFRESH.Held;
         inflight = { token: requestSeq, queued: true, queuedAt: t };
@@ -539,11 +527,12 @@
         if (!current()) return;
         var token = params && params[0];
         if (!inflight || inflight.queued !== true || inflight.token !== token) return;
-        var view = homeView(LIVE);
-        if (!view) {
+        var hv = S.core.zone.homeRead(LIVE);
+        if (!R.isOk(hv) || hv.value.home !== true) {
             inflight = null;
             return;
         }
+        var view = hv.value;
         var vo = intVO(HEADERS_PAGE);
         if (!vo) {
             lastError = 'no dIntegerVO';
@@ -607,7 +596,7 @@
         if (b && b.state === 'ok') return REFRESH.Fresh;
         if (b && (b.state === 'queued' || b.state === 'pending')) return REFRESH.Pending;
         if (b && b.state === 'failed' && now() - b.at < BODY_RETRY_MS) return REFRESH.Gap;
-        if (!homeView()) return REFRESH.Held;
+        if (S.core.zone.homeRefusal() !== null) return REFRESH.Held;
         requestSeq++;
         if (S.kernel.queue.add(STEP_BODY, [id, requestSeq]) !== true) return REFRESH.Held;
         bodies[id] = { state: 'queued', at: now(), token: requestSeq, why: null, record: null };
@@ -620,11 +609,12 @@
         var token = params && params[1];
         var b = is.has(bodies, id) ? bodies[id] : null;
         if (!b || b.state !== 'queued' || b.token !== token) return;
-        var view = homeView(LIVE);
-        if (!view) {
+        var hv = S.core.zone.homeRead(LIVE);
+        if (!R.isOk(hv) || hv.value.home !== true) {
             delete bodies[id];
             return;
         }
+        var view = hv.value;
         var vo = intVO(id);
         if (!vo) {
             failBody(b, 'no dIntegerVO');
@@ -731,14 +721,8 @@
 
     // Null when a write may go out now, else the reason it may not.
     function gate() {
-        var v;
-        try {
-            v = S.core.zone.view(LIVE);
-        } catch (e) {
-            return S.core.zone.UNREADABLE;
-        }
-        if (!R.isOk(v)) return S.core.zone.UNREADABLE;
-        if (!v.value || v.value.home !== true) return NOT_HOME;
+        var z = S.core.zone.homeRefusal(LIVE);
+        if (z !== null) return z;
         var w = windowOpen();
         if (!R.isOk(w)) return WINDOW_UNREADABLE;
         return w.value === true ? HELD : null;
@@ -912,8 +896,9 @@
             send: function () {
                 var NOT_SENT = S.core.actions.NOT_SENT;
                 if (pending.length === 0) return NOT_SENT;
-                var view = homeView(LIVE);
-                if (!view) return NOT_SENT;
+                var hv = S.core.zone.homeRead(LIVE);
+                if (!R.isOk(hv) || hv.value.home !== true) return NOT_SENT;
+                var view = hv.value;
                 var vo;
                 try {
                     vo = game.def('Communication.VO.Mail::dDismissMailsRequestVO', true);
@@ -1069,7 +1054,6 @@
         completeTrade: completeTrade,
         acceptInvite:  acceptInvite,
 
-        NOT_HOME:              NOT_HOME,
         HELD:                  HELD,
         WINDOW_UNREADABLE:     WINDOW_UNREADABLE,
         HEADERS_UNREADABLE:    HEADERS_UNREADABLE,
