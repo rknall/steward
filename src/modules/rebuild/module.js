@@ -19,6 +19,10 @@
  * never paid twice, across ticks, script reloads and client restarts. Each
  * plan first settles the entries left over from earlier sends.
  *
+ * The module is homeOnly: the scheduler runs it only once the home island has
+ * settled, and a rebuild.place still queued when the player jumps to another
+ * map is dropped.
+ *
  * Every read that leads to a decision is a Result and fails closed: a
  * building list, build queue or shell state that does not read queues
  * nothing and is waited on, never taken as "nothing to do" or "room left".
@@ -63,7 +67,9 @@
     }
 
     // The building a shell of this kind is rebuilt as: the configured type,
-    // or the first of its list when the setting names none of them.
+    // or the first of its list when the setting names none of them. It maps a
+    // kind to the setting's target, unlike S.core.ledger.targetOf(key), which
+    // reads the target part of a ledger key.
     function targetOf(kind, s) {
         var m = S.modules.rebuild;
         if (kind === 'well')  return find(m.wells,  s.wellType)  || m.wells[0];
@@ -86,23 +92,13 @@
         return S.core.ledger.key('rebuild', 'home', grid);
     }
 
-    function gridOfKey(k) {
-        var parts = String(k).split('|');
-        var g = Number(parts[parts.length - 1]);
-        return S.kernel.is.finite(g) ? g : null;
-    }
-
     function defFor(entry, grid) {
         return S.core.construction.rebuild(entry.id, grid, entry.name, shellOf(entry));
     }
 
     // True on a good read. A read that stays bad warns once per wait window.
     function awaited(what, r, text, opts) {
-        var w = R.wait('rebuild', what, r, opts);
-        if (w === 'expired') {
-            S.kernel.warn('rebuild', text + ' unreadable: ' + (r && r.why) + '; no rebuilds until it reads');
-        }
-        return w === 'go';
+        return R.awaited('rebuild', what, r, text, opts);
     }
 
     // One row per well, field and depleted shell, in list order. The plan
@@ -131,9 +127,9 @@
         return rows;
     }
 
-    function isReady(ctx) {
+    function isReady() {
         var s = readSettings();
-        return !!(s.enabled && ctx.zone && ctx.zone.isHome);
+        return !!s.enabled;
     }
 
     // Settles ledger entries from earlier sends: a grid that now shows the
@@ -142,8 +138,8 @@
         var items = S.core.ledger.snapshot(OWNER);
         for (var i = 0; i < items.length; i++) {
             var entry = entryOf(items[i].name);
-            var grid = gridOfKey(items[i].key);
-            if (!entry || grid === null) continue;
+            var grid = Number(S.core.ledger.targetOf(items[i].key));
+            if (!entry || !S.kernel.is.finite(grid)) continue;
             S.core.ledger.reread(items[i].key, defFor(entry, grid));
         }
     }
@@ -239,12 +235,12 @@
     S.modules.rebuild.kindOf       = kindOf;
     S.modules.rebuild.targetOf     = targetOf;
     S.modules.rebuild.entryOf      = entryOf;
-    S.modules.rebuild.gridOfKey    = gridOfKey;
     S.modules.rebuild.key          = key;
 
     S.kernel.register({
         id:       'rebuild',
         priority: S.Priority.Normal,
+        homeOnly: true,
         boot:     boot,
         isReady:  isReady,
         plan:     plan,
