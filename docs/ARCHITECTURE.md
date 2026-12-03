@@ -41,7 +41,8 @@ Steward
 │   ├── deposits
 │   ├── packets
 │   ├── pickups        ← quest objects and collectibles, click action
-│   ├── ledger          ← persisted send-once ledger: sent, unseen, stale; one breaker per owner (rebuild)
+│   ├── filestore       ← the one load/write layer for a persisted state file (ledger.json, mining's holds.json)
+│   ├── ledger          ← persisted send-once ledger: sent, unseen, stale, time-boxed holds (`holdMs`); one breaker per owner (rebuild, mining)
 │   ├── locale
 │   ├── mail            ← inbox headers, bodies, subscribe/news, verified mail actions
 │   ├── events
@@ -56,7 +57,7 @@ Steward
 │   ├── production      ← queue profiles and entries per type, generic order, complete, on/off, planner, demand ledger
 │   ├── quests          ← quest pool and claim action
 │   ├── resources       ← resource amount and free population reads
-│   ├── shells          ← depleted-shell reads: ready, changed, the rebuild diagnostic
+│   ├── shells          ← depleted-shell reads: ready, changed, the rebuild diagnostic (the constructing test lives in buildings)
 │   └── sound           ← pause alert sound
 ├── modules
 │   ├── adventures      ← run templates and scenario runs (see [SCENARIOS.md](SCENARIOS.md) and [WAVES.md](WAVES.md)), the run series (home, travel, waves, end of map, return, retrain) and its executors; template steps (unload, send home, pause, timed wait) and Send all to the star run on `loader.runStep`, the one step driver
@@ -121,6 +122,8 @@ The numeric prefixes inside `src/kernel/` matter: `00_namespace.js` runs before 
 `05_reload.js` runs right after the namespace. When the host reloads userscripts into the same page and global, the new bundle finds the previous instance there and shuts it down before any later kernel file replaces its `Steward.kernel.*` slots. Every later kernel file must therefore come after it.
 
 `18_semver.js` and `19_sha256.js` follow `17_files.js` and need only the namespace; the updater module calls them at run time.
+
+`core/filestore.js` loads after `core/events.js` and `core/events/` and before `core/ledger.js`, which builds its file layer from it at run time; mining's `holds.json` uses the same store.
 
 `17_files.js` follows the same rule and sits before `20_logger.js`, because the logger resolves its own log file through the file API.
 

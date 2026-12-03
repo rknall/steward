@@ -363,18 +363,8 @@ t.test('place: list and lookup both holding a building refuse as occupied, both 
     s.restoreMode();
 });
 
-t.test('place: degraded mode applies the plain view rule to homeRead', function () {
-    var s = setup();
-    var R = s.S.kernel.read;
-    var h = s.S.core.construction.homeRead();
-    assert.strictEqual(R.isOk(h), true);
-    assert.strictEqual(h.value.home, true);
-    s.restoreMode();
-
+t.test('place: away from home is refused on the plain view rule', function () {
     var away = setup({ home: false });
-    var a = away.S.core.construction.homeRead();
-    assert.strictEqual(R.isOk(a), true);
-    assert.strictEqual(a.value.home, false);
     assert.strictEqual(away.S.core.construction.place(50, 12, 'IronMine').precheck(), 'not on the home island');
     away.restoreMode();
 });
@@ -384,25 +374,28 @@ t.test('place: with the zone helpers, a settling home refuses until HOME_SETTLE_
     s.restoreMode();
     var T = 1000000;
     s.S.kernel.now = function () { return T; };
-    var R = s.S.kernel.read;
     var p = ZG.provider(s.S, s.H.host.game, { settleMs: 20000 });
     var settle = s.S.kernel.TIMEOUTS.HOME_SETTLE_MS;
     var def = s.S.core.construction.place(50, 12, 'IronMine');
 
-    var h = s.S.core.construction.homeRead();
-    assert.strictEqual(h.state, R.NOT_READY);
-    assert.strictEqual(h.why, 'home settling');
     assert.strictEqual(def.precheck(), s.S.core.zone.UNREADABLE);
 
     T += settle - 1;
-    assert.strictEqual(s.S.core.construction.homeRead().state, R.NOT_READY);
     assert.strictEqual(def.precheck(), s.S.core.zone.UNREADABLE);
 
     T += 1;
-    var ok = s.S.core.construction.homeRead();
-    assert.strictEqual(R.isOk(ok), true);
-    assert.strictEqual(ok.value.home, true);
     assert.strictEqual(def.precheck(), null);
+    p.restore();
+});
+
+t.test('place: while home settles the precheck refuses but check still sees the building', function () {
+    var s = setup({ mine: { name: 'IronMine', grid: 12 } });
+    s.restoreMode();
+    var p = ZG.provider(s.S, s.H.host.game, { settleMs: 20000 });
+    var def = s.S.core.construction.place(50, 12, 'IronMine');
+    assert.strictEqual(def.precheck(), s.S.core.zone.UNREADABLE);
+    assert.strictEqual(def.check(), true);
+    assert.strictEqual(def.observable(), true);
     p.restore();
 });
 
