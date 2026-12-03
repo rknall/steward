@@ -15,12 +15,13 @@
  *
  * The sampler is the one timer a module owns. Module timers are otherwise
  * forbidden because nothing stops them when the scripts are reloaded. This
- * one is allowed because it is bounded (SAMPLE_COUNT ticks), read-only (log
- * lines only) and stops itself on reload: it remembers the lifecycle object
- * that was current when it started, and every bundle load assigns a new
- * one, so a tick that finds a different lifecycle neither dumps nor
- * re-arms. The scheduler cannot drive it, because it has to sample while
- * the scheduler is paused or idle, at a cadence that is not a tick.
+ * one is allowed because it is bounded by its length setting (at most 60
+ * min, see settings.js), read-only (log lines only) and stops itself on
+ * reload: it remembers the lifecycle object that was current when it
+ * started, and every bundle load assigns a new one, so a tick that finds
+ * a different lifecycle neither dumps nor re-arms. The scheduler cannot
+ * drive it, because it has to sample while the scheduler is paused or
+ * idle, at a cadence that is not a tick.
  *
  * Loads before inspect.js, so every inspect helper is read at call time.
  */
@@ -28,9 +29,6 @@
 (function (S) {
 
     if (!S.modules.diagnostics) S.modules.diagnostics = {};
-
-    var SAMPLE_MS    = 5000;
-    var SAMPLE_COUNT = 36;      // 3 min at SAMPLE_MS
 
     // Getters read on the general and, where the host keeps them there, on
     // its army object.
@@ -683,9 +681,19 @@
     // that fires after a stop despite clearTimeout.
     var run = null;
 
+    // The interval and sample count the next Start uses, from the stored
+    // settings. The count rounds up so a run covers at least the asked
+    // length.
+    function nextPlan() {
+        var sp = S.modules.diagnostics.settings.sampleSpan();
+        var everyMs = sp.seconds * 1000;
+        var count = Math.max(1, Math.ceil(sp.minutes * 60 / sp.seconds));
+        return { everyMs: everyMs, count: count, totalMs: everyMs * count };
+    }
+
     function arm(r) {
         try {
-            r.handle = setTimeout(function () { tick(r); }, SAMPLE_MS);
+            r.handle = setTimeout(function () { tick(r); }, r.everyMs);
         } catch (e) {
             if (run === r) run = null;
             S.kernel.error('diag', 'sampler could not arm its timer:', e);
@@ -704,10 +712,10 @@
         }
         if (run !== r) return;
         r.count++;
-        dumpGenerals('diag:sample', 'sample ' + r.count + '/' + SAMPLE_COUNT);
-        if (r.count >= SAMPLE_COUNT) {
+        dumpGenerals('diag:sample', 'sample ' + r.count + '/' + r.planned);
+        if (r.count >= r.planned) {
             run = null;
-            S.kernel.log('diag', 'sampler finished after ' + SAMPLE_COUNT + ' samples');
+            S.kernel.log('diag', 'sampler finished after ' + r.planned + ' samples');
             notifyTick();
             return;
         }
@@ -736,9 +744,13 @@
             S.kernel.ui.notify('Generals sampler stopped.');
             return false;
         }
-        run = { owner: S.kernel.lifecycle, count: 0, handle: null };
-        S.kernel.log('diag', 'sampler started: every ' + (SAMPLE_MS / 1000) + ' s, ' +
-                             SAMPLE_COUNT + ' samples (category diag:sample)');
+        // The run keeps the plan it started with, so a Save during a run
+        // applies to the next Start.
+        var plan = nextPlan();
+        run = { owner: S.kernel.lifecycle, count: 0, planned: plan.count,
+                everyMs: plan.everyMs, handle: null };
+        S.kernel.log('diag', 'sampler started: every ' + (run.everyMs / 1000) + ' s, ' +
+                             run.planned + ' samples (category diag:sample)');
         arm(run);
         if (run) S.kernel.ui.notify('Generals sampler started.');
         return !!run;
@@ -746,13 +758,13 @@
 
     function samplerRunning() { return run !== null; }
 
-    // The cadence and span of one run, for UI text derived from the constants.
+    // The plan the next Start uses, from the stored settings, for UI text.
     function samplerPlan() {
-        return { everyMs: SAMPLE_MS, count: SAMPLE_COUNT, totalMs: SAMPLE_MS * SAMPLE_COUNT };
+        return nextPlan();
     }
 
     function samplerLeftMs() {
-        return run ? (SAMPLE_COUNT - run.count) * SAMPLE_MS : null;
+        return run ? (run.planned - run.count) * run.everyMs : null;
     }
 
     S.modules.diagnostics.army = {

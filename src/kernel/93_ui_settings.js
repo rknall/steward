@@ -10,7 +10,8 @@
  *     modules have no game area of their own, so they live here instead of
  *     getting a dashboard tab. A module whose buttons act at once
  *     (`runsNow`) is listed under "RUNS AT ONCE", gets the full width and
- *     replaces the footer's idle note, since Save does nothing for it.
+ *     its footer idle note says its buttons run at once; any fields it has
+ *     still go through Save.
  *
  * Every field writes into the shell's settings buffer, so Save and Close
  * work as on the dashboard. The logger and the scheduler show values that
@@ -263,7 +264,7 @@
 
     function idleNote() {
         var g = activeGroup();
-        if (g && g.runsNow) return g.label + ' don\'t use Save.';
+        if (g && g.runsNow) return 'Buttons in ' + g.label + ' run at once.';
         return undefined;
     }
 

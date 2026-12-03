@@ -96,7 +96,7 @@
  * not as a dashboard tab, for tools and module settings that need no
  * dashboard tab (the diagnostics probes, the adventures stuck-step limit).
  * `runsNow` marks a misc section whose buttons act at once, so Settings lists
- * it under "Runs at once" and does not wait for Save on it.
+ * it under "Runs at once"; its bound fields still wait for Save.
  *
  * Mail/Trades is deliberately omitted until that subsystem ships.
  */

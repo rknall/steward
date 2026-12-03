@@ -440,7 +440,7 @@ t.test('a runsNow group is listed apart and replaces the idle note', function ()
 
     bodyOf(s).find('.steward-snav-item').last().trigger('click');
     assert.strictEqual(s.ui.screen.state().group, 'tools');
-    assert.strictEqual(footerOf(s).find('.steward-foot-note').text(), 'Diagnostics tools don\'t use Save.');
+    assert.strictEqual(footerOf(s).find('.steward-foot-note').text(), 'Buttons in Diagnostics tools run at once.');
     assert.strictEqual(bodyOf(s).find('.steward-main').hasClass('steward-narrow'), false);
 });
 

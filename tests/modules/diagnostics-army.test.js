@@ -26,17 +26,17 @@ function makeTimers() {
 
 // Sampler timers armed after index `from` (the lifecycle's deferred boot
 // also goes through setTimeout and is ignored).
-function samplerTimers(timers, from) {
+function samplerTimers(timers, from, ms) {
     var out = [];
     for (var i = from; i < timers.list.length; i++) {
-        if (timers.list[i].ms === SAMPLE_MS) out.push(timers.list[i]);
+        if (timers.list[i].ms === (ms || SAMPLE_MS)) out.push(timers.list[i]);
     }
     return out;
 }
 
-function pending(timers, from) {
+function pending(timers, from, ms) {
     var out = [];
-    var all = samplerTimers(timers, from);
+    var all = samplerTimers(timers, from, ms);
     for (var i = 0; i < all.length; i++) {
         if (!all[i].cleared && !all[i].fired) out.push(all[i]);
     }
@@ -514,4 +514,121 @@ t.test('the buff probe logs unreadable for a null inventory', function () {
     var lines = H.logs().map(function (l) { return String(l.args[0]); });
     t.assert.ok(lines.some(function (l) { return l === '  buff inventory unreadable'; }), lines.join('\n'));
     t.assert.ok(!lines.some(function (l) { return /sharing the type|buff inventory probe threw/.test(l); }), lines.join('\n'));
+});
+
+// ---- configurable sample length and interval -------------------------------------
+
+function seed(s, minutes, seconds) {
+    s.H.settings.write('diagnostics', { sampleMinutes: minutes, sampleSeconds: seconds });
+}
+
+t.test('seeded 10 min / 10 s arms 10 s timers and stops after 60 samples', function () {
+    var s = setup();
+    seed(s, 10, 10);
+    var from = s.timers.list.length;
+    s.army.toggleSampler();
+    for (var i = 0; i < 60; i++) {
+        var p = pending(s.timers, from, 10000);
+        t.assert.strictEqual(p.length, 1, 'one timer pending before sample ' + (i + 1));
+        fire(p[0]);
+    }
+    t.assert.strictEqual(s.army.samplerRunning(), false);
+    t.assert.strictEqual(samplerTimers(s.timers, from, 10000).length, 60);
+    t.assert.strictEqual(samplerTimers(s.timers, from, SAMPLE_MS).length, 0);
+    t.assert.strictEqual(count(s.H.logs(), 'diag:sample', /^--- generals sample /), 60);
+    t.assert.strictEqual(count(s.H.logs(), 'diag', /^sampler finished after 60 samples$/), 1);
+    t.assert.strictEqual(s.H.queued().length, 0);
+});
+
+t.test('seeded 1 min / 7 s rounds the count up', function () {
+    var s = setup();
+    seed(s, 1, 7);
+    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(s.army.samplerPlan())),
+        { everyMs: 7000, count: 9, totalMs: 63000 });
+    var $ = require('../stubs/jq').install(s.H);
+    var $row = sampleRow($, s.H.Steward.modules.diagnostics, s.H);
+    t.assert.strictEqual($row.find('small').text(), 'every 7 s for 1:03');
+});
+
+t.test('stored values out of range or of the wrong type read as the defaults', function () {
+    var bad = [
+        { sampleMinutes: 0, sampleSeconds: 999 },
+        { sampleMinutes: '5', sampleSeconds: '10' }
+    ];
+    for (var i = 0; i < bad.length; i++) {
+        var s = setup();
+        seed(s, bad[i].sampleMinutes, bad[i].sampleSeconds);
+        var plan = s.army.samplerPlan();
+        t.assert.strictEqual(plan.everyMs, 5000);
+        t.assert.strictEqual(plan.count, 36);
+    }
+});
+
+t.test('a Save during a run applies to the next Start', function () {
+    var s = setup();
+    var from = s.timers.list.length;
+    s.army.toggleSampler();
+    fire(pending(s.timers, from)[0]);
+    seed(s, 2, 10);
+    var p = pending(s.timers, from);
+    t.assert.strictEqual(p.length, 1);
+    t.assert.strictEqual(p[0].ms, 5000);
+    t.assert.strictEqual(s.army.samplerLeftMs(), 35 * 5000);
+    while (s.army.samplerRunning()) fire(pending(s.timers, from)[0]);
+    t.assert.strictEqual(count(s.H.logs(), 'diag:sample', /^--- generals sample /), 36);
+    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(s.army.samplerPlan())),
+        { everyMs: 10000, count: 12, totalMs: 120000 });
+    s.army.toggleSampler();
+    t.assert.strictEqual(pending(s.timers, from, 10000).length, 1);
+});
+
+t.test('the countdown starts from the seeded length', function () {
+    var s = setup();
+    seed(s, 10, 10);
+    var $ = require('../stubs/jq').install(s.H);
+    var $row = sampleRow($, s.H.Steward.modules.diagnostics, s.H);
+    t.assert.strictEqual($row.find('small').text(), 'every 10 s for 10 min');
+    var $btn = $row.find('button');
+    $btn.trigger('click');
+    t.assert.strictEqual($btn.text(), 'Stop (10:00 left)');
+});
+
+function sectionOf($, s) {
+    var $main = $('<div>');
+    s.H.Steward.modules.diagnostics.renderSection($main, s.H.Steward.kernel.ui.helpers);
+    return $main;
+}
+
+function inputValues($, $main) {
+    var vals = [];
+    $main.find('input').each(function () { vals.push(String($(this).val())); });
+    return vals;
+}
+
+function unitTexts($, $main) {
+    var out = [];
+    $main.find('.steward-unit').each(function () { out.push($(this).text()); });
+    return out;
+}
+
+t.test('the Army card shows the two sampler fields', function () {
+    var s = setup();
+    var $ = require('../stubs/jq').install(s.H);
+    var $main = sectionOf($, s);
+    t.assert.deepStrictEqual(inputValues($, $main), ['3', '5']);
+    t.assert.deepStrictEqual(unitTexts($, $main), ['min', 's']);
+
+    var s2 = setup();
+    seed(s2, 10, 10);
+    var $2 = require('../stubs/jq').install(s2.H);
+    var $main2 = sectionOf($2, s2);
+    t.assert.deepStrictEqual(inputValues($2, $main2), ['10', '10']);
+});
+
+t.test('the banner no longer says Save is not needed', function () {
+    var s = setup();
+    var $ = require('../stubs/jq').install(s.H);
+    var text = sectionOf($, s).text();
+    t.assert.ok(text.indexOf('Save is not needed') === -1);
+    t.assert.ok(text.indexOf('apply on Save') > -1);
 });

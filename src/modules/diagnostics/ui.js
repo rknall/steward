@@ -520,6 +520,8 @@
     }
 
     function renderSection($main, h) {
+        // Defaults nobody stored must not count as unsaved changes.
+        h.baseline('diagnostics', S.modules.diagnostics.settings.now());
         var $last = $('<b>').text(lastRun || 'none yet');
         function ran(label) {
             lastRun = label + ' at ' + nowText();
@@ -529,7 +531,7 @@
         var $note = $('<span>')
             .append($('<span>').text(
                 'Each button runs at once and writes to steward/dumps or the log. ' +
-                'Save is not needed. Last run: '))
+                'The sampler fields apply on Save. Last run: '))
             .append($last)
             .append($('<span>').text('.'));
         $main.append(h.banner($note, { icon: '⚡' }));
@@ -547,6 +549,8 @@
             return $c;
         }
 
+        // The help shows the saved plan, which is what Start runs, even
+        // while a field below holds an unsaved edit.
         var plan = army().samplerPlan();
         var sampleHelp = 'every ' + spanText(plan.everyMs) + ' for ' + spanText(plan.totalMs);
         var $sample = h.button(samplerLabel(), {
@@ -576,7 +580,7 @@
                 tool('Dump generals', 'task, squads', function () { army().dumpGenerals(); }),
                 tool('Dump army', 'free, assigned, units', function () { army().dumpArmy(); }),
                 h.toolRow('Sample generals', sampleHelp, $sample)
-            ]),
+            ].concat(S.modules.diagnostics.settings.sampleFields(h))),
             card('⚙', 'Game data and steward', [
                 tool('Dump active adventures', '', function () { army().dumpAdventures(); }),
                 tool('Dump adventure and buff definitions', '', function () { army().dumpDefinitions(); }),
