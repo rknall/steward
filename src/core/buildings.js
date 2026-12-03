@@ -735,6 +735,20 @@
         return bl.value ? true : false;
     }
 
+    // Whether the building is under construction: true or false from
+    // IsInConstructionMode(), null when there is no building or the call
+    // fails or answers something else. A host without the method gives false,
+    // as it does for every optional buff blocker. This file owns the read, so
+    // a plan and the check after a send apply one rule.
+    function constructing(b) {
+        var st = buffState(b);
+        if (!st) return null;
+        var bl = blockerOf(st, 'IsInConstructionMode');
+        if (!bl) return null;
+        if (bl.present === false) return false;
+        return (bl.value === true || bl.value === false) ? bl.value : null;
+    }
+
     // True when the building is upgrading, false when it is not, null when there
     // is no building, the host has no such method or its call fails. Unlike
     // inDestruction a missing method is null: a caller that sends an upgrade
@@ -758,7 +772,7 @@
         if (!b) return null;
         var sdm = null;
         try {
-            var z = S.core.zone.current();
+            var z = currentZone();
             sdm = z ? z.mStreetDataMap : null;
         } catch (e) { sdm = null; }
         if (!sdm || typeof sdm.IsADepletedDeposit !== 'function') {
@@ -828,6 +842,7 @@
         buffState:         buffState,
         buffBlock:         buffBlock,
         inDestruction:     inDestruction,
+        constructing:      constructing,
         upgrading:         upgrading,
         depletedRead:      depletedRead,
         hasProductionBuff: hasProductionBuff,

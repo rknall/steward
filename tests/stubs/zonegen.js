@@ -5,16 +5,23 @@
  * isHomeReady() depending on the branch, so a test picks its mode explicitly:
  *
  *   var ZG = require('../stubs/zonegen');
- *   var restore = ZG.degraded(S);              // no provider: epoch is null
+ *   var restore = ZG.degraded(S);              // no epoch, home always ready
+ *   var restore = ZG.ready(S);                 // real epoch, home always ready
  *   var p = ZG.provider(S, game, { settleMs: 20000 });
  *   p.bump();                                  // force a map-jump bump
  *   p.restore();
  *
- * degraded() removes the three functions. provider() installs a stand-in of
- * the real contract: epoch() reads zone.view through the read engine first
- * (as the real one does, so reentrancy is exercised), bumps its counter when
- * gi.mCurrentPlayerZone turns null or becomes another object, and homeHold()
- * answers null only once the settle time has passed since the arrival.
+ * degraded() removes epoch() and installs homeHold() answering null and
+ * isHomeReady() answering true for any options, so zone.homeRead() and
+ * zone.homeRefusal() apply the plain view rule (home viewed is home ready, no
+ * settle). ready() installs the same two stand-ins and leaves epoch() as it
+ * is. provider() installs a stand-in of the real contract: epoch() reads
+ * zone.view through the read engine first (as the real one does, so
+ * reentrancy is exercised), bumps its counter when gi.mCurrentPlayerZone
+ * turns null or becomes another object, and homeHold(opts) answers null only
+ * once the settle time has passed since the arrival; with opts.settled ===
+ * false (the loaded level) it skips the settle-time check. Each mode returns
+ * a restore that puts the originals back.
  */
 
 'use strict';
@@ -36,10 +43,24 @@ function put(zone, saved) {
     });
 }
 
+// Home ready at once, at any level.
+function installReady(zone) {
+    zone.homeHold = function () { return null; };
+    zone.isHomeReady = function () { return true; };
+}
+
 function degraded(S) {
     var zone = S.core.zone;
     var saved = save(zone);
-    NAMES.forEach(function (n) { delete zone[n]; });
+    delete zone.epoch;
+    installReady(zone);
+    return function restore() { put(zone, saved); };
+}
+
+function ready(S) {
+    var zone = S.core.zone;
+    var saved = save(zone);
+    installReady(zone);
     return function restore() { put(zone, saved); };
 }
 
@@ -76,10 +97,11 @@ function provider(S, game, opts) {
         return count;
     }
 
-    function homeHold() {
+    function homeHold(hopts) {
         epoch();
         if (!game.gi.mCurrentPlayerZone) return 'zone loading';
         if (typeof game.gi.isOnHomzone === 'function' && !game.gi.isOnHomzone()) return 'not on the home island';
+        if (hopts && hopts.settled === false) return null;
         if (arrivedAt === null || S.kernel.now() - arrivedAt < S.kernel.TIMEOUTS.HOME_SETTLE_MS) return 'home settling';
         return null;
     }
@@ -98,4 +120,4 @@ function provider(S, game, opts) {
     };
 }
 
-module.exports = { degraded: degraded, provider: provider };
+module.exports = { degraded: degraded, ready: ready, provider: provider };
