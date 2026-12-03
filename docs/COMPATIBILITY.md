@@ -64,6 +64,7 @@ This document is the canonical compatibility reference. The ESLint configuration
 - Regular expressions, including all ES5 flags.
 - `JSON.parse()`, `JSON.stringify()`.
 - Ternary operator `? :`.
+- `Date.parse()` and `new Date(string)` do not read ISO 8601 strings such as GitHub's `2026-01-02T03:04:05Z`: they return `NaN`. Parse such a string yourself with a regex and `Date.UTC` (see `isoMs` in `src/modules/updater/releases.js`).
 - jQuery (`$`) is loaded by the host client.
 - `air.*` (file system, events, native windows) — see `docs/TSO_API.md`.
 - `game`, `swmmo`, `loca`, `assets` globals — see `docs/TSO_API.md`.
