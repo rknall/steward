@@ -36,8 +36,9 @@
  * building never verifies a send and never clears the way for one: placing
  * needs a grid that reads empty while the building list is readable, and
  * upgrading needs a building whose level, upgrade state and permission all
- * read. Every home check reads S.core.zone.view(), so a loading or unreadable
- * zone never counts as home. A rebuild is verified on the grid itself, never
+ * read. Every home check goes through S.core.zone.homeRefusal: sends and
+ * the rebuild proof need home ready and settled, verify reads need it viewed
+ * with its lists up, so a loading or unreadable zone never counts as home. A rebuild is verified on the grid itself, never
  * on the build queue, whose count lags the grid. A refusal that only means "a read failed" is a
  * registered read refusal, so a caller can tell "try again" from a decision.
  * Every def defaults to no retry, since a resend of an unseen build, upgrade
@@ -82,54 +83,11 @@
         lastOrder = S.kernel.now();
     }
 
-    function homeView() {
-        return S.core.zone.view();
-    }
-
-    function onHome(v) {
-        return R.isOk(v) && v.value.home === true;
-    }
-
-    // The zone view, narrowed to "home is viewed and its map is loaded". The
-    // zone helpers own that judgement (home viewed, lists up, settled); this is
-    // its one reader for every send that needs a loaded home map (construction,
-    // mining's plan, geologists' removal verdicts). Without the helper the
-    // plain view rule stands.
-    function homeRead() {
-        var v = S.core.zone.view();
-        if (!R.isOk(v)) return v;
-        // The zone stays readable when the home check is not; that is a
-        // retry, never a "not home" answer.
-        if (v.value.homeState !== R.OK) {
-            var u0 = R.unreadable('home check: ' + v.value.homeWhy, v.zoneId);
-            u0.epoch = v.epoch;
-            return u0;
-        }
-        if (v.value.home !== true) return v;
-        if (typeof S.core.zone.homeHold !== 'function') return v;
-        var hold;
-        try {
-            hold = S.core.zone.homeHold();
-        } catch (e) {
-            var u = R.unreadable('home check threw: ' + R.message(e), v.zoneId);
-            u.epoch = v.epoch;
-            return u;
-        }
-        if (hold !== null) {
-            var n = R.notReady(String(hold), v.zoneId);
-            n.epoch = v.epoch;
-            return n;
-        }
-        return v;
-    }
-
-    // Why a send may not go out because of the zone, or null when the viewed
-    // zone reads as home. Not home is a real answer; an unread zone is not.
-    function homeRefusal() {
-        var v = homeRead();
-        if (!R.isOk(v)) return S.core.zone.UNREADABLE;
-        if (v.value.home !== true) return 'not on the home island';
-        return null;
+    // Home is viewed with its lists up. Verify reads (satisfied, check,
+    // observable) only need the map, not the send settle, so a verdict is not
+    // held back by a home that is still settling.
+    function atLoadedHome() {
+        return S.core.zone.homeRefusal({ settled: false }) === null;
     }
 
     // Action 50 for buildingId on grid, stamped for lastOrderAt. The list is
@@ -143,12 +101,8 @@
     }
 
     function onHomeWith(grid, buildingName) {
-        return onHome(homeView()) &&
+        return atLoadedHome() &&
             S.core.buildings.name(S.core.buildings.byGrid(grid)) === buildingName;
-    }
-
-    function homeObservable() {
-        return onHome(homeView());
     }
 
     function place(buildingId, grid, buildingName) {
@@ -163,7 +117,7 @@
             },
             precheck: function () {
                 if (!S.kernel.is.num(buildingId) || !(buildingId > 0)) return 'unknown building id';
-                var home = homeRefusal();
+                var home = S.core.zone.homeRefusal();
                 if (home) return home;
                 S.core.buildings.invalidate();
                 // An empty grid only counts as empty when the list was read
@@ -180,7 +134,7 @@
             check: function () {
                 return onHomeWith(grid, buildingName);
             },
-            observable: homeObservable
+            observable: atLoadedHome
         };
     }
 
@@ -200,10 +154,10 @@
             retries:   0,
             heldByForeign: true,
             satisfied: function () {
-                return onHome(homeView()) && reached(S.core.buildings.byGrid(grid));
+                return atLoadedHome() && reached(S.core.buildings.byGrid(grid));
             },
             precheck: function () {
-                var home = homeRefusal();
+                var home = S.core.zone.homeRefusal();
                 if (home) return home;
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
@@ -263,9 +217,9 @@
                 return true;
             },
             check: function () {
-                return onHome(homeView()) && reached(S.core.buildings.byGrid(grid));
+                return atLoadedHome() && reached(S.core.buildings.byGrid(grid));
             },
-            observable: homeObservable
+            observable: atLoadedHome
         };
     }
 
@@ -325,7 +279,7 @@
     // log line's id lookup.
     function rebuild(buildingId, grid, buildingName, shellName) {
         function seen() {
-            return onHome(homeView()) &&
+            return atLoadedHome() &&
                 S.core.shells.changed(S.core.buildings.byGrid(grid), shellName);
         }
         // Grid facts and the queue count for the log line; never decides.
@@ -347,7 +301,7 @@
             heldByForeign: true,
             satisfied: seen,
             precheck: function () {
-                var home = homeRefusal();
+                var home = S.core.zone.homeRefusal();
                 if (home) return home;
                 if (!S.kernel.is.num(buildingId) || !(buildingId > 0)) return 'unknown building id';
                 S.core.buildings.invalidate();
@@ -364,7 +318,7 @@
                 return sendSet(buildingId, grid);
             },
             check: seen,
-            observable: homeObservable,
+            observable: atLoadedHome,
             describe: function (base) {
                 var now = facts();
                 var q0 = (base && base.q !== undefined) ? base.q : '?';
@@ -374,7 +328,7 @@
             // A positive proof that the send had no effect: the home grid
             // still shows the idle shell. Any unread state gives no proof.
             failedProof: function () {
-                if (!onHome(homeView())) return null;
+                if (S.core.zone.homeRefusal() !== null) return null;
                 if (!S.core.shells.unchanged(S.core.buildings.byGrid(grid), shellName)) return null;
                 return 'grid ' + grid + ' still shows ' + shellName + ', not under construction';
             }
@@ -384,7 +338,6 @@
     S.core.construction = {
         ACTION_SET_BUILDING: ACTION_SET_BUILDING,
         TIMEOUT_MS:          TIMEOUT_MS,
-        homeRead:            homeRead,
         place:               place,
         upgrade:             upgrade,
         rebuild:             rebuild,
