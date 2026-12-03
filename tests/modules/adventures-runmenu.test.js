@@ -641,7 +641,7 @@ t.test('both menus take the five run commands from one table', function () {
 var STEP_PATHS = [WAVES[0], { step: 'home', generals: ['g1'] }, { step: 'pause', message: 'Heal up' }, WAVES[1]];
 
 t.test('step rows sit between the waves and only files take a Wave number', function () {
-    var w = setup({ waves: 2, step: 'wave Attack', run: { paths: STEP_PATHS, loadoutNames: { g1: 'Alpha' } } });
+    var w = setup({ waves: 2, step: 'wave Attack', run: { paths: STEP_PATHS, generals: [{ key: 'g1', name: 'Alpha', homeGrid: null }] } });
     var labels = flat(w).map(function (r) { return r.label; });
     var first = labels.indexOf('Wave 1');
     assert.ok(first > -1);

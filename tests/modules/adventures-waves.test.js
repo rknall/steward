@@ -223,10 +223,10 @@ t.test('state: status text for Running, Paused and Done', function () {
     assert.strictEqual(w.st.status(), 'No run requested');
 });
 
-t.test('state: a run file without loadoutKeys loads Paused WaveFile', function () {
+t.test('state: a run file without its generals loads Paused WaveFile', function () {
     var w = attackWorld();
     var r = startRun(w, ['C:/b/w1.txt']);
-    delete r.loadoutKeys;
+    delete r.generals;
     w.st.save();
     var w2 = world({ fs: w.fs });
     w2.st.load();
@@ -244,7 +244,7 @@ t.test('state: loadoutKeys survive a restart; a wave key outside them then pause
 
     var w2 = world({ fs: w.fs, generals: [w.g1, w.g2] });
     w2.mod.boot();
-    assert.deepStrictEqual(plain(w2.st.run().loadoutKeys), keys);
+    assert.deepStrictEqual(plain(w2.st.generalKeys(w2.st.run())), ['1.1', '1.2']);
     w2.st.run().waveIndex = 1;
     tick(w2);
     var r = w2.st.run();
@@ -1873,7 +1873,7 @@ t.test('Start: a viewed open map asks the start wave and stores a run at its Gat
     assert.strictEqual(r.zoneId, ZONE);
     assert.deepStrictEqual(plain(r.paths), ['C:/b/w1.txt', 'C:/b/w2.txt']);
     assert.strictEqual(r.loadoutPath, LOADOUT);
-    assert.deepStrictEqual(plain(r.loadoutKeys), { '1.1': true, '1.2': true });
+    assert.deepStrictEqual(plain(w.st.generalKeys(r)), ['1.1', '1.2']);
     assert.strictEqual(w.st.current().request.count, 2);
     assert.strictEqual(JSON.parse(w.fs.disk[RUN_FILE]).run.waveIndex, 1);
     assert.strictEqual(w.H.queued().length, 0);

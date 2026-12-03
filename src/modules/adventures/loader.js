@@ -307,11 +307,7 @@
     // also one a Send home step sent away: the home steps use this, since
     // they must wait for him to arrive and stand idle at home.
     function keysOf(r) {
-        var keys = [];
-        var lk = r.loadoutKeys || {};
-        for (var k in lk) if (has(lk, k)) keys.push(k);
-        keys.sort();
-        return keys;
+        return st().generalKeys(r);
     }
 
     // keysOf() without the generals that a Send home step saw leave: the
@@ -756,7 +752,7 @@
             }
             return { ok: false, message: msg };
         }
-        var extra = S.core.battles.notInLoadout(ld.lines, r.loadoutKeys || {});
+        var extra = S.core.battles.notInLoadout(ld.lines, st().keySet(r));
         if (extra.length) return { ok: false, message: extra[0].message };
         rs.cache = { runId: r.id, path: path, waveIndex: waveIndex, lines: ld.lines };
         S.kernel.log(CATEGORY, (waveIndex >= 0 ? st().waveLabel() : tag) + ': file read, ' +

@@ -52,6 +52,13 @@
  * JSON.stringify of { version, request, run, maps }, indented. request.queue
  * is optional, so a file written before queues existed loads with no queue
  * and the version stays the same.
+ * The run's loadout generals are one list, run.generals ({ key, name,
+ * homeGrid } each, see newRun). A run written before the list kept them as
+ * three maps keyed by loadout key (loadoutKeys, loadoutNames, homeGrids);
+ * such a file is converted on load, and such a run kept in memory across a
+ * script reload at bundle load, so the version stays the same here too. An
+ * older build reading a file with the list finds no loadout keys and pauses
+ * the run until the user stops and starts it again.
  * A settled series (settled(): done, or its last run back on the home map)
  * is written as no request and no run, so a client restart resumes nothing
  * and a new start does not ask to replace it; it keeps maps.
@@ -112,7 +119,9 @@
  *
  * A run file that cannot be trusted is never guessed at: an unknown step
  * restarts the wave at Gate, an unknown status pauses the run, and a run
- * without its loadout keys pauses until the user stops and starts it again.
+ * without its generals (neither the list nor the older loadout keys) pauses
+ * until the user stops and starts it again. An empty list is a run that
+ * sends no general (a scenario run) and loads as it is.
  * A file written before the series fields existed loads with their newRun
  * defaults (no snapshot, no marks, no runs finished). A retrain key in a
  * run file is ignored: whether a run retrains is the module setting, read
@@ -136,7 +145,8 @@
  * at call time, so tests can replace it.
  *
  * Bundle slot: module file; top level fills S.WaveStep, S.RunStep,
- * S.RunStatus, S.RunPause, drops runState.round and assigns
+ * S.RunStatus, S.RunPause, drops runState.round, converts a run kept in
+ * memory to the general list and assigns
  * S.modules.adventures.state; all else at call time.
  */
 
@@ -897,15 +907,112 @@
         return out;
     }
 
-    // A grid per loadout key: own keys with finite grids > 0 are kept, so a
-    // grid that was never a placed one cannot be sent as a target.
-    function normGrids(v) {
+    // A home grid is a finite number > 0, so a grid that was never a placed
+    // one cannot be sent as a target; anything else is none (null).
+    function gridOf(v) {
+        return typeof v === 'number' && isFinite(v) && v > 0 ? v : null;
+    }
+
+    // The default string order of the keys, the order every pass has always
+    // treated the generals in.
+    function byKey(a, b) {
+        return a.key < b.key ? -1 : (a.key > b.key ? 1 : 0);
+    }
+
+    function general(key, name, grid) {
+        return { key: key, name: typeof name === 'string' ? name : '', homeGrid: gridOf(grid) };
+    }
+
+    // The general list from the maps keyed by loadout key, the vocabulary of
+    // the start check and of run files written before the list. Every own key
+    // of keys is a general, whatever its value; names and grids only add to
+    // those keys and may be null (a check without names, a start without
+    // grids). Fresh entries, so two runs never share one.
+    function generalsFrom(keys, names, grids) {
+        var out = [];
+        if (!isPlainObject(keys)) return out;
+        var n = isPlainObject(names) ? names : {};
+        var g = isPlainObject(grids) ? grids : {};
+        for (var k in keys) {
+            if (!has(keys, k)) continue;
+            out.push(general(k, has(n, k) ? n[k] : '', has(g, k) ? g[k] : null));
+        }
+        out.sort(byKey);
+        return out;
+    }
+
+    // A general list as stored: entries without a non-empty string key are
+    // dropped, the first entry of a key wins, a bad name is '' and a bad grid
+    // null. null when v is no list, which the file load treats as missing.
+    function normGenerals(v) {
+        if (!isArray(v)) return null;
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < v.length; i++) {
+            var e = v[i];
+            if (!isPlainObject(e) || typeof e.key !== 'string' || e.key === '' || has(seen, e.key)) continue;
+            seen[e.key] = true;
+            out.push(general(e.key, e.name, e.homeGrid));
+        }
+        out.sort(byKey);
+        return out;
+    }
+
+    // The list of a run; a run without one has no generals.
+    function generalsOf(r) {
+        return r && isArray(r.generals) ? r.generals : [];
+    }
+
+    // The loadout keys of a run, in list order (a new array).
+    function generalKeys(r) {
+        var list = generalsOf(r);
+        var out = [];
+        for (var i = 0; i < list.length; i++) out.push(list[i].key);
+        return out;
+    }
+
+    // The entry of one general, or null when the run has no such general.
+    function generalOf(r, key) {
+        var list = generalsOf(r);
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].key === key) return list[i];
+        }
+        return null;
+    }
+
+    // The keys as a set ({ key: true }), the shape the core battle helpers
+    // take.
+    function keySet(r) {
+        var list = generalsOf(r);
         var out = {};
-        if (!isPlainObject(v)) return out;
-        for (var k in v) {
-            if (has(v, k) && typeof v[k] === 'number' && isFinite(v[k]) && v[k] > 0) out[k] = v[k];
+        for (var i = 0; i < list.length; i++) out[list[i].key] = true;
+        return out;
+    }
+
+    // The known plain names ({ key: name }), for labels only; a general
+    // without a name is left out, so the label falls back to the key.
+    function nameMap(r) {
+        var list = generalsOf(r);
+        var out = {};
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].name !== '') out[list[i].key] = list[i].name;
         }
         return out;
+    }
+
+    // The grid a general stood on at home before departure, or null.
+    function homeGrid(r, key) {
+        var e = generalOf(r, key);
+        return e ? gridOf(e.homeGrid) : null;
+    }
+
+    // Records a general's home grid; a general not in the run or a grid that
+    // is no placed one is refused. Returns whether it was set.
+    function setHomeGrid(r, key, grid) {
+        var e = generalOf(r, key);
+        if (!e || gridOf(grid) === null) return false;
+        e.homeGrid = grid;
+        return true;
     }
 
     // The travelling troops: entries with a run id, an end time and a troop
@@ -948,7 +1055,7 @@
 
     // The only literal of the run object. start holds the facts fixed at
     // start: { id, templateId, label, adventure, zoneId, paths, loadoutPath,
-    // loadoutKeys, loadoutNames, waveIndex, speedBuff, startBuffs, starAll } and
+    // generals, waveIndex, speedBuff, startBuffs, starAll } and
     // optionally the first step (Gate when it is no step); every progress
     // field takes its start value. start may be omitted for the default shape.
     //
@@ -959,9 +1066,20 @@
     // list of zone buffs to apply at home before the map starts, when in stock
     // and not running ([]: none). starAll is the template's switch for sending all generals to the star on arrival; only an explicit
     // false turns it off, so a template or run file without it keeps the old
-    // behaviour, and every later run of the series copies it on. loadoutNames
-    // maps a loadout key to the general's plain name, for display only: the
-    // keys stay what the run sends by. snapshot is the army counted at home before loading (null:
+    // behaviour, and every later run of the series copies it on.
+    //
+    // generals is the run's loadout generals, one { key, name, homeGrid } per
+    // general, sorted by key. key is the loadout key the run sends by; name is
+    // the general's plain name, for display only ('' when unknown); homeGrid
+    // is the grid he stood on at home before departure (null: none known),
+    // written at Muster and Snapshot, not on return, and read by Deploy to
+    // place him back from the star menu and by Regroup as his move target.
+    // start may give generals as a list, or as the loadoutKeys, loadoutNames
+    // and homeGrids maps of the start check and of older run files, which are
+    // turned into the list here. Either way the entries are new objects, so a
+    // later run of the series built from this one shares none of them.
+    //
+    // snapshot is the army counted at home before loading (null:
     // none). marks are the send markers of the series steps, in the shape of
     // lines. waitUntil is the deadline of the step that is waiting. popBase
     // is the free population read before the last population buff, so the
@@ -973,10 +1091,6 @@
     // holds (null: not quiet). resolve is the zone trip in progress ({ phase,
     // at }, at being when home was loaded; null: none). stuck counts the zone
     // trips taken at one stuck position ({ step, wave, trips }; null: none).
-    // homeGrids maps a loadout key to the grid he stood on at home before
-    // departure (written at Muster and Snapshot, not on return), read by
-    // Deploy to place him back from the star menu and by Regroup as his move
-    // target ({}: none known).
     // transit is the free troops left on earlier islands that travel home by
     // themselves, { from, army, until } each (from: the id of the run that
     // left them), counted as owned until until or until they are seen
@@ -1002,8 +1116,8 @@
             // A copy: the run stays bound to the waves validated at start.
             paths:       isArray(s.paths) ? s.paths.slice(0) : [],
             loadoutPath: str(s.loadoutPath),
-            loadoutKeys: isPlainObject(s.loadoutKeys) ? s.loadoutKeys : {},
-            loadoutNames: normNames(s.loadoutNames),
+            generals:    isArray(s.generals) ? normGenerals(s.generals) :
+                generalsFrom(s.loadoutKeys, s.loadoutNames, s.homeGrids),
             waveIndex:   count(s.waveIndex),
             speedBuff:   str(s.speedBuff),
             startBuffs:  strList(s.startBuffs),
@@ -1028,7 +1142,6 @@
             retrainSkip: null,
             resolve:     null,
             stuck:       null,
-            homeGrids:   normGrids(s.homeGrids),
             transit:     normTransit(s.transit),
             transitBase: isPlainObject(s.transitBase) ? normArmy(s.transitBase) : null,
             stopReason:  null,
@@ -1278,16 +1391,6 @@
         return out;
     }
 
-    // The display names of the loadout generals: string values only.
-    function normNames(v) {
-        var out = {};
-        if (!isPlainObject(v)) return out;
-        for (var k in v) {
-            if (has(v, k) && typeof v[k] === 'string') out[k] = v[k];
-        }
-        return out;
-    }
-
     // The wave list of a run file: battle files (a plain path, or one flagged
     // optional) kept in their canonical form, every other entry through the
     // step registry's normaliser. An entry it refuses, or any object when the
@@ -1313,6 +1416,8 @@
         return { paths: out, bad: bad };
     }
 
+    // The loadout set of a run file written before the general list: only
+    // true values count, null when there is no set at all.
     function normKeys(v) {
         if (!isPlainObject(v)) return null;
         var out = {};
@@ -1410,8 +1515,8 @@
     // Returns { run, repaired }. repaired lists what was changed, for the log.
     // The run is built on newRun(), every field the file has is copied over,
     // and then each known field is normalised; a field without a normaliser
-    // still round-trips. loadoutKeys may come back null here, which the
-    // repair below turns into a WaveFile pause.
+    // still round-trips. A file without its generals loads with none, and the
+    // repair below turns that into a WaveFile pause.
     //
     // The trips of a scenario run go through the scenario file's own
     // normaliser, read at call time. Trips it refuses (or a bundle without it)
@@ -1431,6 +1536,16 @@
             else badTrips = true;
         }
         var paths = normPaths(v.paths);
+        // A file from before the general list holds the loadout maps instead;
+        // their keys and values become the list, and the next save writes
+        // only the list. A file with neither has lost its generals.
+        var generals = normGenerals(v.generals);
+        if (generals === null) {
+            var legacyKeys = normKeys(v.loadoutKeys);
+            if (legacyKeys !== null) generals = generalsFrom(legacyKeys, v.loadoutNames, v.homeGrids);
+        }
+        var noGenerals = generals === null;
+        if (noGenerals) generals = [];
         var facts = {
             id:          num(v.id) !== null ? v.id : 0,
             templateId:  str(v.templateId),
@@ -1439,8 +1554,7 @@
             zoneId:      num(v.zoneId),
             paths:       paths.paths,
             loadoutPath: str(v.loadoutPath),
-            loadoutKeys: normKeys(v.loadoutKeys),
-            loadoutNames: normNames(v.loadoutNames),
+            generals:    generals,
             waveIndex:   count(v.waveIndex),
             speedBuff:   str(v.speedBuff),
             startBuffs:  strList(v.startBuffs),
@@ -1472,7 +1586,6 @@
         r.retrainSkip = isArray(v.retrainSkip) ? strList(v.retrainSkip) : null;
         r.resolve    = normResolve(v.resolve);
         r.stuck      = normStuck(v.stuck);
-        r.homeGrids  = normGrids(v.homeGrids);
         r.transit    = normTransit(v.transit);
         r.transitBase = isPlainObject(v.transitBase) ? normArmy(v.transitBase) : null;
         r.stopReason = typeof v.stopReason === 'string' && v.stopReason ? v.stopReason : null;
@@ -1494,9 +1607,8 @@
             repaired.push('unknown status ' + String(r.status) + ' -> Paused');
             filePause(r, S.RunPause.NotObserved, 'state file had an unknown status');
         }
-        if (r.loadoutKeys === null) {
+        if (noGenerals) {
             repaired.push('no loadout keys -> Paused');
-            r.loadoutKeys = {};
             filePause(r, S.RunPause.WaveFile, 'state file has no loadout keys; Stop and start the run again');
         }
         if (badTrips) {
@@ -1946,6 +2058,22 @@
     // that no longer exist.
     current().round = null;
 
+    // The run of the old bundle survives a script reload with runState, so a
+    // run started before the general list carries the loadout maps instead.
+    // It is converted once here, so the accessors only ever see the list; the
+    // next save writes the new shape.
+    function upgradeMemory(rs) {
+        var r = rs.run;
+        if (!isPlainObject(r) || isArray(r.generals)) return;
+        r.generals = generalsFrom(r.loadoutKeys, r.loadoutNames, r.homeGrids);
+        delete r.loadoutKeys;
+        delete r.loadoutNames;
+        delete r.homeGrids;
+        S.kernel.log('adventures', 'run state: general list built from the run kept in memory');
+    }
+
+    upgradeMemory(current());
+
     S.modules.adventures.state = {
         FILE_VERSION:  FILE_VERSION,
         BUSY_FAST_MS:  BUSY_FAST_MS,
@@ -1959,6 +2087,13 @@
         run:           run,
         load:          load,
         newRun:        newRun,
+        generalsFrom:  generalsFrom,
+        generalKeys:   generalKeys,
+        generalOf:     generalOf,
+        keySet:        keySet,
+        nameMap:       nameMap,
+        homeGrid:      homeGrid,
+        setHomeGrid:   setHomeGrid,
         begin:         begin,
         save:          save,
         go:            go,

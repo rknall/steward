@@ -55,13 +55,13 @@ function homeWorld(o) {
     return w;
 }
 
-// A run of the series at o.step (default Validate); o.run: run fields set
-// after newRun.
+// A run of the series at o.step (default Validate); o.grids: home grids by key
+// given to newRun; o.run: run fields set after newRun.
 function series(w, o) {
     o = o || {};
     var r = w.st.newRun({
         id: o.id || 42, templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights', zoneId: null,
-        paths: [WAVE], loadoutPath: LOADOUT, loadoutKeys: KEYS, waveIndex: 0, speedBuff: '',
+        paths: [WAVE], loadoutPath: LOADOUT, loadoutKeys: KEYS, homeGrids: o.grids, waveIndex: 0, speedBuff: '',
         step: o.step || w.S.RunStep.Validate
     });
     var k;
@@ -132,7 +132,7 @@ function steps(w) {
 t.test('Deploy: a star general with a remembered grid is moved there once, then Snapshot', function () {
     var w = homeWorld({ grid1: 0 });
     w.auto.walk = true;
-    series(w, { run: { homeGrids: { '1.1': 10 } } });
+    series(w, { grids: { '1.1': 10 } });
     pass(w);
     assertStep(w, 'Deploy');
     assert.ok(steps(w).indexOf('Validate>Deploy') >= 0, steps(w).join(', '));
@@ -174,7 +174,7 @@ t.test('Deploy: no remembered grid waits with no limit for the user and sends no
 t.test('Deploy: a grid the client refuses waits, sends nothing and never pauses', function () {
     var w = homeWorld({ grid1: 0 });
     w.blocked[10] = true;
-    series(w, { run: { homeGrids: { '1.1': 10 } } });
+    series(w, { grids: { '1.1': 10 } });
     pass(w);
     assertStep(w, 'Deploy');
     passesFor(w, LONG_MS);
@@ -192,7 +192,7 @@ t.test('Deploy: a refused move does not pause and is tried again only after DEPL
     var w = homeWorld({ grid1: 0 });
     var retryMs = w.S.modules.adventures.home.DEPLOY_RETRY_MS;
     assert.ok(retryMs > 0, 'home exports DEPLOY_RETRY_MS');
-    series(w, { step: w.S.RunStep.Deploy, run: { homeGrids: { '1.1': 10 } } });
+    series(w, { step: w.S.RunStep.Deploy, grids: { '1.1': 10 } });
     tick(w);
     // Refused by the queued precheck, after the step saw the grid placeable.
     w.blocked[10] = true;
@@ -216,75 +216,70 @@ t.test('Deploy: a refused move does not pause and is tried again only after DEPL
 
 t.test('homeGrids: written at Muster, keeping the grid of a star general', function () {
     var w = homeWorld({ grid1: 0 });
-    series(w, { step: w.S.RunStep.Muster, run: { homeGrids: { '1.1': 10 } } });
+    series(w, { step: w.S.RunStep.Muster, grids: { '1.1': 10 } });
     pass(w);
     assertStep(w, 'Validate');
-    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 10, '1.2': 20 });
+    assert.deepStrictEqual(W.gridsOf(w.st.run()), { '1.1': 10, '1.2': 20 });
 });
 
 t.test('homeGrids: ArriveHome keeps the departure grids', function () {
     var w = homeWorld({ grid1: 15 });
-    series(w, { step: w.S.RunStep.ArriveHome, run: { homeGrids: { '1.1': 10, '1.2': 20 } } });
+    series(w, { step: w.S.RunStep.ArriveHome, grids: { '1.1': 10, '1.2': 20 } });
     tick(w);
     assertStep(w, 'Regroup');
-    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 10, '1.2': 20 });
+    assert.deepStrictEqual(W.gridsOf(w.st.run()), { '1.1': 10, '1.2': 20 });
 });
 
 t.test('homeGrids: written at Snapshot from where the generals stand', function () {
     var w = homeWorld({ grid1: 12 });
-    series(w, { step: w.S.RunStep.Snapshot, run: { homeGrids: { '1.1': 10 } } });
+    series(w, { step: w.S.RunStep.Snapshot, grids: { '1.1': 10 } });
     tick(w);
-    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 12, '1.2': 20 });
+    assert.deepStrictEqual(W.gridsOf(w.st.run()), { '1.1': 12, '1.2': 20 });
 });
 
 t.test('homeGrids: written at Snapshot with retrain off too', function () {
     var w = homeWorld({ grid1: 12 });
     w.S.kernel.settings.write('adventures', { retrain: false });
-    series(w, { step: w.S.RunStep.Snapshot, run: { homeGrids: { '1.1': 10 } } });
+    series(w, { step: w.S.RunStep.Snapshot, grids: { '1.1': 10 } });
     tick(w);
-    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 12, '1.2': 20 });
-});
-
-t.test('homeGrids: a run kept in memory without the field is given one at Muster', function () {
-    var w = homeWorld();
-    var r = series(w, { step: w.S.RunStep.Muster });
-    delete r.homeGrids;
-    tick(w);
-    assertStep(w, 'Validate');
-    assert.deepStrictEqual(plain(w.st.run().homeGrids), { '1.1': 10, '1.2': 20 });
+    assert.deepStrictEqual(W.gridsOf(w.st.run()), { '1.1': 12, '1.2': 20 });
 });
 
 t.test('homeGrids: carried into the next run by nextRun', function () {
     var w = homeWorld();
-    var r1 = series(w, { step: w.S.RunStep.Next, count: 2, run: { homeGrids: { '1.1': 77 } } });
+    var r1 = series(w, { step: w.S.RunStep.Next, count: 2, grids: { '1.1': 77 } });
     var id1 = r1.id;
     tick(w);
     var r = w.st.run();
     assert.notStrictEqual(r.id, id1, 'run 2 began');
     assert.strictEqual(r.step, w.S.RunStep.Muster);
-    assert.deepStrictEqual(plain(r.homeGrids), { '1.1': 77 });
+    assert.deepStrictEqual(W.gridsOf(r), { '1.1': 77 });
+    assert.notStrictEqual(r.generals[0], r1.generals[0], 'the entries are copied, not shared');
 });
 
 t.test('homeGrids: survive save and load; junk values are dropped', function () {
     var w = homeWorld();
-    series(w, { run: { homeGrids: { '1.1': 10, '1.2': 20 } } });
+    series(w, { grids: { '1.1': 10, '1.2': 20 } });
     w.st.save();
     var w2 = W.world({ home: true, fs: w.fs, generals: [w.g1, w.g2], free: { Rifle: 20 } });
     w2.mod.boot();
     assert.ok(w2.st.run(), 'the run came back from the file');
-    assert.deepStrictEqual(plain(w2.st.run().homeGrids), { '1.1': 10, '1.2': 20 });
+    assert.deepStrictEqual(W.gridsOf(w2.st.run()), { '1.1': 10, '1.2': 20 });
 
     var data = JSON.parse(w.fs.disk[W.RUN_FILE]);
-    data.run.homeGrids = { '1.1': 10, '1.2': 0, '1.3': -4, '1.4': 'x', '1.5': null };
+    var junk = [10, 0, -4, 'x', null];
+    data.run.generals = junk.map(function (g, i) {
+        return { key: '1.' + (i + 1), name: '', homeGrid: g };
+    });
     w.fs.disk[W.RUN_FILE] = JSON.stringify(data);
     var w3 = W.world({ home: true, fs: w.fs, generals: [w.g1, w.g2], free: { Rifle: 20 } });
     w3.mod.boot();
-    assert.deepStrictEqual(plain(w3.st.run().homeGrids), { '1.1': 10 });
+    assert.deepStrictEqual(W.gridsOf(w3.st.run()), { '1.1': 10 });
 });
 
 t.test('Deploy: the probe line is logged once per run and key', function () {
     var w = homeWorld({ grid1: 0, grid2: 0 });
-    series(w, { run: { homeGrids: { '1.2': 20 } } });
+    series(w, { grids: { '1.2': 20 } });
     w.blocked[20] = true;
     pass(w);
     assertStep(w, 'Deploy');

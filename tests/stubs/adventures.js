@@ -1055,6 +1055,13 @@ function startScenario(w, rec, opts) {
 
 function stepName(w) { return w.st.stepName(w.st.run().step); }
 
+// The run's remembered home grids by key (generals without one are left out).
+function gridsOf(r) {
+    var out = {};
+    r.generals.forEach(function (g) { if (g.homeGrid !== null) out[g.key] = g.homeGrid; });
+    return out;
+}
+
 module.exports = {
     HOME:              HOME,
     ZONE:              ZONE,
@@ -1073,5 +1080,6 @@ module.exports = {
     runOut:            runOut,
     startRun:          startRun,
     startScenario:     startScenario,
-    stepName:          stepName
+    stepName:          stepName,
+    gridsOf:           gridsOf
 };

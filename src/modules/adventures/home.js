@@ -257,12 +257,10 @@
     // grids written last before departure are also the ones Regroup returns
     // the generals to, so nothing writes them on the way back home.
     function rememberGrids(r, inv) {
-        // A run kept in memory across a script reload may predate the field.
-        if (!r.homeGrids || typeof r.homeGrids !== 'object') r.homeGrids = {};
         var keys = ld().keysOf(r);
         for (var i = 0; i < keys.length; i++) {
             var g = ld().gen(inv, keys[i]);
-            if (ld().onMap(g)) r.homeGrids[keys[i]] = g.grid;
+            if (ld().onMap(g)) st().setHomeGrid(r, keys[i], g.grid);
         }
     }
 
@@ -441,7 +439,7 @@
         var fatal = [];
         for (var j = 0; j < c.problems.length; j++) {
             var p = c.problems[j];
-            if (p.code === S.BattleProblem.MissingGeneral && has(r.loadoutKeys || {}, p.key)) {
+            if (p.code === S.BattleProblem.MissingGeneral && st().generalOf(r, p.key) !== null) {
                 if (gone === null) gone = p.key;
             } else {
                 fatal.push(p);
@@ -452,7 +450,7 @@
             st().pause(S.RunPause.WaveFile, msg + ' (' + fatal.length + ' problem(s))');
             return;
         }
-        if (!sameKeys(c.loadoutKeys, r.loadoutKeys)) {
+        if (!sameKeys(c.loadoutKeys, st().keySet(r))) {
             st().pause(S.RunPause.WaveFile,
                 'the loadout names other generals than at start; Stop and start the run again');
             return;
@@ -469,11 +467,6 @@
     }
 
     // ---- Deploy -------------------------------------------------------------
-
-    function homeGridOf(r, key) {
-        var hg = r.homeGrids;
-        return hg && has(hg, key) && typeof hg[key] === 'number' && hg[key] > 0 ? hg[key] : null;
-    }
 
     // Logs once per run and key what the client offers for a general in the
     // star menu at home: whether his remembered grid is placeable and which
@@ -554,7 +547,7 @@
                 why = 'grid not readable';
             } else {
                 var spec = specOf(k);
-                var grid = homeGridOf(r, k);
+                var grid = st().homeGrid(r, k);
                 probe(r, inv, k, spec, grid);
                 if (grid === null) why = 'no grid';
                 else if (!spec || !orders.isPlaceable(spec, grid)) why = 'not placeable at ' + grid;
@@ -1106,7 +1099,7 @@
             var k = keys[i];
             // A run started from the island never passed Snapshot and has no
             // departure grid to return to.
-            var grid = homeGridOf(r, k);
+            var grid = st().homeGrid(r, k);
             if (grid === null) {
                 skipped.push(ld().who(inv, k) + ' (no home grid recorded)');
                 continue;
@@ -1640,8 +1633,9 @@
             zoneId:      null,
             paths:       r.paths,
             loadoutPath: r.loadoutPath,
-            loadoutKeys: r.loadoutKeys,
-            loadoutNames: r.loadoutNames,
+            // newRun copies the entries: the home grids carry over and the
+            // runs share nothing.
+            generals:    r.generals,
             waveIndex:   0,
             step:        S.RunStep.Muster,
             speedBuff:   r.speedBuff,
@@ -1651,7 +1645,6 @@
             starAll:     r.starAll,
             transit:     carried,
             transitBase: base,
-            homeGrids:   r.homeGrids,
             // Every map of a scenario series starts again at its first trip.
             trips:       r.trips,
             trip:        0

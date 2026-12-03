@@ -1,7 +1,7 @@
 'use strict';
 
 // The Regroup step of the adventures run: once every loadout general is home
-// and idle, each one off the home grid recorded before departure (run.homeGrids,
+// and idle, each one off the home grid recorded before departure (the home grids of run.generals,
 // not the loadout file) gets one plain move back to it. A held grid, a general
 // in the star menu or one with no recorded grid is skipped, the move counts only
 // when he arrives, nothing is retried or paused on, and a persisted mark keeps a
@@ -57,10 +57,9 @@ function series(w, o) {
     o = o || {};
     var r = w.st.newRun({
         id: 42, templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights', zoneId: null,
-        paths: [WAVE], loadoutPath: LOADOUT, loadoutKeys: KEYS, waveIndex: 0, speedBuff: '',
+        paths: [WAVE], loadoutPath: LOADOUT, loadoutKeys: KEYS, homeGrids: o.grids || { '1.1': 10, '1.2': 20 }, waveIndex: 0, speedBuff: '',
         step: o.step || w.S.RunStep.ArriveHome
     });
-    r.homeGrids = { '1.1': 10, '1.2': 20 };
     var k;
     for (k in (o.run || {})) if (Object.prototype.hasOwnProperty.call(o.run, k)) r[k] = o.run[k];
     w.st.begin({
@@ -158,7 +157,7 @@ t.test('Regroup: a grid the placeable check refuses is still moved, no pause', f
 
 t.test('Regroup: targets are the recorded grids, not the loadout', function () {
     var w = homeWorld({ grid1: 15, grid2: 25 });
-    series(w, { step: w.S.RunStep.Regroup, run: { homeGrids: { '1.1': 30, '1.2': 40 } } });
+    series(w, { step: w.S.RunStep.Regroup, grids: { '1.1': 30, '1.2': 40 } });
     until(w, 'Account');
     assert.strictEqual(movesOf(w).length, 2);
     assert.ok(logged(w, /back to home grids: 1\.1 -> 30, 1\.2 -> 40$/));
@@ -206,7 +205,7 @@ t.test('Regroup: a walk that arrives is not reported as not moved, Account follo
 
 t.test('Regroup: a general with no recorded grid gets no move and is logged', function () {
     var w = homeWorld({ grid1: 15, grid2: 25 });
-    series(w, { step: w.S.RunStep.Regroup, run: { homeGrids: { '1.1': 10 } } });
+    series(w, { step: w.S.RunStep.Regroup, grids: { '1.1': 10 } });
     until(w, 'Account');
     assert.strictEqual(movesOf(w).length, 1, 'only Anna moves');
     assert.ok(logged(w, /Bert \(1\.2\) \(no home grid recorded\)/));
@@ -215,14 +214,14 @@ t.test('Regroup: a general with no recorded grid gets no move and is logged', fu
 
 t.test('Regroup: the grids recorded at Muster survive the return and are moved back to', function () {
     var w = homeWorld();
-    series(w, { step: w.S.RunStep.Muster, run: { homeGrids: {} } });
+    series(w, { step: w.S.RunStep.Muster, grids: {} });
     pass(w);
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(w.st.run().homeGrids)), { '1.1': 10, '1.2': 20 });
+    assert.deepStrictEqual(W.gridsOf(w.st.run()), { '1.1': 10, '1.2': 20 });
     w.g1.state.grid = 15;
     w.g2.state.grid = 25;
     w.st.go(w.S.RunStep.ArriveHome, 'test');
     until(w, 'Account');
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(w.st.run().homeGrids)), { '1.1': 10, '1.2': 20 });
+    assert.deepStrictEqual(W.gridsOf(w.st.run()), { '1.1': 10, '1.2': 20 });
     assert.strictEqual(movesOf(w).length, 2);
     assert.strictEqual(w.g1.state.grid, 10);
     assert.strictEqual(w.g2.state.grid, 20);
@@ -289,7 +288,7 @@ t.test('Regroup: runs with retrain off, then Account goes to Next', function () 
 
 t.test('Regroup: a scenario run never enters the step and sends no move', function () {
     var w = homeWorld({ grid1: 15, grid2: 25 });
-    series(w, { run: { scenarioId: 'twins', loadoutKeys: {} } });
+    series(w, { run: { scenarioId: 'twins', generals: [] } });
     for (var i = 0; i < 5; i++) pass(w);
     assert.ok(!logged(w, /Regroup/), 'no Regroup edge');
     assert.strictEqual(movesOf(w).length, 0);

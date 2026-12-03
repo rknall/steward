@@ -175,7 +175,7 @@
         if (isCurrent(mark)) detail = busyText(r) || detail;
         return {
             label:  sp.rowLabel(r.paths, i),
-            file:   sp.subject(r.paths[i], r.loadoutNames || {}),
+            file:   sp.subject(r.paths[i], st().nameMap(r)),
             mark:   mark,
             detail: detail
         };

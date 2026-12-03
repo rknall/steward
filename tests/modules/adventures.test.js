@@ -543,7 +543,7 @@ t.test('start at home with the map not open stores a Muster run with no zone and
     assert.strictEqual(run.speedBuff, 'SpeedBuffDefault');
     assert.strictEqual(run.waveIndex, 0);
     assert.deepStrictEqual(plain(run.paths), ['C:/battles/w1.json', 'C:/battles/w2.json']);
-    assert.deepStrictEqual(plain(run.loadoutKeys), { a: 1 });
+    assert.deepStrictEqual(plain(s.S.modules.adventures.state.generalKeys(run)), ['a']);
     var req = s.run.current();
     assert.strictEqual(req.count, 3);
     assert.strictEqual(req.ended, false);

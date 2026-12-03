@@ -365,7 +365,7 @@ t.test('early skips Account and Retrain before a scenario or another template on
         S = q.S;
         startQueue(q, entries(q), { early: true });
         var r = q.st.run();
-        r.loadoutKeys = {};
+        r.generals = [];
         return { q: q, r: pass(q, S.RunStep.ArriveHome) };
     }
     var a = arrive(function (q) { return [['template', q.long, 1], ['scenario', 'twins', 1]]; });
@@ -452,7 +452,7 @@ t.test('the next entry waits the map gap at Muster like any start, also after an
     var q = setup({ retrain: true });
     var S = q.S;
     startQueue(q, [['template', q.long, 1], ['scenario', 'twins', 1]], { early: true });
-    q.st.run().loadoutKeys = {};
+    q.st.run().generals = [];
     assert.strictEqual(pass(q, S.RunStep.ArriveHome).step, S.RunStep.Next);
     // The finished entry's map closed just now.
     q.st.maps().closedAt = q.st.now();
