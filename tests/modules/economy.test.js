@@ -335,6 +335,28 @@ t.test('module off with a send in flight: the key stays blocked, and the reread 
     assert.strictEqual(b.w.fileEntries()['store|home|Wood'], undefined);
 });
 
+// The kernel's ~Steward~ quick toggle writes enabled false and cancels the
+// queue but never runs applySettings, so the flight mark survives the
+// cancel. The next pass releases it before settling, so the entry is reread
+// like one from a reload instead of staying blocked as sent.
+t.test('off through a queue cancel without applySettings: the pass after re-enabling releases and settles', function () {
+    var w = EC.world({ star: [star('Wood', 100, 'w1')], store: { Wood: 0 }, items: { Wood: true } });
+    w.env.apply = false;
+    w.handlers['economy.transfer'](['Wood']);
+    w.drain(2);
+    var e = w.fileEntries()['store|home|Wood'];
+    assert.strictEqual(e.state, 'sent');
+    w.S.kernel.settings.write('economy', { enabled: false });
+    w.H.clearQueued();
+    assert.strictEqual(w.S.core.ledger.blocked('store|home|Wood'), 'sent');
+    assert.deepStrictEqual(w.plan(), []);
+    w.S.kernel.settings.write('economy', { enabled: true });
+    w.env.now = e.sentAt + 60001;
+    assert.deepStrictEqual(names(w.plan()), ['Wood']);
+    assert.strictEqual(w.fileEntries()['store|home|Wood'], undefined);
+    assert.strictEqual(w.logged('debug', 'economy', /^released 1 send ledger key of cancelled economy attempts$/).length, 1);
+});
+
 // ---- register spec -------------------------------------------------------------------
 
 // Kernel and core from the harness, then the economy files in bundle order,

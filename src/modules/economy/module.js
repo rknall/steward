@@ -36,7 +36,10 @@
  * queued transfers at once (applySettings), the steps of a send already
  * made included, and releases those sends' ledger marks: the entry stays
  * and blocks its item until the next pass after re-enabling rereads it,
- * as after a reload.
+ * as after a reload. A path that cancels the queue without applySettings
+ * (the kernel's quick toggle) leaves the marks; every pass releases them
+ * before it settles, which is safe because the scheduler skips plan()
+ * while this module has queued work.
  *
  * The dashboard section and the ~Steward~ submenu are registered here in
  * full and delegate to ui.js and menu.js at call time, because those files
@@ -150,6 +153,12 @@
             return;
         }
 
+        // The scheduler never runs plan() while this module has queued or
+        // running work, so no attempt of ours is live here and any flight
+        // mark left is from a cancelled one. The kernel's quick toggle
+        // cancels the queue without applySettings; without this release
+        // the mark would keep its item blocked as sent for the session.
+        S.core.ledger.release(OWNER);
         settle();
 
         var names = selectedNames(s);
