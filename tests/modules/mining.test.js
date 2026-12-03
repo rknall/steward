@@ -418,6 +418,7 @@ function sendFixture(amount) {
     mine.IsProductionActive = function () { return state.on; };
     var depo = H.zone.deposit({ name: 'IronOre', grid: 12, amount: amount });
     H.installZone(H.zone.zone().deposits('IronOre', [depo]).building(mine).buildQueue(0, 4));
+    viewHome(H);
     var sent = AC.wire(H);
     // The host takes the absolute state action 107 asks for.
     var gi = H.host.game.gi;

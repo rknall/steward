@@ -4,6 +4,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
 var MS = require('../stubs/mail');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -356,7 +357,7 @@ t.test('dismiss is held while the mail window is open or unreadable, and refused
     b.M.setWindow({ visible: false });
     b.M.home = false;
     r = b.M.run(b.api.dismiss([1]));
-    assert.strictEqual(r.reason, b.api.NOT_HOME);
+    assert.strictEqual(r.reason, b.S.core.zone.NOT_HOME);
     assert.strictEqual(b.api.isHold(r.reason), false);
 
     assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
@@ -417,7 +418,7 @@ t.test('windowRefusal answers the window part of the gate', function () {
     b.M.setWindow({ IsVisible: function () { return true; } });
     b.M.home = false;
     assert.strictEqual(b.api.windowRefusal(), b.api.HELD, 'the zone is not part of it');
-    assert.strictEqual(b.M.run(b.api.dismiss([1])).reason, b.api.NOT_HOME);
+    assert.strictEqual(b.M.run(b.api.dismiss([1])).reason, b.S.core.zone.NOT_HOME);
     assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
 });
 
@@ -867,7 +868,21 @@ t.test('mail: gate refuses NOT_HOME on player mismatch', function () {
     b.H.host.game.gi.mHomePlayer = { GetPlayerId: function () { return 999; } };
     var r = b.M.run(b.api.dismiss([1]));
     assert.strictEqual(r.status, b.S.ActionResult.Refused);
-    assert.strictEqual(r.reason, b.api.NOT_HOME);
+    assert.strictEqual(r.reason, b.S.core.zone.NOT_HOME);
     assert.strictEqual(b.api.isHold(r.reason), false);
     assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});
+
+t.test('a settling home holds the write gate and the refresh with the shared reason', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    AC.wire(H);
+    var M = MS.install(H, { settling: true });
+    var S = H.Steward;
+    var p = ZG.provider(S, H.host.game, { settleMs: 20000 });
+    var r = M.run(M.api.dismiss([1]));
+    assert.strictEqual(r.reason, S.core.zone.UNREADABLE);
+    assert.strictEqual(M.api.isHold(r.reason), true);
+    assert.strictEqual(M.api.refresh({ force: true }), M.api.REFRESH.Held);
+    assert.strictEqual(M.sentOf(DISMISS).length, 0);
+    p.restore();
 });
