@@ -9,6 +9,11 @@
  * code path, and so we can extend with extra checks later (e.g. bundle size,
  * dual-namespace collisions) without touching package.json.
  *
+ * .eslintrc.json sets "root": true so ESLint does not merge configs from parent
+ * directories. Without it, a checkout nested inside another checkout (such as
+ * .claude/worktrees/<name>/) inherits the parent's config and ignore base, and
+ * every file is skipped as lying under a dot directory.
+ *
  * Usage:
  *   node scripts/lint-air.js              # check src/
  *   node scripts/lint-air.js --fix        # auto-fix where possible
