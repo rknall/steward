@@ -5,7 +5,7 @@ var harness = require('../harness');
 
 // Modules whose actions belong to the home island, and modules that act on
 // other maps too and so must stay ungated.
-var HOME_ONLY = ['explorers', 'geologists', 'mining', 'production'];
+var HOME_ONLY = ['explorers', 'geologists', 'mining', 'production', 'rebuild'];
 var UNGATED = ['adventures', 'collect'];
 
 t.test('home-island modules declare homeOnly', function () {

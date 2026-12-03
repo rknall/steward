@@ -119,7 +119,7 @@
         for (var i = 0; i < v.entries.length; i++) {
             var e = v.entries[i];
             if (e.state !== 'stale') continue;
-            $main.append(h.banner('Grid ' + m.gridOfKey(e.key) + ': the rebuild was sent ' +
+            $main.append(h.banner('Grid ' + S.core.ledger.targetOf(e.key) + ': the rebuild was sent ' +
                 S.kernel.text.minText(e.ageMs) + ' ago and the shell was never seen on its grid. ' +
                 'Check it in the game; Steward does not clear this for you.', { icon: '⚠' }));
         }

@@ -7,18 +7,19 @@
  * guards each send:
  *
  *   hold     before the host call a 30 min hold for the grid is written
- *            to the hold file; while it stands no second send goes out for
- *            that grid. A send that made no host call gives the hold back.
- *   verify   each send goes through S.core.actions with no retry and
- *            counts only once the mine (or its new level, or its upgrade
- *            in progress) is seen on the grid; that clears the hold.
+ *            to the send ledger (S.core.ledger, owner 'mining'); while it
+ *            stands no second send goes out for that grid. A send that
+ *            made no host call gives the hold back.
+ *   verify   each send goes through the ledger with no retry and counts
+ *            only once the mine (or its new level, or its upgrade in
+ *            progress) is seen on the grid; that clears the hold.
  *   unseen   a send that was never seen keeps its hold for the full 30 min,
  *            because it may have landed unseen and a second one would be
  *            wasted or doubled; it also counts a miss on the build breaker.
  *   breaker  5 unseen sends in a row open it, which pauses mine building
- *            and upgrading except one probe every 5 min. The breaker is
- *            memory only, so a script reload resets it, like the buff
- *            breaker.
+ *            and upgrading except one probe every 5 min. It is the ledger's
+ *            breaker for owner 'mining', memory only, so a script reload
+ *            resets it, like the buff breaker.
  *   guard    once our mine is verified on a grid, or any building is seen
  *            on a deposit grid, the grid gets a build guard. While it
  *            stands no build is sent there. It never expires: a building
@@ -32,23 +33,31 @@
  * one new send may go out once the def's precheck reads the grid ready (empty
  * for a build, not upgrading for an upgrade), and that send writes a new hold.
  *
- * The hold file is read back at boot, so a script reload or a client restart
- * keeps every hold that was written before its send. Without a writable
- * folder, or while the file cannot be read, nothing is sent: an unguarded
- * send is what this file exists to prevent.
+ * The ledger and the guard file are read back at boot, so a script reload or
+ * a client restart keeps every hold and guard written before its send.
+ * Without a writable folder, or while either file cannot be read, nothing is
+ * sent: an unguarded send is what this file exists to prevent.
  *
- * Storage: <steward folder>/mining/holds.json, written whole with
- * S.kernel.files.writeText (temp file, then move). File format (version 2):
- * JSON.stringify of { version, holds, built }, indented, where holds maps a
- * key ('build|<grid>' or 'upgrade|<grid>|<level>') to { until, sent, name }
- * (until and sent are wall clock ms, name is the mine's building name) and
- * built maps a grid (as a string) to its guard { name, seen }, seen in wall
- * clock ms. A version 1 file (holds only) is read back with no guards and
- * rewritten as version 2.
+ * Keys: 'build|home|<grid>' and 'upgrade<level>|home|<grid>', so the ledger's
+ * targetOf() reads the grid of either.
+ *
+ * Guard storage: <steward folder>/mining/holds.json through S.core.fileStore.
+ * File format (version 2): JSON.stringify of { version, ledgerExport, holds,
+ * built }, indented. built maps a grid (as a string) to its guard { name,
+ * seen }, seen in wall clock ms. holds is a copy of the live mining holds of
+ * the ledger in the format an older steward reads ('build|<grid>' or
+ * 'upgrade|<grid>|<level>' to { until, sent, name }), rewritten after every
+ * ledger write that changed them, so going back to that version keeps every
+ * hold. This file never reads that copy back: ledgerExport true marks it as
+ * ours. A file without the marker was written by the older version (or before
+ * the ledger kept the holds); its live holds are moved into the ledger once,
+ * each expiring at its old until. A version 1 file (holds only) is read the
+ * same way, with no guards, and rewritten as version 2.
  *
  * Load order: under src/modules/mining/ before module.js (name order); the
- * top level only creates the breaker and assigns S.modules.mining.builds;
- * every core is used at call time.
+ * top level registers the owner 'mining' with the ledger, creates the guard
+ * store and assigns S.modules.mining.builds; the ledger, file store and every
+ * other core are used at call time.
  */
 
 (function (S) {
@@ -65,34 +74,19 @@
     var FILE_NAME    = 'holds.json';
     var FILE_VERSION = 2;
 
-    // A file that could not be read is tried again after this long, so a
-    // passing read error neither blocks sends for good nor floods the log.
-    var UNREAD_RETRY_MS = 10000;
+    var OWNER = 'mining';
 
-    var holds       = {};       // key -> { until, sent, name }, ms on api.clock()
-    var built       = {};       // String(grid) -> { name, seen }, the build guards
-    var loaded      = false;
-    var persist     = true;     // false: no writable folder, nothing is sent
-    var unread      = false;    // the last read failed; retried at retryAt
-    var retryAt     = 0;
-    var warnedNoDir = false;
-    var warnedUnread = false;
+    var built     = {};     // String(grid) -> { name, seen }, the build guards
+    var pending   = [];     // holds read from an older file, not yet in the ledger
+    var importing = false;  // the ledger is taking the pending holds now
+    var exportDue = false;  // the ledger changed before the guard file was read
     var warnedGuardWrite = false;
 
     var api = {};
 
-    // Wall clock, because holds outlive the session in the file. Tests
-    // replace it through S.modules.mining.builds.clock.
-    api.clock = function () { return S.kernel.now(); };
-
-    var breaker = S.core.breaker.create({
-        category:   'mining',
-        label:      'build breaker',
-        missText:   'mine builds or upgrades in a row were not seen on their grid',
-        pausedText: 'mine building and upgrading is paused',
-        resumeText: 'building and upgrading resume',
-        clock:      function () { return api.clock(); }
-    });
+    // The ledger's clock, which holds and guard stamps share. Tests replace
+    // it through S.core.ledger.clock.
+    api.clock = function () { return S.core.ledger.clock(); };
 
     function has(obj, key) { return S.kernel.is.has(obj, key); }
 
@@ -101,146 +95,79 @@
     }
 
     function buildKey(grid) {
-        return 'build|' + grid;
+        return S.core.ledger.key('build', 'home', grid);
     }
 
     function upgradeKey(grid, lvl) {
-        return 'upgrade|' + grid + '|' + lvl;
+        return S.core.ledger.key('upgrade' + lvl, 'home', grid);
     }
 
-    function filePath() {
-        var d = S.kernel.files.stewardDir(SUBDIR);
-        if (!d || !d.dir) return null;
-        try {
-            return d.dir.resolvePath(FILE_NAME).nativePath;
-        } catch (e) {
-            S.kernel.warn('mining', 'cannot resolve the build hold path:', e);
-            return null;
+    // The ledger key for a key of the older hold file ('build|<grid>',
+    // 'upgrade|<grid>|<level>'); null for anything else.
+    function fromOld(oldKey) {
+        if (typeof oldKey !== 'string') return null;
+        var p = oldKey.split('|');
+        if (p.length === 2 && p[0] === 'build' && p[1] !== '') return buildKey(p[1]);
+        if (p.length === 3 && p[0] === 'upgrade' && p[1] !== '' && p[2] !== '') {
+            return upgradeKey(p[1], p[2]);
         }
+        return null;
     }
 
-    // Writes the unexpired holds and every build guard. False when nothing
-    // could be written.
-    function write() {
-        var path = filePath();
-        if (!path) return false;
-        var now = api.clock();
-        var out = {};
-        var key;
-        for (key in holds) {
-            if (has(holds, key) && holds[key].until > now) out[key] = holds[key];
+    // The older hold file's key for a ledger key; the inverse of fromOld.
+    function toOld(key) {
+        var grid = S.core.ledger.targetOf(key);
+        if (grid === null) return null;
+        var kind = key.split('|')[0];
+        if (kind === 'build') return 'build|' + grid;
+        if (kind.indexOf('upgrade') === 0 && kind.length > 7) {
+            return 'upgrade|' + grid + '|' + kind.substring(7);
         }
-        var w;
-        try {
-            w = S.kernel.files.writeText(path,
-                JSON.stringify({ version: FILE_VERSION, holds: out, built: built }, null, 2));
-        } catch (e) {
-            S.kernel.warn('mining', 'build hold file not written:', e);
-            return false;
-        }
-        if (!w || !w.ok) {
-            S.kernel.warn('mining', 'build hold file not written: ' +
-                (w ? (w.message || w.error) : 'no result'));
-            return false;
-        }
-        return true;
+        return null;
     }
 
-    // Idempotent. True when the hold store may be used: read, missing, or
-    // known to be unavailable (persist false). False while the file could
-    // not be read; the read is retried after UNREAD_RETRY_MS.
-    function load() {
-        if (loaded) return true;
-        var now = api.clock();
-        if (unread && now < retryAt) return false;
-
-        var path = filePath();
-        if (!path) {
-            persist = false;
-            loaded = true;
-            if (!warnedNoDir) {
-                warnedNoDir = true;
-                S.kernel.warn('mining', 'no writable steward/mining folder: mine builds and upgrades are not sent');
-            }
-            return true;
-        }
-
-        var r;
-        try {
-            r = S.kernel.files.readText(path);
-        } catch (e) {
-            r = { ok: false, error: S.FileError.Unreadable, message: String(e) };
-        }
-        if (!r.ok && r.error === S.FileError.Missing) {
-            holds = {};
-            built = {};
-            loaded = true;
-            unread = false;
-            warnedUnread = false;
-            return true;
-        }
-        if (!r.ok) {
-            unread = true;
-            retryAt = now + UNREAD_RETRY_MS;
-            if (!warnedUnread) {
-                warnedUnread = true;
-                S.kernel.warn('mining', 'build hold file not read: ' + r.message +
-                    '; mine builds and upgrades wait');
-            }
-            return false;
-        }
-
-        var data = null;
-        try {
-            data = JSON.parse(r.text);
-        } catch (e) {
-            data = null;
-        }
-        holds = {};
+    function resetFile() {
         built = {};
-        loaded = true;
-        unread = false;
-        warnedUnread = false;
+        pending = [];
+    }
+
+    // Reads the guards, and the holds of a file the ledger did not write
+    // into pending. A version 1 file has no guards; rewriting it stores the
+    // new format.
+    function parseFile(data, now) {
         if (!isPlainObject(data) || (data.version !== 1 && data.version !== FILE_VERSION) ||
                 !isPlainObject(data.holds)) {
-            // The next write replaces the file.
-            S.kernel.warn('mining', 'build hold file is invalid, starting empty');
-            return true;
+            return null;
         }
-
-        // A version 1 file has no guards; rewriting it stores the new format.
         var changed = data.version !== FILE_VERSION;
-        var count = 0;
         var key, e1;
-        for (key in data.holds) {
-            if (!has(data.holds, key)) continue;
-            e1 = data.holds[key];
-            if (!isPlainObject(e1) || typeof e1.until !== 'number') {
-                changed = true;
-                continue;
+
+        if (data.ledgerExport !== true) {
+            for (key in data.holds) {
+                if (!has(data.holds, key)) continue;
+                e1 = data.holds[key];
+                if (!isPlainObject(e1) || typeof e1.until !== 'number') {
+                    changed = true;
+                    continue;
+                }
+                if (e1.until <= now) {
+                    S.kernel.log('mining', 'build hold ' + key + ' (' + e1.name + ') expired');
+                    changed = true;
+                    continue;
+                }
+                var nk = fromOld(key);
+                if (nk === null) {
+                    changed = true;
+                    continue;
+                }
+                // The clock moved back since the file was written: never hold
+                // longer than one full hold from now.
+                var until = e1.until > now + HOLD_MS ? now + HOLD_MS : e1.until;
+                pending.push({
+                    key: nk, owner: OWNER, name: e1.name, label: key,
+                    sentAt: until - HOLD_MS, holdMs: HOLD_MS
+                });
             }
-            if (e1.until <= now) {
-                S.kernel.log('mining', 'build hold ' + key + ' (' + e1.name + ') expired');
-                changed = true;
-                continue;
-            }
-            var until = e1.until;
-            // The clock moved back since the file was written: never hold
-            // longer than one full hold from now.
-            if (until > now + HOLD_MS) {
-                until = now + HOLD_MS;
-                changed = true;
-            }
-            holds[key] = {
-                until: until,
-                sent:  typeof e1.sent === 'number' ? e1.sent : now,
-                name:  e1.name
-            };
-            count++;
-        }
-        if (count > 0) {
-            S.kernel.log('mining', 'read back ' + count + ' build/upgrade hold(s) from ' +
-                S.kernel.files.stewardPath(SUBDIR) + '/' + FILE_NAME);
         }
 
         var guards = 0;
@@ -266,64 +193,136 @@
         if (guards > 0) {
             S.kernel.log('mining', 'read back ' + guards + ' build guard(s)');
         }
-        if (changed) write();
+        return { changed: changed };
+    }
+
+    // The guards and the copy of the live mining holds. Holds still waiting
+    // for the ledger are written too, without the marker, so the next boot
+    // moves them again.
+    function emitFile() {
+        var now = api.clock();
+        var holds = {};
+        var snap = S.core.ledger.snapshot(OWNER);
+        var i, it, old, until;
+        for (i = 0; i < snap.length; i++) {
+            it = snap[i];
+            if (typeof it.holdMs !== 'number') continue;
+            until = it.sentAt + it.holdMs;
+            old = toOld(it.key);
+            if (!(until > now) || old === null) continue;
+            holds[old] = { until: until, sent: it.sentAt, name: it.name };
+        }
+        for (i = 0; i < pending.length; i++) {
+            it = pending[i];
+            until = it.sentAt + it.holdMs;
+            if (!(until > now) || (has(holds, it.label) && holds[it.label].until >= until)) continue;
+            holds[it.label] = { until: until, sent: it.sentAt, name: it.name };
+        }
+        var out = { version: FILE_VERSION };
+        if (pending.length === 0) out.ledgerExport = true;
+        out.holds = holds;
+        out.built = built;
+        return out;
+    }
+
+    var guardStore = S.core.fileStore.create({
+        subdir:    SUBDIR,
+        file:      FILE_NAME,
+        category:  'mining',
+        what:      'build hold file',
+        noDirText: 'no writable steward/mining folder: mine builds and upgrades are not sent',
+        waitText:  'mine builds and upgrades wait',
+        clock:     function () { return api.clock(); },
+        reset:     resetFile,
+        parse:     parseFile,
+        emit:      emitFile
+    });
+
+    // The ledger's write hook: keeps the copy of the holds current. Never
+    // reads the guard file from inside a ledger write, and never writes it
+    // before it was read, since that would lose its guards.
+    function exportHolds() {
+        if (importing) return;
+        if (!guardStore.loaded()) {
+            exportDue = true;
+            return;
+        }
+        guardStore.write();
+    }
+
+    S.core.ledger.register(OWNER, {
+        category: 'mining',
+        holdText: 'build hold',
+        ownLines: true,
+        onWrite:  exportHolds,
+        breaker:  {
+            label:      'build breaker',
+            missText:   'mine builds or upgrades in a row were not seen on their grid',
+            pausedText: 'mine building and upgrading is paused',
+            resumeText: 'building and upgrading resume'
+        }
+    });
+
+    // Moves the holds of an older file into the ledger. The ledger is
+    // written first, then the guard file with the marker, so a failure in
+    // between leaves the holds in both and the next boot keeps the later
+    // expiry. False while the ledger could not take them.
+    function importPending() {
+        if (pending.length === 0) return true;
+        importing = true;
+        var ok = false;
+        try {
+            ok = S.core.ledger.adopt(pending);
+        } finally {
+            importing = false;
+        }
+        if (!ok) return false;
+        var n = pending.length;
+        pending = [];
+        S.kernel.log('mining', 'moved ' + n + ' build/upgrade hold(s) from ' + guardStore.where() +
+            ' to the send ledger');
+        guardStore.write();
         return true;
+    }
+
+    // Idempotent. True when holds and guards may be used: both files read,
+    // missing, or known to be unavailable, and any older holds moved into
+    // the ledger. The ledger is read first, so its read-back writes are over
+    // before the guard file exists here.
+    function load() {
+        var ledgerOk = S.core.ledger.load();
+        if (!guardStore.load()) return false;
+        if (exportDue) {
+            exportDue = false;
+            guardStore.write();
+        }
+        if (!ledgerOk) return false;
+        return importPending();
     }
 
     // Whether key may not be sent now. An unread store holds everything.
     function held(key) {
         if (!load()) return true;
-        if (!has(holds, key)) return false;
-        var h = holds[key];
-        if (h.until > api.clock()) return true;
-        delete holds[key];
-        S.kernel.log('mining', 'build hold ' + key + ' (' + h.name + ') expired after 30 min; ' +
-            'one new send may go out once the grid reads ready');
-        write();
-        return false;
-    }
-
-    // Writes a fresh hold. False (and no hold in memory) when it could not
-    // be written, so no send goes out unguarded.
-    function put(key, name) {
-        if (!loaded || !persist) return false;
-        var now = api.clock();
-        var prev = has(holds, key) ? holds[key] : null;
-        holds[key] = { until: now + HOLD_MS, sent: now, name: name };
-        if (!write()) {
-            if (prev) holds[key] = prev;
-            else delete holds[key];
-            return false;
-        }
-        return true;
-    }
-
-    function drop(key) {
-        if (!has(holds, key)) return false;
-        delete holds[key];
-        write();
-        return true;
+        return S.core.ledger.blocked(key) !== null;
     }
 
     // A positive late observation of the effect: the hold for key (expired
     // or not) is cleared and the breaker closes. False when there was none.
     function seen(key, what) {
         load();
-        if (!has(holds, key)) return false;
-        drop(key);
-        breaker.verify(what);
-        S.kernel.log('mining', what + ' seen, build hold cleared');
-        return true;
+        return S.core.ledger.seen(key, what);
     }
 
-    // Copy of the unexpired holds.
+    // Copy of the unexpired holds, by ledger key.
     function entries() {
+        load();
         var now = api.clock();
+        var snap = S.core.ledger.snapshot(OWNER);
         var out = {};
-        var key;
-        for (key in holds) {
-            if (!has(holds, key) || !(holds[key].until > now)) continue;
-            out[key] = { until: holds[key].until, sent: holds[key].sent, name: holds[key].name };
+        for (var i = 0; i < snap.length; i++) {
+            var it = snap[i];
+            if (typeof it.holdMs !== 'number' || !(it.sentAt + it.holdMs > now)) continue;
+            out[it.key] = { until: it.sentAt + it.holdMs, sent: it.sentAt, name: it.name };
         }
         return out;
     }
@@ -332,15 +331,15 @@
     // every plan for every occupied deposit grid, so an unchanged guard
     // writes nothing. A guard that could not be written still counts in
     // memory, because a build onto a standing mine is what it prevents.
-    // False only while the store cannot be read (guarded() then holds every
-    // grid anyway, and the next plan sets it again).
+    // False only while the guard file cannot be read (guarded() then holds
+    // every grid anyway, and the next plan sets it again).
     function markBuilt(grid, name) {
-        if (!load()) return false;
+        if (!guardStore.load()) return false;
         var g = String(grid);
         if (has(built, g) && built[g].name === name) return true;
         built[g] = { name: name, seen: api.clock() };
         S.kernel.log('mining', 'grid ' + grid + ': build guard set for ' + name);
-        if (persist && !write() && !warnedGuardWrite) {
+        if (guardStore.persist() && !guardStore.write() && !warnedGuardWrite) {
             warnedGuardWrite = true;
             S.kernel.warn('mining', 'build guard file not written; the guard for grid ' + grid +
                 ' stands until the script reloads');
@@ -348,9 +347,9 @@
         return true;
     }
 
-    // Whether no build may go to grid. An unread store guards every grid.
+    // Whether no build may go to grid. An unread guard file guards every grid.
     function guarded(grid) {
-        if (!load()) return true;
+        if (!guardStore.load()) return true;
         return has(built, String(grid));
     }
 
@@ -372,7 +371,7 @@
         if (!has(built, g)) return false;
         var name = built[g].name;
         delete built[g];
-        write();
+        guardStore.write();
         S.kernel.log('mining', 'grid ' + grid + ' build guard (' + name + ') lifted: ' + why);
         return true;
     }
@@ -391,14 +390,14 @@
     // Whether the build breaker lets one more send out now. Spends the
     // probe while it is open, so callers ask only right before queuing.
     function admit() {
-        return breaker.admit(1) > 0;
+        return S.core.ledger.admit(OWNER);
     }
 
     // Puts back a guard the send took off when the send did not confirm that
     // anything went out; a guard only blocks, so back is the safe side.
     function restore(grid, entry, note) {
         built[String(grid)] = entry;
-        write();
+        guardStore.write();
         S.kernel.log('mining', 'grid ' + grid + ' build guard (' + entry.name + ') restored, ' + note);
     }
 
@@ -409,19 +408,13 @@
     function run(def, key, grid, name, sentLine, okLine, unseenLine, guardGrid, liftGuard) {
         var orig = def.send;
         var label = def.label;
-        def.category = 'mining';
-        def.retries = 0;
 
-        // The hold goes to the file before the host call, so a reload right
-        // after the send still finds it.
+        // The ledger wraps this send: its hold is on disk (ledger.json, then
+        // the copy in holds.json) before this runs, and it gives the hold
+        // back when this returns NOT_SENT.
         def.send = function (base) {
-            load();
-            if (!loaded || !persist) {
+            if (!load() || !guardStore.usable()) {
                 S.kernel.debug('mining', 'build hold store unavailable, nothing sent');
-                return S.core.actions.NOT_SENT;
-            }
-            if (held(key)) {
-                S.kernel.log('mining', key + ' is held, nothing sent');
                 return S.core.actions.NOT_SENT;
             }
             // The guard comes off only here, after the precheck passed, and
@@ -436,15 +429,11 @@
                 }
                 lifting = true;
             }
-            if (!put(key, name)) {
-                S.kernel.warn('mining', 'could not write the build hold for ' + key + ', nothing sent');
-                return S.core.actions.NOT_SENT;
-            }
             var entry = lifting ? built[String(guardGrid)] : null;
             if (lifting) lift(guardGrid, liftGuard.why);
             var res;
             try {
-                res = orig(base);
+                res = orig.call(def, base);
             } catch (e) {
                 // Whether anything went out is unknown; a guard only blocks,
                 // so putting it back is the safe side.
@@ -452,31 +441,25 @@
                 throw e;
             }
             if (res === S.core.actions.NOT_SENT) {
-                drop(key);
                 if (entry) restore(guardGrid, entry, 'nothing sent');
             } else if (res === true) {
                 S.kernel.log('mining', sentLine);
-            } else {
+            } else if (entry) {
                 // false can also mean the host call threw after the packet
                 // left, so the hold stays as for any failed send.
-                if (entry) restore(guardGrid, entry, 'send not confirmed');
+                restore(guardGrid, entry, 'send not confirmed');
             }
             return res;
         };
 
+        // The ledger has settled the hold and the breaker by now; this adds
+        // the guard and mining's own lines.
         function onDone(r) {
             var R = S.ActionResult;
             if (r.status === R.Verified && guardGrid !== null) markBuilt(guardGrid, name);
             if (r.status === R.Verified && r.sends > 0) {
-                drop(key);
-                breaker.verify(name + ' grid ' + grid);
                 S.kernel.log('mining', okLine);
-            } else if (r.status === R.Verified) {
-                // Satisfied before any send: the effect is already there.
-                if (has(holds, key)) drop(key);
-                S.kernel.debug('mining', label + ' already done');
             } else if (r.status === R.Failed && r.unseen) {
-                breaker.miss();
                 S.kernel.warn('mining', unseenLine + ' — holding the grid for 30 min');
             } else if (r.status === R.Failed) {
                 // The send itself failed; it may still have gone out, so the
@@ -487,7 +470,10 @@
             }
         }
 
-        return S.core.actions.attempt(def, onDone);
+        return S.core.ledger.attempt(def, {
+            key: key, owner: OWNER, name: name, holdMs: HOLD_MS,
+            verifyText: name + ' grid ' + grid
+        }, onDone);
     }
 
     // liftGuard: null, or { name: <guardName(grid) read when the evidence
@@ -517,7 +503,7 @@
     api.SUBDIR       = SUBDIR;
     api.FILE_NAME    = FILE_NAME;
     api.FILE_VERSION = FILE_VERSION;
-    api.breaker      = breaker;
+    api.breaker      = S.core.ledger.breaker(OWNER);
     api.load         = load;
     api.held         = held;
     api.seen         = seen;
