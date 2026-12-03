@@ -25,18 +25,6 @@ function shell(extra) {
 
 function yes() { return true; }
 
-t.test('constructing: true, false, absent method and throwing method', function () {
-    var s = setup([], null);
-    var mk = s.H.zone.building;
-    assert.strictEqual(s.SH.constructing(null), null);
-    assert.strictEqual(s.SH.constructing(mk({ constructing: true })), true);
-    assert.strictEqual(s.SH.constructing(mk({ constructing: false })), false);
-    assert.strictEqual(s.SH.constructing(mk({})), false);
-    var b = mk({ constructing: false });
-    b.IsInConstructionMode = function () { throw new Error('bridge'); };
-    assert.strictEqual(s.SH.constructing(b), null);
-});
-
 t.test('ready: null on an idle depleted shell', function () {
     var s = setup([], yes);
     var b = s.H.zone.building(shell({ constructing: false }));

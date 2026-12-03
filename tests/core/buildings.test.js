@@ -1038,3 +1038,16 @@ t.test('byName logs dropped foreign hits once per change', function () {
     B.byName('IronMine');
     t.assert.strictEqual(count(), 2);
 });
+
+t.test('constructing: true, false, absent method, throwing method, no building', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    var mk = H.zone.building;
+    t.assert.strictEqual(B.constructing(null), null);
+    t.assert.strictEqual(B.constructing(mk({ constructing: true })), true);
+    t.assert.strictEqual(B.constructing(mk({ constructing: false })), false);
+    t.assert.strictEqual(B.constructing(mk({})), false);
+    var b = mk({ constructing: false });
+    b.IsInConstructionMode = function () { throw new Error('bridge'); };
+    t.assert.strictEqual(B.constructing(b), null);
+});
