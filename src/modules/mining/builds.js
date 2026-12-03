@@ -90,10 +90,6 @@
 
     function has(obj, key) { return S.kernel.is.has(obj, key); }
 
-    function isPlainObject(v) {
-        return v !== null && typeof v === 'object' && !Array.isArray(v);
-    }
-
     function buildKey(grid) {
         return S.core.ledger.key('build', 'home', grid);
     }
@@ -135,8 +131,8 @@
     // into pending. A version 1 file has no guards; rewriting it stores the
     // new format.
     function parseFile(data, now) {
-        if (!isPlainObject(data) || (data.version !== 1 && data.version !== FILE_VERSION) ||
-                !isPlainObject(data.holds)) {
+        if (!S.kernel.is.plainObject(data) || (data.version !== 1 && data.version !== FILE_VERSION) ||
+                !S.kernel.is.plainObject(data.holds)) {
             return null;
         }
         var changed = data.version !== FILE_VERSION;
@@ -146,7 +142,7 @@
             for (key in data.holds) {
                 if (!has(data.holds, key)) continue;
                 e1 = data.holds[key];
-                if (!isPlainObject(e1) || typeof e1.until !== 'number') {
+                if (!S.kernel.is.plainObject(e1) || typeof e1.until !== 'number') {
                     changed = true;
                     continue;
                 }
@@ -172,13 +168,13 @@
 
         var guards = 0;
         if (data.version === FILE_VERSION) {
-            if (!isPlainObject(data.built)) {
+            if (!S.kernel.is.plainObject(data.built)) {
                 changed = true;
             } else {
                 for (key in data.built) {
                     if (!has(data.built, key)) continue;
                     e1 = data.built[key];
-                    if (!isPlainObject(e1) || typeof e1.name !== 'string') {
+                    if (!S.kernel.is.plainObject(e1) || typeof e1.name !== 'string') {
                         changed = true;
                         continue;
                     }
@@ -196,21 +192,31 @@
         return { changed: changed };
     }
 
+    // The one derivation of a live mining hold, shared by the export and
+    // entries(): every ledger item of this owner whose hold runs past now.
+    function liveHolds(now) {
+        var snap = S.core.ledger.snapshot(OWNER);
+        var out = [];
+        for (var i = 0; i < snap.length; i++) {
+            var it = snap[i];
+            if (typeof it.holdMs !== 'number' || !(it.sentAt + it.holdMs > now)) continue;
+            out.push({ key: it.key, until: it.sentAt + it.holdMs, sent: it.sentAt, name: it.name });
+        }
+        return out;
+    }
+
     // The guards and the copy of the live mining holds. Holds still waiting
     // for the ledger are written too, without the marker, so the next boot
     // moves them again.
     function emitFile() {
         var now = api.clock();
         var holds = {};
-        var snap = S.core.ledger.snapshot(OWNER);
+        var live = liveHolds(now);
         var i, it, old, until;
-        for (i = 0; i < snap.length; i++) {
-            it = snap[i];
-            if (typeof it.holdMs !== 'number') continue;
-            until = it.sentAt + it.holdMs;
-            old = toOld(it.key);
-            if (!(until > now) || old === null) continue;
-            holds[old] = { until: until, sent: it.sentAt, name: it.name };
+        for (i = 0; i < live.length; i++) {
+            old = toOld(live[i].key);
+            if (old === null) continue;
+            holds[old] = { until: live[i].until, sent: live[i].sent, name: live[i].name };
         }
         for (i = 0; i < pending.length; i++) {
             it = pending[i];
@@ -316,13 +322,10 @@
     // Copy of the unexpired holds, by ledger key.
     function entries() {
         load();
-        var now = api.clock();
-        var snap = S.core.ledger.snapshot(OWNER);
+        var live = liveHolds(api.clock());
         var out = {};
-        for (var i = 0; i < snap.length; i++) {
-            var it = snap[i];
-            if (typeof it.holdMs !== 'number' || !(it.sentAt + it.holdMs > now)) continue;
-            out[it.key] = { until: it.sentAt + it.holdMs, sent: it.sentAt, name: it.name };
+        for (var i = 0; i < live.length; i++) {
+            out[live[i].key] = { until: live[i].until, sent: live[i].sent, name: live[i].name };
         }
         return out;
     }

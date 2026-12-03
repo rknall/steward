@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -32,6 +33,8 @@ function setup(o) {
             if (id === 107) state.on = p1 === 1;
         };
     }
+    // Home is ready at once unless the case is about the settle window.
+    if (!o.settling) ZG.ready(H.Steward);
     return { H: H, S: H.Steward, sent: sent, state: state };
 }
 
@@ -122,5 +125,14 @@ t.test('setActive: away from home is refused', function () {
     var s = setup({ home: false });
     var r = run(s, s.S.core.production.setActive(42, 'IronMine', false));
     assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, s.S.core.zone.NOT_HOME);
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('setActive: a home still settling is refused as unreadable without a send', function () {
+    var s = setup({ settling: true });
+    var r = run(s, s.S.core.production.setActive(42, 'IronMine', false));
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, s.S.core.zone.UNREADABLE);
     assert.strictEqual(s.sent.actions.length, 0);
 });

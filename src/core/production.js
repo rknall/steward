@@ -561,7 +561,7 @@
                 timeoutMs: ORDER_TIMEOUT_MS,
                 precheck:  function () {
                     var home = S.core.zone.homeRefusal();
-                if (home) return home;
+                    if (home) return home;
                     if (typeof n !== 'number' || !(n > 0) || n !== Math.floor(n)) return 'invalid amount';
                     return 'unknown item';
                 },
