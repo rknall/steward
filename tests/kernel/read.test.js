@@ -354,6 +354,44 @@ t.test('wait uses a caller-owned record', function () {
     t.assert.strictEqual(rec.other, 'kept');
 });
 
+// Replaces the logger's warn with a recorder; each call is kept as its arguments.
+function recordWarns(b) {
+    var calls = [];
+    b.S.kernel.warn = function () { calls.push(Array.prototype.slice.call(arguments)); };
+    return calls;
+}
+
+t.test('awaited: a good read is true and does not warn', function () {
+    var b = boot();
+    var calls = recordWarns(b);
+    t.assert.strictEqual(b.R.awaited('m', 'k', b.R.ok([]), 'the list', { wake: false }), true);
+    t.assert.strictEqual(b.R.awaited('m', 'p', b.R.partial([], 1), 'the list', { accept: 'partial', wake: false }), true);
+    t.assert.deepStrictEqual(calls, []);
+});
+
+t.test('awaited: a read that may still settle is false and does not warn', function () {
+    var b = boot();
+    var calls = recordWarns(b);
+    t.assert.strictEqual(b.R.awaited('m', 'k', b.R.unreadable('x'), 'the list', { wake: false }), false);
+    t.assert.deepStrictEqual(calls, []);
+});
+
+t.test('awaited: expiry warns once with the what text and the reason', function () {
+    var b = boot();
+    var calls = recordWarns(b);
+    var bad = b.R.unreadable('x');
+    var out = withNow([1000, 2000, 3000, 70000], function () {
+        return [
+            b.R.awaited('m', 'k', bad, 'the list', { wake: false }),
+            b.R.awaited('m', 'k', bad, 'the list', { wake: false }),
+            b.R.awaited('m', 'k', bad, 'the list', { wake: false }),
+            b.R.awaited('m', 'k', bad, 'the list', { wake: false })
+        ];
+    });
+    t.assert.deepStrictEqual(out, [false, false, false, false]);
+    t.assert.deepStrictEqual(calls, [['m', 'the list still not readable:', 'x']]);
+});
+
 t.test('isReadRefusal knows registered reasons only', function () {
     var R = boot().R;
     t.assert.strictEqual(R.readRefusal('thing unreadable'), 'thing unreadable');

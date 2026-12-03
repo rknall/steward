@@ -64,6 +64,9 @@ function setup(o) {
     H.ctx.prompt = function (text, def) { return def; };
     H.ctx.confirm = function () { return true; };
     S.core.zone.isHome = function () { return true; };
+    // The suite stands in for the viewed zone; the home gate follows that
+    // stand-in instead of the settle of the real rule.
+    S.core.zone.homeRefusal = function () { return S.core.zone.isHome() === true ? null : S.core.zone.NOT_HOME; };
     S.core.zone.id = function () { return null; };
     S.core.adventures.zoneIdOf = function () { return null; };
     S.core.adventures.ownOpen = function () { return []; };

@@ -238,3 +238,75 @@ t.test('a refused removeDepleted stamps nothing', function () {
     t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
     s.restore();
 });
+
+t.test('amountsRead maps grid to amount and max, keeps an amount above max, null max without GetMaxAmount', function () {
+    var Z = harness.boot().zone;
+    var s = setup({ Corn: [
+        Z.deposit({ name: 'Corn', grid: 5, amount: 56, maxAmount: 45 }),
+        Z.deposit({ name: 'Corn', grid: 6, amount: 10 })
+    ] });
+    var r = s.H.Steward.core.deposits.amountsRead('Corn');
+    t.assert.strictEqual(r.state, s.H.Steward.kernel.read.OK);
+    t.assert.strictEqual(r.value[5].amount, 56);
+    t.assert.strictEqual(r.value[5].max, 45);
+    t.assert.strictEqual(r.value[6].amount, 10);
+    t.assert.strictEqual(r.value[6].max, null);
+});
+
+t.test('amountsRead gives a null amount for a throwing GetAmount', function () {
+    var Z = harness.boot().zone;
+    var d = Z.deposit({ name: 'Corn', grid: 7, maxAmount: 45 });
+    d.GetAmount = function () { throw new Error('boom'); };
+    var s = setup({ Corn: [d] });
+    var r = s.H.Steward.core.deposits.amountsRead('Corn');
+    t.assert.strictEqual(r.value[7].amount, null);
+    t.assert.strictEqual(r.value[7].max, 45);
+});
+
+t.test('amountsRead is unreadable where byTypeRead is', function () {
+    var s = setup({});
+    s.sdm.getDeposits_vectorByType = function () { throw new Error('down'); };
+    var r = s.H.Steward.core.deposits.amountsRead('Corn');
+    t.assert.strictEqual(r.state, s.H.Steward.kernel.read.UNREADABLE);
+});
+
+t.test('amountsRead keeps the zoneId of the deposit read', function () {
+    var Z = harness.boot().zone;
+    var s = setup({ Corn: [Z.deposit({ name: 'Corn', grid: 5, amount: 1, maxAmount: 2 })] });
+    var restore = zonegen.degraded(s.H.Steward);
+    var r = s.H.Steward.core.deposits.amountsRead('Corn');
+    t.assert.strictEqual(r.state, s.H.Steward.kernel.read.OK);
+    t.assert.strictEqual(r.zoneId, s.H.Steward.core.zone.id());
+    restore();
+});
+
+t.test('amountsRead gives a null max for a throwing GetMaxAmount', function () {
+    var Z = harness.boot().zone;
+    var d = Z.deposit({ name: 'Corn', grid: 7, amount: 3 });
+    d.GetMaxAmount = function () { throw new Error('boom'); };
+    var s = setup({ Corn: [d] });
+    var r = s.H.Steward.core.deposits.amountsRead('Corn');
+    t.assert.strictEqual(r.value[7].amount, 3);
+    t.assert.strictEqual(r.value[7].max, null);
+});
+
+t.test('removeDepleted refuses while home settles and sends once it is ready', function () {
+    var H = harness.boot({ now: function () { return 5000; } });
+    var zb = H.zone.zone();
+    zb.building(H.zone.building({ name: 'DepletedIronOre', grid: 7 }));
+    var z = zb.mountOnPlayer((H.host.game.gi.mCurrentPlayer = {}));
+    H.host.game.gi.mCurrentPlayerZone = z.zone;
+    H.host.game.gi.mCurrentViewedZoneID = 1;
+    H.host.game.gi.isOnHomzone = function () { return true; };
+    z.zone.sent = [];
+    z.zone.SendDestructBuildingCommand = function (b) { z.zone.sent.push(b.GetGrid()); };
+    var p = zonegen.provider(H.Steward, H.host.game, { settleMs: 20000 });
+    var b = z.zone.GetBuildingFromGridPosition(7);
+    t.assert.strictEqual(H.Steward.core.deposits.removeDepleted(b), false);
+    t.assert.strictEqual(z.zone.sent.length, 0);
+    p.restore();
+    var ok = zonegen.ready(H.Steward);
+    t.assert.strictEqual(H.Steward.core.deposits.removeDepleted(b), true);
+    t.assert.strictEqual(z.zone.sent.length, 1);
+    ok();
+});

@@ -10,7 +10,7 @@
  *   var PS = require('../stubs/production');
  *   var w = PS.world({ buffs: PS.buffDefs(40, ['3', '5']), buildings: [...] });
  *   var H = harness.boot({ sections: ['kernel', 'core'], host: { swmmo: w.swmmo } });
- *   PS.install(H, w);
+ *   PS.install(H, w);               // also installs ZG.ready (home ready at once)
  *   w.reset();                      // zero w.counts after setup reads
  *   w.counts.buffVector;            // GetProduceableBuffDefinitions calls
  *
@@ -58,6 +58,7 @@
 'use strict';
 
 var AC = require('./actions');
+var ZG = require('./zonegen');
 
 function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
@@ -210,6 +211,9 @@ function buildingVector(w) {
 function install(H, w) {
     var sent = AC.wire(H);
     var gi = H.host.game.gi;
+    // Home ready with no settle, so a send passes the home rule; a test that
+    // needs the settle installs its own zonegen provider afterwards.
+    ZG.ready(H.Steward);
 
     function queueFake(type) {
         var list = w.queues[type];

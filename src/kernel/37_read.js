@@ -307,6 +307,18 @@
         return 'wait';
     }
 
+    // One place for "wait on a read, warn once per window": the caller gets
+    // true only on a good read, and the expiry warning is logged here so no
+    // module repeats the wording or the warn-per-window rule. The warning is
+    // looked up at call time so a test can replace the logger.
+    function awaited(owner, key, r, what, opts) {
+        var w = wait(owner, key, r, opts);
+        if (w === 'expired') {
+            S.kernel.warn(owner, what + ' still not readable:', r && r.why);
+        }
+        return w === 'go';
+    }
+
     function clearWait(owner, key) {
         delete waits[owner + '|' + key];
     }
@@ -338,6 +350,7 @@
         source: source,
         get: get,
         wait: wait,
+        awaited: awaited,
         clearWait: clearWait,
         readRefusal: readRefusal,
         isReadRefusal: isReadRefusal,

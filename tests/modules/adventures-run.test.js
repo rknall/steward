@@ -239,7 +239,9 @@ function inFlight(w) {
 // does not. The stored settings survive too, as the client keeps them.
 function reload(w) {
     var settings = w.S.kernel.settings.read('adventures');
+    var settle = w.S.kernel.TIMEOUTS.HOME_SETTLE_MS;
     w.H = harness.reload(w.H);
+    w.H.Steward.kernel.TIMEOUTS.HOME_SETTLE_MS = settle;
     if (settings) w.H.Steward.kernel.settings.write('adventures', settings);
     w.H.clearQueued();
     w.pending = [];
@@ -643,6 +645,25 @@ t.test('StartMap: a reload after the send and before the verify sends no second 
     tick(w);
     assertStep(w, 'Depart');
     assert.strictEqual(mapStarts(w).length, 1);
+});
+
+// The home step and the map start are home-only sends: they wait the real
+// home settle, then go out once.
+t.test('StartMap: with the real home settle the map start waits HOME_SETTLE_MS, then goes out once', function () {
+    var w = homeWorld({ homeSettleMs: 20000 });
+    w.S.kernel.now = function () { return w.t; };
+    w.auto.map = false;
+    series(w, { step: w.S.RunStep.StartMap });
+    tick(w);
+    play(w);
+    assert.strictEqual(mapStarts(w).length, 0, 'settling home: nothing goes out');
+    assertStep(w, 'StartMap');
+    w.t += 21000;
+    tick(w);
+    play(w, function () { return mapStarts(w).length === 1; });
+    assert.strictEqual(mapStarts(w).length, 1);
+    for (var i = 0; i < 3; i++) { tick(w); play(w); w.t += 5000; }
+    assert.strictEqual(mapStarts(w).length, 1, 'one start only');
 });
 
 // #62: the star menu that a map start reads is unreadable for a moment, and a
@@ -3493,6 +3514,9 @@ function queueSetup(o) {
     H.ctx.prompt = function (text, def) { q.prompts.push(text); return def; };
     H.ctx.confirm = function (text) { q.confirms.push(text); return true; };
     S.core.zone.isHome = function () { return q.home; };
+    // The suite stands in for the viewed zone; the home gate follows that
+    // stand-in instead of the settle of the real rule.
+    S.core.zone.homeRefusal = function () { return S.core.zone.isHome() === true ? null : S.core.zone.NOT_HOME; };
     S.core.zone.id = function () { return q.viewed; };
     S.core.adventures.zoneIdOf = function (adv) {
         return Object.prototype.hasOwnProperty.call(q.open, adv) ? q.open[adv] : null;

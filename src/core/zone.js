@@ -22,6 +22,21 @@
  * home-only modules on it. connectionLost() reads the client's connection flag
  * (true only on a real true), and homeHold() also holds, and restarts the
  * settle, while it is set.
+ *
+ * homeRead() and homeRefusal() are the home rule for sends: every home-only
+ * send, plan and verify asks these, and no module or core keeps a private
+ * home check. homeRead() is the zone view narrowed to that rule (not home is
+ * an ok answer; a home that is not ready yet is notReady), homeRefusal() the
+ * precheck form (UNREADABLE while not ready, NOT_HOME away, else null). Both
+ * take the level as options:
+ *   - settled (default): home ready and settled for HOME_SETTLE_MS; for every
+ *     send, precheck and plan gate, and for anything that frees a ledger key
+ *   - loaded ({ settled: false }): home viewed with its lists up, no settle
+ *     wait; for verify reads (satisfied, check, observable) and waits for
+ *     the home map. It never starts or restarts a running settle.
+ *   - live ({ live: true }): the view is read past the pass memo, for sends
+ *     that must see the zone as it is right now.
+ * Plain isHome() and view() stay for views and flows that send nothing.
  */
 
 (function (S) {
@@ -31,6 +46,11 @@
     // A precheck refusal that only means the zone could not be read and nothing
     // went out, so callers can treat it as "try again", not as a decision.
     var UNREADABLE = R.readRefusal('zone unreadable');
+
+    // The one wording of "away from home" in a refusal or a hold.
+    var NOT_HOME = 'not on the home island';
+
+    var LIVE = { live: true };
 
     function gi() {
         try {
@@ -211,19 +231,31 @@
     // The lists are read only until they first come up in an epoch, which
     // keeps a check per queue step cheap; a reload bumps the epoch and starts
     // over. A fault never reads as ready.
-    function homeHold() {
+    // opts.live reads the view past the pass memo. opts.settled === false asks
+    // only for a loaded home (lists up, no settle wait) and never writes
+    // homeSince, so a verify read never starts or restarts a running settle.
+    function homeHold(opts) {
+        var live = !!(opts && opts.live === true);
+        var loadedOnly = !!(opts && opts.settled === false);
         try {
             // A reconnect restarts the settle because the lists may refill.
-            if (connectionLost()) { seen.homeSince = null; return 'connection lost'; }
-            var v = view();
+            if (connectionLost()) {
+                if (!loadedOnly) seen.homeSince = null;
+                return 'connection lost';
+            }
+            var v = live ? view(LIVE) : view();
             if (!R.isOk(v)) {
-                seen.homeSince = null;
+                if (!loadedOnly) seen.homeSince = null;
                 return v.state === R.NOT_READY ? 'zone loading' : 'zone unreadable';
             }
             var hid = homeId();
             if (v.value.home !== true || typeof hid !== 'number' || hid !== v.value.id) {
-                seen.homeSince = null;
-                return 'not on the home island';
+                if (!loadedOnly) seen.homeSince = null;
+                return NOT_HOME;
+            }
+            if (loadedOnly) {
+                if (seen.homeSince !== null || listsReadable()) return null;
+                return 'home still loading';
             }
             if (seen.homeSince === null) {
                 if (!listsReadable()) return 'home still loading';
@@ -234,6 +266,47 @@
         } catch (e) {
             return 'home check threw';
         }
+    }
+
+    // The zone view narrowed to the home rule. Away from home is an ok answer
+    // (value.home false); a home view that is not ready at the asked level is
+    // notReady with the reason, so no caller acts on a half-loaded home. The
+    // judgement is read through the zone slot so a stand-in can replace it;
+    // without one the home is never ready.
+    function homeRead(opts) {
+        var o = opts || {};
+        var v = view(o.live === true ? LIVE : undefined);
+        if (!R.isOk(v) || v.value.home !== true) return v;
+        var hh = S.core.zone.homeHold;
+        if (typeof hh !== 'function') {
+            var m = R.unreadable('home check missing', v.zoneId);
+            m.epoch = v.epoch;
+            return m;
+        }
+        var hold;
+        try {
+            hold = hh({ settled: o.settled !== false, live: o.live === true });
+        } catch (e) {
+            var u = R.unreadable('home check threw: ' + R.message(e), v.zoneId);
+            u.epoch = v.epoch;
+            return u;
+        }
+        if (hold !== null) {
+            var n = R.notReady(String(hold), v.zoneId);
+            n.epoch = v.epoch;
+            return n;
+        }
+        return v;
+    }
+
+    // Why a home-only send may not go out because of the zone, or null when it
+    // may. Away is a decision (NOT_HOME); a zone or home that is not ready yet
+    // is the UNREADABLE read refusal itself, so a caller retries it later.
+    function homeRefusal(opts) {
+        var v = homeRead(opts);
+        if (!R.isOk(v)) return UNREADABLE;
+        if (v.value.home !== true) return NOT_HOME;
+        return null;
     }
 
     function isHomeReady() {
@@ -320,6 +393,9 @@
         epoch:        epoch,
         homeHold:     homeHold,
         isHomeReady:  isHomeReady,
+        homeRead:     homeRead,
+        homeRefusal:  homeRefusal,
+        NOT_HOME:     NOT_HOME,
         UNREADABLE:   UNREADABLE
     };
 

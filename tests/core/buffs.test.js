@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var A = require('../stubs/army');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -181,10 +182,17 @@ function acting(o) {
     s.S.core.zone.isAdventure = function () { return env.adventure; };
     // env.view replaces the whole zone view (a not-ok Result); otherwise the
     // view is ok and follows env.home.
-    s.S.core.zone.view = function () {
-        if (env.view) return env.view;
-        return s.S.kernel.read.ok({ id: 1, home: env.home, adventure: env.adventure }, 1);
-    };
+    // The real zone rule runs over the host: env.view (a not-ok Result) makes
+    // the zone loading or unreadable, otherwise the view is ok and follows
+    // env.home. The home check stand-in is ready, so a send may pass.
+    ZG.ready(s.S);
+    Object.defineProperty(gi, 'mCurrentPlayerZone', { configurable: true, get: function () {
+        return env.view && env.view.state === s.S.kernel.read.NOT_READY ? null : {};
+    } });
+    Object.defineProperty(gi, 'mCurrentViewedZoneID', { configurable: true, get: function () {
+        return env.view && env.view.state !== s.S.kernel.read.NOT_READY ? 'x' : 1;
+    } });
+    gi.isOnHomzone = function () { return env.home; };
     s.S.core.resources.freePopulation = function () { return env.free; };
     s.S.core.adventures.own = function () { return env.own; };
     s.S.core.buildings.byGrid = function (g) { return env.buildings[g] || null; };
@@ -1512,6 +1520,18 @@ t.test('map precheck refuses with zone unreadable when the zone view is not ok',
     s.env.home = false;
     assert.strictEqual(run(s, s.buffs.map('AdvA')).reason, 'not on the home island');
     assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('building buff and map start refuse with zone unreadable while home settles', function () {
+    var s = mineActing(2);
+    var p = ZG.provider(s.S, s.H.host.game, { settleMs: 20000 });
+    var res = run(s, s.buffs.building('MineBuff', 12, 'IronMine', true));
+    assert.strictEqual(res.reason, s.S.core.zone.UNREADABLE);
+    res = run(s, s.buffs.map('AdvA'));
+    assert.strictEqual(res.reason, s.S.core.zone.UNREADABLE);
+    assert.strictEqual(s.buffs.mapReadRefusal(res.reason), 'zone');
+    assert.strictEqual(s.sent.actions.length, 0);
+    p.restore();
 });
 
 t.test('mapReadRefusal names zone for zone unreadable', function () {

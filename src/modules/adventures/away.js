@@ -167,13 +167,6 @@
             S.core.zone.isAdventure() && S.core.specialists.listReadable();
     }
 
-    // Whether the home zone is viewed, loaded and listing its generals.
-    function homeLoaded() {
-        var homeId = S.core.zone.homeId();
-        return typeof homeId === 'number' && S.core.zone.isHome() && S.core.zone.id() === homeId &&
-            S.core.specialists.listReadable();
-    }
-
     // Visiting a zone that no longer exists never ends, so an adventure gone
     // from the own list pauses. One read that lacks it proves nothing during
     // a zone load, so it has to stay gone for the grace.
@@ -189,7 +182,11 @@
     }
 
     function toHome(r, name, onLoaded) {
-        jump(r, S.core.zone.homeId(), homeLoaded, name, onLoaded);
+        // The loaded level of the one home rule: the jump only has to see home up,
+        // not settled, so the arrival step does not wait out the settle.
+        jump(r, S.core.zone.homeId(), function () {
+            return S.core.zone.homeRefusal({ settled: false }) === null;
+        }, name, onLoaded);
     }
 
     function jumpStep(r) {
@@ -862,7 +859,6 @@
         CLEAR_PICKUP_MAX_MS: CLEAR_PICKUP_MAX_MS,
         toHome:              toHome,
         toIsland:            toIsland,
-        homeLoaded:          homeLoaded,
         quietText:           quietText,
         islandLoaded:        islandLoaded,
         pickupClock:         pickupClock,

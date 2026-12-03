@@ -2,6 +2,7 @@
 
 var t = require('../runner');
 var harness = require('../harness');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -275,6 +276,223 @@ t.test('homeHold never reports ready on a fault', function () {
     s.S.core.buildings.readable = function () { throw new Error('boom'); };
     assert.strictEqual(s.Z.homeHold(), 'home check threw');
     assert.strictEqual(s.Z.isHomeReady(), false);
+});
+
+// ---- homeRead and homeRefusal ---------------------------------------------------
+
+t.test('homeHold away answers NOT_HOME, the one wording of away', function () {
+    var s = homeSetup();
+    assert.strictEqual(s.Z.NOT_HOME, 'not on the home island');
+    s.game.gi.isOnHomzone = function () { return false; };
+    assert.strictEqual(s.Z.homeHold(), s.Z.NOT_HOME);
+});
+
+t.test('homeRead: degraded mode applies the plain view rule', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    var restore = ZG.degraded(s.S);
+    var h = s.Z.homeRead();
+    assert.strictEqual(R.isOk(h), true);
+    assert.strictEqual(h.value.home, true);
+    assert.strictEqual(s.Z.homeRefusal(), null);
+    s.game.gi.isOnHomzone = function () { return false; };
+    var a = s.Z.homeRead();
+    assert.strictEqual(R.isOk(a), true);
+    assert.strictEqual(a.value.home, false);
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.NOT_HOME);
+    restore();
+});
+
+t.test('homeRead: with the provider, a settling home is notReady until HOME_SETTLE_MS has passed', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    var p = ZG.provider(s.S, s.game, { settleMs: SETTLE });
+    var settle = s.S.kernel.TIMEOUTS.HOME_SETTLE_MS;
+    var h = s.Z.homeRead();
+    assert.strictEqual(h.state, R.NOT_READY);
+    assert.strictEqual(h.why, 'home settling');
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+    assert.strictEqual(R.isOk(s.Z.homeRead({ settled: false })), true);
+    s.clock.T += settle - 1;
+    assert.strictEqual(s.Z.homeRead().state, R.NOT_READY);
+    s.clock.T += 1;
+    var ok = s.Z.homeRead();
+    assert.strictEqual(R.isOk(ok), true);
+    assert.strictEqual(ok.value.home, true);
+    assert.strictEqual(s.Z.homeRefusal(), null);
+    p.restore();
+});
+
+t.test('homeRead settled is notReady home settling and carries zoneId and epoch', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    var h = s.Z.homeRead();
+    assert.strictEqual(h.state, R.NOT_READY);
+    assert.strictEqual(h.why, 'home settling');
+    assert.strictEqual(h.zoneId, 5);
+    assert.strictEqual(h.epoch, s.Z.view().epoch);
+    s.clock.T += SETTLE;
+    var ok = s.Z.homeRead();
+    assert.strictEqual(R.isOk(ok), true);
+    assert.strictEqual(ok.value.id, 5);
+});
+
+t.test('homeRead loaded level is ok while the home settles', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    var h = s.Z.homeRead({ settled: false });
+    assert.strictEqual(R.isOk(h), true);
+    assert.strictEqual(h.value.home, true);
+    assert.strictEqual(s.Z.homeRefusal({ settled: false }), null);
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+});
+
+t.test('a loaded read neither starts nor restarts the settle', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    // No settled read yet: a loaded read must not start the settle clock.
+    assert.strictEqual(R.isOk(s.Z.homeRead({ settled: false })), true);
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    // A running settle keeps its start through loaded reads.
+    s.clock.T += 5000;
+    assert.strictEqual(R.isOk(s.Z.homeRead({ settled: false })), true);
+    s.clock.T += SETTLE - 5000 - 1;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    s.clock.T += 1;
+    assert.strictEqual(s.Z.homeHold(), null);
+});
+
+t.test('a failing loaded read does not reset a running settle', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+    s.game.gi.mConnectionLost = true;
+    var lost = s.Z.homeRead({ settled: false });
+    assert.strictEqual(lost.state, R.NOT_READY);
+    assert.strictEqual(lost.why, 'connection lost');
+    s.game.gi.mConnectionLost = false;
+    s.game.player = {};
+    assert.strictEqual(s.Z.homeRead({ settled: false }).why, s.Z.NOT_HOME);
+    s.game.player = { GetHomeZoneId: function () { return 5; } };
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeHold(), null);
+});
+
+t.test('homeRead loaded level is notReady home still loading while the lists are unreadable', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    s.lists.ready = false;
+    var h = s.Z.homeRead({ settled: false });
+    assert.strictEqual(h.state, R.NOT_READY);
+    assert.strictEqual(h.why, 'home still loading');
+    assert.strictEqual(s.Z.homeRefusal({ settled: false }), s.Z.UNREADABLE);
+});
+
+t.test('homeRead loaded level does not reread the lists once they came up in the epoch', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    s.Z.homeHold();
+    s.lists.ready = false;
+    assert.strictEqual(R.isOk(s.Z.homeRead({ settled: false })), true);
+});
+
+t.test('homeRead with a home view but no home id is notReady, never NOT_HOME', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    s.game.player = {};
+    s.game.gi.mCurrentPlayer = null;
+    var h = s.Z.homeRead();
+    assert.strictEqual(h.state, R.NOT_READY);
+    assert.strictEqual(h.why, s.Z.NOT_HOME);
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+    assert.strictEqual(s.Z.homeRefusal({ settled: false }), s.Z.UNREADABLE);
+});
+
+t.test('homeRead away is an ok answer with home false', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    s.game.gi.isOnHomzone = function () { return false; };
+    var a = s.Z.homeRead();
+    assert.strictEqual(R.isOk(a), true);
+    assert.strictEqual(a.value.home, false);
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.NOT_HOME);
+    assert.strictEqual(s.Z.homeRefusal({ settled: false }), s.Z.NOT_HOME);
+    assert.strictEqual(s.Z.homeRefusal({ live: true }), s.Z.NOT_HOME);
+});
+
+t.test('homeRead returns the view as is while the zone loads or is unreadable', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    s.game.gi.mCurrentPlayerZone = null;
+    assert.strictEqual(s.Z.homeRead().state, R.NOT_READY);
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+    s.game.gi.mCurrentPlayerZone = {};
+    delete s.game.gi.isOnHomzone;
+    assert.strictEqual(s.Z.homeRead().state, R.UNREADABLE);
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+});
+
+t.test('homeRead live reads the view past the pass memo', function () {
+    var s = homeSetup();
+    var calls = 0;
+    s.game.gi.isOnHomzone = function () { calls++; return true; };
+    s.S.kernel.hostRead.pass(function () {
+        s.Z.homeRead();
+        var memo = calls;
+        s.Z.homeRead();
+        assert.strictEqual(calls, memo);
+        s.Z.homeRead({ live: true });
+        assert.ok(calls > memo);
+        var after = calls;
+        s.Z.homeRefusal({ live: true });
+        assert.ok(calls > after);
+    });
+});
+
+t.test('homeRefusal is the identical UNREADABLE while loading and settling, NOT_HOME away, null settled', function () {
+    var s = homeSetup();
+    s.lists.ready = false;
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+    s.lists.ready = true;
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(s.Z.homeRefusal()), true);
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeRefusal(), null);
+    s.game.gi.isOnHomzone = function () { return false; };
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.NOT_HOME);
+});
+
+t.test('homeRead is unreadable when the homeHold slot is missing or throws', function () {
+    var s = homeSetup();
+    var R = s.S.kernel.read;
+    var real = s.Z.homeHold;
+    delete s.Z.homeHold;
+    var m = s.Z.homeRead();
+    assert.strictEqual(m.state, R.UNREADABLE);
+    assert.strictEqual(m.why, 'home check missing');
+    assert.strictEqual(m.zoneId, 5);
+    assert.strictEqual(s.Z.homeRefusal(), s.Z.UNREADABLE);
+    s.Z.homeHold = function () { throw new Error('boom'); };
+    var e = s.Z.homeRead();
+    assert.strictEqual(e.state, R.UNREADABLE);
+    assert.strictEqual(e.why, 'home check threw: boom');
+    s.Z.homeHold = real;
+});
+
+t.test('homeRead passes the level to the homeHold slot', function () {
+    var s = homeSetup();
+    var seenOpts = [];
+    s.Z.homeHold = function (o) { seenOpts.push(JSON.stringify(o)); return null; };
+    s.Z.homeRead();
+    s.Z.homeRead({ settled: false });
+    s.Z.homeRead({ live: true });
+    assert.deepStrictEqual(seenOpts, [
+        '{"settled":true,"live":false}',
+        '{"settled":false,"live":false}',
+        '{"settled":true,"live":true}'
+    ]);
 });
 
 // ---- connection flag ------------------------------------------------------------

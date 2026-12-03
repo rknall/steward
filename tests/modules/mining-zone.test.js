@@ -67,7 +67,8 @@ function homeZone(opts) {
     return z;
 }
 
-// A booted harness on one fake clock (kernel now and the hold store), with
+// A booted harness on one fake clock (kernel now, the send ledger and so the
+// build holds), with
 // a disk, a packet recorder, the home zone and the captured mining queue
 // handlers. No zone mode is installed here; every test picks its own.
 function setup(opts) {
@@ -82,7 +83,7 @@ function setup(opts) {
     H.settings.write('mining', settings());
 
     var builds = H.Steward.modules.mining.builds;
-    builds.clock = function () { return clock.now; };
+    H.Steward.core.ledger.clock = function () { return clock.now; };
 
     var q = H.Steward.kernel.queue;
     var orig = q.action;
@@ -100,7 +101,21 @@ function setup(opts) {
         builds: builds, handlers: handlers, tick: 0
     };
     s.path = holdPath(H);
+    s.ledgerPath = ledgerPath(H);
+    s.K = builds.buildKey(GRID);
     return s;
+}
+
+function ledgerPath(H) {
+    var d = H.Steward.kernel.files.stewardDir('state');
+    return d.dir.resolvePath('ledger.json').nativePath;
+}
+
+// The send ledger on disk, parsed, or null when there is none.
+function ledgerFile(s) {
+    var keys = Object.keys(s.fs.disk).filter(function (k) { return /\/state\/ledger\.json$/.test(k); });
+    if (keys.length === 0) return null;
+    return JSON.parse(s.fs.disk[keys[0]]);
 }
 
 function holdPath(H) {
@@ -192,7 +207,7 @@ function placeAndVerify(s) {
     assert.ok(b, 'a buildMine is queued for the empty deposit');
     runBuild(s, b, { land: true });
     assert.strictEqual(places(s).length, 1, 'one place packet');
-    assert.ok(!s.builds.entries()['build|' + GRID], 'verified: build hold cleared');
+    assert.ok(!s.builds.entries()[s.K], 'verified: build hold cleared');
     // A few plans at home with the mine standing.
     for (var i = 0; i < 3; i++) assert.strictEqual(buildsOf(next(s)).length, 0);
 }
@@ -479,11 +494,163 @@ t.test('persistence: a re-boot reads the guard back; a v1 file is rewritten as v
         holds: { 'build|6775': { until: T0 + 10 * 60000, sent: T0 - 1000, name: 'BronzeMine' } }
     });
     var s3 = setup({ fs: fs });
-    assert.ok(s3.builds.entries()['build|6775'], 'v1 hold loaded');
+    assert.ok(s3.builds.entries()[s3.K], 'v1 hold moved to the send ledger');
     var f3 = holdFile(s3);
     assert.strictEqual(f3.version, 2, 'rewritten as v2');
     assert.deepStrictEqual(f3.built, {});
-    assert.ok(f3.holds['build|6775'], 'the hold survives the rewrite');
+    assert.ok(f3.holds['build|6775'], 'the hold survives the rewrite, as the copy');
+    assert.strictEqual(f3.ledgerExport, true);
+});
+
+// Seeds both files on a fresh disk and returns it, with the two paths.
+function seeded(holds, ledger) {
+    var probe = setup();
+    var fs = probe.fs;
+    if (holds) fs.disk[probe.path] = JSON.stringify(holds);
+    if (ledger) fs.disk[probe.ledgerPath] = JSON.stringify(ledger);
+    return fs;
+}
+
+function ledgerHold(sentAt, name) {
+    return {
+        owner: 'mining', label: 'build|' + GRID, name: name || 'BronzeMine', state: 'unseen',
+        sentAt: sentAt, holdMs: 1800000
+    };
+}
+
+function movedLines(s) {
+    return logged(s, 'log', /^moved \d+ build\/upgrade hold\(s\) from .*mining\/holds\.json to the send ledger$/);
+}
+
+t.test('import: live holds of an older file move to the ledger once, guards stay', function () {
+    var fs = seeded({
+        version: 2,
+        holds: {
+            'build|6775':     { until: T0 + 10 * 60000, sent: T0 - 20 * 60000, name: 'BronzeMine' },
+            'upgrade|4242|2': { until: T0 + 5 * 60000, sent: T0 - 25 * 60000, name: 'IronMine' },
+            'build|13':       { until: T0 - 1, sent: T0 - 1800001, name: 'BronzeMine' }
+        },
+        built: { 4242: { name: 'IronMine', seen: T0 - 5000 } }
+    });
+    var s = setup({ fs: fs });
+    var HOLD = s.builds.HOLD_MS;
+    var uk = s.builds.upgradeKey(4242, 2);
+    assert.strictEqual(uk, 'upgrade2|home|4242');
+
+    var led = ledgerFile(s).entries;
+    assert.deepStrictEqual(Object.keys(led).sort(), [s.K, uk]);
+    assert.strictEqual(led[s.K].owner, 'mining');
+    assert.strictEqual(led[s.K].sentAt + led[s.K].holdMs, T0 + 10 * 60000, 'expires at its old until');
+    assert.strictEqual(led[uk].sentAt + led[uk].holdMs, T0 + 5 * 60000);
+    assert.strictEqual(led[s.K].holdMs, HOLD);
+    assert.strictEqual(movedLines(s).length, 1);
+    assert.strictEqual(logged(s, 'log', /^build hold build\|13 \(BronzeMine\) expired$/).length, 1);
+
+    var f = holdFile(s);
+    assert.strictEqual(f.version, 2);
+    assert.strictEqual(f.ledgerExport, true);
+    assert.deepStrictEqual(plain(f.built), { 4242: { name: 'IronMine', seen: T0 - 5000 } });
+    assert.deepStrictEqual(plain(f.holds), {
+        'build|6775':     { until: T0 + 10 * 60000, sent: T0 + 10 * 60000 - HOLD, name: 'BronzeMine' },
+        'upgrade|4242|2': { until: T0 + 5 * 60000, sent: T0 + 5 * 60000 - HOLD, name: 'IronMine' }
+    });
+    assert.strictEqual(s.builds.held(s.K), true);
+    assert.strictEqual(s.builds.guarded(4242), true);
+
+    var s2 = setup({ fs: fs, now: T0 + 60000 });
+    assert.strictEqual(movedLines(s2).length, 0, 'the marker: nothing imported again');
+    assert.strictEqual(s2.builds.held(s2.K), true, 'the hold comes from the ledger');
+    assert.strictEqual(s2.builds.entries()[s2.K].until, T0 + 10 * 60000);
+});
+
+t.test('export: holds.json carries each live mining hold, before the send and until it goes', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        var gi = s.H.host.game.gi;
+        var base = gi.SendServerAction;
+        var atSend = null;
+        gi.SendServerAction = function (id) {
+            if (id === 50) atSend = holdFile(s);
+            return base.apply(this, arguments);
+        };
+        var b = planUntilBuild(s, 10);
+        assert.ok(b, 'a build is queued');
+        var sentAt = s.clock.now;
+        runBuild(s, b);
+        assert.strictEqual(places(s).length, 1);
+        assert.ok(atSend, 'holds.json written before the send');
+        assert.strictEqual(atSend.ledgerExport, true);
+        assert.deepStrictEqual(plain(atSend.holds['build|' + GRID]),
+            { until: sentAt + s.builds.HOLD_MS, sent: sentAt, name: 'BronzeMine' });
+
+        // Unseen: the hold and its copy stay; seen clears both.
+        assert.ok(holdFile(s).holds['build|' + GRID], 'unseen: the copy stays');
+        assert.strictEqual(s.builds.seen(s.K, 'BronzeMine grid ' + GRID), true);
+        assert.ok(!holdFile(s).holds['build|' + GRID], 'seen: gone from the copy');
+        assert.ok(!ledgerFile(s).entries[s.K], 'and from the ledger');
+    } finally { restore(); }
+
+    var u = setup();
+    var restoreU = ZG.degraded(u.S);
+    try {
+        runBuild(u, planUntilBuild(u, 10));
+        assert.ok(holdFile(u).holds['build|' + GRID]);
+        u.clock.now += u.builds.HOLD_MS + 1000;
+        assert.strictEqual(u.builds.held(u.K), false, 'expired after 30 min');
+        assert.ok(!holdFile(u).holds['build|' + GRID], 'expired: gone from the copy');
+    } finally { restoreU(); }
+});
+
+t.test('downgrade round trip: a later hold written by an older version extends the ledger entry', function () {
+    var ledger = { version: 1, entries: {} };
+    ledger.entries['build|home|' + GRID] = ledgerHold(T0 - 20 * 60000);
+    var later = seeded({
+        version: 2,
+        holds: { 'build|6775': { until: T0 + 25 * 60000, sent: T0 - 5 * 60000, name: 'BronzeMine' } },
+        built: {}
+    }, ledger);
+    var s = setup({ fs: later });
+    assert.strictEqual(s.builds.entries()[s.K].until, T0 + 25 * 60000, 'the later until wins');
+    assert.strictEqual(holdFile(s).holds['build|6775'].until, T0 + 25 * 60000);
+    assert.strictEqual(holdFile(s).ledgerExport, true);
+
+    var earlier = seeded({
+        version: 2,
+        holds: { 'build|6775': { until: T0 + 5 * 60000, sent: T0 - 25 * 60000, name: 'BronzeMine' } },
+        built: {}
+    }, ledger);
+    var s2 = setup({ fs: earlier });
+    assert.strictEqual(s2.builds.entries()[s2.K].until, T0 + 10 * 60000, 'the ledger entry is kept');
+});
+
+t.test('own export: holds in a marked holds.json are never read back', function () {
+    var fs = seeded({
+        version: 2,
+        ledgerExport: true,
+        holds: { 'build|6775': { until: T0 + 10 * 60000, sent: T0 - 20 * 60000, name: 'BronzeMine' } },
+        built: {}
+    }, { version: 1, entries: {} });
+    var s = setup({ fs: fs });
+    assert.strictEqual(s.builds.held(s.K), false, 'nothing held for the grid');
+    assert.deepStrictEqual(plain(s.builds.entries()), {});
+    assert.strictEqual(movedLines(s).length, 0);
+});
+
+t.test('export: a holds.json that cannot be written warns; the send still goes out once', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        s.fs.fail.move[s.path] = true;
+        var b = planUntilBuild(s, 10);
+        assert.ok(b, 'a build is queued');
+        runBuild(s, b);
+        assert.strictEqual(places(s).length, 1, 'one place packet');
+        assert.ok(logged(s, 'warn', /^build hold file not written/).length >= 1, 'the copy warns');
+        assert.ok(ledgerFile(s).entries[s.K], 'the ledger holds the grid');
+        assert.strictEqual(buildsOf(next(s)).length, 0, 'not queued again');
+        assert.strictEqual(places(s).length, 1);
+    } finally { restore(); }
 });
 
 // A mine that stood before the round trip and was never placed by this

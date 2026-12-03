@@ -735,6 +735,20 @@
         return bl.value ? true : false;
     }
 
+    // Whether the building is under construction: true or false from
+    // IsInConstructionMode(), null when there is no building or the call
+    // fails or answers something else. A host without the method gives false,
+    // as it does for every optional buff blocker. This file owns the read, so
+    // a plan and the check after a send apply one rule.
+    function constructing(b) {
+        var st = buffState(b);
+        if (!st) return null;
+        var bl = blockerOf(st, 'IsInConstructionMode');
+        if (!bl) return null;
+        if (bl.present === false) return false;
+        return (bl.value === true || bl.value === false) ? bl.value : null;
+    }
+
     // True when the building is upgrading, false when it is not, null when there
     // is no building, the host has no such method or its call fails. Unlike
     // inDestruction a missing method is null: a caller that sends an upgrade
@@ -746,6 +760,29 @@
         if (!bl || !bl.present) return null;
         if (bl.value === null) return null;
         return bl.value ? true : false;
+    }
+
+    // Whether the street map calls the building a depleted deposit. Null for
+    // no building. Depleted wells and fields are separate shell building types,
+    // so the name already says it; this is the host's own second opinion. When
+    // the street map lacks the method (present false) the name is the only fact
+    // left, and whether that is enough is the caller's decision. value is
+    // null when the method exists but its call threw.
+    function depletedRead(b) {
+        if (!b) return null;
+        var sdm = null;
+        try {
+            var z = currentZone();
+            sdm = z ? z.mStreetDataMap : null;
+        } catch (e) { sdm = null; }
+        if (!sdm || typeof sdm.IsADepletedDeposit !== 'function') {
+            return { present: false, value: null };
+        }
+        try {
+            return { present: true, value: !!sdm.IsADepletedDeposit(b) };
+        } catch (e2) {
+            return { present: true, value: null };
+        }
     }
 
     // True/false when the building shows a running production buff, null when
@@ -805,7 +842,9 @@
         buffState:         buffState,
         buffBlock:         buffBlock,
         inDestruction:     inDestruction,
+        constructing:      constructing,
         upgrading:         upgrading,
+        depletedRead:      depletedRead,
         hasProductionBuff: hasProductionBuff,
         productionBuffInfo: productionBuffInfo,
         BUFF_BLOCKERS:     BUFF_BLOCKERS,

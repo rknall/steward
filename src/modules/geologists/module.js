@@ -194,7 +194,7 @@
         // pending set: every building would read as gone.
         if (!S.kernel.read.isOk(r)) return;
         // The same holds while the home map is not loaded or not viewed.
-        var home = S.core.construction.homeRead();
+        var home = S.core.zone.homeRead();
         if (!S.kernel.read.isOk(home) || home.value.home !== true) return;
         var list = r.value;
         var present = {};
@@ -380,7 +380,7 @@
             var g = params[0];
             var s = readSettings();
             if (!s || !s.removeDepleted) return;
-            if (!S.core.zone.isHome()) return;
+            if (S.core.zone.homeRefusal() !== null) return;
             var b = S.core.buildings.byGrid(g);
             if (!b || !S.core.deposits.isManagedDepleted(b)) return;
             try {
