@@ -9,6 +9,7 @@ var harness = require('../harness');
 var airfs = require('../stubs/airfs');
 var AC = require('../stubs/actions');
 var Z = require('../stubs/zone');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -30,6 +31,9 @@ function setup(o) {
     o = o || {};
     var fs = o.noFs ? null : (o.fs || airfs.make());
     var H = fs ? harness.boot({ host: { air: fs.air } }) : harness.boot();
+    // Rebuild logic tests, not the home gate: no zone-helper provider, so the
+    // home check is the plain zone view (as in mining-builds.test.js).
+    ZG.degraded(H.Steward);
     var sent = AC.wire(H);
     var z = Z.zone();
     z.building(Z.building({ name: 'Woodcutter', grid: 99 }));
