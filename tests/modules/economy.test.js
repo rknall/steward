@@ -420,9 +420,7 @@ t.test('the delegating section and menu return safe empties while ui.js and menu
     assert.deepStrictEqual(plain(L.S.kernel.registry.get('economy').menu.items()), ['row']);
 });
 
-t.test('ui.dashboard is set only when the economy dashboard enum exists at load time', function () {
-    var none = loadEconomy();
-    assert.strictEqual(Object.prototype.hasOwnProperty.call(none.raw.ui, 'dashboard'), false);
-    var some = loadEconomy(function (S) { S.Dashboard = { Economy: 'DashboardEconomy' }; });
-    assert.strictEqual(some.raw.ui.dashboard, 'DashboardEconomy');
+t.test('the section shows on the Economy Advisor dashboard', function () {
+    var e = loadEconomy();
+    assert.strictEqual(e.raw.ui.dashboard, e.S.Dashboard.Economy);
 });

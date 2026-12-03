@@ -275,7 +275,7 @@
         return pass(function () {
             var now = clock();
             var part;
-            if (typeof maxAgeMs === 'number' && cache && typeof now === 'number' &&
+            if (S.kernel.is.num(maxAgeMs) && cache && S.kernel.is.num(now) &&
                     now >= cache.at && now - cache.at <= maxAgeMs) {
                 part = cache.value;
             } else {

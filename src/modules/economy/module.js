@@ -303,6 +303,7 @@
 
     var ui = {
         tab: 'economy',
+        dashboard: S.Dashboard.Economy,
         section: {
             id:    'economy',
             title: 'Economy',
@@ -325,9 +326,6 @@
             }
         }
     };
-    // The dashboard category exists only where the economy dashboard is
-    // built; elsewhere the section stays on the general dashboard.
-    if (S.Dashboard && S.Dashboard.Economy) ui.dashboard = S.Dashboard.Economy;
 
     S.kernel.register({
         id:       'economy',

@@ -102,7 +102,7 @@
     }
 
     function positive(v) {
-        return typeof v === 'number' && v > 0;
+        return S.kernel.is.num(v) && v > 0;
     }
 
     function key(kind, zone, target) {
@@ -241,7 +241,7 @@
             count++;
         }
         if (count > 0) {
-            S.kernel.log(CATEGORY, 'read back ' + count + ' send ledger entr' + (count === 1 ? 'y' : 'ies') +
+            S.kernel.log(CATEGORY, 'read back ' + S.kernel.text.plural(count, 'send ledger entry', 'send ledger entries') +
                 ' from ' + S.kernel.files.stewardPath(SUBDIR) + '/' + FILE_NAME);
         }
         if (changed) write();

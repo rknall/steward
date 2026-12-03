@@ -110,7 +110,7 @@
     }
 
     function hhmm(h, ms) {
-        return typeof ms === 'number' ? h.clock(new Date(ms)) : '';
+        return S.kernel.is.num(ms) ? h.clock(new Date(ms)) : '';
     }
 
     // The submenu's opener, so every economy surface opens the window the
