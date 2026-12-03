@@ -167,8 +167,8 @@
     // r.since stays put, the next pass does not read the wait as progress and
     // the run file is not rewritten each pass. One record per run and step: a
     // change of general keeps since and noted, so the log stays at one line a
-    // minute whatever the generals do. The game's remaining time is logged
-    // only: it runs short, so nothing may be built on it.
+    // minute whatever the generals do. GetRemainingTime is logged as the
+    // client returns it and nothing is built on it.
     function waitBusy(r, key, text) {
         var rs = st().current();
         var t = now();
@@ -184,11 +184,22 @@
         if (b.noted !== null && t - b.noted < BUSY_LOG_MS) return;
         b.noted = t;
         var spec = key ? S.core.specialists.lookup(key).spec : null;
-        var rem = spec ? S.core.specialists.orders.remaining(spec) : null;
         S.kernel.log(CATEGORY, st().label() + ': ' + text + ', waited ' +
-            S.kernel.text.minText(t - b.since) +
-            (typeof rem === 'number' ? ', remaining ' + rem + ' (raw)' : '') +
-            (spec ? ', task ' + taskText(spec) : ''));
+            S.kernel.text.minText(t - b.since) + (spec ? busyDetail(spec) : ''));
+    }
+
+    // The one wording of what the game shows for a busy general, shared by
+    // the busy line and the busy gate refresh line: the task, then
+    // GetRemainingTime and GetGeneralState as the client returns them, each
+    // left out when it cannot be read. Log only: nothing decides on these
+    // values, because their meaning is not known for every task kind.
+    function busyDetail(spec) {
+        var orders = S.core.specialists.orders;
+        var rem = orders.rawRemainingTime(spec);
+        var state = orders.rawGeneralState(spec);
+        return ', task ' + taskText(spec) +
+            (rem !== null ? ', GetRemainingTime ' + rem : '') +
+            (state !== null ? ', GetGeneralState ' + state : '');
     }
 
     // What holds a busy general: the task kind, else the raw task code, else
@@ -1384,6 +1395,7 @@
         clearHold:         clearHold,
         keepBusy:          keepBusy,
         waitBusy:          waitBusy,
+        busyDetail:        busyDetail,
         waitSent:          waitSent,
         listHold:          listHold,
         quietClock:        quietClock,

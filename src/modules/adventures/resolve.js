@@ -17,6 +17,16 @@
  * zone refresh (message 1037) once and reads the step again; the trip comes
  * only if the wait goes on REFRESH_WAIT_MS more.
  *
+ * The busy gate refresh comes much earlier and has its own clock. The game
+ * can keep showing a general busy after his battle is over, and its Update
+ * (the same message 1037) clears it within seconds. So a wave Gate that has
+ * watched a wait on a busy general (a wait with a general key) for the
+ * busyRefreshMinutes setting (0 is off) sends that refresh, and again each
+ * time the wait lasts that long once more; the Gate passing ends it. It is
+ * keyed on the busy wait alone, never on GetRemainingTime or GetGeneralState,
+ * which are only logged. It leaves the stuck clock, its single refresh and
+ * the trip alone, so a wait the refresh does not end still trips as before.
+ *
  * Only the wave steps and the short island steps take the trip. The long ones
  * (the travel to the map, the last quest) wait for the game on purpose, and
  * the home and any-zone steps are not on the island.
@@ -77,18 +87,53 @@
         return typeof a.stuckMinutes === 'function' ? a.stuckMinutes() * 60000 : 0;
     }
 
+    // The busy gate refresh interval in ms; 0 means it is off. The stored
+    // value and its fallback are read by settings.js alone.
+    function gateRefreshMs() {
+        var a = S.modules.adventures;
+        return typeof a.busyRefreshMinutes === 'function' ? a.busyRefreshMinutes() * 60000 : 0;
+    }
+
+    // Message 1037 for the viewed zone, logged with text once it went out.
+    // False when it was not sent; packets.js logs why.
+    function sendRefresh(text) {
+        if (S.core.packets.sendMessage(REFRESH_MSG, null) !== true) return false;
+        log(text);
+        return true;
+    }
+
     // The lighter resync before the first trip at a stuck position: message
     // 1037 for the viewed zone, once. The clock is set back so that only a wait
     // that goes on REFRESH_WAIT_MS more takes the trip. False when it was not
     // sent, and the trip follows at once.
     function refresh(r, ms, what) {
         var limit = limitMs();
-        if (S.core.packets.sendMessage(REFRESH_MSG, null) !== true) return false;
+        if (!sendRefresh(st().stepName(r.step) + ' waited ' + S.kernel.text.minText(ms) + ' (' + what +
+            '); zone refresh sent before any trip')) return false;
         var rs = st().current();
         rs.stuckClock = { since: r.since, last: now(), ms: Math.max(0, limit - REFRESH_WAIT_MS) };
-        log(st().stepName(r.step) + ' waited ' + S.kernel.text.minText(ms) + ' (' + what +
-            '); zone refresh sent before any trip');
         return true;
+    }
+
+    // The busy gate refresh, once per Gate pass. Only a pass that kept a wait
+    // on a named general going counts: order and read waits carry no key. The
+    // clock goes back to 0 whether or not the send went out, so a missing
+    // bridge cannot send every pass. The next busy line is logged at once, so
+    // the log shows what the refresh changed. The Gate passing changes r.since,
+    // which starts a fresh clock on the next Gate.
+    function gateRefresh(r) {
+        var limit = gateRefreshMs();
+        if (!(limit > 0) || r.step !== S.WaveStep.Gate) return;
+        var rs = st().current();
+        var b = st().busyOf(r);
+        var busy = rs.busySeen === true && !!b && !!b.key && b.read !== true;
+        var q = ld().quietClock(r, busy, 'gateRefreshClock');
+        if (!busy || q.ms < limit) return;
+        rs.gateRefreshClock.ms = 0;
+        b.noted = null;
+        var spec = S.core.specialists.lookup(b.key).spec;
+        sendRefresh(st().stepName(r.step) + ' waited ' + S.kernel.text.minText(now() - b.since) + ' (' + b.text +
+            '); zone refresh (busy gate) sent' + (spec ? ':' + ld().busyDetail(spec).slice(1) : ''));
     }
 
     // Starts a trip, or pauses once the trips at this stuck position are used
@@ -124,6 +169,13 @@
         var r = st().run();
         if (!r || r.status !== S.RunStatus.Running || r.resolve) return;
         if (!st().tripAllowed(r.step)) return;
+        // Ahead of the stuck limit, so stuckMinutes 0 leaves it on, and on
+        // its own guard, so a throw never skips the stuck clock.
+        try {
+            gateRefresh(r);
+        } catch (e) {
+            S.kernel.error(CATEGORY, st().label() + ': busy gate refresh threw:', e);
+        }
         var limit = limitMs();
         if (!(limit > 0)) return;
         var q = ld().quietClock(r, st().current().busySeen === true, 'stuckClock');
@@ -189,6 +241,7 @@
         RESOLVE_HOME_MS: RESOLVE_HOME_MS,
         RESOLVE_MAX:     RESOLVE_MAX,
         limitMs:         limitMs,
+        gateRefreshMs:   gateRefreshMs,
         watch:           watch,
         plan:            plan
     };

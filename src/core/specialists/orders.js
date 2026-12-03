@@ -100,14 +100,40 @@
         return S.kernel.enumKey(RAW_CODES, raw);
     }
 
-    // Remaining travel time of the running task, or null. The unit is assumed
-    // to be milliseconds and has not been observed; callers log it raw.
-    function remaining(spec) {
+    // GetRemainingTime() of the running task as the client returns it, any
+    // sign, or null. Its meaning differs by task kind: TravelToZone counts
+    // down, while Move and Attack report a negative number that grows more
+    // negative from the order (elapsed time, reset by the game's Update). So
+    // it is logged as it is and nothing may decide on it.
+    function rawRemainingTime(spec) {
         try {
             var t = task(spec);
             if (!t || typeof t.GetRemainingTime !== 'function') return null;
-            var rem = t.GetRemainingTime();
-            return (typeof rem === 'number' && isFinite(rem) && rem >= 0) ? rem : null;
+            var v = t.GetRemainingTime();
+            return (typeof v === 'number' && isFinite(v)) ? v : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Time left on a task that counts down (travel), or null. Only a value
+    // of 0 or more is a countdown; the negative elapsed time of Move and
+    // Attack tasks reads as null.
+    function remaining(spec) {
+        var v = rawRemainingTime(spec);
+        return v !== null && v >= 0 ? v : null;
+    }
+
+    // GetGeneralState() of the general as the client returns it (a number or
+    // a non-empty string), or null. The codes are not mapped: the value is
+    // logged only, to see whether the game's Update changes the state of a
+    // general the game keeps showing busy after his battle is over.
+    function rawGeneralState(spec) {
+        try {
+            if (!spec || typeof spec.GetGeneralState !== 'function') return null;
+            var v = spec.GetGeneralState();
+            if (typeof v === 'number') return isFinite(v) ? v : null;
+            return (typeof v === 'string' && v !== '') ? v : null;
         } catch (e) {
             return null;
         }
@@ -479,6 +505,8 @@
         taskKind:          taskKind,
         newGrid:           newGrid,
         remaining:         remaining,
+        rawRemainingTime:  rawRemainingTime,
+        rawGeneralState:   rawGeneralState,
         isPlaceable:       isPlaceable,
         placeCode:         placeCode,
         hasPath:           hasPath,

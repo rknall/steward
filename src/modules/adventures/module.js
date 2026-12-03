@@ -51,8 +51,11 @@
  * takes a zone trip (resolve.js): home, a few minutes there, back, and the
  * step is entered again, because the client may hold a stale read of the
  * island. While the trip lasts it owns every pass and runs on any zone; after
- * a step pass, resolve.watch() feeds the watched-wait clock. The setting is
- * edited in the Adventures section of the Settings screen.
+ * a step pass, resolve.watch() feeds the watched-wait clock. Before that, a
+ * wave Gate that waits on a busy general sends the game's zone refresh every
+ * busyRefreshMinutes (resolve.watch() as well), since the game can keep
+ * showing a general busy after his battle is over. Both settings are edited
+ * in the Adventures section of the Settings screen.
  *
  * Menu handlers only change state; all queue work is enqueued from plan(),
  * where the scheduler tags it with this module, so Pause and Stop can cancel

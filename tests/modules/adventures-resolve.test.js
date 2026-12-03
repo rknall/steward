@@ -117,8 +117,17 @@ function onIsland(w, generals) {
 }
 
 // The hang: wave 1 at Gate on the island, Anna's attack task never ends.
+// Settings default the busy gate refresh off: the stub's 1037 throws unless
+// noRefresh is false, and the hang tests count sends up to the 45 min trip.
 function hangWorld(o) {
-    var w = homeWorld(o);
+    o = o || {};
+    var opts = {};
+    for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) opts[k] = o[k];
+    var st = {};
+    for (k in (o.settings || {})) if (Object.prototype.hasOwnProperty.call(o.settings, k)) st[k] = o.settings[k];
+    if (st.busyRefreshMinutes === undefined) st.busyRefreshMinutes = typeof o.busyRefresh === 'number' ? o.busyRefresh : 0;
+    opts.settings = st;
+    var w = homeWorld(opts);
     onIsland(w);
     w.g1.state.task = { type: w.code.attack };
     series(w, { step: w.S.WaveStep.Gate, zoneId: ZONE });
@@ -154,7 +163,7 @@ function sends(w) {
 }
 
 function noTrip(w) {
-    w.S.kernel.settings.write('adventures', { lastDir: '', stuckMinutes: 0 });
+    w.S.kernel.settings.write('adventures', { lastDir: '', stuckMinutes: 0, busyRefreshMinutes: 0 });
 }
 
 function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -317,14 +326,158 @@ t.test('setting: default 45 over an old stored file, a misc section and its summ
     assert.strictEqual(a.resolve.limitMs(), 2700000);
     var misc = w.S.kernel.registry.byTab('misc').filter(function (m) { return m.id === 'adventures'; });
     assert.strictEqual(misc.length, 1, 'adventures has a misc section');
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, retrain off');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain off');
     noTrip(w);
-    assert.strictEqual(a.settingsSummary(), 'stuck limit off, retrain off');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit off, gate refresh off, retrain off');
     assert.strictEqual(a.resolve.limitMs(), 0);
     w.S.kernel.settings.write('adventures', { stuckMinutes: 45, retrain: true });
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, retrain on');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on');
     w.S.kernel.settings.write('adventures', { stuckMinutes: 45, retrain: true, retrainSettlersOnly: true });
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, retrain on, settlers only');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, settlers only');
+});
+
+// ---- the busy gate refresh --------------------------------------------------
+
+// The stall of the log: Anna's attack task shows a negative GetRemainingTime
+// and GetGeneralState 3, and the Gate waits on her.
+function gateWorld(o) {
+    o = o || {};
+    var w = hangWorld({ noRefresh: false, busyRefresh: o.busyRefresh === undefined ? 5 : o.busyRefresh,
+        settings: o.settings });
+    var task = { type: w.code.attack };
+    if (o.remaining !== false) task.remaining = typeof o.remaining === 'number' ? o.remaining : -723999;
+    w.g1.state.task = task;
+    if (o.state !== false) {
+        w.g1.GetGeneralState = typeof o.state === 'function' ? o.state : function () { return 3; };
+    }
+    return w;
+}
+
+function refreshLines(w) {
+    return logs(w).filter(function (s) { return /zone refresh \(busy gate\) sent/.test(s); });
+}
+
+t.test('busy gate refresh: none before 5 min, one at 5 min, for the viewed zone', function () {
+    var w = gateWorld();
+    W.ticksFor(w, 4 * MIN);
+    assert.strictEqual(w.refreshes.length, 0, 'none before 5 min');
+    W.ticksFor(w, 2 * MIN);
+    assert.strictEqual(w.refreshes.length, 1, 'one at 5 min');
+    assert.strictEqual(w.refreshes[0].zone, ZONE, 'for the viewed zone');
+    var mins = (w.refreshes[0].t - w.st.run().since) / MIN;
+    assert.ok(mins >= 4.9 && mins <= 6.1, 'sent after ' + mins + ' min');
+    assert.strictEqual(stepName(w), 'Gate');
+    assert.strictEqual(w.st.run().resolve, null);
+});
+
+t.test('busy gate refresh: repeats every interval while the Gate waits', function () {
+    var w = gateWorld();
+    W.ticksFor(w, 16 * MIN);
+    assert.strictEqual(w.refreshes.length, 3, 'three by 16 min');
+    assert.strictEqual(w.st.run().resolve, null, 'no trip');
+    assert.ok(!w.st.run().stuck || w.st.run().stuck.refreshed !== true, 'the stuck refresh was not used');
+    assert.strictEqual(w.refreshes.every(function (x) { return x.zone === ZONE; }), true);
+});
+
+t.test('busy gate refresh: stops once the Gate passes', function () {
+    var w = gateWorld();
+    W.ticksFor(w, 6 * MIN);
+    assert.strictEqual(w.refreshes.length, 1);
+    w.g1.state.task = null;
+    var ok = tickUntil(w, function () { return logCount(w, /Gate -> Position \(generals ready\)/) > 0; }, 3 * MIN);
+    assert.ok(ok, 'the wave goes on: ' + logs(w).slice(-6).join(' | '));
+    W.ticksFor(w, 15 * MIN);
+    assert.strictEqual(w.refreshes.length, 1, 'no further refresh');
+});
+
+t.test('busy gate refresh: the log names general, task, GetRemainingTime and GetGeneralState', function () {
+    var w = gateWorld();
+    W.ticksFor(w, 6 * MIN);
+    var lines = refreshLines(w);
+    assert.strictEqual(lines.length, 1, logs(w).join(' | '));
+    assert.ok(/Gate waited \d+ min \(Anna \(1\.1\) busy\); zone refresh \(busy gate\) sent: task GeneralTaskAttack, GetRemainingTime -723999, GetGeneralState 3$/.test(lines[0]), lines[0]);
+    assert.ok(!/remaining|overdue/i.test(lines[0].replace(/GetRemainingTime/g, '')), lines[0]);
+    var at = logs(w).indexOf(lines[0]);
+    var next = logs(w).slice(at + 1).filter(function (s) { return /busy, waited/.test(s); });
+    assert.ok(next.length > 0, 'the next busy line is logged at once');
+    assert.ok(/Anna \(1\.1\) busy, waited \d+ min, task GeneralTaskAttack, GetRemainingTime -723999, GetGeneralState 3/.test(next[0]), next[0]);
+});
+
+t.test('busy gate refresh: does not depend on GetRemainingTime or GetGeneralState', function () {
+    var cases = [
+        { name: 'positive remaining', o: { remaining: 5000 }, tail: /task GeneralTaskAttack, GetRemainingTime 5000, GetGeneralState 3$/ },
+        { name: 'other code', o: { state: function () { return 1; } }, tail: /GetGeneralState 1$/ },
+        { name: 'state throws', o: { state: function () { throw new Error('no'); } },
+            tail: /task GeneralTaskAttack, GetRemainingTime -723999$/ },
+        { name: 'neither', o: { remaining: false, state: false }, tail: /sent: task GeneralTaskAttack$/ }
+    ];
+    cases.forEach(function (c) {
+        var w = gateWorld(c.o);
+        W.ticksFor(w, 6 * MIN);
+        assert.strictEqual(w.refreshes.length, 1, c.name + ': ' + logs(w).slice(-4).join(' | '));
+        var lines = refreshLines(w);
+        assert.ok(lines.length === 1 && c.tail.test(lines[0]), c.name + ': ' + lines.join(' | '));
+    });
+});
+
+t.test('busy gate refresh: not on Arrive, Position walk or home step; stuckMinutes 0 still refreshes at Gate', function () {
+    var home = homeWorld({ noRefresh: false, settings: { busyRefreshMinutes: 5 } });
+    home.g1.state.task = { type: home.code.attack };
+    series(home, { step: home.S.RunStep.Muster });
+    W.ticksFor(home, 20 * MIN);
+    assert.strictEqual(home.refreshes.length, 0, 'Muster: none');
+
+    var arrive = homeWorld({ noRefresh: false, settings: { busyRefreshMinutes: 5 } });
+    onIsland(arrive);
+    arrive.g1.state.task = { type: arrive.code.attack };
+    series(arrive, { step: arrive.S.RunStep.Arrive, zoneId: ZONE });
+    W.ticksFor(arrive, 20 * MIN);
+    assert.strictEqual(arrive.refreshes.length, 0, 'Arrive: none');
+
+    var pos = homeWorld({ noRefresh: false, settings: { busyRefreshMinutes: 5 } });
+    onIsland(pos);
+    pos.g1.state.task = { type: pos.code.move };
+    series(pos, { step: pos.S.WaveStep.Position, zoneId: ZONE });
+    W.ticksFor(pos, 20 * MIN);
+    assert.strictEqual(pos.refreshes.length, 0, 'Position walk: none');
+
+    var w = gateWorld({ settings: { stuckMinutes: 0 } });
+    W.ticksFor(w, 6 * MIN);
+    assert.strictEqual(w.refreshes.length, 1, 'refresh with the stuck limit off');
+});
+
+t.test('busy gate refresh: setting 0 is off; bad stored values read as 5; summary', function () {
+    var w = homeWorld();
+    var a = w.S.modules.adventures;
+    [-1, 61, 2.5, 'x'].forEach(function (v) {
+        w.S.kernel.settings.write('adventures', { lastDir: '', busyRefreshMinutes: v });
+        assert.strictEqual(a.busyRefreshMinutes(), 5, 'stored ' + v);
+        assert.strictEqual(a.resolve.gateRefreshMs(), 300000, 'stored ' + v);
+        assert.ok(/gate refresh 5 min/.test(a.settingsSummary()), 'stored ' + v);
+    });
+    w.S.kernel.settings.write('adventures', { lastDir: '', busyRefreshMinutes: 0 });
+    assert.strictEqual(a.resolve.gateRefreshMs(), 0);
+    assert.ok(/gate refresh off/.test(a.settingsSummary()), a.settingsSummary());
+    w.S.kernel.settings.write('adventures', { lastDir: '', busyRefreshMinutes: 60 });
+    assert.strictEqual(a.resolve.gateRefreshMs(), 3600000);
+    var off = gateWorld({ busyRefresh: 0 });
+    W.ticksFor(off, 30 * MIN);
+    assert.strictEqual(off.refreshes.length, 0, 'off: nothing sent');
+});
+
+t.test('busy gate refresh: stuck trip timing unchanged with refresh on', function () {
+    var w = gateWorld();
+    var ok = tickUntil(w, function () { return w.st.run().stuck && w.st.run().stuck.refreshed === true; }, 60 * MIN);
+    assert.ok(ok, 'the stuck refresh still comes');
+    var at = (w.t - w.st.run().since) / MIN;
+    assert.ok(at >= 45 && at <= 47, 'stuck refresh after ' + at + ' min');
+    var periodic = Math.floor(at / 5);
+    assert.ok(w.refreshes.length >= periodic && w.refreshes.length <= periodic + 1,
+        'periodic ones plus the stuck one: ' + w.refreshes.length + ' for ' + at + ' min');
+    ok = tickUntil(w, function () { return visitsTo(w, HOME) > 0; }, 10 * MIN);
+    assert.ok(ok, 'the trip follows the stuck refresh');
+    var trip = (w.visits[0].t - w.st.run().since) / MIN;
+    assert.ok(trip >= 50 && trip <= 52, 'trip after ' + trip + ' min');
 });
 
 // ---- persistence, pause and resume ----------------------------------------
@@ -500,12 +653,12 @@ t.test('a bad stored limit falls back to the default for both the trip and the s
         w.S.kernel.settings.write('adventures', { lastDir: '', stuckMinutes: v });
         assert.strictEqual(a.stuckMinutes(), 45, 'stored ' + v);
         assert.strictEqual(a.resolve.limitMs(), 2700000, 'stored ' + v);
-        assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, retrain off', 'stored ' + v);
+        assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain off', 'stored ' + v);
     });
     w.S.kernel.settings.write('adventures', { lastDir: '', stuckMinutes: 30 });
     assert.strictEqual(a.stuckMinutes(), 30);
     assert.strictEqual(a.resolve.limitMs(), 1800000);
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 30 min, retrain off');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 30 min, gate refresh 5 min, retrain off');
 });
 
 t.test('busyOf returns only the record of the run\'s step', function () {

@@ -545,6 +545,35 @@ t.test('remaining returns the task time as a number, else null', function () {
     assert.strictEqual(s.orders.remaining(null), null);
 });
 
+t.test('rawRemainingTime returns the task time as given, any sign, else null', function () {
+    var s = setup();
+    function withTask(rem) {
+        return { GetTask: function () { return { GetRemainingTime: function () { return rem; } }; } };
+    }
+    assert.strictEqual(s.orders.rawRemainingTime(withTask(5000)), 5000);
+    assert.strictEqual(s.orders.rawRemainingTime(withTask(0)), 0);
+    assert.strictEqual(s.orders.rawRemainingTime(withTask(-723999)), -723999);
+    assert.strictEqual(s.orders.rawRemainingTime(withTask(NaN)), null);
+    assert.strictEqual(s.orders.rawRemainingTime(withTask('x')), null);
+    assert.strictEqual(s.orders.rawRemainingTime({ GetTask: function () { return null; } }), null);
+    assert.strictEqual(s.orders.rawRemainingTime({ GetTask: function () { throw new Error('x'); } }), null);
+    assert.strictEqual(s.orders.rawRemainingTime(null), null);
+});
+
+t.test('rawGeneralState returns a number or non-empty string as given, else null', function () {
+    var s = setup();
+    function withState(v) { return { GetGeneralState: function () { return v; } }; }
+    assert.strictEqual(s.orders.rawGeneralState(withState(3)), 3);
+    assert.strictEqual(s.orders.rawGeneralState(withState(0)), 0);
+    assert.strictEqual(s.orders.rawGeneralState(withState('Busy')), 'Busy');
+    assert.strictEqual(s.orders.rawGeneralState(withState(undefined)), null);
+    assert.strictEqual(s.orders.rawGeneralState(withState('')), null);
+    assert.strictEqual(s.orders.rawGeneralState(withState(NaN)), null);
+    assert.strictEqual(s.orders.rawGeneralState({}), null);
+    assert.strictEqual(s.orders.rawGeneralState({ GetGeneralState: function () { throw new Error('x'); } }), null);
+    assert.strictEqual(s.orders.rawGeneralState(null), null);
+});
+
 t.test('sendToZone refuses a bad zone id, a missing or unreadable general', function () {
     var g = AC.general({ uid: 'g1' });
     var away = setup({ generals: [g] });

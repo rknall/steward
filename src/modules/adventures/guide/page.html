@@ -178,8 +178,15 @@
 <div class="ug-set">
   <h3><code>stuckMinutes</code></h3>
   <p class="ug-def">Default: 45</p>
-  <p>The <strong>Stuck step limit</strong>, in minutes, in the card <strong>Running an adventure</strong>. A step on the island that has waited this long goes home and back, which makes the client refresh what it reports. <code>0</code> turns it off.</p>
+  <p>The <strong>Stuck step limit</strong>, in minutes, in the card <strong>Running an adventure</strong>. A step on the island that has waited this long goes home and back, which makes the client refresh what it reports. <code>0</code> turns it off. The busy gate refresh usually ends a wait on a busy general long before this limit.</p>
   <p><em>Change it when</em> a run seems to wait for something that has already happened. Values below 10 let the trip fire during the normal waits of a scenario run, which only costs travel time.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>busyRefreshMinutes</code></h3>
+  <p class="ug-def">Default: 5</p>
+  <p>The <strong>Busy gate refresh</strong>, in minutes, in the card <strong>Running an adventure</strong>. A wave Gate that waits this long on a general the game still shows busy sends the game's own Update, and the server resends the island. It repeats each interval while the wait lasts. It leaves the Stuck step limit alone. <code>0</code> turns it off. The value must be between 0 and 60; a stored value outside that range is read as 5.</p>
+  <p><em>Change it when</em> battles end and the Gate still waits: lower it to refresh sooner. Set it to <code>0</code> if the refreshes disturb play.</p>
 </div>
 
 <div class="ug-set">

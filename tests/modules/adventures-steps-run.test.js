@@ -420,6 +420,43 @@ t.test('Unload: unloads the named general, he keeps his grid, the run goes on', 
     assert.deepStrictEqual(plain(w.g2.state.army), { Rifle: 3 }, 'Bert keeps his troops');
 });
 
+t.test('busy gate refresh: a template entry at Gate waiting on a busy general refreshes', function () {
+    var w = islandWorld({ settings: { busyRefreshMinutes: 5 } });
+    var refreshes = [];
+    var gi = w.H.host.game.gi;
+    var send = gi.mClientMessages.SendMessagetoServer;
+    gi.mClientMessages.SendMessagetoServer = function (id) {
+        if (id === 1037) refreshes.push({ zone: arguments[1], t: w.t });
+        return send.apply(this, arguments);
+    };
+    W.startRun(w, [W1, { step: 'unload', generals: ['1.1'] }, W2], { waveIndex: 1, step: w.S.WaveStep.Gate });
+    // This world's generals carry no GetRemainingTime; give Anna's task one.
+    var task = w.g1.GetTask;
+    w.g1.GetTask = function () {
+        var tk = task.apply(w.g1, arguments);
+        if (tk) tk.GetRemainingTime = function () { return -1000; };
+        return tk;
+    };
+    w.g1.state.task = { type: w.code.attack };
+    W.ticksFor(w, 30000);
+    var b = w.st.busyOf(w.st.run());
+    assert.ok(b && b.key === '1.1', 'the Unload entry waits on Anna: ' + JSON.stringify(b));
+    W.ticksFor(w, 4 * 60000);
+    assert.strictEqual(refreshes.length, 0, 'none before 5 min');
+    W.ticksFor(w, 2 * 60000);
+    assert.strictEqual(refreshes.length, 1, 'one by 6 min');
+    assert.ok(w.H.logs().some(function (l) {
+        return /zone refresh \(busy gate\) sent: task GeneralTaskAttack, GetRemainingTime -1000/.test(l.args.join(' '));
+    }), 'the refresh line is logged: ' + w.H.logs().slice(-4).map(function (l) { return l.args.join(' '); }).join(' | '));
+    var r = w.st.run();
+    assert.strictEqual(stepName(w), 'Gate');
+    assert.strictEqual(r.waveIndex, 1);
+    assert.strictEqual(r.resolve, null);
+    w.g1.state.task = null;
+    assert.ok(passUntil(w, function () { return w.st.run().waveIndex === 2; }), 'the run went on');
+    assert.deepStrictEqual(w.unloads, ['1.1']);
+});
+
 // ---- Send home ------------------------------------------------------------------------
 
 var HOME_BERT = { step: 'home', generals: ['1.2'] };

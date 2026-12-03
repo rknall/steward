@@ -6,6 +6,7 @@
  *   {
  *     lastDir:             '',
  *     stuckMinutes:        45,
+ *     busyRefreshMinutes:  5,
  *     mapGapSeconds:       180,
  *     retrain:             false,
  *     retrainSettlersOnly: false
@@ -19,6 +20,15 @@
  * makes the host refresh what it reports. 0 switches the trip off. It is
  * edited in the Adventures group of the Settings screen. `stuckMinutes()`
  * is the reader the trip uses.
+ *
+ * `busyRefreshMinutes` is the busy gate refresh: a wave Gate that has
+ * watched a wait on a busy general this many minutes sends the game's own
+ * Update (the server resends the island), and again each time the wait lasts
+ * that long once more. The game can keep showing a general busy after his
+ * battle is over, and the Update clears it. It leaves the stuck-step limit
+ * and its trip alone. Allowed values are 0..60 whole minutes, 0 switches it
+ * off; any other stored value, or a missing one, reads as 5.
+ * `busyRefreshMinutes()` is its reader.
  *
  * `mapGapSeconds` is the wait in seconds before every map start, counted
  * from the moment the last map seen closed (or from the last start of a run
@@ -71,6 +81,7 @@
     S.modules.adventures.defaultSettings = {
         lastDir:             '',
         stuckMinutes:        45,
+        busyRefreshMinutes:  5,
         mapGapSeconds:       180,
         retrain:             false,
         retrainSettlersOnly: false
@@ -89,6 +100,34 @@
         var m = s ? s.stuckMinutes : undefined;
         if (typeof m === 'number' && isFinite(m) && m >= 0) return m;
         return S.modules.adventures.defaultSettings.stuckMinutes;
+    }
+
+    // The busy gate refresh is cheap, so 0 may switch it off; the ceiling
+    // keeps a typo from turning it into a second stuck limit.
+    var BUSY_REFRESH_MAX = 60;
+    var BUSY_REFRESH_LABEL = 'Busy gate refresh';
+    var BUSY_REFRESH_HELP = 'A wave Gate that waits this long on a busy general asks the game to resend ' +
+        'the island, and again each time it waits that long. 0-' + BUSY_REFRESH_MAX + ' min, 0 turns it off.';
+
+    // One range test for both the stored value and the typed one, so the
+    // editor never accepts what the reader would discard.
+    function busyRefreshInRange(v) {
+        return typeof v === 'number' && isFinite(v) && Math.floor(v) === v &&
+            v >= 0 && v <= BUSY_REFRESH_MAX;
+    }
+
+    // A stored interval outside the range reads as the default instead of
+    // being clamped, so a hand-edited file never changes it by surprise.
+    function busyRefreshOf(s) {
+        var v = s ? s.busyRefreshMinutes : undefined;
+        if (busyRefreshInRange(v)) return v;
+        return S.modules.adventures.defaultSettings.busyRefreshMinutes;
+    }
+
+    // Typed text outside the range is refused (null), never clamped.
+    function parseBusyRefresh(text) {
+        var n = S.kernel.ui.settingsParse.whole(text);
+        return busyRefreshInRange(n) ? n : null;
     }
 
     // The map gap is a precaution kept since an earlier game lockout, so the
@@ -143,6 +182,15 @@
                 value: minutesOf(s),
                 unit:  'min',
                 label: 'Stuck step limit'
+            })));
+        $run.append(h.field(BUSY_REFRESH_LABEL, BUSY_REFRESH_HELP,
+            h.number({
+                ns:    'adventures',
+                path:  'busyRefreshMinutes',
+                value: busyRefreshOf(s),
+                unit:  'min',
+                label: BUSY_REFRESH_LABEL,
+                parse: parseBusyRefresh
             })));
         $run.append(h.field(GAP_LABEL, GAP_HELP,
             h.number({
@@ -207,6 +255,12 @@
         return minutesOf(settingsNow());
     };
 
+    // The busy gate refresh interval in minutes, 0 when off. The refresh
+    // reads it on every Gate pass, so a saved change applies at once.
+    S.modules.adventures.busyRefreshMinutes = function () {
+        return busyRefreshOf(settingsNow());
+    };
+
     // The wait in seconds before every map start. The map-start gap and its
     // log lines read it at call time, so a saved change reaches a waiting run.
     S.modules.adventures.mapGapSeconds = function () {
@@ -229,6 +283,8 @@
         var a = S.modules.adventures;
         var m = a.stuckMinutes();
         var text = m > 0 ? 'stuck limit ' + m + ' min' : 'stuck limit off';
+        var g = a.busyRefreshMinutes();
+        text += g > 0 ? ', gate refresh ' + g + ' min' : ', gate refresh off';
         if (!a.retrainOn()) return text + ', retrain off';
         return text + (a.retrainSettlersOnly() ? ', retrain on, settlers only' : ', retrain on');
     };

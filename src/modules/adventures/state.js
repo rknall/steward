@@ -86,7 +86,9 @@
  * the tries and first time of first-step refusals that sent nothing), busy
  * (the busy wait of this run and step: { runId, step, key, text, since, noted,
  * read }, read marking a wait kept alive by a bad read), busySeen (whether this pass kept that wait going), stuckClock (the
- * watched-wait clock of the zone trip, in the shape of quiet), pickupClock
+ * watched-wait clock of the zone trip, in the shape of quiet),
+ * gateRefreshClock (the clock of the busy gate refresh, in the shape of
+ * quiet, set back to 0 at each refresh), pickupClock
  * (the clock of the wait for map objects, in the shape of quiet plus count,
  * the number of objects last seen, so a pick-up restarts it), zoneWait
  * (whether the "waiting for zone" line was logged), questAt (zone id and time
@@ -936,6 +938,7 @@
         rs.busy = null;
         rs.busySeen = false;
         rs.stuckClock = null;
+        rs.gateRefreshClock = null;
         rs.pickupClock = null;
         rs.zoneWait = false;
         rs.questAt = null;

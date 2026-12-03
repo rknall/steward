@@ -367,7 +367,7 @@ t.test('Muster: a busy general never pauses', function () {
     var r = series(w);
     w.g2.state.task = { type: w.code.move, remaining: 5000 };
     tick(w);
-    assert.ok(logged(w, /Bert \(1\.2\) busy, waited 0 min, remaining 5000/), 'the busy general is logged');
+    assert.ok(logged(w, /Bert \(1\.2\) busy, waited 0 min, task \S+, GetRemainingTime 5000/), 'the busy general is logged');
     w.t = r.since + LONG_MS;
     tick(w);
     assertStep(w, 'Muster');
@@ -3368,7 +3368,7 @@ t.test('series stop: an unreadable free pool or short queue at run 2 Supply wait
 
 // ---- 21. Busy waits -----------------------------------------------------------------
 
-t.test('waitBusy: logs once a minute under a moved clock, shows the remaining time, saves nothing, leaves r.since', function () {
+t.test('waitBusy: logs once a minute under a moved clock, shows GetRemainingTime, saves nothing, leaves r.since', function () {
     var w = homeWorld();
     var r = series(w);
     var since = r.since;
@@ -3388,7 +3388,7 @@ t.test('waitBusy: logs once a minute under a moved clock, shows the remaining ti
     assert.strictEqual(lines(), 1);
     W.ticksFor(w, 10000);
     assert.strictEqual(lines(), 2);
-    assert.ok(logged(w, /Bert \(1\.2\) busy, waited 1 min, remaining 7000 \(raw\)/));
+    assert.ok(logged(w, /Bert \(1\.2\) busy, waited 1 min, task \S+, GetRemainingTime 7000/));
     assert.strictEqual(saves, 0, 'the run file stays as it is');
     assert.strictEqual(w.st.run().since, since);
 });
