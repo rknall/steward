@@ -2905,7 +2905,7 @@ function loaderOf(w) {
 t.test('loader: keysOf is sorted; who names a listed general and falls back to the key', function () {
     var w = homeWorld();
     var ld = loaderOf(w);
-    assert.strictEqual(ld.keysOf({ loadoutKeys: { '1.2': true, '1.10': true, '1.1': true } }).join(), '1.1,1.10,1.2');
+    assert.strictEqual(ld.keysOf({ generals: w.st.generalsFrom({ '1.2': true, '1.10': true, '1.1': true }, {}, {}) }).join(), '1.1,1.10,1.2');
     assert.strictEqual(ld.keysOf({}).length, 0);
     var inv = { byKey: { '1.1': { name: 'Anna' }, '1.2': {} } };
     assert.strictEqual(ld.who(inv, '1.1'), 'Anna (1.1)');
