@@ -350,3 +350,239 @@ t.test('idempotent: the def keeps its retries and a retry sends a second time', 
     assert.strictEqual(d2.retries, 0, 'a non-idempotent def never retries');
     assert.strictEqual(sends77(s2).length, 1);
 });
+
+// Time holds, seen, adopt, owner texts and write hooks.
+
+var HOLD = 1800000;
+
+// Registers owner 'miner' with its own texts and a write hook counter.
+function miner(s, opts) {
+    opts = opts || {};
+    var calls = { n: 0 };
+    s.L.register('miner', {
+        category: 'minecat',
+        holdText: 'build hold',
+        ownLines: opts.ownLines === true,
+        onWrite:  opts.onWrite || function () { calls.n++; }
+    });
+    return calls;
+}
+
+function item(k, owner, sentAt, holdMs) {
+    return { key: k, owner: owner, name: 'n ' + k, label: 'l ' + k, sentAt: sentAt, holdMs: holdMs };
+}
+
+function snapOf(s, k) {
+    var all = s.L.snapshot();
+    for (var i = 0; i < all.length; i++) if (all[i].key === k) return all[i];
+    return null;
+}
+
+t.test('holdMs: an unseen hold blocks until holdMs has passed, then frees with the line', function () {
+    var s = setup();
+    run(s, def(s), { holdMs: HOLD });
+    assert.strictEqual(fileEntries(s)[KEY].holdMs, HOLD);
+    assert.strictEqual(s.L.snapshot()[0].holdMs, HOLD);
+    s.clock.now = T0 + HOLD - 1;
+    assert.strictEqual(s.L.blocked(KEY), 'unseen');
+    s.clock.now = T0 + HOLD;
+    assert.strictEqual(s.L.blocked(KEY), null);
+    assert.ok(!fileEntries(s)[KEY], 'dropped on disk');
+    assert.strictEqual(logged(s, 'log', 'testcat', /^send ledger entry test\|home\|10 \(test thing\) expired after 30 min; one new send may go out once the grid reads ready$/).length, 1);
+});
+
+t.test('holdMs: reread observes but never fails or goes stale; it expires the hold', function () {
+    var s = setup();
+    run(s, def(s), { holdMs: 40000000 });
+    var proofs = 0;
+    var d = def(s, { failedProof: function () { proofs++; return 'empty'; } });
+    s.clock.now = T0 + 30000000;
+    assert.strictEqual(s.L.reread(KEY, d), 'unseen');
+    assert.strictEqual(proofs, 0, 'no proof asked');
+    s.clock.now = T0 + 40000000;
+    assert.strictEqual(s.L.reread(KEY, d), null, 'expired');
+    assert.strictEqual(logged(s, 'log', 'testcat', /expired after 667 min/).length, 1);
+
+    var s2 = setup();
+    run(s2, def(s2), { holdMs: HOLD });
+    s2.flag.done = true;
+    assert.strictEqual(s2.L.reread(KEY, def(s2)), null, 'observed');
+    assert.strictEqual(logged(s2, 'log', 'testcat', /^test send: observed after 0 min$/).length, 1);
+});
+
+t.test('holdMs: a hold whose attempt still runs stays blocked past holdMs', function () {
+    var s = setup();
+    s.L.attempt(def(s), { key: KEY, owner: 'tester', name: 'x', holdMs: 1000 });
+    var q = s.H.queued();
+    s.H.clearQueued();
+    s.S.core.actions.step(q[0].params);     // the send
+    s.clock.now = T0 + 5000;
+    assert.strictEqual(s.L.blocked(KEY), 'sent');
+    assert.strictEqual(s.L.reread(KEY, def(s)), 'sent');
+    assert.ok(fileEntries(s)[KEY], 'still on disk');
+});
+
+t.test('holdMs: an expired hold is not read back, and the file is rewritten without it', function () {
+    var probe = setup();
+    probe.fs.disk[probe.path] = JSON.stringify({ version: 1, entries: {
+        'a|home|1': { owner: 'tester', name: 'old', state: 'unseen', sentAt: T0 - 5000, holdMs: 1000 },
+        'a|home|2': { owner: 'tester', name: 'new', state: 'unseen', sentAt: T0 - 500, holdMs: 1000 }
+    } });
+    var s = setup({ fs: probe.fs });
+    var calls = miner(s);
+    var snap = s.L.snapshot();
+    assert.deepStrictEqual(plain(snap.map(function (e) { return e.key; })), ['a|home|2']);
+    assert.deepStrictEqual(Object.keys(fileEntries(s)), ['a|home|2']);
+    assert.strictEqual(logged(s, 'log', 'testcat', /^send ledger entry a\|home\|1 \(old\) expired$/).length, 1);
+    assert.strictEqual(logged(s, 'log', 'ledger', /^read back 1 send ledger entry from /).length, 1);
+    assert.strictEqual(calls.n, 0, 'another owner\'s drop');
+});
+
+t.test('snapshot: an expired hold is neither dropped nor written; a later write leaves it out', function () {
+    var s = setup();
+    run(s, def(s), { holdMs: 1000 });
+    s.clock.now = T0 + 5000;
+    var moves = s.fs.stats.moves;
+    var snap = s.L.snapshot();
+    assert.strictEqual(snap.length, 1, 'still in memory');
+    assert.strictEqual(s.fs.stats.moves, moves, 'no write');
+    assert.ok(fileEntries(s)[KEY], 'still on disk');
+    assert.strictEqual(logged(s, 'log', 'testcat', /expired/).length, 0);
+    s.L.adopt([item('b|home|2', 'tester', T0 + 5000, 1000)]);
+    assert.deepStrictEqual(Object.keys(fileEntries(s)), ['b|home|2'], 'emit leaves the expired hold out');
+});
+
+t.test('seen: drops the entry even in flight, verifies once and logs the owner line', function () {
+    var s = setup();
+    var calls = miner(s);
+    var b = s.L.breaker('miner');
+    var verified = [];
+    var orig = b.verify;
+    b.verify = function (w) { verified.push(w); return orig.apply(b, arguments); };
+    var k = 'build|home|12';
+    s.L.attempt(def(s), { key: k, owner: 'miner', name: 'mine', holdMs: HOLD });
+    var q = s.H.queued();
+    s.H.clearQueued();
+    s.S.core.actions.step(q[0].params);
+    assert.strictEqual(s.L.blocked(k), 'sent');
+    calls.n = 0;
+    assert.strictEqual(s.L.seen(k, 'mine on grid 12'), true);
+    assert.strictEqual(s.L.blocked(k), null);
+    assert.ok(!fileEntries(s)[k]);
+    assert.deepStrictEqual(verified, ['mine on grid 12']);
+    assert.strictEqual(logged(s, 'log', 'minecat', /^mine on grid 12 seen, build hold cleared$/).length, 1);
+    assert.strictEqual(calls.n, 1);
+    assert.strictEqual(s.L.seen(k, 'again'), false, 'no entry');
+});
+
+t.test('adopt: new keys come in as unseen with one write', function () {
+    var s = setup();
+    var moves = s.fs.stats.moves;
+    assert.strictEqual(s.L.adopt([
+        item('build|home|1', 'tester', T0 - 1000, HOLD),
+        item('build|home|2', 'tester', T0 - 2000, HOLD),
+        item('build|home|3', 'tester', T0 - HOLD, HOLD),
+        { key: 'bad' }
+    ]), true);
+    assert.strictEqual(s.fs.stats.moves, moves + 1, 'one write');
+    var f = fileEntries(s);
+    assert.deepStrictEqual(Object.keys(f).sort(), ['build|home|1', 'build|home|2'], 'an expired item is not adopted');
+    assert.strictEqual(f['build|home|1'].state, 'unseen');
+    assert.strictEqual(f['build|home|1'].holdMs, HOLD);
+    assert.strictEqual(f['build|home|1'].name, 'n build|home|1');
+    assert.strictEqual(s.L.blocked('build|home|2'), 'unseen');
+    assert.strictEqual(s.L.adopt([]), true);
+    assert.strictEqual(s.fs.stats.moves, moves + 1, 'nothing to adopt, no write');
+});
+
+t.test('adopt: a present key takes a later expiry only', function () {
+    var s = setup();
+    var k = 'build|home|1';
+    s.L.adopt([item(k, 'tester', T0 - 100, 1000)]);
+    var moves = s.fs.stats.moves;
+    assert.strictEqual(s.L.adopt([item(k, 'tester', T0 - 500, 1000)]), true, 'earlier');
+    assert.strictEqual(s.L.adopt([item(k, 'tester', T0 - 600, 1500)]), true, 'equal');
+    assert.strictEqual(s.fs.stats.moves, moves, 'no write');
+    assert.strictEqual(snapOf(s, k).sentAt, T0 - 100);
+    assert.strictEqual(s.L.adopt([item(k, 'tester', T0, 2000)]), true, 'later');
+    assert.strictEqual(s.fs.stats.moves, moves + 1);
+    var e = snapOf(s, k);
+    assert.strictEqual(e.sentAt, T0);
+    assert.strictEqual(e.holdMs, 2000);
+    assert.strictEqual(e.name, 'n ' + k, 'name kept');
+    assert.strictEqual(fileEntries(s)[k].sentAt, T0);
+});
+
+t.test('adopt: a failed write leaves memory as it was and answers false', function () {
+    var s = setup();
+    var k = 'build|home|1';
+    s.L.adopt([item(k, 'tester', T0 - 100, 1000)]);
+    s.fs.fail.move[s.path] = true;
+    assert.strictEqual(s.L.adopt([item('build|home|2', 'tester', T0, 1000), item(k, 'tester', T0, 5000)]), false);
+    assert.deepStrictEqual(plain(s.L.snapshot().map(function (e) { return [e.key, e.sentAt, e.holdMs]; })),
+        [[k, T0 - 100, 1000]]);
+    var n = setup({ noFs: true });
+    assert.strictEqual(n.L.adopt([item(k, 'tester', T0, 1000)]), false, 'not usable');
+});
+
+t.test('onWrite: once per write that touched the owner, kept over a failed write, a throw only warns', function () {
+    var s = setup();
+    var calls = miner(s);
+    s.L.adopt([item('build|home|1', 'miner', T0, HOLD)]);
+    assert.strictEqual(calls.n, 1, 'after the write');
+    s.L.adopt([item('other|home|1', 'tester', T0, HOLD)]);
+    assert.strictEqual(calls.n, 1, 'not for another owner');
+    s.fs.fail.move[s.path] = true;
+    s.L.resolve('build|home|1', 'test');
+    assert.strictEqual(calls.n, 1, 'not after a failed write');
+    delete s.fs.fail.move[s.path];
+    s.L.adopt([item('other|home|2', 'tester', T0, HOLD)]);
+    assert.strictEqual(calls.n, 1 + 1, 'the next write that worked');
+    assert.ok(!fileEntries(s)['build|home|1']);
+
+    s.L.register('bad', { onWrite: function () { throw new Error('boom'); } });
+    assert.strictEqual(s.L.adopt([item('bad|home|1', 'bad', T0, HOLD)]), true);
+    assert.ok(fileEntries(s)['bad|home|1']);
+    assert.strictEqual(logged(s, 'warn', 'ledger', /^bad write hook failed:/).length, 1);
+});
+
+t.test('ownLines: the ledger\'s outcome lines go to debug', function () {
+    var s = setup();
+    miner(s, { ownLines: true });
+    run(s, def(s), { key: 'q|home|1', owner: 'miner' });
+    assert.strictEqual(logged(s, 'warn', 'minecat', /unseen/).length, 0);
+    assert.strictEqual(logged(s, 'debug', 'minecat', /^test send: unseen, q\|home\|1 stays blocked$/).length, 1);
+    assert.strictEqual(logged(s, 'log', 'minecat', /: sent$/).length, 0);
+    assert.strictEqual(logged(s, 'debug', 'minecat', /^test send: sent$/).length, 1);
+    s.flag.done = true;
+    assert.strictEqual(s.L.reread('q|home|1', def(s)), null);
+    assert.strictEqual(logged(s, 'log', 'minecat', /observed/).length, 0);
+    assert.strictEqual(logged(s, 'debug', 'minecat', /^test send: observed after 0 min$/).length, 1);
+});
+
+t.test('attempt: verifyText is what the breaker verifies', function () {
+    var s = setup();
+    var b = s.L.breaker('tester');
+    var verified = [];
+    var orig = b.verify;
+    b.verify = function (w) { verified.push(w); return orig.apply(b, arguments); };
+    run(s, def(s), { verifyText: 'the grid 10 build' }, { onStep: function (n) { if (n === 1) s.flag.done = true; } });
+    assert.deepStrictEqual(verified, ['the grid 10 build']);
+});
+
+t.test('targetOf: the third part of a three-part key', function () {
+    var s = setup();
+    assert.strictEqual(s.L.targetOf('build|home|12'), '12');
+    assert.strictEqual(s.L.targetOf(s.L.key('upgrade2', 'home', 7)), '7');
+    assert.strictEqual(s.L.targetOf('a|b'), null);
+    assert.strictEqual(s.L.targetOf('a|b|c|d'), null);
+    assert.strictEqual(s.L.targetOf(null), null);
+});
+
+t.test('clock: the default follows S.kernel.now', function () {
+    var T = { now: 4242 };
+    var H = harness.boot({ now: function () { return T.now; } });
+    assert.strictEqual(H.Steward.core.ledger.clock(), 4242);
+    T.now = 5151;
+    assert.strictEqual(H.Steward.core.ledger.clock(), 5151);
+});

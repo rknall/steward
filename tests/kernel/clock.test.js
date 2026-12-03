@@ -35,7 +35,8 @@ t.test('opts.now moves every default clock, read at call time', function () {
             S.modules.adventures.state.now(),
             S.modules.collect.now(),
             S.modules.updater.now(),
-            S.modules.mining.builds.clock()
+            S.modules.mining.builds.clock(),
+            S.core.ledger.clock()
         ];
     }
     var i, v = all();

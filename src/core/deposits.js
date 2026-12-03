@@ -182,7 +182,7 @@
             if (g === null) continue;
             map[g] = { amount: amountOf(r.value[i]), max: maxOf(r.value[i]) };
         }
-        return R.ok(map);
+        return R.ok(map, r.zoneId);
     }
 
     // Built from byType over the deposit-type enum, so a failed read of any
@@ -285,7 +285,7 @@
     function removeDepleted(b, opts) {
         opts = opts || {};
         var Res = S.RemoveResult;
-        if (!S.core.zone.isHome()) return Res.Refused;
+        if (S.core.zone.homeRefusal() !== null) return Res.Refused;
         var zone = currentZone(opts.zone);
         if (!S.kernel.is.hostObject(zone, ['GetBuildingFromGridPosition',
             'SendDestructBuildingCommand'])) return Res.Refused;
