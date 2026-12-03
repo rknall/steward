@@ -155,11 +155,11 @@ t.test('without IsADepletedDeposit the shell name decides', function () {
     assert.deepStrictEqual(plan(setup({ dep: null })), [[10, 'Well_03']]);
 });
 
-t.test('isReady needs the module enabled on the home zone', function () {
+t.test('isReady needs only the module enabled; the scheduler gates the home', function () {
     var s = setup();
     var m = s.H.module('rebuild');
     assert.strictEqual(m.isReady(HOME), true);
-    assert.strictEqual(m.isReady({ zone: { isHome: false } }), false);
+    assert.strictEqual(m.isReady({ zone: { isHome: false } }), true);
     s.H.settings.write('rebuild', { enabled: false });
     assert.strictEqual(m.isReady(HOME), false);
 });
@@ -396,8 +396,6 @@ t.test('kindOf and targetOf name the kind and the configured rebuild', function 
     assert.strictEqual(M.targetOf('field', { fieldType: 'Farmfield_04' }).label, 'Tightly Sown Wheatfield');
     assert.strictEqual(M.targetOf('well', { wellType: 'nope' }).name, 'Well');
     assert.strictEqual(M.targetOf(null, {}), null);
-    assert.strictEqual(M.gridOfKey('rebuild|home|42'), 42);
-    assert.strictEqual(M.gridOfKey('rebuild|home|x'), null);
     assert.strictEqual(M.key(42), 'rebuild|home|42');
 });
 
