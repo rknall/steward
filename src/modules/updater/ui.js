@@ -30,6 +30,9 @@
     // Release notes longer than this start collapsed.
     var NOTES_INLINE_MAX = 600;
 
+    // Tooltip on a Date cell that shows the backup date instead of a release date.
+    var BACKUP_DATE_TITLE = 'Date of the settings backup for this version; GitHub sent no release date.';
+
     // The last render target, so redraw() can repaint in place.
     var lastMain = null;
     var lastHelpers = null;
@@ -249,6 +252,16 @@
         return plain(pick.exact ? name : U().text.v(pick.record.fromVersion) + ' (older): ' + name);
     }
 
+    // The release date; without one, the date of this version's own backup
+    // (exact pick only, an older pick belongs to another version), marked by a tooltip.
+    function dateCell(rel, pick) {
+        if (rel.published > 0) return day(rel.published);
+        if (pick && pick.exact && pick.record.time > 0) {
+            return { text: day(pick.record.time), title: BACKUP_DATE_TITLE, cls: 'steward-muted' };
+        }
+        return '-';
+    }
+
     function versionRow(h, rel, status) {
         var sv = S.kernel.semver;
         var cmp = status.running ? sv.compare(rel.text, status.running) : 1;
@@ -272,14 +285,17 @@
             })).append(' ').append(h.now());
         }
 
+        // pick() re-reads every backup file, so it runs once per row at most:
+        // for the Backup cell of a step-down and for the Date fallback.
+        var pick = (cmp < 0 || !(rel.published > 0)) ? U().backups.pick(rel.text) : null;
         var $backup = cmp < 0
-            ? backupCell(U().backups.pick(rel.text))
+            ? backupCell(pick)
             : $('<span>', { 'class': 'steward-muted' }).text('-');
 
         return {
             row: [
                 { $: $ver },
-                day(rel.published),
+                dateCell(rel, pick),
                 { $: rel.prerelease ? h.badge('busy', 'Test') : h.badge('ok', 'Release') },
                 { $: $backup },
                 { $: $action }

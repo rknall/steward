@@ -14,7 +14,8 @@
  *    download URL of that very tag, with a positive integer size.
  * A release is { tag, text, version, name, body, published, prerelease,
  * asset: { url, size, digest } }. digest is GitHub's lowercased SHA-256 hex
- * or null when GitHub did not compute one.
+ * or null when GitHub did not compute one. published is the release's
+ * published_at (else created_at) in epoch ms, 0 when unknown.
  */
 
 (function (S) {
@@ -51,10 +52,20 @@
         return found;
     }
 
-    function publishedMs(text) {
+    var ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+    // AIR's engine predates ES5 ISO support in the built-in date parser (it
+    // yields NaN), so ISO 8601 strings are parsed by hand. Epoch ms, or 0 when unreadable.
+    function isoMs(text) {
         if (typeof text !== 'string') return 0;
-        var ms = Date.parse(text);
-        return isFinite(ms) ? ms : 0;
+        var m = ISO.exec(text);
+        if (!m) return 0;
+        var ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+        if (m[7] !== 'Z') {
+            var off = (+m[7].slice(1, 3) * 60 + +m[7].slice(4, 6)) * 60000;
+            ms += m[7].charAt(0) === '+' ? -off : off;
+        }
+        return isFinite(ms) && ms > 0 ? ms : 0;
     }
 
     // One GitHub release object to a release record, or null when skipped.
@@ -90,7 +101,7 @@
             version:    p,
             name:       typeof r.name === 'string' && r.name ? r.name : tag,
             body:       typeof r.body === 'string' ? r.body.slice(0, REPO.bodyMaxChars) : '',
-            published:  publishedMs(r.published_at),
+            published:  isoMs(r.published_at) || isoMs(r.created_at),
             prerelease: r.prerelease === true || p.kind === S.VersionKind.Prerelease,
             asset: {
                 url:    url,

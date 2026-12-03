@@ -370,6 +370,47 @@ t.test('a step-down from the versions list restores the backup written when leav
     assert.ok(s.confirms[0].indexOf(made.record.name) >= 0);
 });
 
+// The Date cell (2nd td) of the versions row that names v0.11.0, with the test
+// clock's own formatter so the expectation is time-zone safe.
+function dateCellOf(s) {
+    var rows = render(s).find('tbody tr');
+    for (var i = 0; i < rows.length; i++) {
+        if (rows.eq(i).text().indexOf('v0.11.0') >= 0) return rows.eq(i).find('td').eq(1);
+    }
+    return null;
+}
+
+t.test('versions: a release date shows in the Date column', function () {
+    var s = setup('0.12.0');
+    s.S.kernel.settings.write('updater', { showOldReleases: true });
+    check(s, [gh('v0.12.0'), gh('v0.11.0')]);
+    var $d = dateCellOf(s);
+    assert.ok($d, 'row of v0.11.0');
+    var want = s.S.kernel.text.date(new Date(Date.UTC(2026, 4, 1)));
+    assert.strictEqual($d.text(), want);
+    assert.strictEqual($d.attr('title'), want);
+});
+
+t.test('versions: without a release date the exact backup date shows with a tooltip', function () {
+    var s = setup('0.12.0');
+    s.S.kernel.settings.write('updater', { showOldReleases: true });
+    s.U.backups.create('0.11.0', '0.12.0');
+    check(s, [gh('v0.12.0'), gh('v0.11.0', { published_at: null })]);
+    var $d = dateCellOf(s);
+    assert.ok($d, 'row of v0.11.0');
+    assert.strictEqual($d.text(), s.S.kernel.text.date(new Date(T0)));
+    assert.ok(String($d.attr('title')).indexOf('settings backup') >= 0);
+});
+
+t.test('versions: without a release date or exact backup the Date is "-"', function () {
+    var s = setup('0.12.0');
+    s.S.kernel.settings.write('updater', { showOldReleases: true });
+    check(s, [gh('v0.12.0'), gh('v0.11.0', { published_at: null })]);
+    assert.strictEqual(dateCellOf(s).text(), '-');
+    s.U.backups.create('0.10.0', '0.12.0');
+    assert.strictEqual(dateCellOf(s).text(), '-');
+});
+
 t.test('a failed install is notified and shown in the group, then cleared by a new check', function () {
     var s = setup('0.11.0');
     check(s, [gh('v0.12.0'), gh('v0.11.0')]);

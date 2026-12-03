@@ -58,13 +58,47 @@ t.test('a valid release parses into a full record', function () {
     assert.strictEqual(r.text, '0.11.0');
     assert.strictEqual(r.name, 'Steward v0.11.0');
     assert.strictEqual(r.body, 'Notes for v0.11.0');
-    assert.strictEqual(r.published, Date.parse('2026-03-04T05:06:07Z'));
+    assert.strictEqual(r.published, Date.UTC(2026, 2, 4, 5, 6, 7));
     assert.strictEqual(r.prerelease, false);
     assert.strictEqual(r.version.major, 0);
     assert.strictEqual(r.version.minor, 11);
     assert.strictEqual(r.asset.url, PREFIX + 'v0.11.0/user_steward.js');
     assert.strictEqual(r.asset.size, 4096);
     assert.strictEqual(r.asset.digest, HEX);
+});
+
+t.test('published_at parses without Date.parse ISO support', function () {
+    var s = setup();
+    var real = Date.parse;
+    var res;
+    Date.parse = function () { return NaN; };
+    try {
+        res = s.rel.parse([gh('v0.11.0')]);
+    } finally {
+        Date.parse = real;
+    }
+    assert.strictEqual(res.list[0].published, Date.UTC(2026, 2, 4, 5, 6, 7));
+});
+
+t.test('published falls back to created_at, else 0', function () {
+    var s = setup();
+    var a = s.rel.parse([gh('v0.11.0', { published_at: null, created_at: '2026-01-02T03:04:05Z' })]);
+    assert.strictEqual(a.list[0].published, Date.UTC(2026, 0, 2, 3, 4, 5));
+    var b = s.rel.parse([gh('v0.11.0', { published_at: null })]);
+    assert.strictEqual(b.list[0].published, 0);
+    var c = s.rel.parse([gh('v0.11.0', { published_at: 'garbage' })]);
+    assert.strictEqual(c.list[0].published, 0);
+});
+
+t.test('zone offsets and fractional seconds', function () {
+    var s = setup();
+    var want = Date.UTC(2026, 2, 4, 5, 6, 7);
+    var a = s.rel.parse([gh('v0.11.0', { published_at: '2026-03-04T07:06:07+02:00' })]);
+    assert.strictEqual(a.list[0].published, want);
+    var b = s.rel.parse([gh('v0.11.0', { published_at: '2026-03-04T05:06:07.123Z' })]);
+    assert.strictEqual(b.list[0].published, want);
+    var c = s.rel.parse([gh('v0.11.0', { published_at: '2026-03-04T03:06:07-02:00' })]);
+    assert.strictEqual(c.list[0].published, want);
 });
 
 t.test('tags: v0.11.0 is kept, vv0.11.0, 0.11.0, v0.0.0 and v1.2 are skipped', function () {
