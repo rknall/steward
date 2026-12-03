@@ -9,6 +9,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var A = require('../stubs/army');
 var Z = require('../stubs/zone');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -65,6 +66,10 @@ function island(H) {
     var z = H.zone.zone().buildQueue(0, 4);
     z.building(Z.building({ name: 'IronMine', grid: 3, productionState: 0 }));
     H.installZone(z);
+    // The buff phase asks the shared home rule, so the island is home and settled.
+    ZG.ready(H.Steward);
+    // The home precheck reads the zone view, which needs a numeric viewed zone id.
+    H.host.game.gi.mCurrentViewedZoneID = 1;
 }
 
 function ironBuffSettings(marker) {
