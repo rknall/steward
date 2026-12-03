@@ -1167,3 +1167,16 @@ t.test('byName records a null-grid hit so the caller can drop it', function () {
     t.assert.strictEqual(reads[0].path, 'list');
     t.assert.ok(reads[0].b === blind);
 });
+
+t.test('constructing: true, false, absent method, throwing method, no building', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    var mk = H.zone.building;
+    t.assert.strictEqual(B.constructing(null), null);
+    t.assert.strictEqual(B.constructing(mk({ constructing: true })), true);
+    t.assert.strictEqual(B.constructing(mk({ constructing: false })), false);
+    t.assert.strictEqual(B.constructing(mk({})), false);
+    var b = mk({ constructing: false });
+    b.IsInConstructionMode = function () { throw new Error('bridge'); };
+    t.assert.strictEqual(B.constructing(b), null);
+});

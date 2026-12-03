@@ -15,6 +15,7 @@
  * opposite proof: the grid positively still shows the idle shell.
  *
  * Reads that cannot be answered are null or a read refusal, never a guess.
+ * The construction read belongs to buildings (S.core.buildings.constructing).
  * snapshot() and describe() only feed a log line and never decide anything.
  *
  * Bundle slot: core, after resources.js and before sound.js (core files load
@@ -29,27 +30,10 @@
     var CONSTRUCTION_UNREADABLE = R.readRefusal('construction state unreadable');
     var DEPLETED_UNREADABLE     = R.readRefusal('depleted state unreadable');
 
-    // Whether the building is under construction: true or false from
-    // IsInConstructionMode(), null when that cannot be read or there is no
-    // building. A host without the method gives false, as it does for every
-    // optional buff blocker.
-    function constructing(b) {
-        var st = S.core.buildings.buffState(b);
-        if (!st || !st.blockers) return null;
-        for (var i = 0; i < st.blockers.length; i++) {
-            var bl = st.blockers[i];
-            if (bl && bl.method === 'IsInConstructionMode') {
-                if (bl.present === false) return false;
-                return (bl.value === true || bl.value === false) ? bl.value : null;
-            }
-        }
-        return null;
-    }
-
     // Null when b is the idle shell a rebuild may start on, else the reason.
     function ready(b, shellName) {
         if (S.core.buildings.name(b) !== shellName) return 'shell gone';
-        var c = constructing(b);
+        var c = S.core.buildings.constructing(b);
         if (c === null) return CONSTRUCTION_UNREADABLE;
         if (c) return 'under construction';
         var d = S.core.buildings.depletedRead(b);
@@ -65,14 +49,14 @@
         if (!b) return false;
         var nm = S.core.buildings.name(b);
         if (nm && nm !== shellName) return true;
-        if (constructing(b) === true) return true;
+        if (S.core.buildings.constructing(b) === true) return true;
         var d = S.core.buildings.depletedRead(b);
         return !!d && d.present === true && d.value === false;
     }
 
     // True only when the grid positively still shows the idle shell.
     function unchanged(b, shellName) {
-        return ready(b, shellName) === null && constructing(b) === false;
+        return ready(b, shellName) === null && S.core.buildings.constructing(b) === false;
     }
 
     function safe(fn) {
@@ -89,7 +73,7 @@
         try { b = S.core.buildings.byGrid(grid); } catch (e) { b = null; }
         var out = {};
         out.name = safe(function () { return b ? S.core.buildings.name(b) : 'none'; });
-        out.c = safe(function () { return constructing(b); });
+        out.c = safe(function () { return S.core.buildings.constructing(b); });
         out.d = safe(function () {
             var d = S.core.buildings.depletedRead(b);
             return d && d.present ? d.value : null;
@@ -122,7 +106,6 @@
     S.core.shells = {
         CONSTRUCTION_UNREADABLE: CONSTRUCTION_UNREADABLE,
         DEPLETED_UNREADABLE:     DEPLETED_UNREADABLE,
-        constructing:            constructing,
         ready:                   ready,
         changed:                 changed,
         unchanged:               unchanged,
