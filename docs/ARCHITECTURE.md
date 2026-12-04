@@ -41,6 +41,7 @@ Steward
 │   ├── deposits
 │   ├── packets
 │   ├── pickups        ← quest objects and collectibles, click action
+│   ├── tributes       ← bonus-building tributes: state and collect click
 │   ├── locale
 │   ├── mail            ← inbox headers, bodies, subscribe/news, verified mail actions
 │   ├── events

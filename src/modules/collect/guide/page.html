@@ -49,6 +49,19 @@
     <dd>The next pass treats that item as a collectible. A click that fails is retried after one minute while other targets go first.</dd>
   </dl>
 </div>
+<div class="ug-story">
+  <p class="ug-want">You want the weekly tributes of your bonus buildings taken for you.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>On the Collect tab, find the "Tributes" card and keep "Collect tributes on the home island" on.</li>
+      <li>Leave the switch of each building you want taken on, switch the others off, then press Save.</li>
+      <li>Stay on your home island.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Christmas Tree, Balloon Market, Flying House and Ghost Ship are listed with their state: Ready, Cooling down or Unknown. A tribute is clicked once it is ready, one per pass and only when no pickup is waiting. It counts once the building's timer shows up again.</dd>
+  </dl>
+</div>
 <figure class="ug-shot" data-shot="collect-tab.png">
   <div class="ug-shot-box">Screenshot to come</div>
   <figcaption>The steward panel with the Collect tab open.</figcaption>
@@ -73,10 +86,23 @@
   <p>Shown as "Also on adventure maps". Also click pickups and quest objects on adventure maps. Every other zone is left alone.</p>
   <p><em>Change it when</em> you want to handle adventure maps by hand.</p>
 </div>
+<div class="ug-set">
+  <h3><code>tributes</code></h3>
+  <p class="ug-def">Default: On</p>
+  <p>Shown as "Collect tributes on the home island". Take the tribute of the placed tribute buildings once it is ready. Home island only.</p>
+  <p><em>Change it when</em> you want to take tributes yourself.</p>
+</div>
+<div class="ug-set">
+  <h3><code>tributeBuildings</code></h3>
+  <p class="ug-def">Default: empty (every building is taken)</p>
+  <p>The per-building switches in the Tributes card. A building switched off is skipped; the choices are kept while the master switch is off.</p>
+  <p><em>Change it when</em> you want one building's tribute left for later.</p>
+</div>
 <h2>Notes</h2>
 <ul>
   <li>On the home island it clicks pickups only after the home map has stayed loaded for about 20 seconds, for example after you return from an adventure. The adventure branch is not delayed.</li>
   <li>During a scenario run only objects a running quest names are clicked.</li>
   <li>The Adventures module reads <code>enabled</code>, <code>adventureZones</code> and <code>namePatterns</code> to decide whether its Pickups step waits for this module.</li>
+  <li>A tribute is judged ready when the game's timer quest for that building is absent. If that cannot be read, the state shows Unknown and nothing is clicked. The production window header shows how many tributes are ready.</li>
   <li>With a gem pit on the home island, the Collect tab also shows its output per 12 hours. Below the zone card it lists the items in the mayor's house.</li>
 </ul>

@@ -19,8 +19,9 @@
 | `Steward.core.buffs`       | Star-menu buff stock (including adventure maps), buff definitions and building production buffs. |
 | `Steward.core.breaker`     | Run counter and probe cooldown; named instances for the send guard and mining buffs. |
 | `Steward.core.actions`     | Runs write actions: send, verify by observation, retry once. |
-| `Steward.core.quests`      | Quest pool reads, click-trigger and pick-up names and the claim action. |
+| `Steward.core.quests`      | Quest pool reads, `named()` (does a quest of one of these names exist, null when unreadable), click-trigger and pick-up names and the claim action. |
 | `Steward.core.pickups`     | Clickable quest objects and collectibles of the viewed zone, and the click action. |
+| `Steward.core.tributes`    | Tribute buildings of the home island (Christmas Tree, Balloon Market, Flying House, Ghost Ship), their ready / cooling / unknown state and the click that takes one. |
 | `Steward.core.production`  | Queue profiles and entries per production type, item info, generic order and complete actions, the on/off action, the planner and the demand ledger. |
 | `Steward.core.buffing`     | Shared building-buff engine: verified apply, per-grid hold after an unseen apply, one breaker per owner. |
 | `Steward.core.construction` | Place and upgrade action defs for one grid, verified by observation, never retried, and `capacity()`, the Result of build-queue slots and building licences. |
@@ -334,6 +335,11 @@ The second exception runs the other way: collect asks
 `S.modules.adventures.trips.scenarioViewed()` at call time, read-only, to skip
 collectibles on a scenario island. Absence means no scenario island, so collect
 behaves as before. Renaming it must update collect.
+
+The third runs from production to collect: `production/window.js` reads
+`S.modules.collect.readyTributes()` at call time, read-only, for the tribute
+count in its header line. Absence or a null answer shows no count. Renaming it
+or changing its null / empty-list meaning must update production/window.js.
 
 ## When to extend core
 

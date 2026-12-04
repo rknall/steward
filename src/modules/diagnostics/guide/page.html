@@ -19,10 +19,10 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>Open the Diagnostics group on the Settings screen.</li>
-      <li>In the "This zone" card, press Run next to "Dump buildings", "Dump mine buffs" or "Dump production".</li>
+      <li>In the "This zone" card, press Run next to "Dump buildings", "Dump mine buffs" or "Dump production". For the tribute buildings, press Run next to "Dump tributes" while you are on your home island.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Each of these writes a JSON file into the <code>steward/dumps</code> folder inside the data folder. The mine buffs dump lists each mine type with the same buildings the Mining module works on, special mines included, and notes whether the deposit read worked, so a missing special mine can be explained.</dd>
+    <dd>Each of these writes a JSON file into the <code>steward/dumps</code> folder inside the data folder. The mine buffs dump lists each mine type with the same buildings the Mining module works on, special mines included, and notes whether the deposit read worked, so a missing special mine can be explained. "Dump tributes" writes log lines instead of a file, under the category <code>diag:tribute</code>: for each tribute building the placed count and its details, the timer quests that look like tribute timers, the state steward derives and the star-menu boxes. Paste those lines when a tribute is misread.</dd>
   </dl>
 </div>
 <div class="ug-story">

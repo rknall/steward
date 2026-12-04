@@ -221,6 +221,20 @@ q.mQuestTriggersFinished_vector[triggerIdx].status; // 0 = open
 `cQuestBook.Show()` sends the read for the preselected quest when it is in mode 2 (through
 `DisplayQuest` and `QuestOkButtonPressedFromGui`). `Hide()` sends nothing.
 
+### Tribute buildings
+
+Christmas Tree (`GiftChristmasTree`), Balloon Market (`BalloonMarket_mini`), Flying House
+(`FlyingHouse`) and Ghost Ship (`GiftGhostShip`) hand out a tribute on the home island.
+Selecting the placed building with `game.gi.SelectBuilding(building)` collects it, the same
+click as a pickup. The cooldown is a pool quest named `BuiBonus_<key>_Timer_Loop` or
+`BuiBonus_<key>_Timer`; `<key>` is the building name except `GhostLantern` for the Ghost Ship.
+A placed building with neither quest has a tribute waiting, and the timer quest appears after
+the server answers the click. These quest names come from the autoTSO rule and are not yet
+confirmed in steward logs; the diagnostics "Dump tributes" probe logs the real pool entries
+(category `diag:tribute`). `game.quests.getQuest(name)` is the lookup, read through
+`Steward.core.quests.named()`; steward reads `Steward.core.tributes.list()` and takes a tribute
+with `tributes.click`.
+
 ### Specialist accessors
 
 ```js
