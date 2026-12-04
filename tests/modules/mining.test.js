@@ -268,6 +268,8 @@ function withPauseFixture(opts) {
         delete settings.deposits.IronOre.pause;
     }
     H.settings.write('mining', settings);
+    H.depo = depo;
+    H.mine = mine;
     return H;
 }
 
@@ -280,6 +282,7 @@ t.test('tryPause pauses producing mine when cfg.pause=true and amount < threshol
     t.assert.strictEqual(q[0].params[0], 12);
     t.assert.strictEqual(q[0].params[1], 'IronMine');
     t.assert.strictEqual(q[0].params[2], false);          // active = false (paused)
+    t.assert.strictEqual(q[0].params[3], 'IronOre');
 });
 
 t.test('tryPause does NOT pause when cfg.pause=true but amount >= threshold', function () {
@@ -333,12 +336,55 @@ t.test('tryPause skips when cfg.pause is undefined', function () {
     t.assert.strictEqual(H.queued().length, 0);
 });
 
-t.test('mining.setProduction sends a verified pause through sendAction', function () {
+function pausePlan(H) {
+    H.module('mining').plan({ zone: { isHome: true } });
+    return H.queued();
+}
+
+t.test('tryPause does not pause when GetAmount is missing', function () {
+    var H = withPauseFixture({ pause: true, producing: true, amount: 20 });
+    delete H.depo.GetAmount;
+    t.assert.strictEqual(pausePlan(H).length, 0);
+});
+
+t.test('tryPause does not pause when GetAmount throws', function () {
+    var H = withPauseFixture({ pause: true, producing: true, amount: 20 });
+    H.depo.GetAmount = function () { throw new Error('gone'); };
+    t.assert.strictEqual(pausePlan(H).length, 0);
+});
+
+t.test('tryPause does not pause when GetAmount returns NaN, undefined or a string', function () {
+    [NaN, undefined, 'x', null].forEach(function (v) {
+        var H = withPauseFixture({ pause: true, producing: true, amount: 20 });
+        H.depo.GetAmount = function () { return v; };
+        t.assert.strictEqual(pausePlan(H).length, 0);
+    });
+});
+
+t.test('tryPause does not pause when IsProductionActive is missing, throws or is not a boolean', function () {
+    [undefined, function () { throw new Error('gone'); }, function () { return 'yes'; }].forEach(function (f) {
+        var H = withPauseFixture({ pause: true, producing: true, amount: 20 });
+        if (f) H.mine.IsProductionActive = f; else delete H.mine.IsProductionActive;
+        t.assert.strictEqual(pausePlan(H).length, 0);
+    });
+});
+
+t.test('tryPause does not throw when the deposit read fails', function () {
+    var H = withPauseFixture({ pause: true, producing: true, amount: 20 });
+    var map = H.host.game.gi.mCurrentPlayerZone.mStreetDataMap;
+    map.getDeposits_vectorByType = function () { throw new Error('[undefined] is not a function'); };
+    t.assert.strictEqual(pausePlan(H).length, 0);
+});
+
+// Mine on grid 12 with an IronOre deposit of `amount`; returns the registered
+// mining.setProduction handler plus the pieces a test overrides.
+function sendFixture(amount) {
     var H = harness.boot();
     var state = { on: true };
     var mine = H.zone.building({ name: 'IronMine', grid: 12 });
     mine.IsProductionActive = function () { return state.on; };
-    H.installZone(H.zone.zone().building(mine).buildQueue(0, 4));
+    var depo = H.zone.deposit({ name: 'IronOre', grid: 12, amount: amount });
+    H.installZone(H.zone.zone().deposits('IronOre', [depo]).building(mine).buildQueue(0, 4));
     var sent = AC.wire(H);
     // The host takes the absolute state action 107 asks for.
     var gi = H.host.game.gi;
@@ -357,17 +403,70 @@ t.test('mining.setProduction sends a verified pause through sendAction', functio
     };
     H.module('mining').boot();
     q.action = orig;
-
     H.clearQueued();
-    fn([12, 'IronMine', false]);
-    AC.drive(H);
-    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(sent.actions)),
+    return { H: H, fn: fn, sent: sent, depo: depo, mine: mine, state: state };
+}
+
+function miningLogs(H, level, text) {
+    return H.logs().filter(function (l) {
+        return l.level === level && l.category === 'mining' &&
+               l.args.join(' ').indexOf(text) >= 0;
+    });
+}
+
+function sentCount(F) {
+    return JSON.parse(JSON.stringify(F.sent.actions)).length;
+}
+
+t.test('mining.setProduction sends a verified pause through sendAction', function () {
+    var F = sendFixture(20);
+    F.fn([12, 'IronMine', false, 'IronOre']);
+    AC.drive(F.H);
+    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(F.sent.actions)),
         [{ id: 107, p1: 0, p2: 12, p3: 0, data: null }]);
-    var paused = H.logs().filter(function (l) {
+    var paused = F.H.logs().filter(function (l) {
         return l.level === 'log' && l.category === 'mining' &&
-               l.args.join(' ') === 'paused IronMine on grid 12';
+               l.args.join(' ') === 'paused IronMine on grid 12 \u2014 deposit 20 below threshold 50';
     });
     t.assert.strictEqual(paused.length, 1);
+});
+
+t.test('mining.setProduction skips the pause when the amount rose above the threshold', function () {
+    var F = sendFixture(20);
+    F.depo.GetAmount = function () { return 80; };
+    F.fn([12, 'IronMine', false, 'IronOre']);
+    AC.drive(F.H);
+    t.assert.strictEqual(sentCount(F), 0);
+    t.assert.strictEqual(miningLogs(F.H, 'log',
+        'deposit 80 not below threshold 50 \u2014 skipping pause').length, 1);
+});
+
+t.test('mining.setProduction skips when the amount is unreadable at send time', function () {
+    [function () { throw new Error('gone'); }, function () { return NaN; },
+     function () { return undefined; }].forEach(function (bad) {
+        var F = sendFixture(20);
+        F.depo.GetAmount = bad;
+        F.fn([12, 'IronMine', false, 'IronOre']);
+        AC.drive(F.H);
+        t.assert.strictEqual(sentCount(F), 0);
+        t.assert.strictEqual(miningLogs(F.H, 'log', 'skipping pause').length, 1);
+    });
+});
+
+t.test('mining.setProduction skips when params carry no deposit type', function () {
+    var F = sendFixture(20);
+    F.fn([12, 'IronMine', false]);
+    AC.drive(F.H);
+    t.assert.strictEqual(sentCount(F), 0);
+});
+
+t.test('mining.setProduction skips when the production state is unreadable at send time', function () {
+    var F = sendFixture(20);
+    F.mine.IsProductionActive = function () { throw new Error('gone'); };
+    F.fn([12, 'IronMine', false, 'IronOre']);
+    AC.drive(F.H);
+    t.assert.strictEqual(sentCount(F), 0);
+    t.assert.strictEqual(miningLogs(F.H, 'log', 'production state unreadable').length, 1);
 });
 
 t.test('tryBuild enqueues nothing when byType fails', function () {

@@ -16,9 +16,12 @@
  *
  * `pauseThreshold` is global: when a deposit type has `pause: true`,
  * tryPause only pauses producing mines once their deposit's remaining
- * amount drops below this threshold. tryPause never resumes a mine, and
- * `pause: false` leaves mines (and manual pauses) alone. Resuming belongs
- * to the refill phase (still a stub), after a refill Steward sent.
+ * amount drops below this threshold. A deposit amount or production
+ * state that cannot be read never pauses a mine, and each pause reads its
+ * own grid's amount again right before it is sent. tryPause never resumes
+ * a mine, and `pause: false` leaves mines (and manual pauses) alone.
+ * Resuming belongs to the refill phase (still a stub), after a refill
+ * Steward sent.
  * `pauseSpecialOnly` narrows which mines that is: off pauses every mine of
  * a type whose Pause is on, on pauses only its special mines (industrial,
  * arctic, event; see S.core.deposits.mineKind).

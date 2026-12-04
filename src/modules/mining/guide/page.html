@@ -41,7 +41,7 @@
       <li>Click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone. Special mines (industrial, arctic, spooky and endless) are paused the same way.</dd>
+    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone. Special mines (industrial, arctic, spooky and endless) are paused the same way. Each mine is judged on its own deposit. If Steward cannot read a deposit's amount or whether the mine is producing, it leaves that mine running, and it checks the amount again right before it sends the pause.</dd>
   </dl>
 </div>
 
@@ -140,7 +140,7 @@
 <div class="ug-set">
   <h3><code>deposits.pause</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Pause</strong> column: pause producing mines of the type when their deposit falls under the <strong>Pause threshold</strong>. It only pauses; it never resumes.</p>
+  <p>The <strong>Pause</strong> column: pause producing mines of the type when their deposit falls under the <strong>Pause threshold</strong>. It only pauses; it never resumes. A mine whose deposit amount cannot be read is never paused.</p>
   <p><em>Change it when</em> you want to stretch the life of a deposit.</p>
 </div>
 

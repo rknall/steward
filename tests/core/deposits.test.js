@@ -238,3 +238,31 @@ t.test('a refused removeDepleted stamps nothing', function () {
     t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
     s.restore();
 });
+
+t.test('amountOf returns the host amount', function () {
+    var Z = harness.boot().zone;
+    var D = harness.boot().Steward.core.deposits;
+    t.assert.strictEqual(D.amountOf(Z.deposit({ name: 'IronOre', grid: 1, amount: 43 })), 43);
+    t.assert.strictEqual(D.amountOf(Z.deposit({ name: 'IronOre', grid: 1, amount: 0 })), 0);
+});
+
+t.test('amountOf is null for missing, throwing, NaN, string, undefined, negative and Infinity', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var vals = [NaN, '43', undefined, null, -1, Infinity];
+    t.assert.strictEqual(D.amountOf(null), null);
+    t.assert.strictEqual(D.amountOf({}), null);
+    t.assert.strictEqual(D.amountOf({ GetAmount: function () { throw new Error('boom'); } }), null);
+    vals.forEach(function (v) {
+        t.assert.strictEqual(D.amountOf({ GetAmount: function () { return v; } }), null, String(v));
+    });
+});
+
+t.test('amount maps an unreadable amount to 0', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    t.assert.strictEqual(D.amount({ GetAmount: function () { return 7; } }), 7);
+    t.assert.strictEqual(D.amount({ GetAmount: function () { return NaN; } }), 0);
+    t.assert.strictEqual(D.amount({}), 0);
+    t.assert.strictEqual(D.amount(null), 0);
+});

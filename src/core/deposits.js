@@ -17,6 +17,9 @@
  * "unknown", so callers can tell an unknown count from zero. Callers own
  * the warning: byType itself does not warn, so one failure is one line.
  *
+ * amountOf gives a positive amount read (null = unreadable); amount maps every
+ * unreadable or non-finite answer to 0.
+ *
  * byTypeRead is the Result form: memoized per read pass and zone and stamped
  * with the zone epoch like every zone source.
  */
@@ -51,10 +54,23 @@
         catch (e) { return null; }
     }
 
+    // The deposit's remaining amount, or null when it cannot be read: no
+    // deposit, GetAmount missing or throwing, or an answer that is not a
+    // finite number >= 0. A decision that acts on the amount (a pause) must
+    // use this; 0 is a real answer, not "unknown".
+    function amountOf(d) {
+        if (!d) return null;
+        var v;
+        try { v = S.kernel.hostRead.call(d, 'GetAmount'); }
+        catch (e) { return null; }
+        return (S.kernel.is.finite(v) && v >= 0) ? v : null;
+    }
+
+    // Display form of amountOf for callers where 0 is an acceptable "unknown"
+    // (event refill rows).
     function amount(d) {
-        if (!d) return 0;
-        try { return typeof d.GetAmount === 'function' ? d.GetAmount() : 0; }
-        catch (e) { return 0; }
+        var v = amountOf(d);
+        return v === null ? 0 : v;
     }
 
     function byType(typeName, opts) {
@@ -213,5 +229,6 @@
     S.core.deposits.name     = name;
     S.core.deposits.grid     = grid;
     S.core.deposits.amount   = amount;
+    S.core.deposits.amountOf = amountOf;
 
 }(Steward));

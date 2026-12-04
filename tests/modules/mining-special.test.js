@@ -188,7 +188,7 @@ CASES.forEach(function (c) {
                 extra:     extra
             });
             assert.deepStrictEqual(params(env.plan(), 'mining.setProduction'),
-                [[3, regular, false], [4, special, false]]);
+                [[3, regular, false, type], [4, special, false, type]]);
         });
     });
 
@@ -199,12 +199,12 @@ CASES.forEach(function (c) {
         var on = setup({ buildings: bl, deposits: depos(type, dl),
                          on: onType(type, { pause: true }), extra: { pauseSpecialOnly: true } });
         var q = params(on.plan(), 'mining.setProduction');
-        assert.deepStrictEqual(q, [[4, special, false]]);
+        assert.deepStrictEqual(q, [[4, special, false, type]]);
 
         var off = setup({ buildings: bl, deposits: depos(type, dl),
                           on: onType(type, { pause: true }) });
         var all = params(off.plan(), 'mining.setProduction');
-        assert.deepStrictEqual(all, [[3, regular, false], [4, special, false]]);
+        assert.deepStrictEqual(all, [[3, regular, false, type], [4, special, false, type]]);
         all.concat(q).forEach(function (p) { assert.strictEqual(p[2], false); });
 
         var none = setup({ buildings: bl, deposits: depos(type, dl),
@@ -262,4 +262,88 @@ t.test('buildingsOf is exported and finds regular plus special mines', function 
     assert.deepStrictEqual(plain(list.map(function (b) { return S.core.buildings.grid(b); })), [2, 4]);
     var byName = env.mining.buildingsOf(info, null);
     assert.deepStrictEqual(plain(byName.map(function (b) { return S.core.buildings.grid(b); })), [2]);
+});
+
+function setProductionAction(env) {
+    var q = env.H.Steward.kernel.queue;
+    var orig = q.action;
+    var fn = null;
+    q.action = function (name, f) {
+        if (name === 'mining.setProduction') fn = f;
+        return orig.apply(q, arguments);
+    };
+    env.mod.boot();
+    q.action = orig;
+    return fn;
+}
+
+function threeEpic(amounts, extra) {
+    var bl = [];
+    var dl = [];
+    for (var i = 0; i < amounts.length; i++) {
+        bl.push(bld('EpicGoldMine', 3 + i));
+        dl.push(depo('GoldOre', 3 + i, amounts[i]));
+    }
+    var env = setup({ buildings: bl, deposits: depos('GoldOre', dl),
+                      on: onType('GoldOre', { pause: true }), extra: extra || {} });
+    env.bl = bl;
+    return env;
+}
+
+t.test('pause: three EpicGoldMines 43/1200/1500 pause only the 43 grid', function () {
+    [undefined, false, true].forEach(function (sw) {
+        var extra = (typeof sw === 'undefined') ? {} : { pauseSpecialOnly: sw };
+        var env = threeEpic([43, 1200, 1500], extra);
+        var q = params(env.plan(), 'mining.setProduction');
+        assert.deepStrictEqual(q, [[3, 'EpicGoldMine', false, 'GoldOre']]);
+
+        var fn = setProductionAction(env);
+        // The host takes the absolute state action 107 asks for.
+        env.onSend = function (a) {
+            if (a.id === 107) env.bl[a.p2 - 3].IsProductionActive = function () { return a.p1 === 1; };
+        };
+        env.H.clearQueued();
+        fn(q[0]);
+        AC.drive(env.H);
+        var sends = env.sent.actions.filter(function (a) { return a.id === 107; });
+        assert.strictEqual(sends.length, 1);
+        assert.strictEqual(sends[0].p2, 3);
+    });
+});
+
+t.test('pause: mixed regular and special, one low each', function () {
+    var bl = [bld('GoldMine', 3), bld('GoldMine', 6), bld('EpicGoldMine', 4), bld('EpicGoldMine', 5)];
+    var dl = [depo('GoldOre', 3, 20), depo('GoldOre', 6, 900),
+              depo('GoldOre', 4, 43), depo('GoldOre', 5, 1200)];
+    var off = setup({ buildings: bl, deposits: depos('GoldOre', dl),
+                      on: onType('GoldOre', { pause: true }) });
+    assert.deepStrictEqual(params(off.plan(), 'mining.setProduction'),
+        [[3, 'GoldMine', false, 'GoldOre'], [4, 'EpicGoldMine', false, 'GoldOre']]);
+    var on = setup({ buildings: bl, deposits: depos('GoldOre', dl),
+                     on: onType('GoldOre', { pause: true }), extra: { pauseSpecialOnly: true } });
+    assert.deepStrictEqual(params(on.plan(), 'mining.setProduction'),
+        [[4, 'EpicGoldMine', false, 'GoldOre']]);
+});
+
+t.test('pause: an unreadable amount on one special grid pauses nothing there', function () {
+    var env = threeEpic([43, 1200, 1500]);
+    var list = env.H.Steward.core.deposits.byType('GoldOre');
+    list[0].GetAmount = function () { throw new Error('gone'); };
+    list[1].GetAmount = function () { return NaN; };
+    list[2].GetAmount = function () { return 1500; };
+    assert.strictEqual(named(env.plan(), 'mining.setProduction').length, 0);
+});
+
+t.test('pause: an unreadable amount leaves the grid unclaimed, so the buff phase buffs it', function () {
+    var d = depo('GoldOre', 4, 43);
+    d.GetAmount = function () { throw new Error('gone'); };
+    var env = setup({
+        buildings: [bld('EpicGoldMine', 4)],
+        deposits:  depos('GoldOre', [d]),
+        on:        onType('GoldOre', { pause: true, buff: 'MineBuff' })
+    });
+    var q = env.plan();
+    assert.strictEqual(named(q, 'mining.setProduction').length, 0);
+    assert.deepStrictEqual(params(q, 'mining.buffBuilding'),
+        [[4, 'EpicGoldMine', 'MineBuff', 'GoldOre']]);
 });
