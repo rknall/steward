@@ -41,7 +41,7 @@
       <li>Click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone. Special mines (industrial, arctic and spooky) are paused the same way; endless mines never run dry and are never paused. Each mine is judged on its own deposit. If Steward cannot read a deposit's amount or whether the mine is producing, it leaves that mine running, and it checks the amount again right before it sends the pause. A mine is paused only after its deposit has read below the threshold on several checks over about two minutes, so a single wrong reading never pauses it. If the deposit or the mine cannot be matched to that grid, Steward leaves the mine running and notes it once in the log.</dd>
+    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone. Special mines (industrial, arctic and spooky) are paused the same way; endless mines never run dry and are never paused. Each mine is judged on its own deposit. If Steward cannot read a deposit's amount or whether the mine is producing, it leaves that mine running, and it checks the amount again right before it sends the pause. A mine is paused only after its deposit has read below the threshold on at least two checks about two minutes apart, so a single wrong reading never pauses it. If the deposit or the mine cannot be matched to that grid, Steward leaves the mine running and notes it once in the log.</dd>
   </dl>
 </div>
 
