@@ -586,7 +586,7 @@ t.test('readyTributes is empty while cooling and holds the ready row otherwise',
     var rows = ready.S.modules.collect.readyTributes();
     t.assert.strictEqual(rows.length, 1);
     t.assert.strictEqual(rows[0].building, BALLOON);
-    t.assert.strictEqual(rows[0].state, 'ready');
+    t.assert.strictEqual(rows[0].state, ready.S.TributeState.Ready);
 });
 
 t.test('the defaults and the seeding carry the tribute settings', function () {
@@ -796,12 +796,19 @@ t.test('the mayor house card shows the empty state, and is left out when unreada
 
 // ---- tributes card --------------------------------------------------------------
 
+// The row state values come from the booted Steward, as the module reads them.
+function tributeStates() {
+    return uiRig([]).H.Steward.TributeState;
+}
+
+// states holds S.TributeState values; a missing entry is an unplaced kind.
 function tributeRows(states) {
+    var TS = tributeStates();
     var ks = ['GiftChristmasTree', BALLOON, 'FlyingHouse', 'GiftGhostShip'];
     return ks.map(function (b, i) {
-        var st = states[i] || 'absent';
-        return { building: b, timer: b, name: b, grid: st === 'absent' ? null : 20 + i,
-                 zoneId: ZONE, placed: st !== 'absent', state: st };
+        var st = states[i] || TS.Absent;
+        return { building: b, timer: b, name: b, grid: st === TS.Absent ? null : 20 + i,
+                 zoneId: ZONE, placed: st !== TS.Absent, state: st };
     });
 }
 
@@ -818,7 +825,8 @@ function tributesCard(rows, tweak) {
 }
 
 t.test('the Tributes card lists only the placed buildings with their state', function () {
-    var $card = tributesCard(tributeRows([null, 'ready', 'cooling', 'absent']), function (r) {
+    var TS = tributeStates();
+    var $card = tributesCard(tributeRows([null, TS.Ready, TS.Cooling, TS.Absent]), function (r) {
         r.h.set('collect', 'tributes', true);
     });
     var $rows = $card.find('tbody tr');
@@ -830,12 +838,14 @@ t.test('the Tributes card lists only the placed buildings with their state', fun
 });
 
 t.test('an unreadable state shows as Unknown', function () {
-    var $card = tributesCard(tributeRows([null, 'unknown']));
+    var TS = tributeStates();
+    var $card = tributesCard(tributeRows([null, TS.Unknown]));
     t.assert.strictEqual($card.find('tbody tr').eq(0).children('td').eq(1).text(), 'Unknown');
 });
 
 t.test('with the master switch off the building switches are disabled and the note says so', function () {
-    var $card = tributesCard(tributeRows([null, 'ready']), function (r) {
+    var TS = tributeStates();
+    var $card = tributesCard(tributeRows([null, TS.Ready]), function (r) {
         r.h.set('collect', 'tributes', false);
     });
     t.assert.strictEqual($card.find('tbody tr').length, 1);

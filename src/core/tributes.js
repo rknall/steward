@@ -9,9 +9,9 @@
  * buildings whose timer key differs (TIMER_KEYS). A placed building with
  * neither quest has a tribute waiting.
  *
- * list() reads the state of each kind on the viewed home island: 'absent'
- * (not placed), 'ready', 'cooling' or 'unknown'. It fails closed: an
- * unreadable or partial quest read is 'unknown', never 'ready', and an
+ * list() reads the state of each kind on the viewed home island: S.TributeState
+ * Absent (not placed), Ready, Cooling or Unknown. It fails closed: an
+ * unreadable or partial quest read is Unknown, never Ready, and an
  * unreadable zone or building list gives null instead of rows. It does not
  * invalidate the building cache; the caller decides when to.
  *
@@ -23,10 +23,16 @@
  *
  * Bundle slot: core, after specialists.js and before zone.js (core files load
  * in name order). Everything here runs at call time; the top level only
- * assigns S.core.tributes.
+ * fills S.TributeState and assigns S.core.tributes.
  */
 
 (function (S) {
+
+    // Row states of list(); compare against these, never the strings.
+    S.TributeState.Absent  = 'TributeAbsent';
+    S.TributeState.Ready   = 'TributeReady';
+    S.TributeState.Cooling = 'TributeCooling';
+    S.TributeState.Unknown = 'TributeUnknown';
 
     // Timer quest key per building name. Only names whose timer key differs
     // from the building name are listed; every other building uses its name.
@@ -60,13 +66,13 @@
         return ['BuiBonus_' + kind.timer + '_Timer_Loop', 'BuiBonus_' + kind.timer + '_Timer'];
     }
 
-    // 'cooling' when a timer quest exists, 'ready' when it surely does not,
-    // 'unknown' when the quests cannot be read completely.
+    // Cooling when a timer quest exists, Ready when it surely does not,
+    // Unknown when the quests cannot be read completely.
     function state(kind, opts) {
         var has = S.core.quests.named(timerNames(kind), opts);
-        if (has === true) return 'cooling';
-        if (has === false) return 'ready';
-        return 'unknown';
+        if (has === true) return S.TributeState.Cooling;
+        if (has === false) return S.TributeState.Ready;
+        return S.TributeState.Unknown;
     }
 
     // Grid of the first placed building of that name, or null.
@@ -103,7 +109,7 @@
                 grid:     g,
                 zoneId:   zoneId,
                 placed:   placed,
-                state:    placed ? state(k) : 'absent'
+                state:    placed ? state(k) : S.TributeState.Absent
             });
         }
         return out;

@@ -144,8 +144,8 @@ t.test('list has one row per kind with grid, zone and placed', function () {
 t.test('list marks an unplaced kind absent and a placed one without a timer ready', function () {
     var b = boot({ buildings: ['BalloonMarket_mini'] });
     var rows = b.T.list();
-    t.assert.strictEqual(rowOf(rows, 'GiftGhostShip').state, 'absent');
-    t.assert.strictEqual(rowOf(rows, 'BalloonMarket_mini').state, 'ready');
+    t.assert.strictEqual(rowOf(rows, 'GiftGhostShip').state, b.S.TributeState.Absent);
+    t.assert.strictEqual(rowOf(rows, 'BalloonMarket_mini').state, b.S.TributeState.Ready);
 });
 
 t.test('list marks a kind cooling for the loop quest and for the plain timer quest', function () {
@@ -154,21 +154,31 @@ t.test('list marks a kind cooling for the loop quest and for the plain timer que
         quests: [quest('BuiBonus_BalloonMarket_mini_Timer_Loop'), quest('BuiBonus_GhostLantern_Timer')]
     });
     var rows = b.T.list();
-    t.assert.strictEqual(rowOf(rows, 'BalloonMarket_mini').state, 'cooling');
-    t.assert.strictEqual(rowOf(rows, 'GiftGhostShip').state, 'cooling');
-    t.assert.strictEqual(rowOf(rows, 'FlyingHouse').state, 'ready');
+    t.assert.strictEqual(rowOf(rows, 'BalloonMarket_mini').state, b.S.TributeState.Cooling);
+    t.assert.strictEqual(rowOf(rows, 'GiftGhostShip').state, b.S.TributeState.Cooling);
+    t.assert.strictEqual(rowOf(rows, 'FlyingHouse').state, b.S.TributeState.Ready);
 });
 
 t.test('list marks a placed kind unknown when the quest pool is partial without a hit', function () {
     var b = boot({ buildings: ['BalloonMarket_mini'], quests: [quest('Other'), lostQuest()] });
     var rows = b.T.list();
-    t.assert.strictEqual(rowOf(rows, 'BalloonMarket_mini').state, 'unknown');
+    t.assert.strictEqual(rowOf(rows, 'BalloonMarket_mini').state, b.S.TributeState.Unknown);
 });
 
 t.test('state is unknown when the quest pool cannot be read', function () {
     var b = boot({ buildings: ['BalloonMarket_mini'] });
     b.H.host.game.quests = undefined;
-    t.assert.strictEqual(b.T.state(b.T.kinds()[1]), 'unknown');
+    t.assert.strictEqual(b.T.state(b.T.kinds()[1]), b.S.TributeState.Unknown);
+});
+
+t.test('S.TributeState holds exactly the four prefixed row states', function () {
+    var b = boot({ buildings: ['BalloonMarket_mini'] });
+    var TS = b.S.TributeState;
+    t.assert.strictEqual(JSON.stringify(Object.keys(TS).sort()), '["Absent","Cooling","Ready","Unknown"]');
+    t.assert.strictEqual(TS.Absent, 'TributeAbsent');
+    t.assert.strictEqual(TS.Ready, 'TributeReady');
+    t.assert.strictEqual(TS.Cooling, 'TributeCooling');
+    t.assert.strictEqual(TS.Unknown, 'TributeUnknown');
 });
 
 // ---- click ---------------------------------------------------------------------

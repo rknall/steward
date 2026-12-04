@@ -69,7 +69,7 @@ t.test('the dump names each tribute kind and the timer quest, sends nothing', fu
     assert.ok(text.indexOf('quest BuiBonus_BalloonMarket_mini_Timer_Loop') > -1);
     assert.ok(text.indexOf('duration=604800000') > -1);
     assert.ok(text.indexOf('BuiBonus_GhostLantern_Timer_Loop=false') > -1);
-    assert.ok(text.indexOf('state BalloonMarket_mini timer=BalloonMarket_mini cooling') > -1);
+    assert.ok(text.indexOf('state BalloonMarket_mini timer=BalloonMarket_mini ' + s.H.Steward.TributeState.Cooling) > -1);
     assert.strictEqual(s.sent.messages.length, 0);
 });
 

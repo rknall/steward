@@ -123,22 +123,12 @@
         else            S.kernel.debug.apply(null, ['collect'].concat(msg));
     }
 
-    // Localised building name for the log; the raw name when the locale
-    // cannot answer.
-    function buildingLabel(name) {
-        try {
-            var label = S.core.locale && S.core.locale.bui(name);
-            if (label) return label;
-        } catch (e) { /* fall back to the raw name */ }
-        return name;
-    }
-
     function onClickDone(t, key, tribute) {
         return function (result) {
             if (result && result.status === S.ActionResult.Verified) {
                 delete state.retries[key];
                 if (tribute) {
-                    S.kernel.log('collect', 'collected tribute ' + buildingLabel(t.name) +
+                    S.kernel.log('collect', 'collected tribute ' + S.core.locale.bui(t.name) +
                                  ' (' + t.name + ') at ' + t.grid);
                 } else {
                     S.kernel.log('collect', 'picked up ' + t.name + ' at ' + t.grid);
@@ -187,7 +177,7 @@
             var r = rows[i];
             if (!r.placed || pick[r.building] === false) continue;
             inPlay++;
-            if (r.state === 'ready') ready.push(r);
+            if (r.state === S.TributeState.Ready) ready.push(r);
         }
         if (inPlay === 0) return null;
         return ready;

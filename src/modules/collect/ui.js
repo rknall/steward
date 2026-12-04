@@ -224,24 +224,18 @@
         return $card;
     }
 
-    // Display name of a building; the raw name when the locale is missing or throws.
-    function buiName(name) {
-        try { return S.core.locale.bui(name); }
-        catch (e) { return name; }
-    }
-
     // "A, B, C and D" for the tribute building names.
     function namesText(kinds) {
         var names = [];
-        for (var i = 0; i < kinds.length; i++) names.push(buiName(kinds[i].building));
+        for (var i = 0; i < kinds.length; i++) names.push(S.core.locale.bui(kinds[i].building));
         if (names.length < 2) return names.join('');
         return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
     }
 
     // The state badge of one tribute row; anything unreadable shows as unknown.
     function tributeBadge(h, state) {
-        if (state === 'ready') return h.badge('ok', 'Ready');
-        if (state === 'cooling') return h.badge('busy', 'Cooling down');
+        if (state === S.TributeState.Ready) return h.badge('ok', 'Ready');
+        if (state === S.TributeState.Cooling) return h.badge('busy', 'Cooling down');
         return h.badge('tag', 'Unknown');
     }
 
@@ -281,7 +275,7 @@
         var rows = [];
         for (var r = 0; r < placed.length; r++) {
             var row = placed[r];
-            var name = buiName(row.building);
+            var name = S.core.locale.bui(row.building);
             rows.push([
                 { text: name, title: row.building },
                 tributeBadge(h, row.state),
