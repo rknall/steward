@@ -266,3 +266,67 @@ t.test('amount maps an unreadable amount to 0', function () {
     t.assert.strictEqual(D.amount({}), 0);
     t.assert.strictEqual(D.amount(null), 0);
 });
+
+t.test('snapshot reads grid, name, amount and max', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var r = D.snapshot(H.zone.deposit({ name: 'GoldOre', grid: 8668, amount: 1200, max: 5000 }));
+    t.assert.strictEqual(H.Steward.kernel.read.isOk(r), true);
+    t.assert.strictEqual(r.value.grid, 8668);
+    t.assert.strictEqual(r.value.gridAfter, 8668);
+    t.assert.strictEqual(r.value.name, 'GoldOre');
+    t.assert.strictEqual(r.value.amount, 1200);
+    t.assert.strictEqual(r.value.max, 5000);
+});
+
+t.test('snapshot max is null when GetMaxAmount is missing, throws or is not positive', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    t.assert.strictEqual(D.snapshot(H.zone.deposit({ name: 'GoldOre', grid: 5, amount: 1 })).value.max, null);
+    var thrower = H.zone.deposit({ name: 'GoldOre', grid: 5, amount: 1 });
+    thrower.GetMaxAmount = function () { throw new Error('boom'); };
+    t.assert.strictEqual(D.snapshot(thrower).value.max, null);
+    [0, -3, NaN, '9'].forEach(function (v) {
+        var d = H.zone.deposit({ name: 'GoldOre', grid: 5, amount: 1 });
+        d.GetMaxAmount = function () { return v; };
+        t.assert.strictEqual(D.snapshot(d).value.max, null, String(v));
+    });
+});
+
+t.test('snapshot is unreadable for no deposit, grid 0, empty name, unreadable amount', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var R = H.Steward.kernel.read;
+    t.assert.strictEqual(R.isOk(D.snapshot(null)), false);
+    t.assert.strictEqual(R.isOk(D.snapshot(H.zone.deposit({ name: 'GoldOre', grid: 0, amount: 1 }))), false);
+    var noName = H.zone.deposit({ grid: 5, amount: 1 });
+    noName.GetName_string = function () { return ''; };
+    t.assert.strictEqual(R.isOk(D.snapshot(noName)), false);
+    var noAmt = H.zone.deposit({ name: 'GoldOre', grid: 5, amount: 1 });
+    noAmt.GetAmount = function () { return NaN; };
+    t.assert.strictEqual(R.isOk(D.snapshot(noAmt)), false);
+});
+
+t.test('snapshotMismatch names a foreign name, a grid that moved between reads, and an amount above max', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var Z = H.zone;
+    var iron = D.snapshot(Z.deposit({ name: 'IronOre', grid: 8668, amount: 43 })).value;
+    t.assert.strictEqual(D.snapshotMismatch(iron, 'GoldOre', 8668), 'deposit reads IronOre, not GoldOre');
+    var moving = Z.deposit({ name: 'GoldOre', grid: 8668, amount: 43 });
+    var calls = 0;
+    moving.GetGrid = function () { calls++; return calls === 1 ? 8668 : 1563; };
+    t.assert.strictEqual(D.snapshotMismatch(D.snapshot(moving).value, 'GoldOre', 8668),
+        'deposit grid read 8668 then 1563, not 8668');
+    var big = D.snapshot(Z.deposit({ name: 'GoldOre', grid: 8668, amount: 6000, max: 5000 })).value;
+    t.assert.strictEqual(D.snapshotMismatch(big, 'GoldOre', 8668), 'deposit amount 6000 above its max 5000');
+});
+
+t.test('snapshotMismatch is null for the expected deposit', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var s = D.snapshot(H.zone.deposit({ name: 'GoldOre', grid: 8668, amount: 43, max: 5000 })).value;
+    t.assert.strictEqual(D.snapshotMismatch(s, 'GoldOre', 8668), null);
+    var noMax = D.snapshot(H.zone.deposit({ name: 'GoldOre', grid: 8668, amount: 43 })).value;
+    t.assert.strictEqual(D.snapshotMismatch(noMax, 'GoldOre', 8668), null);
+});

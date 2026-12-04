@@ -18,11 +18,14 @@
 
 function deposit(opts) {
     opts = opts || {};
-    return {
+    var d = {
         GetName_string: function () { return opts.name || 'Stone'; },
         GetGrid:        function () { return typeof opts.grid === 'number' ? opts.grid : 0; },
         GetAmount:      function () { return typeof opts.amount === 'number' ? opts.amount : 0; }
     };
+    // GetMaxAmount exists only when a test gives a max, like a host that lacks it.
+    if (typeof opts.max === 'number') d.GetMaxAmount = function () { return opts.max; };
+    return d;
 }
 
 function building(opts) {
@@ -59,9 +62,18 @@ function building(opts) {
     if (opts.productionBuff) b.productionBuff = opts.productionBuff;
     // Buff-eligibility reads follow the same rule: only an explicit opt adds
     // the method, so a test can model a build that lacks one.
-    if (typeof opts.productionState === 'number') {
+    // GetResourceCreation answers one object that carries only the reads the
+    // test asked for (productionState, depositGrid).
+    if (typeof opts.productionState === 'number' || typeof opts.depositGrid === 'number') {
         b.GetResourceCreation = function () {
-            return { GetProductionState: function () { return opts.productionState; } };
+            var rc = {};
+            if (typeof opts.productionState === 'number') {
+                rc.GetProductionState = function () { return opts.productionState; };
+            }
+            if (typeof opts.depositGrid === 'number') {
+                rc.GetDepositBuildingGridPos = function () { return opts.depositGrid; };
+            }
+            return rc;
         };
     }
     if (typeof opts.upgrading === 'boolean') b.IsUpgradeInProgress = function () { return opts.upgrading; };

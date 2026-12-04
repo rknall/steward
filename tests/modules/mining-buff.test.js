@@ -260,14 +260,40 @@ t.test('open breaker queues nothing until a probe is due, then one', function ()
 
 t.test('a mine about to be paused is not buffed in the same pass', function () {
     var env = setup({
-        buildings: [mine(10), mine(11)],
+        buildings: [mine(10, { depositGrid: 10 }), mine(11, { depositGrid: 11 })],
         deposits:  { IronOre: [Z.deposit({ name: 'IronOre', grid: 10, amount: 10 }),
                                Z.deposit({ name: 'IronOre', grid: 11, amount: 100 })] },
         on:        { IronOre: { buff: 'MineBuff', pause: true } }
     });
-    var q = env.plan();
+    // A mine economy: the pause rule needs a positive read of ore per cycle.
+    var prev = env.H.host.game.def;
+    env.H.host.game.def = function (name) {
+        if (name === 'ServerState::gEconomics') {
+            return { GetResourcesCreationDefinitionForBuilding: function () {
+                return { amountRemoved: 1 };
+            } };
+        }
+        return typeof prev === 'function' ? prev.apply(this, arguments) : null;
+    };
+    var now = 1700000000000;
+    env.mining.builds.clock = function () { return now; };
+    function planTick(tick) {
+        env.H.clearQueued();
+        env.mod.plan({ zone: { isHome: true }, tick: tick });
+        return env.H.queued();
+    }
+
+    // The low grid is claimed while its pause waits for confirmation, so only
+    // the other grid is buffed.
+    var first = planTick(1);
+    assert.strictEqual(named(first, 'mining.setProduction').length, 0);
+    assert.deepStrictEqual(grids(first), [11]);
+
+    // The confirming pass queues the pause and still does not buff grid 10.
+    now += env.mining.lowDeposit.CONFIRM_MS;
+    var q = planTick(2);
     var pauses = named(q, 'mining.setProduction');
     assert.strictEqual(pauses.length, 1);
     assert.strictEqual(pauses[0].params[0], 10);
-    assert.deepStrictEqual(grids(q), [11]);
+    assert.strictEqual(grids(q).indexOf(10), -1);
 });

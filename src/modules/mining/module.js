@@ -35,9 +35,14 @@
  *            pause threshold, verified through S.core.production.setActive
  *            so the pause counts only once the mine reads paused.
  *            Special mines are paused too; pauseSpecialOnly limits the
- *            pause to them. An amount or production state that cannot
- *            be read never pauses; the queued pause reads the grid's
- *            amount again before it sends.
+ *            pause to them. Endless mines, which take no ore from their
+ *            deposit, are never paused. A pause needs low reads on
+ *            separate ticks over two minutes (the lowDeposit chain in
+ *            vacancy.js), a deposit snapshot whose name, grid and max
+ *            agree, and a mine whose grid and deposit link name that
+ *            grid. An amount or production state that cannot be read
+ *            never pauses; the queued pause judges the grid again with
+ *            the same rule before it sends.
  *   buff     applies the configured production buff (deposits.<Type>.buff)
  *            to every mine or mason that is producing, unbuffed and not
  *            upgrading, through S.core.buffs and S.core.actions, so each
@@ -171,16 +176,18 @@
     // boot: the mine stays special, so repeating it every pass adds nothing.
     var specialUpgradeLogged = {};
 
-    // A pass that does not run breaks every vacancy chain, as a failed
-    // readiness check does: its sightings must be consecutive evidence.
-    function resetVacancy() {
+    // A pass that does not run breaks every vacancy and low-deposit chain,
+    // as a failed readiness check does: their sightings must be
+    // consecutive evidence.
+    function resetChains() {
         if (S.modules.mining.vacancy) S.modules.mining.vacancy.resetAll();
+        if (S.modules.mining.lowDeposit) S.modules.mining.lowDeposit.resetAll();
     }
 
     function isReady(ctx) {
         var s = readSettings();
         if (!s || !s.enabled || !ctx.zone || !ctx.zone.isHome) {
-            resetVacancy();
+            resetChains();
             return false;
         }
         return true;
@@ -494,6 +501,74 @@
             if (ctx.slotsRemaining <= 0) return;
         }
     }
+    // The one pause decision, used when planning and again right before the
+    // queued pause sends, so both judge a grid by the same rule. `list` is
+    // the type's deposit list, `bld` the building on the grid and hostName
+    // its name. Returns { low, amount, max, threshold } for a pause-worthy
+    // read, { high, amount } when the deposit is not low, or { skip, quiet }
+    // with the reason it cannot be judged; quiet marks reads that are
+    // usually transient and only worth a debug line.
+    function pauseEvidence(type, grid, list, bld, hostName, threshold) {
+        var matches = [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && S.core.deposits.grid(list[i]) === grid) matches.push(list[i]);
+        }
+        if (!matches.length) return { skip: 'no deposit on the grid', quiet: true };
+        // Two objects on one grid cannot both be the deposit, and there is
+        // no way to tell which one the mine draws from.
+        if (matches.length > 1) {
+            return { skip: matches.length + ' deposits report the grid', quiet: false };
+        }
+
+        var r = S.core.deposits.snapshot(matches[0]);
+        if (!S.kernel.read.isOk(r)) {
+            return { skip: 'deposit unreadable (' + r.why + ')', quiet: true };
+        }
+        var m = S.core.deposits.snapshotMismatch(r.value, type, grid);
+        if (m !== null) return { skip: m, quiet: false };
+
+        // A deposit with plenty of ore is judged before the mine pairing
+        // and consumption reads, so a mine far from empty logs nothing.
+        if (r.value.amount >= threshold) return { high: true, amount: r.value.amount };
+
+        // The building found by grid must be the mine on that grid and be
+        // linked by the host to that same deposit; a grid lookup alone
+        // could pair the low amount with another mine.
+        var bg = S.core.buildings.grid(bld);
+        if (bg !== grid) return { skip: 'mine reads grid ' + bg, quiet: false };
+        var link = S.core.buildings.depositGrid(bld);
+        if (link === null) return { skip: 'mine has no readable deposit link', quiet: false };
+        if (link !== grid) return { skip: 'mine is linked to deposit grid ' + link, quiet: false };
+
+        // A mine that removes nothing per cycle never empties its deposit,
+        // so pausing it saves nothing; one whose consumption cannot be read
+        // is not paused either, since a pause needs positive reads.
+        if (S.core.buildings.amountPerCycle(hostName) === null) {
+            return { skip: 'mine removes no ore per cycle (endless) or its consumption cannot be read',
+                     quiet: false };
+        }
+        return { low: true, amount: r.value.amount, max: r.value.max, threshold: threshold };
+    }
+
+    // The last refusal logged per grid, so a refusal that holds pass after
+    // pass is logged once and again only when its reason changes.
+    var pauseSkips = {};
+
+    function pauseSkipped(grid, mine, why, quiet) {
+        var key = String(grid);
+        if (pauseSkips[key] === why) return;
+        pauseSkips[key] = why;
+        if (quiet) {
+            S.kernel.debug('mining', mine, 'on grid', grid + ':', 'pause skipped —', why);
+        } else {
+            S.kernel.log('mining', mine, 'on grid', grid + ':', 'pause skipped —', why);
+        }
+    }
+
+    function pauseClear(grid) {
+        delete pauseSkips[String(grid)];
+    }
+
     function tryPause(info, cfg, ctx) {
         // Pause-only. Steward only undoes what Steward did:
         //   cfg.pause=true  ⇒ pause producing mines whose deposit has
@@ -513,68 +588,110 @@
         // every mine of the type (regular and special), on pauses only the
         // special ones. Either way the phase stays pause-only.
         //
-        // Each pause is decided for one deposit grid, on positive reads
-        // only: an amount (S.core.deposits.amountOf) or production state
-        // that cannot be read never pauses, because an unreadable amount
-        // is not a low one. Such a grid stays unclaimed, so the other
-        // phases still see it. The queued action reads the grid's amount
-        // again right before it sends. Mines on depleted shells (no on-map
-        // deposit) are skipped here.
+        // A wrong but well-formed read must not pause a mine with plenty of
+        // ore, so a pause needs, for one deposit grid: exactly one deposit
+        // object on the grid; a deposit snapshot whose name, grid (read
+        // before and after) and max agree; a mine whose own grid and host
+        // deposit link name that grid; a mine that removes ore per cycle
+        // (endless mines are never paused); and a low read confirmed by the
+        // low-deposit chain, i.e. low reads on separate ticks over
+        // CONFIRM_MS with no high or refused read in between. A real deposit
+        // only falls between refills, so its low read repeats; a passing
+        // bridge fault does not. Each refusal is logged once per grid and
+        // leaves the grid unclaimed, so the other phases still see it. The
+        // queued pause judges the grid again with the same rule before it
+        // sends. Mines on depleted shells (no on-map deposit) are skipped.
         if (cfg.pause !== true) return;
         if (!info.mineName) return;
 
         var settings  = readSettings();
         var threshold = pauseThresholdOf(settings);
         var specialOnly = settings.pauseSpecialOnly === true;
+        var lowDeposit = S.modules.mining.lowDeposit;
 
         var depos = depositsOf(info, ctx);
         if (!depos || !depos.length) return;
 
+        var seen = {};
         for (var i = 0; i < depos.length; i++) {
             var depo = depos[i];
             if (!depo) continue;
             var grid = S.core.deposits.grid(depo);
             if (!grid) continue;
+            // A grid that two deposit objects report is judged once; the
+            // decision itself refuses it.
+            if (seen[grid]) continue;
+            seen[grid] = true;
             if (ctx.assigned[grid]) continue;
 
             var bld = S.core.buildings.byGrid(grid);
-            if (!bld) continue;
-            var hostName = S.core.buildings.name(bld);
-            var kind = S.core.deposits.mineKind(info.name, hostName);
-            if (!kind) continue;                           // depleted shell or another building
-            if (specialOnly && kind !== S.MineKind.Special) continue;
+            var hostName = bld ? S.core.buildings.name(bld) : null;
+            var kind = bld ? S.core.deposits.mineKind(info.name, hostName) : null;
+            if (!kind || (specialOnly && kind !== S.MineKind.Special)) {
+                // depleted shell, another building or a filtered mine
+                lowDeposit.reset(grid);
+                pauseClear(grid);
+                continue;
+            }
 
             var isActive = S.core.production.isActive(bld);
             if (isActive === null) {
-                S.kernel.debug('mining', 'grid', grid + ':', hostName,
-                               'production state unreadable — not paused');
+                pauseSkipped(grid, hostName, 'production state unreadable', true);
+                lowDeposit.reset(grid);
                 continue;
             }
-            if (!isActive) continue;                       // already paused
-
-            var remaining = S.core.deposits.amountOf(depo);
-            if (remaining === null) {
-                S.kernel.debug('mining', 'grid', grid + ':', info.name,
-                               'deposit amount unreadable — not paused');
+            if (!isActive) {                               // already paused
+                lowDeposit.reset(grid);
+                pauseClear(grid);
                 continue;
             }
-            if (remaining >= threshold) continue;          // still high-yield
 
+            var ev = pauseEvidence(info.name, grid, depos, bld, hostName, threshold);
+            if (ev.skip) {
+                pauseSkipped(grid, hostName, ev.skip, ev.quiet);
+                lowDeposit.reset(grid);
+                continue;
+            }
+            pauseClear(grid);
+            if (ev.high) {                                 // still high-yield
+                lowDeposit.reset(grid);
+                continue;
+            }
+
+            var v = lowDeposit.sight(grid, ctx.tick, true, ev.amount);
+            // A mine about to be paused is not buffed, also while its
+            // confirmation is still pending.
             ctx.assigned[grid] = true;
+            if (v.started) {
+                S.kernel.debug('mining', 'grid ' + grid + ': ' + info.name + ' deposit ' +
+                               ev.amount + ' below threshold ' + threshold + ' under ' + hostName +
+                               (ev.max !== null ? ' (max ' + ev.max + ')' : '') +
+                               '; pause once reads on later ticks over ' +
+                               S.kernel.text.minText(lowDeposit.CONFIRM_MS) + ' agree');
+            }
+            if (!v.confirmed) continue;
+
+            // A later pause of this grid needs fresh evidence.
+            lowDeposit.reset(grid);
             ctx.queued++;
 
             var delay = (ctx.queued === 1) ? 0 : ctx.actionDelay;
+            // Always the pause direction; the plan epoch, the first low
+            // amount, the low-read count and their span go along so the
+            // action can skip a stale plan and log the evidence.
             S.kernel.queue.add('mining.setProduction',
-                [grid, hostName, false, info.name],        // always pause direction
+                [grid, hostName, false, info.name, S.kernel.read.epoch(),
+                 v.note, v.count, S.modules.mining.builds.clock() - v.first],
                 delay);
         }
     }
 
-    // Reads the grid's deposit amount live, right before a queued pause is
-    // sent. Returns { amount, threshold } while the pause is still due, or
-    // { skip: <reason> } when it is not or the amount cannot be read: an
-    // unreadable amount never pauses.
-    function pauseCheck(depositType, grid) {
+    // Judges the grid again right before a queued pause is sent, with the
+    // same rule as the plan, on a live deposit list. Returns
+    // { amount, threshold } while the pause is still due, or
+    // { skip: <reason> } when it is not or cannot be judged: an unreadable
+    // read never pauses.
+    function pauseCheck(depositType, grid, bld, mineName) {
         var threshold = pauseThresholdOf(readSettings());
         if (typeof depositType !== 'string' || !depositType) {
             return { skip: 'deposit type unknown' };
@@ -583,21 +700,12 @@
         if (!S.kernel.read.isOk(r)) {
             return { skip: 'deposit amount unreadable (' + (r && r.why) + ')' };
         }
-        var list = r.value || [];
-        var depo = null;
-        for (var i = 0; i < list.length; i++) {
-            if (list[i] && S.core.deposits.grid(list[i]) === grid) {
-                depo = list[i];
-                break;
-            }
+        var ev = pauseEvidence(depositType, grid, r.value || [], bld, mineName, threshold);
+        if (ev.low) return { amount: ev.amount, threshold: ev.threshold };
+        if (ev.high) {
+            return { skip: 'deposit ' + ev.amount + ' not below threshold ' + threshold };
         }
-        if (!depo) return { skip: 'no deposit on the grid' };
-        var amount = S.core.deposits.amountOf(depo);
-        if (amount === null) return { skip: 'deposit amount unreadable' };
-        if (amount >= threshold) {
-            return { skip: 'deposit ' + amount + ' not below threshold ' + threshold };
-        }
-        return { amount: amount, threshold: threshold };
+        return { skip: ev.skip };
     }
     function gridOrder(a, b) {
         return (S.core.buildings.grid(a) || 0) - (S.core.buildings.grid(b) || 0);
@@ -769,7 +877,7 @@
     function plan(ctx) {
         var s = readSettings();
         if (!s || !s.enabled) {
-            resetVacancy();
+            resetChains();
             return;
         }
         S.kernel.hostRead.pass(function () { planPass(s, ctx); });
@@ -871,6 +979,7 @@
             var mineName    = params[1];
             var active      = !!params[2];
             var depositType = params[3];
+            var planned     = params[4];
 
             // Re-check: state may have drifted since plan() queued.
             var bld = S.core.buildings.byGrid(grid);
@@ -890,16 +999,29 @@
                              active ? 'active' : 'paused', '— skipping');
                 return;
             }
-            // The deposit may have been refilled since planning, so a pause
-            // goes out only while the grid's own amount still reads below
-            // the threshold.
+            // The plan's low reads hold only for the map they were taken
+            // on; after a jump the grid is judged again from scratch.
+            if (!active && typeof planned !== 'undefined' &&
+                    !S.kernel.read.inEpoch(planned)) {
+                S.kernel.log('mining', mineName, 'on grid', grid + ':',
+                             'map changed since the plan — skipping pause');
+                return;
+            }
+            // The deposit may have been refilled, or its reads changed, since
+            // planning, so a pause goes out only while the same rule as the
+            // plan still finds the grid's own deposit below the threshold.
             var check = null;
+            var evidence = '';
             if (!active) {
-                check = pauseCheck(depositType, grid);
+                check = pauseCheck(depositType, grid, bld, mineName);
                 if (check.skip) {
                     S.kernel.log('mining', mineName, 'on grid', grid + ':', check.skip,
                                  '— skipping pause');
                     return;
+                }
+                if (typeof params[6] === 'number') {
+                    evidence = ' (' + params[6] + ' low reads over ' +
+                               S.kernel.text.minText(params[7]) + ', first ' + params[5] + ')';
                 }
             }
             function onDone(r) {
@@ -907,7 +1029,7 @@
                 if (r.status === R.Verified) {
                     if (check) {
                         S.kernel.log('mining', 'paused', mineName, 'on grid', grid,
-                                     '— deposit', check.amount, 'below threshold', check.threshold);
+                                     '— deposit', check.amount, 'below threshold', check.threshold + evidence);
                     } else {
                         S.kernel.log('mining', active ? 'resumed' : 'paused',
                                      mineName, 'on grid', grid);
@@ -915,7 +1037,7 @@
                 } else if (r.status === R.Failed) {
                     if (check) {
                         S.kernel.warn('mining', 'could not pause', mineName, 'on grid', grid,
-                                      '— deposit', check.amount, 'below threshold', check.threshold,
+                                      '— deposit', check.amount, 'below threshold', check.threshold + evidence,
                                       ':', r.reason);
                     } else {
                         S.kernel.warn('mining', 'could not', active ? 'resume' : 'pause',

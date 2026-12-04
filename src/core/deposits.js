@@ -20,6 +20,9 @@
  * amountOf gives a positive amount read (null = unreadable); amount maps every
  * unreadable or non-finite answer to 0.
  *
+ * snapshot reads grid, name, amount, max and grid again as one Result for a
+ * decision; snapshotMismatch says why it is not the expected deposit.
+ *
  * byTypeRead is the Result form: memoized per read pass and zone and stamped
  * with the zone epoch like every zone source.
  */
@@ -71,6 +74,40 @@
     function amount(d) {
         var v = amountOf(d);
         return v === null ? 0 : v;
+    }
+
+    // One read of a deposit for a decision: grid, name, amount, max amount and
+    // the grid again, so a bridge that answers inconsistently between the reads
+    // shows up as grid !== gridAfter. max is null when the host gives no
+    // positive number (no bound, not a refusal).
+    function snapshot(d) {
+        var R = S.kernel.read;
+        if (!d) return R.unreadable('no deposit');
+        var g = grid(d);
+        if (!S.kernel.is.finite(g) || g <= 0) return R.unreadable('grid unreadable');
+        var nm = name(d);
+        if (!nm) return R.unreadable('name unreadable');
+        var amt = amountOf(d);
+        if (amt === null) return R.unreadable('amount unreadable');
+        var max = null;
+        try {
+            var m = S.kernel.hostRead.call(d, 'GetMaxAmount');
+            if (S.kernel.is.finite(m) && m > 0) max = m;
+        } catch (e) { max = null; }
+        return R.ok({ grid: g, gridAfter: grid(d), name: nm, amount: amt, max: max });
+    }
+
+    // Why a snapshot value cannot be the typeName deposit on atGrid, or null
+    // when it can.
+    function snapshotMismatch(s, typeName, atGrid) {
+        if (s.name !== typeName) return 'deposit reads ' + s.name + ', not ' + typeName;
+        if (s.grid !== atGrid || s.gridAfter !== atGrid) {
+            return 'deposit grid read ' + s.grid + ' then ' + s.gridAfter + ', not ' + atGrid;
+        }
+        if (s.max !== null && s.amount > s.max) {
+            return 'deposit amount ' + s.amount + ' above its max ' + s.max;
+        }
+        return null;
     }
 
     function byType(typeName, opts) {
@@ -230,5 +267,7 @@
     S.core.deposits.grid     = grid;
     S.core.deposits.amount   = amount;
     S.core.deposits.amountOf = amountOf;
+    S.core.deposits.snapshot = snapshot;
+    S.core.deposits.snapshotMismatch = snapshotMismatch;
 
 }(Steward));

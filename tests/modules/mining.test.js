@@ -241,8 +241,45 @@ t.test('tryUpgrade skips when build queue has no remaining slots', function () {
 // Build a single-IronOre fixture with both deposit and mine on the same grid.
 // Pause-direction tests rely on deposit.GetAmount() — walking buildings alone
 // is not enough since the threshold gate reads the deposit's remaining count.
+
+// A mine removes one ore per cycle: the pause rule needs a positive read of it.
+function installMineEconomy(H) {
+    var prev = H.host.game.def;
+    H.host.game.def = function (name) {
+        if (name === 'ServerState::gEconomics') {
+            return {
+                GetResourcesCreationDefinitionForBuilding: function (n) {
+                    return /Mine/.test(String(n)) ? { amountRemoved: 1 } : null;
+                }
+            };
+        }
+        return typeof prev === 'function' ? prev.apply(this, arguments) : null;
+    };
+}
+
+var PAUSE_T0 = 1700000000000;
+
+// Replaces the mining clock with H.pauseNow, which a test moves.
+function pauseClock(H) {
+    H.pauseNow = PAUSE_T0;
+    H.Steward.modules.mining.builds.clock = function () { return H.pauseNow; };
+}
+
+// A pause waits for a second low read one confirm window later on the next
+// tick: plans on tick 1, moves the clock and plans on tick 2, and returns
+// the queue of the second plan.
+function planConfirmed(H) {
+    H.module('mining').plan({ zone: { isHome: true }, tick: 1 });
+    H.pauseNow += H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    H.clearQueued();
+    H.module('mining').plan({ zone: { isHome: true }, tick: 2 });
+    return H.queued();
+}
+
 function withPauseFixture(opts) {
     var H = harness.boot();
+    installMineEconomy(H);
+    pauseClock(H);
     var depo = H.zone.deposit({
         name:   'IronOre',
         grid:   12,
@@ -251,6 +288,7 @@ function withPauseFixture(opts) {
     var mine = H.zone.building({
         name:      'IronMine',
         grid:      12,
+        depositGrid: 12,
         producing: typeof opts.producing === 'undefined' ? true : !!opts.producing
     });
     var z = H.zone.zone()
@@ -275,8 +313,7 @@ function withPauseFixture(opts) {
 
 t.test('tryPause pauses producing mine when cfg.pause=true and amount < threshold', function () {
     var H = withPauseFixture({ pause: true, producing: true, amount: 20 });   // threshold default 50
-    H.module('mining').plan({ zone: { isHome: true } });
-    var q = H.queued();
+    var q = planConfirmed(H);
     t.assert.strictEqual(q.length, 1);
     t.assert.strictEqual(q[0].name, 'mining.setProduction');
     t.assert.strictEqual(q[0].params[0], 12);
@@ -287,15 +324,13 @@ t.test('tryPause pauses producing mine when cfg.pause=true and amount < threshol
 
 t.test('tryPause does NOT pause when cfg.pause=true but amount >= threshold', function () {
     var H = withPauseFixture({ pause: true, producing: true, amount: 80 });   // above default 50
-    H.module('mining').plan({ zone: { isHome: true } });
-    t.assert.strictEqual(H.queued().length, 0);
+    t.assert.strictEqual(planConfirmed(H).length, 0);
 });
 
 t.test('tryPause threshold is configurable globally via pauseThreshold', function () {
     // amount 80 is above default 50 (would skip), but with threshold 100 it pauses.
     var H = withPauseFixture({ pause: true, producing: true, amount: 80, threshold: 100 });
-    H.module('mining').plan({ zone: { isHome: true } });
-    var q = H.queued();
+    var q = planConfirmed(H);
     t.assert.strictEqual(q.length, 1);
     t.assert.strictEqual(q[0].params[2], false);
 });
@@ -305,15 +340,13 @@ t.test('tryPause does nothing when cfg.pause=false (manual user pauses preserved
     // tryRefill (when refill crosses the threshold), not tryPause. With
     // cfg.pause=false the phase is fully inert for that type.
     var H = withPauseFixture({ pause: false, producing: false, amount: 200 });
-    H.module('mining').plan({ zone: { isHome: true } });
-    t.assert.strictEqual(H.queued().length, 0);
+    t.assert.strictEqual(planConfirmed(H).length, 0);
 });
 
 t.test('tryPause skips when mine already in desired state', function () {
     // pause=true, mine already paused, amount low → already in desired state.
     var H = withPauseFixture({ pause: true, producing: false, amount: 10 });
-    H.module('mining').plan({ zone: { isHome: true } });
-    t.assert.strictEqual(H.queued().length, 0);
+    t.assert.strictEqual(planConfirmed(H).length, 0);
 });
 
 t.test('tryPause skips when no deposits of this type on map', function () {
@@ -332,13 +365,11 @@ t.test('tryPause skips when no deposits of this type on map', function () {
 
 t.test('tryPause skips when cfg.pause is undefined', function () {
     var H = withPauseFixture({ producing: true, amount: 10 });   // pause is undefined
-    H.module('mining').plan({ zone: { isHome: true } });
-    t.assert.strictEqual(H.queued().length, 0);
+    t.assert.strictEqual(planConfirmed(H).length, 0);
 });
 
 function pausePlan(H) {
-    H.module('mining').plan({ zone: { isHome: true } });
-    return H.queued();
+    return planConfirmed(H);
 }
 
 t.test('tryPause does not pause when GetAmount is missing', function () {
@@ -381,7 +412,9 @@ t.test('tryPause does not throw when the deposit read fails', function () {
 function sendFixture(amount) {
     var H = harness.boot();
     var state = { on: true };
-    var mine = H.zone.building({ name: 'IronMine', grid: 12 });
+    installMineEconomy(H);
+    pauseClock(H);
+    var mine = H.zone.building({ name: 'IronMine', grid: 12, productionState: 0, depositGrid: 12 });
     mine.IsProductionActive = function () { return state.on; };
     var depo = H.zone.deposit({ name: 'IronOre', grid: 12, amount: amount });
     H.installZone(H.zone.zone().deposits('IronOre', [depo]).building(mine).buildQueue(0, 4));
@@ -407,6 +440,93 @@ function sendFixture(amount) {
     return { H: H, fn: fn, sent: sent, depo: depo, mine: mine, state: state };
 }
 
+// --- the pause waits for a confirmed low read -------------------------------
+
+// One plan on `tick`, `dt` ms after the previous one; returns what it queued.
+function planAt(H, tick, dt) {
+    H.pauseNow += dt || 0;
+    H.clearQueued();
+    H.module('mining').plan({ zone: { isHome: true }, tick: tick });
+    return H.queued();
+}
+
+function setAmount(H, v) { H.depo.GetAmount = function () { return v; }; }
+
+function lowFixture() {
+    return withPauseFixture({ pause: true, producing: true, amount: 43 });
+}
+
+t.test('a single low read is never paused when the next pass reads 1200', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    t.assert.strictEqual(planAt(H, 1, 0).length, 0);
+    setAmount(H, 1200);
+    t.assert.strictEqual(planAt(H, 2, C).length, 0);
+    // A later low read starts a new chain; it is not the confirming read.
+    setAmount(H, 43);
+    t.assert.strictEqual(planAt(H, 3, C).length, 0);
+});
+
+t.test('two low reads on one tick do not pause', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    planAt(H, 1, 0);
+    t.assert.strictEqual(planAt(H, 1, C).length, 0);
+});
+
+t.test('two low reads inside the window do not pause', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    planAt(H, 1, 0);
+    t.assert.strictEqual(planAt(H, 2, C - 1).length, 0);
+});
+
+t.test('43 / 1200 / 43 restarts the chain', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    planAt(H, 1, 0);
+    setAmount(H, 1200);
+    planAt(H, 2, 1000);
+    setAmount(H, 43);
+    // Only 1000 ms after the high read, and the chain starts again here.
+    t.assert.strictEqual(planAt(H, 3, 1000).length, 0);
+    t.assert.strictEqual(planAt(H, 4, C).length, 1);
+});
+
+t.test('an unreadable amount between two low reads restarts the chain', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    planAt(H, 1, 0);
+    H.depo.GetAmount = function () { throw new Error('gone'); };
+    planAt(H, 2, 1000);
+    setAmount(H, 43);
+    t.assert.strictEqual(planAt(H, 3, C).length, 0);
+});
+
+t.test('the pause carries epoch, first amount, count and span', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    planAt(H, 1, 0);
+    setAmount(H, 40);
+    var q = planAt(H, 2, C);
+    t.assert.strictEqual(q.length, 1);
+    var p = JSON.parse(JSON.stringify(q[0].params));
+    t.assert.deepStrictEqual(p, [12, 'IronMine', false, 'IronOre', null, 43, 2, C]);
+});
+
+t.test('a refused grid logs its skip once', function () {
+    var H = lowFixture();
+    H.mine.GetResourceCreation = function () {
+        return { GetProductionState: function () { return 0; },
+                 GetDepositBuildingGridPos: function () { return 9; } };
+    };
+    planAt(H, 1, 0);
+    planAt(H, 2, 1000);
+    planAt(H, 3, 1000);
+    t.assert.strictEqual(miningLogs(H, 'log', 'pause skipped').length, 1);
+    t.assert.strictEqual(miningLogs(H, 'log', 'linked to deposit grid 9').length, 1);
+});
+
 function miningLogs(H, level, text) {
     return H.logs().filter(function (l) {
         return l.level === level && l.category === 'mining' &&
@@ -420,15 +540,29 @@ function sentCount(F) {
 
 t.test('mining.setProduction sends a verified pause through sendAction', function () {
     var F = sendFixture(20);
-    F.fn([12, 'IronMine', false, 'IronOre']);
+    F.fn([12, 'IronMine', false, 'IronOre', null, 20, 2, 120000]);
     AC.drive(F.H);
     t.assert.deepStrictEqual(JSON.parse(JSON.stringify(F.sent.actions)),
         [{ id: 107, p1: 0, p2: 12, p3: 0, data: null }]);
     var paused = F.H.logs().filter(function (l) {
         return l.level === 'log' && l.category === 'mining' &&
-               l.args.join(' ') === 'paused IronMine on grid 12 \u2014 deposit 20 below threshold 50';
+               l.args.join(' ') === 'paused IronMine on grid 12 \u2014 deposit 20 below ' +
+               'threshold 50 (2 low reads over 2 min, first 20)';
     });
     t.assert.strictEqual(paused.length, 1);
+    t.assert.ok(miningLogs(F.H, 'log', '\u2014 deposit 20 below threshold 50').length === 1);
+    t.assert.ok(miningLogs(F.H, 'log', 'low reads over 2 min, first 20').length === 1);
+});
+
+t.test('the queued pause is skipped when the map changed since the plan', function () {
+    var F = sendFixture(20);
+    var p = ZG.provider(F.H.Steward, F.H.host.game, { settleMs: 20000 });
+    var ep = F.H.Steward.kernel.read.epoch();
+    F.fn([12, 'IronMine', false, 'IronOre', ep + 1, 20, 2, 120000]);
+    AC.drive(F.H);
+    t.assert.strictEqual(sentCount(F), 0);
+    t.assert.strictEqual(miningLogs(F.H, 'log', 'map changed since the plan').length, 1);
+    p.restore();
 });
 
 t.test('mining.setProduction skips the pause when the amount rose above the threshold', function () {

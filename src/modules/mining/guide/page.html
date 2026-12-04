@@ -41,7 +41,7 @@
       <li>Click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone. Special mines (industrial, arctic, spooky and endless) are paused the same way. Each mine is judged on its own deposit. If Steward cannot read a deposit's amount or whether the mine is producing, it leaves that mine running, and it checks the amount again right before it sends the pause.</dd>
+    <dd>A producing mine whose deposit has less than the threshold left is paused. Steward only pauses: it never resumes a mine, and with <strong>Pause</strong> off it leaves your own pauses alone. Special mines (industrial, arctic and spooky) are paused the same way; endless mines never run dry and are never paused. Each mine is judged on its own deposit. If Steward cannot read a deposit's amount or whether the mine is producing, it leaves that mine running, and it checks the amount again right before it sends the pause. A mine is paused only after its deposit has read below the threshold on several checks over about two minutes, so a single wrong reading never pauses it. If the deposit or the mine cannot be matched to that grid, Steward leaves the mine running and notes it once in the log.</dd>
   </dl>
 </div>
 
@@ -105,7 +105,7 @@
 <div class="ug-set">
   <h3><code>pauseSpecialOnly</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Pause special mines only</strong> switch (industrial, arctic, spooky, endless). Off: the pause threshold applies to all mines, regular and special. On: it applies only to special mines, and regular mines are not paused.</p>
+  <p>The <strong>Pause special mines only</strong> switch (industrial, arctic, spooky; endless mines are never paused). Off: the pause threshold applies to all mines, regular and special. On: it applies only to special mines, and regular mines are not paused.</p>
   <p><em>Change it when</em> you want to protect special mines from running dry but let regular mines run on.</p>
 </div>
 
@@ -140,7 +140,7 @@
 <div class="ug-set">
   <h3><code>deposits.pause</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Pause</strong> column: pause producing mines of the type when their deposit falls under the <strong>Pause threshold</strong>. It only pauses; it never resumes. A mine whose deposit amount cannot be read is never paused.</p>
+  <p>The <strong>Pause</strong> column: pause producing mines of the type when their deposit falls under the <strong>Pause threshold</strong>. It only pauses; it never resumes. A mine whose deposit amount cannot be read is never paused. A pause waits for the low amount to be read again over about two minutes.</p>
   <p><em>Change it when</em> you want to stretch the life of a deposit.</p>
 </div>
 
@@ -174,6 +174,6 @@
   <li>A building whose buff apply was not seen is held for a while, because the buff may have landed unseen.</li>
   <li>Steward remembers every deposit that holds a mine (its own or one you built, also on deposits of mine types you have not turned on, as long as Mining is on), also across a script reload. While Mining is switched off nothing new is remembered, and what was remembered before still counts. A remembered deposit is not rebuilt until the game has shown it empty on a fully loaded home island for about 2 minutes, so a mine that really vanished (for example a depleted one that was removed) is rebuilt after that wait, not at once.</li>
   <li>A new mine can go out one pass (about 10 seconds) later than before, because an empty deposit must be seen on two passes first. Leaving your home island or switching Mining off throws that waiting away, so it starts again when you are back.</li>
-  <li>Special mines (industrial <code>Epic</code> mines, arctic, spooky and endless mines) are buffed and paused, but never upgraded. In the <strong>Active</strong> column and the buffed counts they show as "regular + n special", for example "3 + 1 special". A special mine whose deposit cannot be read is not counted.</li>
+  <li>Special mines (industrial <code>Epic</code> mines, arctic, spooky and endless mines) are buffed and paused (endless mines are never paused), but never upgraded. In the <strong>Active</strong> column and the buffed counts they show as "regular + n special", for example "3 + 1 special". A special mine whose deposit cannot be read is not counted.</li>
   <li>The Geologists module finds the deposits; this module builds on them on a later pass.</li>
 </ul>

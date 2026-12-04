@@ -630,6 +630,19 @@
         } catch (e) { return null; }
     }
 
+    // The grid of the deposit the host links the building to
+    // (GetResourceCreation().GetDepositBuildingGridPos()), or null when it
+    // cannot be read or is not a number > 0.
+    function depositGrid(b) {
+        if (!b) return null;
+        try {
+            var rc = S.kernel.hostRead.call(b, 'GetResourceCreation');
+            if (!rc) return null;
+            var g = S.kernel.hostRead.call(rc, 'GetDepositBuildingGridPos');
+            return (S.kernel.is.finite(g) && g > 0) ? g : null;
+        } catch (e) { return null; }
+    }
+
     // True when the building has no ResourceCreation: the method is missing or
     // answers nothing. False when it answers an object or the call throws, so a
     // throwing read stays unreadable instead of passing for a queue building.
@@ -812,6 +825,7 @@
         PRODUCING_STATE:   PRODUCING_STATE,
         MISSING_INPUT_STATE: MISSING_INPUT_STATE,
         productionState:   productionState,
+        depositGrid:       depositGrid,
         isSelectable:      isSelectable,
 
         // state predicates

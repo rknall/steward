@@ -824,3 +824,24 @@ t.test('readable answers true only for a readable non-empty list', function () {
     t.assert.strictEqual(B.readable(), false);
     restore();
 });
+
+t.test('depositGrid reads GetDepositBuildingGridPos', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    t.assert.strictEqual(B.depositGrid(H.zone.building({ depositGrid: 8668 })), 8668);
+    t.assert.strictEqual(B.depositGrid(H.zone.building({ depositGrid: 8668, productionState: 0 })), 8668);
+});
+
+t.test('depositGrid is null for no ResourceCreation, missing method, throw, 0, negative and non-number', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    t.assert.strictEqual(B.depositGrid(null), null);
+    t.assert.strictEqual(B.depositGrid(H.zone.building({})), null);
+    t.assert.strictEqual(B.depositGrid({ GetResourceCreation: function () { return null; } }), null);
+    t.assert.strictEqual(B.depositGrid(H.zone.building({ productionState: 0 })), null);
+    t.assert.strictEqual(B.depositGrid({ GetResourceCreation: function () { throw new Error('boom'); } }), null);
+    [0, -4, NaN, '12', undefined].forEach(function (v) {
+        var b = { GetResourceCreation: function () { return { GetDepositBuildingGridPos: function () { return v; } }; } };
+        t.assert.strictEqual(B.depositGrid(b), null, String(v));
+    });
+});
