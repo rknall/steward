@@ -5,6 +5,9 @@
 // plays the queued attempt entries with AC.drive, changing the zone between
 // polls the way the host would after a click.
 //
+// Tributes use the same rig: a placed Balloon Market whose timer quest sits in
+// the quest pool while it cools down, taken through S.core.tributes.click.
+//
 // queue.add is captured by the kernel stub, so the real queue never shows work
 // in flight; queue.isModuleBusy is replaced by a switch instead.
 
@@ -340,7 +343,10 @@ t.test('isReady needs the module enabled and a known zone kind', function () {
     settings(w, { adventureZones: true });
     t.assert.strictEqual(w.mod.isReady({ zone: { isHome: false, isAdventure: false } }), false);
 
+    // Without a pattern the home island is still ready for the tributes.
     settings(w, { namePatterns: [] });
+    t.assert.strictEqual(w.mod.isReady(HOME), true);
+    settings(w, { namePatterns: [], tributes: false });
     t.assert.strictEqual(w.mod.isReady(HOME), false);
 });
 
@@ -383,6 +389,216 @@ t.test('a failed target does not hold back the next one', function () {
     w.mod.plan(HOME);
     settle(w, w.made[1]);
     t.assert.strictEqual(w.selected[0], w.made[1]);
+});
+
+// ---- tributes -------------------------------------------------------------------
+
+var BALLOON = 'BalloonMarket_mini';
+
+function timerQuest(name) {
+    return {
+        GetUniqueId:         function () { return { toKeyString: function () { return name; } }; },
+        getQuestName_string: function () { return name; },
+        isFinished:          function () { return false; }
+    };
+}
+
+function lostTimer() {
+    return {
+        GetUniqueId:         function () { return null; },
+        getQuestName_string: function () { return 'lost'; },
+        isFinished:          function () { return false; }
+    };
+}
+
+// A home island with a Balloon Market (grid 11) and the given extra objects;
+// w.pool is the quest pool the timer quest joins after a tribute.
+function tribBoot(o) {
+    o = o || {};
+    var pool = (o.pool || []).slice();
+    var objs = [{ name: 'Rock', grid: 10, playerId: 0 }];
+    if (o.balloon !== false) objs.push({ name: BALLOON, grid: 11, selectable: true, playerId: 0 });
+    var w = boot({ objects: objs.concat(o.extra || []), quests: pool, collectibles: o.collectibles });
+    w.pool = pool;
+    w.home = o.home !== false;
+    w.H.host.game.gi.isOnHomzone = function () { return w.home; };
+    w.balloon = o.balloon === false ? null : w.made[1];
+    w.S.core.buildings.invalidate();
+    return w;
+}
+
+function tribSettings(w, extra) {
+    var s = { namePatterns: [] };
+    for (var k in (extra || {})) s[k] = extra[k];
+    settings(w, s);
+}
+
+// Adds the Balloon Market's timer quest on the first poll, as the server does.
+function tributeTaken(w) {
+    var added = false;
+    AC.drive(w.H, {
+        onStep: function () {
+            if (!added) { added = true; w.pool.push(timerQuest('BuiBonus_' + BALLOON + '_Timer_Loop')); }
+        }
+    });
+}
+
+function collectLogs(w, text) {
+    return w.H.logs().filter(function (l) {
+        return l.category === 'collect' && l.args.join(' ').indexOf(text) >= 0;
+    });
+}
+
+t.test('plan takes a ready tribute on a settled home, logs it and wakes', function () {
+    var w = tribBoot();
+    tribSettings(w);
+    t.assert.strictEqual(w.mod.isReady(HOME), true);
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 1);
+    tributeTaken(w);
+    t.assert.strictEqual(w.selected.length, 1);
+    t.assert.strictEqual(w.selected[0], w.balloon);
+    t.assert.strictEqual(collectLogs(w, 'collected tribute').length, 1);
+    t.assert.strictEqual(collectLogs(w, '(' + BALLOON + ') at 11').length, 1);
+    t.assert.strictEqual(w.wakes.length, 1);
+    t.assert.strictEqual(w.wakes[0][0], 'collect');
+});
+
+t.test('plan takes no tribute while it cools down or its state is unknown', function () {
+    var cooling = tribBoot({ pool: [timerQuest('BuiBonus_' + BALLOON + '_Timer')] });
+    tribSettings(cooling);
+    cooling.mod.plan(HOME);
+    t.assert.strictEqual(cooling.H.queued().length, 0);
+
+    var unknown = tribBoot({ pool: [timerQuest('Other'), lostTimer()] });
+    tribSettings(unknown);
+    unknown.mod.plan(HOME);
+    t.assert.strictEqual(unknown.H.queued().length, 0);
+});
+
+t.test('plan takes no tribute when the switches or the home state say no', function () {
+    var cases = [
+        { tributes: false },
+        { tributeBuildings: { BalloonMarket_mini: false } },
+        { enabled: false }
+    ];
+    for (var i = 0; i < cases.length; i++) {
+        var w = tribBoot();
+        tribSettings(w, cases[i]);
+        w.mod.plan(HOME);
+        t.assert.strictEqual(w.H.queued().length, 0, 'case ' + i);
+    }
+    var w2 = tribBoot();
+    tribSettings(w2);
+    t.assert.strictEqual(w2.mod.isReady({ zone: { isHome: true, homeReady: false } }), false);
+});
+
+t.test('a pattern pickup goes before a tribute', function () {
+    var w = tribBoot({ extra: [egg(2)], collectibles: ['BuildingStripedEggs'] });
+    tribSettings(w, { namePatterns: ['StripedEggs'] });
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 1);
+    settle(w, w.made[2]);
+    t.assert.strictEqual(w.selected[0], w.made[2]);
+
+    w.H.clearQueued();
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 1);
+    tributeTaken(w);
+    t.assert.strictEqual(w.selected[1], w.balloon);
+});
+
+t.test('a pickup that fails to start does not fall through to a tribute', function () {
+    var w = tribBoot({ extra: [egg(2)], collectibles: ['BuildingStripedEggs'] });
+    tribSettings(w, { namePatterns: ['StripedEggs'] });
+    var calls = 0;
+    w.S.core.actions.attempt = function () { calls++; return false; };
+    w.mod.plan(HOME);
+    t.assert.strictEqual(calls, 1);
+    t.assert.strictEqual(w.H.queued().length, 0);
+});
+
+t.test('a tribute that did not verify is held for CLICK_RETRY_MS', function () {
+    var w = tribBoot();
+    tribSettings(w);
+    var retryMs = w.S.modules.collect.CLICK_RETRY_MS;
+    w.mod.plan(HOME);
+    settle(w, null);
+    t.assert.strictEqual(w.selected.length, 1);
+
+    w.H.clearQueued();
+    w.clock += retryMs - 1;
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 0);
+
+    w.clock += 1;
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 1);
+});
+
+t.test('a refused tribute is held for CLICK_RETRY_MS', function () {
+    var w = tribBoot();
+    tribSettings(w);
+    w.mod.plan(HOME);
+    // The player leaves home between the plan and the click.
+    w.home = false;
+    settle(w, null);
+    t.assert.strictEqual(w.selected.length, 0);
+    w.home = true;
+
+    w.H.clearQueued();
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 0);
+    w.clock += w.S.modules.collect.CLICK_RETRY_MS;
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 1);
+});
+
+t.test('readyTributes is null when nothing is in play', function () {
+    var off = tribBoot();
+    tribSettings(off, { tributes: false });
+    t.assert.strictEqual(off.S.modules.collect.readyTributes(), null);
+
+    var disabled = tribBoot();
+    tribSettings(disabled, { enabled: false });
+    t.assert.strictEqual(disabled.S.modules.collect.readyTributes(), null);
+
+    var away = tribBoot({ home: false });
+    tribSettings(away);
+    t.assert.strictEqual(away.S.modules.collect.readyTributes(), null);
+
+    var none = tribBoot({ balloon: false });
+    tribSettings(none);
+    t.assert.strictEqual(none.S.modules.collect.readyTributes(), null);
+
+    var deselected = tribBoot();
+    tribSettings(deselected, { tributeBuildings: { BalloonMarket_mini: false } });
+    t.assert.strictEqual(deselected.S.modules.collect.readyTributes(), null);
+});
+
+t.test('readyTributes is empty while cooling and holds the ready row otherwise', function () {
+    var cooling = tribBoot({ pool: [timerQuest('BuiBonus_' + BALLOON + '_Timer_Loop')] });
+    tribSettings(cooling);
+    t.assert.strictEqual(JSON.stringify(cooling.S.modules.collect.readyTributes()), '[]');
+
+    var ready = tribBoot();
+    tribSettings(ready);
+    var rows = ready.S.modules.collect.readyTributes();
+    t.assert.strictEqual(rows.length, 1);
+    t.assert.strictEqual(rows[0].building, BALLOON);
+    t.assert.strictEqual(rows[0].state, 'ready');
+});
+
+t.test('the defaults and the seeding carry the tribute settings', function () {
+    var w = boot({});
+    var d = w.S.modules.collect.defaultSettings;
+    t.assert.strictEqual(d.tributes, true);
+    t.assert.strictEqual(JSON.stringify(d.tributeBuildings), '{}');
+    w.H.settings.write('collect', { enabled: true, namePatterns: ['Eggs'] });
+    w.mod.boot();
+    var s = w.H.settings.read('collect');
+    t.assert.strictEqual(s.tributes, true);
+    t.assert.strictEqual(JSON.stringify(s.tributeBuildings), '{}');
 });
 
 // ---- boot -----------------------------------------------------------------------
@@ -439,17 +655,18 @@ t.test('render lists the collectibles on the zone with their counts', function (
     t.assert.strictEqual($rows.length, 2);
     t.assert.strictEqual($rows.eq(0).children('td').eq(0).text(), 'Bush');
     t.assert.strictEqual($rows.eq(0).children('td').eq(1).text(), '3 on zone');
-    t.assert.strictEqual($main.find('.steward-empty').length, 0);
+    t.assert.strictEqual($main.find('.steward-card').eq(0).find('.steward-empty').length, 0);
 });
 
 t.test('render with no collectibles shows the empty state and still offers Discover', function () {
     var r = uiRig([]);
     var $main = r.$('<div>');
     r.mod.render($main, r.h);
-    t.assert.strictEqual($main.find('.steward-empty-title').text(), 'Nothing to collect here right now.');
-    t.assert.strictEqual($main.find('table').length, 0);
+    var $zone = $main.find('.steward-card').eq(0);
+    t.assert.strictEqual($zone.find('.steward-empty-title').text(), 'Nothing to collect here right now.');
+    t.assert.strictEqual($zone.find('table').length, 0);
     t.assert.strictEqual($main.find('.steward-card-meta').eq(0).text(), '0 collectible types');
-    t.assert.strictEqual($main.find('button').length, 1);
+    t.assert.strictEqual($zone.find('button').length, 1);
 });
 
 t.test('tiles describe the zone and the adventure setting from the buffer', function () {
@@ -553,7 +770,7 @@ t.test('render lists the mayor house items less the population and the Events ta
 
     var $main = r.$('<div>');
     r.mod.render($main, r.h);
-    var $mayor = $main.find('.steward-card').eq(1);
+    var $mayor = $main.find('.steward-card').eq(2);
     t.assert.strictEqual($mayor.find('.steward-card-meta').text(), '1 item');
     var $rows = $mayor.find('tbody tr');
     t.assert.strictEqual($rows.length, 1);
@@ -567,12 +784,89 @@ t.test('the mayor house card shows the empty state, and is left out when unreada
     S.core.resources.uncategorized = function () { return []; };
     var $main = r.$('<div>');
     r.mod.render($main, r.h);
-    t.assert.strictEqual($main.find('.steward-card').length, 2);
-    t.assert.strictEqual($main.find('.steward-card').eq(1).find('.steward-empty-title').text(),
+    t.assert.strictEqual($main.find('.steward-card').length, 3);
+    t.assert.strictEqual($main.find('.steward-card').eq(2).find('.steward-empty-title').text(),
         'No items in the mayor\'s house.');
 
     S.core.resources.uncategorized = function () { return null; };
     $main = r.$('<div>');
     r.mod.render($main, r.h);
-    t.assert.strictEqual($main.find('.steward-card').length, 1);
+    t.assert.strictEqual($main.find('.steward-card').length, 2);
+});
+
+// ---- tributes card --------------------------------------------------------------
+
+function tributeRows(states) {
+    var ks = ['GiftChristmasTree', BALLOON, 'FlyingHouse', 'GiftGhostShip'];
+    return ks.map(function (b, i) {
+        var st = states[i] || 'absent';
+        return { building: b, timer: b, name: b, grid: st === 'absent' ? null : 20 + i,
+                 zoneId: ZONE, placed: st !== 'absent', state: st };
+    });
+}
+
+// The Tributes card of a main-column render with the given list() answer.
+function tributesCard(rows, tweak) {
+    var r = uiRig([]);
+    r.H.Steward.core.tributes.list = function () { return rows; };
+    if (tweak) tweak(r);
+    var $main = r.$('<div>');
+    r.mod.render($main, r.h);
+    var $card = $main.find('.steward-card').eq(1);
+    t.assert.ok($card.text().indexOf('Tributes') >= 0, 'second card is the Tributes card');
+    return $card;
+}
+
+t.test('the Tributes card lists only the placed buildings with their state', function () {
+    var $card = tributesCard(tributeRows([null, 'ready', 'cooling', 'absent']), function (r) {
+        r.h.set('collect', 'tributes', true);
+    });
+    var $rows = $card.find('tbody tr');
+    t.assert.strictEqual($rows.length, 2);
+    t.assert.strictEqual($rows.eq(0).children('td').eq(1).text(), 'Ready');
+    t.assert.strictEqual($rows.eq(1).children('td').eq(1).text(), 'Cooling down');
+    t.assert.strictEqual($card.find('.steward-empty').length, 0);
+    t.assert.ok($card.text().indexOf('Only buildings placed on this island are listed.') >= 0, $card.text());
+});
+
+t.test('an unreadable state shows as Unknown', function () {
+    var $card = tributesCard(tributeRows([null, 'unknown']));
+    t.assert.strictEqual($card.find('tbody tr').eq(0).children('td').eq(1).text(), 'Unknown');
+});
+
+t.test('with the master switch off the building switches are disabled and the note says so', function () {
+    var $card = tributesCard(tributeRows([null, 'ready']), function (r) {
+        r.h.set('collect', 'tributes', false);
+    });
+    t.assert.strictEqual($card.find('tbody tr').length, 1);
+    t.assert.strictEqual($card.find('tbody input').attr('disabled'), 'disabled');
+    t.assert.ok($card.text().indexOf('Master switch off: no tribute is taken;') >= 0);
+});
+
+t.test('the Tributes card says so away from home', function () {
+    var $card = tributesCard(null, function (r) {
+        r.H.Steward.core.zone.isHome = function () { return false; };
+    });
+    t.assert.strictEqual($card.find('.steward-empty-title').text(), 'Not on the home island');
+    t.assert.strictEqual($card.find('table').length, 0);
+});
+
+t.test('the Tributes card says so when the home island cannot be read', function () {
+    var $card = tributesCard(null, function (r) {
+        r.H.Steward.core.zone.isHome = function () { return true; };
+    });
+    t.assert.strictEqual($card.find('.steward-empty-title').text(), 'Tributes cannot be read right now');
+});
+
+t.test('the Tributes card says so when no tribute building is placed', function () {
+    var $card = tributesCard(tributeRows([]));
+    t.assert.strictEqual($card.find('.steward-empty-title').text(), 'No tribute building on this island');
+    t.assert.strictEqual($card.find('table').length, 0);
+});
+
+t.test('the Collect tile lines do not mention tributes', function () {
+    var r = uiRig([{ name: 'Bush', count: 3 }]);
+    var lines = r.mod.tiles(r.h)[0].lines;
+    t.assert.strictEqual(lines.length, 2);
+    t.assert.strictEqual(lines.join(' ').toLowerCase().indexOf('tribute'), -1);
 });

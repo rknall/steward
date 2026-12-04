@@ -23,6 +23,12 @@
  * so absence alone often comes too late. A fault, a result for an earlier
  * send, a missing response or "no longer finished" are never success.
  *
+ * named() tells whether a quest with one of the given names exists, asking
+ * the client's own game.quests.getQuest(name) and the pool. It fails closed:
+ * false (no such quest) only when every lookup answered and the pool read is
+ * complete; a throw, a partial or unreadable pool, or an unnamed entry the
+ * lookup cannot rule out gives null, never false.
+ *
  * Pool entries without an isFinished method are not quests and are skipped.
  *
  * Claiming the last quest of an adventure closes the adventure, so claim()
@@ -270,6 +276,40 @@
     function list() {
         var r = pool();
         return R.has(r) ? r.value : null;
+    }
+
+    // True when a quest with one of these names exists: the client's own
+    // lookup game.quests.getQuest(name) returns it, or the pool holds an entry
+    // of that name. False only when every lookup answered nothing and the pool
+    // read is complete (ok). Null otherwise: a lookup that throws, a partial or
+    // unreadable pool, or (without getQuest) a pool entry whose name could not
+    // be read, since that entry may be the one asked for. opts.live reads the
+    // pool live, for a def's check.
+    function named(names, opts) {
+        if (!S.kernel.is.array(names) || names.length === 0) return null;
+        var unknown = false;
+        var lookup = typeof game !== 'undefined' && game && game.quests &&
+            typeof game.quests.getQuest === 'function';
+        if (lookup) {
+            for (var i = 0; i < names.length; i++) {
+                try {
+                    if (game.quests.getQuest(names[i])) return true;
+                } catch (e) {
+                    unknown = true;
+                }
+            }
+        }
+        var r = pool(opts && opts.live ? LIVE : undefined);
+        if (R.has(r)) {
+            // Presence counts even from a partial pool: the entry was read.
+            var all = r.value;
+            for (var j = 0; j < all.length; j++) {
+                if (names.indexOf(all[j].name) !== -1) return true;
+                if (all[j].name === '' && !lookup) unknown = true;
+            }
+        }
+        if (unknown || !R.isOk(r)) return null;
+        return false;
     }
 
     // The finished entries of list(); null when the pool cannot be read.
@@ -745,6 +785,7 @@
     S.core.quests.LAST_QUEST_MARK = LAST_QUEST_MARK;
     S.core.quests.UNREADABLE = UNREADABLE;
     S.core.quests.list     = list;
+    S.core.quests.named    = named;
     S.core.quests.finished = finished;
     S.core.quests.unread   = unread;
     S.core.quests.isLast   = isLast;

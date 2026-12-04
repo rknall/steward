@@ -43,7 +43,16 @@
         // (adventures/watcher.js patterns()) to decide whether its Pickups
         // step waits for collect; renaming or reshaping any of them must
         // update that reader.
-        adventureZones: true
+        adventureZones: true,
+
+        // Also take the tribute of the bonus buildings on the home island
+        // (S.core.tributes.kinds()) once the game's timer quest is gone.
+        // Also read by the production window header.
+        tributes: true,
+
+        // Building name -> false skips that building. A missing name is
+        // collected, so a building added to the core list is on.
+        tributeBuildings: {}
     };
 
 }(Steward));

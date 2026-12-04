@@ -25,6 +25,14 @@
  * a memory-only retry table and is not tried again for CLICK_RETRY_MS; other
  * targets go first meanwhile.
  *
+ * Tributes: on the home island the module also takes the tribute of the
+ * placed bonus buildings (S.core.tributes), at most one per plan() and only
+ * when no pickup was chosen. A tribute counts once the building's timer quest
+ * appears, and a quest read that is unreadable or partial never counts as
+ * ready. readyTributes() is the one answer to "which tributes would collect
+ * take now"; the production window header reads it too, so its count and the
+ * click choice cannot differ. A missed tribute uses the same retry table.
+ *
  * Collectible detection: the host flag
  * CollectionsManager.getBuildingIsCollectible(name) alone also matches
  * terrain rocks, depleted mines and charcoal piles (what the client's F4
@@ -69,7 +77,8 @@
         if (ctx.zone.isHome) {
             // The home branch waits for a loaded, settled home, as the
             // home-only modules do; collect itself stays ungated for adventures.
-            return ctx.zone.homeReady === true && !!(s.namePatterns && s.namePatterns.length);
+            return ctx.zone.homeReady === true &&
+                (!!(s.namePatterns && s.namePatterns.length) || s.tributes === true);
         }
         if (ctx.zone.isAdventure) {
             if (s.adventureZones !== true) return false;
@@ -114,11 +123,26 @@
         else            S.kernel.debug.apply(null, ['collect'].concat(msg));
     }
 
-    function onClickDone(t, key) {
+    // Localised building name for the log; the raw name when the locale
+    // cannot answer.
+    function buildingLabel(name) {
+        try {
+            var label = S.core.locale && S.core.locale.bui(name);
+            if (label) return label;
+        } catch (e) { /* fall back to the raw name */ }
+        return name;
+    }
+
+    function onClickDone(t, key, tribute) {
         return function (result) {
             if (result && result.status === S.ActionResult.Verified) {
                 delete state.retries[key];
-                S.kernel.log('collect', 'picked up ' + t.name + ' at ' + t.grid);
+                if (tribute) {
+                    S.kernel.log('collect', 'collected tribute ' + buildingLabel(t.name) +
+                                 ' (' + t.name + ') at ' + t.grid);
+                } else {
+                    S.kernel.log('collect', 'picked up ' + t.name + ' at ' + t.grid);
+                }
                 // The busy contract still spaces the clicks; this only skips
                 // the wait for the next regular tick.
                 S.kernel.scheduler.wake('collect', 0);
@@ -140,23 +164,38 @@
         return !!(tr && typeof tr.scenarioViewed === 'function' && tr.scenarioViewed());
     }
 
-    function plan(ctx) {
-        var s = readSettings();
-        var patterns = S.core.pickups.patterns(s.namePatterns || []);
-        var adventure = !!(ctx && ctx.zone && ctx.zone.isAdventure);
-        // A scenario's quests count every pick-up, so there only what a
-        // running quest names is clicked: its click-trigger objects and the
-        // host collectibles its end conditions count. Pattern collectibles
-        // are not clicked.
-        var scenario = adventure && scenarioIsland();
-        S.core.buildings.invalidate();
-        var list = S.core.pickups.targets(scenario
-            ? { quests: true, running: true }
-            : { patterns: patterns, quests: adventure });
-        if (list === null) return;
+    // The tributes collect would take now: placed, ready and switched on.
+    // Null when there is nothing to report: the module or its Tributes switch
+    // is off, the list is unreadable (off home, building read failed), or no
+    // placed building has its switch on. [] means tributes are in play but
+    // none is ready. plan() and the production window header both read this.
+    function readyTributes(s) {
+        s = s || readSettings();
+        if (!s || s.enabled !== true || s.tributes !== true) return null;
+        var rows;
+        try {
+            rows = S.core.tributes.list();
+        } catch (e) {
+            // Fail closed: a read that throws is unreadable, never "none".
+            rows = null;
+        }
+        if (!rows) return null;
+        var pick = s.tributeBuildings || {};
+        var inPlay = 0;
+        var ready = [];
+        for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            if (!r.placed || pick[r.building] === false) continue;
+            inPlay++;
+            if (r.state === 'ready') ready.push(r);
+        }
+        if (inPlay === 0) return null;
+        return ready;
+    }
 
-        var t = null;
-        var key = null;
+    // First entry of list whose retry wait has passed, as { t, key }, or null.
+    // An expired wait is dropped from the table.
+    function firstDue(list) {
         var at = now();
         for (var i = 0; i < list.length; i++) {
             var k = retryKey(list[i]);
@@ -164,19 +203,17 @@
                 if (state.retries[k] > at) continue;
                 delete state.retries[k];
             }
-            t = list[i];
-            key = k;
-            break;
+            return { t: list[i], key: k };
         }
+        return null;
+    }
 
-        if (!t) {
-            if (list.length === 0 && !scenario) noteUnmatched(patterns);
-            return;
-        }
-
+    // Starts one click attempt; a def that throws or does not start puts the
+    // target into the retry table like a miss.
+    function start(t, key, def, tribute) {
         var started = false;
         try {
-            started = S.core.actions.attempt(S.core.pickups.click(t), onClickDone(t, key));
+            started = S.core.actions.attempt(def(), onClickDone(t, key, tribute));
         } catch (e) {
             S.kernel.error('collect', 'click on ' + t.name + ' at ' + t.grid + ' threw:', e);
         }
@@ -184,6 +221,49 @@
             state.retries[key] = now() + CLICK_RETRY_MS;
             S.kernel.debug('collect', 'click on ' + t.name + ' at ' + t.grid + ' did not start');
         }
+    }
+
+    // Takes at most one ready, switched-on tribute that is not waiting out a
+    // retry.
+    function planTribute(s) {
+        var rows = readyTributes(s);
+        if (!rows) return;
+        var due = firstDue(rows);
+        if (!due) return;
+        start(due.t, due.key, function () { return S.core.tributes.click(due.t); }, true);
+    }
+
+    function plan(ctx) {
+        var s = readSettings();
+        var patterns = S.core.pickups.patterns(s.namePatterns || []);
+        var adventure = !!(ctx && ctx.zone && ctx.zone.isAdventure);
+        var home = !!(ctx && ctx.zone && ctx.zone.isHome);
+        // A scenario's quests count every pick-up, so there only what a
+        // running quest names is clicked: its click-trigger objects and the
+        // host collectibles its end conditions count. Pattern collectibles
+        // are not clicked.
+        var scenario = adventure && scenarioIsland();
+        S.core.buildings.invalidate();
+
+        // With no pattern on home there is nothing to pick up and nothing to
+        // report as unmatched; the plan runs only for the tributes.
+        if (!(home && patterns.length === 0)) {
+            var list = S.core.pickups.targets(scenario
+                ? { quests: true, running: true }
+                : { patterns: patterns, quests: adventure });
+            if (list === null) return;
+
+            var due = firstDue(list);
+            if (due) {
+                // One attempt per plan: a pickup that fails to start does not
+                // hand the turn to a tribute.
+                start(due.t, due.key, function () { return S.core.pickups.click(due.t); }, false);
+                return;
+            }
+            if (list.length === 0 && !scenario) noteUnmatched(patterns);
+        }
+
+        if (home && s.tributes === true) planTribute(s);
     }
 
     // Seeds every default key the stored settings lack, so readers of the raw
@@ -208,6 +288,7 @@
     }
 
     S.modules.collect.CLICK_RETRY_MS = CLICK_RETRY_MS;
+    S.modules.collect.readyTributes = readyTributes;
     S.modules.collect.now = function () { return S.kernel.now(); };
 
     S.kernel.register({

@@ -10,7 +10,8 @@ var AC = require('../stubs/actions');
 // mQuestMode (left undefined when absent) and SetQuestMode changes it, so a
 // mode set by a send is observable. active (default true) feeds IsActive;
 // noIsActive drops IsActive so the fallback to IsQuestActive can be tested.
-// The pool can be made unreadable through world.broken. empty: true yields a
+// unnamed: true makes getQuestName_string throw, so the entry reads with no
+// name. The pool can be made unreadable through world.broken. empty: true yields a
 // null slot; noKey: true yields a quest whose GetUniqueId returns null.
 function world(H, quests) {
     var w = { quests: quests, broken: false, modes: [] };
@@ -29,7 +30,10 @@ function world(H, quests) {
                 if (q.noKey === true) return null;
                 return { toKeyString: function () { return q.key; } };
             },
-            getQuestName_string: function () { return q.name || q.key; },
+            getQuestName_string: function () {
+                if (q.unnamed === true) throw new Error('name failed');
+                return q.name || q.key;
+            },
             isFinished:          function () {
                 if (q.throwOn === 'finished') throw new Error('finished failed');
                 return q.finished === true;
@@ -1355,4 +1359,67 @@ t.test('destroyNames still lists a closed-trigger item', function () {
     var q = destroyQuest({ items: ['BuildingBucket'], statuses: [{ status: 1 }], mode: 3 });
     t.assert.strictEqual(destroyList([q], { running: true }), 'BuildingBucket');
     t.assert.strictEqual(openList([q], { running: true }), '');
+});
+
+// ---- named ---------------------------------------------------------------------
+
+// Installs game.quests.getQuest on the booted host; answer(name) returns the
+// quest (or null) and may throw.
+function withLookup(b, answer) {
+    b.H.host.game.quests.getQuest = answer;
+}
+
+t.test('named is true when the client lookup returns a quest', function () {
+    var b = boot([]);
+    withLookup(b, function (n) { return n === 'B' ? {} : null; });
+    t.assert.strictEqual(b.Q.named(['A', 'B']), true);
+});
+
+t.test('named is true for a pool name hit, also from a partial pool', function () {
+    var b = boot([{ key: 'a', name: 'BuiBonus_X_Timer' }]);
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer_Loop', 'BuiBonus_X_Timer']), true);
+    b = boot([{ key: 'a', name: 'BuiBonus_X_Timer' }, { empty: true }]);
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer']), true);
+});
+
+t.test('named is false for a complete pool without the name and a lookup that finds nothing', function () {
+    var b = boot([{ key: 'a', name: 'Other' }]);
+    withLookup(b, function () { return null; });
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer']), false);
+});
+
+t.test('named is null when the lookup throws and the pool has no hit', function () {
+    var b = boot([{ key: 'a', name: 'Other' }]);
+    withLookup(b, function () { throw new Error('lookup failed'); });
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer']), null);
+});
+
+t.test('named is null for a partial pool without a hit', function () {
+    var b = boot([{ key: 'a', name: 'Other' }, { key: 'b', throwOn: 'uid' }]);
+    withLookup(b, function () { return null; });
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer']), null);
+});
+
+t.test('named is null when the pool cannot be read', function () {
+    var b = boot([{ key: 'a', name: 'Other' }]);
+    b.w.broken = true;
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer']), null);
+});
+
+t.test('named is null for an unnamed entry when there is no lookup', function () {
+    var b = boot([{ key: 'a', unnamed: true }]);
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer']), null);
+});
+
+t.test('named is false for an unnamed entry when the lookup answers null', function () {
+    var b = boot([{ key: 'a', unnamed: true }]);
+    withLookup(b, function () { return null; });
+    t.assert.strictEqual(b.Q.named(['BuiBonus_X_Timer']), false);
+});
+
+t.test('named is null for empty names and for a non-array', function () {
+    var b = boot([{ key: 'a', name: 'Other' }]);
+    t.assert.strictEqual(b.Q.named([]), null);
+    t.assert.strictEqual(b.Q.named('BuiBonus_X_Timer'), null);
+    t.assert.strictEqual(b.Q.named(undefined), null);
 });

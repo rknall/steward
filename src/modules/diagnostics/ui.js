@@ -574,7 +574,8 @@
                 tool('Dump quests', 'triggers and end conditions', function () { army().dumpQuests(); }),
                 tool('Dump buildings', 'JSON file in steward/dumps', function () { army().dumpBuildings(); }),
                 tool('Dump mine buffs', 'JSON file in steward/dumps', function () { S.modules.diagnostics.mineBuffs.dump(); }),
-                tool('Dump production', 'JSON file in steward/dumps', function () { S.modules.diagnostics.production.dump(); })
+                tool('Dump production', 'JSON file in steward/dumps', function () { S.modules.diagnostics.production.dump(); }),
+                tool('Dump tributes', 'home island: buildings, timer quests, star-menu boxes', function () { S.modules.diagnostics.tributes.dump(); })
             ]),
             card('⚔', 'Army', [
                 tool('Dump generals', 'task, squads', function () { army().dumpGenerals(); }),

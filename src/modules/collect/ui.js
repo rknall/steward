@@ -5,7 +5,9 @@
  * sits on the zone. The settings column also holds, under the settings card,
  * the gem pits on the home island and their output per 12 h
  * (S.core.events.refill.rates12h, buffs included; only when a pit is placed).
- * Below the zone card the main column lists the mayor's house items: the
+ * Below the zone card the Tributes card switches tribute collecting and lists
+ * the placed tribute buildings with their state (home island only). Below it
+ * the main column lists the mayor's house items: the
  * held resources without a storehouse category (S.core.resources.uncategorized),
  * less the ones another steward view already shows (only when the list can
  * be read). The Discover button is a one-shot probe that walks the
@@ -222,8 +224,91 @@
         return $card;
     }
 
+    // Display name of a building; the raw name when the locale is missing or throws.
+    function buiName(name) {
+        try { return S.core.locale.bui(name); }
+        catch (e) { return name; }
+    }
+
+    // "A, B, C and D" for the tribute building names.
+    function namesText(kinds) {
+        var names = [];
+        for (var i = 0; i < kinds.length; i++) names.push(buiName(kinds[i].building));
+        if (names.length < 2) return names.join('');
+        return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+    }
+
+    // The state badge of one tribute row; anything unreadable shows as unknown.
+    function tributeBadge(h, state) {
+        if (state === 'ready') return h.badge('ok', 'Ready');
+        if (state === 'cooling') return h.badge('busy', 'Cooling down');
+        return h.badge('tag', 'Unknown');
+    }
+
+    // Tributes card. The switches read the buffer (h.settings), so an unsaved
+    // change shows at once; the per-building switches stay visible but disabled
+    // while the master switch is off, keeping the choices.
+    function tributeCard(h) {
+        var s = h.settings('collect');
+        var pick = s.tributeBuildings || {};
+        var $card = h.card({
+            icon: '❖', title: 'Tributes',
+            $tools: h.toggle({ ns: 'collect', path: 'tributes', label: 'Collect tributes on the home island' })
+        });
+
+        var list = null;
+        try { list = S.core.tributes.list(); } catch (e) { list = null; }
+        var kinds = S.core.tributes.kinds();
+
+        if (!list) {
+            var home = false;
+            try { home = S.core.zone.isHome(); } catch (e2) { home = false; }
+            if (!home) {
+                return $card.append(h.empty('Not on the home island',
+                    'Tributes are taken on the home island only; the buildings show here once you are home.'));
+            }
+            return $card.append(h.empty('Tributes cannot be read right now',
+                'The buildings show here once the island has loaded.'));
+        }
+
+        var placed = [];
+        for (var i = 0; i < list.length; i++) if (list[i].placed) placed.push(list[i]);
+        if (!placed.length) {
+            return $card.append(h.empty('No tribute building on this island',
+                namesText(kinds) + ' show here once placed.'));
+        }
+
+        var rows = [];
+        for (var r = 0; r < placed.length; r++) {
+            var row = placed[r];
+            var name = buiName(row.building);
+            rows.push([
+                { text: name, title: row.building },
+                tributeBadge(h, row.state),
+                { cls: 'steward-c', $: h.toggle({
+                    ns: 'collect', path: 'tributeBuildings.' + row.building,
+                    checked: pick[row.building] !== false,
+                    disabled: s.tributes !== true,
+                    label: 'Collect ' + name
+                }) }
+            ]);
+        }
+        $card.append(h.table({
+            cols: [
+                { label: 'Building', width: '45%' },
+                { label: 'State',    width: '35%' },
+                { label: 'Collect',  width: '20%', cls: 'steward-c' }
+            ],
+            rows: rows
+        }));
+        $card.append($('<div>', { 'class': 'steward-muted steward-note' }).text(s.tributes === true
+            ? "Only buildings placed on this island are listed. A tribute is taken once it is ready; the game's own timer decides when."
+            : 'Master switch off: no tribute is taken; the per-building choices are kept.'));
+        return $card;
+    }
+
     // Main column: what sits on the zone, plus the one-shot log probe, then
-    // the mayor's house items.
+    // the tributes and the mayor's house items.
     function render($main, h) {
         var groups = collectibleGroups(true);
 
@@ -247,6 +332,7 @@
             $('<span>').append(h.now()).append(h.button('Discover', { size: 'sm', onClick: discover })),
             { wide: true }));
         $main.append($card);
+        $main.append(tributeCard(h));
 
         var items = mayorItems();
         if (items) $main.append(mayorCard(h, items));

@@ -486,6 +486,31 @@ t.test('the header is the submenu status line behind the on/off word', function 
     assert.strictEqual($head.text(), 'Auto-production on · 2 queues · 3 entries · breaker ok');
 });
 
+function headerWith(ready) {
+    var s = setup();
+    s.S.modules.collect = s.S.modules.collect || {};
+    s.S.modules.collect.readyTributes = ready;
+    s.win.open();
+    return body(s).find('.steward-subhead').eq(0).text();
+}
+
+t.test('the header appends the ready tribute count', function () {
+    var base = 'Auto-production on · 2 queues · 3 entries · breaker ok';
+    assert.strictEqual(headerWith(function () { return [{}]; }), base + ' · 1 tribute ready');
+    assert.strictEqual(headerWith(function () { return [{}, {}]; }), base + ' · 2 tributes ready');
+    assert.strictEqual(headerWith(function () { return []; }), base + ' · No tribute ready');
+});
+
+t.test('the header has no tribute suffix when collect has nothing to report', function () {
+    var base = 'Auto-production on · 2 queues · 3 entries · breaker ok';
+    assert.strictEqual(headerWith(function () { return null; }), base);
+    assert.strictEqual(headerWith(function () { throw new Error('boom'); }), base);
+    var s = setup();
+    s.S.modules.collect = {};
+    s.win.open();
+    assert.strictEqual(body(s).find('.steward-subhead').eq(0).text(), base);
+});
+
 t.test('a key added to the default row is drafted and saved', function () {
     var s = setup();
     s.S.modules.production.defaultBuilding.note = 'n';

@@ -15,6 +15,9 @@
  * Production Manager opens on All buildings until an automatic queue
  * exists, then on Automatic queues.
  *
+ * The header line ends with the count of tributes the collect module would
+ * take now, read from S.modules.collect when the window renders.
+ *
  * Edits are buffered in `state.draft`, a copy of the stored buildings map,
  * until Save. `state.orig` is the normalized draft as it was when the window
  * opened or last saved, so the footer, the tab dot and the edit guard can
@@ -295,11 +298,27 @@
         else updateFooter();
     }
 
-    // The status part is the submenu's status line, so the two never differ.
+    // Tribute count for the header, or '' when collect reports nothing in play
+    // (tributes off, away from home, none placed). Read at call time so a
+    // reloaded collect module answers; the count never reaches the submenu.
+    function tributeText() {
+        var rows = safe(function () {
+            var c = S.modules.collect;
+            return c && typeof c.readyTributes === 'function' ? c.readyTributes() : null;
+        }, null);
+        if (!rows) return '';
+        return rows.length === 0 ? 'No tribute ready'
+            : S.kernel.text.plural(rows.length, 'tribute') + ' ready';
+    }
+
+    // The status part is the submenu's status line, so the two never differ;
+    // the tribute suffix is window-only.
     function headerLine(st) {
         var tail = safe(function () { return M().menu.statusText(st); }, 'Production status unavailable');
+        var tribute = tributeText();
         return textEl('div', 'steward-subhead',
-            'Auto-production ' + (st && st.enabled ? 'on' : 'off') + ' · ' + tail);
+            'Auto-production ' + (st && st.enabled ? 'on' : 'off') + ' · ' + tail
+            + (tribute ? ' · ' + tribute : ''));
     }
 
     // A failed read keeps its error for the Queues tab to show.
