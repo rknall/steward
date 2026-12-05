@@ -71,7 +71,7 @@ cannot be read the labels read `(reading...)` instead of counts, and the Start
 row keeps its last enabled state. While adventure definitions load the folder is
 one greyed `Queues (loading...)` row.
 
-Start begins at the first entry only, with that kind's prompts (start wave for
+Start begins at one entry only (the first, or with `noMap` `skip` the first that has a map), with that kind's prompts (start wave for
 an open template map, start trip for an open scenario map) and no count prompt.
 
 A started queue runs a copy of the file. Edits saved while it runs apply at the
