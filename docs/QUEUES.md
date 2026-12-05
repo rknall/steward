@@ -54,13 +54,22 @@ Queues are edited in the **Queues** view of the Run templates window (switch
 Templates | Queues). Add entry is one select grouped Adventures / Scenarios.
 
 Queues are started from the **Queues** folder at the end of
-`~Steward~ > Adventures`, after the Scenarios folder. A row reads
-`<label> (<K> entries)` with the map count of the entry Start would begin with;
-it is greyed when that count is 0, and broken files are disabled rows last.
-While the star menu or the own adventures cannot be read the row reads
-`(reading...)` instead of a count and keeps its last enabled state.
-While adventure definitions load the folder is one greyed `Queues (loading...)`
-row.
+`~Steward~ > Adventures`, after the Scenarios folder. Each queue is a submenu.
+Its head reads `<label> (<i> of <K>)` followed by `<runs>/<maps>` pairs, one
+per entry for the first four (`+n` for the rest). `i` is the entry Start would
+begin with (with `noMap` `skip`, the first entry that has a map; `(none of <K>)`
+when no entry has one), or, while the queue runs, the entry it is at, marked
+with the run menu's now mark.
+The submenu opens with `Start queue ×N`, where N is the map count of the entry
+Start would begin with; it is greyed when that count is 0. Below a separator
+come one disabled row per entry with its position, label, runs and maps. A
+running queue marks its finished entries as done, the current one as now (with
+its run count, `run <n>/<count>`) and the rest as to do. An entry with no maps
+ends its row with `(no map)`.
+Broken files are disabled rows last. While the star menu or the own adventures
+cannot be read the labels read `(reading...)` instead of counts, and the Start
+row keeps its last enabled state. While adventure definitions load the folder is
+one greyed `Queues (loading...)` row.
 
 Start begins at the first entry only, with that kind's prompts (start wave for
 an open template map, start trip for an open scenario map) and no count prompt.

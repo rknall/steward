@@ -11,13 +11,18 @@
  * template or scenario starts a run of it. Every row only changes run state;
  * the scheduler's plan() does the work.
  *
- * A queue row starts the saved queue at its first entry. Its label shows the
- * entry count and the maps for the entry Start would begin with: the first
- * entry, or with the queue's no-map skip the first entry that has a map. Like
- * a scenario row it is greyed with no map. Both kinds of entry are read once,
- * when the menu is built, so a status pass reads no file. While the star menu
- * or the own adventures cannot be read the label says "(reading...)" instead
- * of a count, and the row keeps its last readable state.
+ * Each queue is a submenu. Its head reads "<label> (<i> of <K>)" followed by
+ * runs/maps pairs for at most four entries ("+n" for the rest), where i is the
+ * entry Start would begin with (the first entry, or with the queue's no-map
+ * skip the first entry that has a map), or, with the run menu's now mark, the
+ * entry the running queue is at. Inside, "Start queue ×N" starts the queue
+ * and, like a scenario row, is greyed when that Start entry has no map; then
+ * one disabled row per entry shows its runs and maps, and for the running
+ * queue the done and now marks and the current entry's run count. Both kinds
+ * of entry are read once, when the menu is built, so a status pass reads no
+ * file. While the star menu or the own adventures cannot be read the labels
+ * say "(reading...)" instead of a count, and the Start row keeps its last
+ * readable state.
  *
  * Where an adventure belongs comes from S.core.adventures.folderPath (host
  * type, campaign and requiresEvent, with an Other fallback that names the
@@ -106,11 +111,17 @@
         return q && q.list ? q.list() : [];
     }
 
+    // What a queue entry runs and how often: the signature and the running
+    // copy's match against the saved file compare the same parts.
+    function entryKey(e) {
+        return e.kind + ':' + e.id + ':' + e.count;
+    }
+
     // recs: the readable templates; scens: the scenario entries, whose parts
     // are prefixed so a scenario never matches a template of the same id;
     // index: the definitions by name, or null while they are not readable;
-    // qs: the queue entries, prefixed likewise, with what each lists so a
-    // changed entry list rebuilds the row's text.
+    // qs: the queue entries, prefixed likewise, with what each lists and how
+    // many runs, so a changed entry list or run count rebuilds the submenu.
     function signature(recs, scens, index, qs) {
         var parts = [];
         var i;
@@ -128,7 +139,7 @@
         qs = qs || [];
         for (i = 0; i < qs.length; i++) {
             parts.push('q:' + qs[i].id + '\t' + (qs[i].error !== undefined ? '!' : qs[i].label + '\t' + qs[i].noMap
-                + '\t' + qs[i].entries.map(function (e) { return e.kind + ':' + e.id; }).join(',')));
+                + '\t' + qs[i].entries.map(entryKey).join(',')));
         }
         return parts.join('\n');
     }
@@ -189,35 +200,141 @@
         return h && h.READING ? '(' + h.READING + ')' : '×?';
     }
 
-    // The maps of the entry a queue's Start begins with (queues.startIndex).
-    // advs: the adventure of each entry, null where its record cannot be
-    // read, which counts as no map. null while the star menu or the own
-    // adventures cannot be read before that entry is found, 0 when none has a map.
+    // The maps of entry i. advs: the adventure of each entry, null where its
+    // record cannot be read, which counts as no map; null while unreadable.
+    function entryMapsAt(advs, i, pass) {
+        return advs[i] ? mapsOf(advs[i], pass) : 0;
+    }
+
+    // The maps of entry a queue's Start begins with (queues.startIndex).
+    // null while the star menu or the own adventures cannot be read before
+    // that entry is found, 0 when none has a map.
     function queueMaps(rec, advs, pass) {
-        var countOf = function (i) { return advs[i] ? mapsOf(advs[i], pass) : 0; };
+        var countOf = function (i) { return entryMapsAt(advs, i, pass); };
         var r = S.modules.adventures.queues.startIndex(rec.noMap, advs.length, countOf);
         if (!r) return null;
         if (r.index < 0) return 0;
         return r.count !== undefined ? r.count : countOf(r.index);
     }
 
+    // The maps of every entry, or null as soon as one cannot be read, so the
+    // head never shows a mix of counts and guesses. All reads share the pass,
+    // so any number of entries costs one star-menu read.
+    function entryMaps(advs, pass) {
+        var out = [];
+        for (var i = 0; i < advs.length; i++) {
+            var n = entryMapsAt(advs, i, pass);
+            if (n === null) return null;
+            out.push(n);
+        }
+        return out;
+    }
+
+    // Pairs shown on a queue head; the rest is counted, so the head stays
+    // short for any queue and the full list is in its submenu.
+    var INLINE_MAX = 4;
+
+    // A glyph of the run menu's table, so both menus mark a running entry
+    // alike. Late-bound, and '' while the run menu is not loaded.
+    function mark(key) {
+        var rm = S.modules.adventures.runmenu;
+        return rm && rm.MARK && rm.MARK[key] !== undefined ? rm.MARK[key] : '';
+    }
+
+    // Where the running queue stands, when it is this queue and still runs:
+    // { index, finished, count } of the current entry, else null. A queue
+    // edited while it runs keeps its old copy until the next start, so a copy
+    // that no longer matches the saved entries counts as not running rather
+    // than showing progress against the wrong list.
+    function progressOf(rec, entries) {
+        var st = S.modules.adventures.state;
+        if (!st || !st.current) return null;
+        var cur = st.current();
+        var q = cur.request ? cur.request.queue : null;
+        if (!q || q.id !== rec.id) return null;
+        if (cur.run && cur.run.status === S.RunStatus.Done) return null;
+        if (!q.entries || q.entries.length !== entries.length) return null;
+        if (!(q.index >= 0 && q.index < entries.length)) return null;
+        for (var i = 0; i < entries.length; i++) {
+            if (entryKey(q.entries[i]) !== entryKey(entries[i])) return null;
+        }
+        return { index: q.index, finished: st.finishedRuns(), count: st.requestedRuns() };
+    }
+
+    // The head of a queue's submenu. The marker sits where the entry count
+    // used to and says "i of K" because a slash would read as one more
+    // runs/maps pair; idle it names the entry Start would pick, running it
+    // adds only the now mark so the text does not jump.
+    function headLabel(rec, entries, advs, pass) {
+        var plural = S.kernel.text.plural;
+        var n = entries.length;
+        var list = entryMaps(advs, pass);
+        var prog = progressOf(rec, entries);
+        var marker;
+        if (prog) {
+            marker = '(' + mark('now') + ' ' + (prog.index + 1) + ' of ' + n + ')';
+        } else if (list) {
+            var s = S.modules.adventures.queues.startIndex(rec.noMap, n, function (i) { return list[i]; });
+            marker = s.index >= 0 ? '(' + (s.index + 1) + ' of ' + n + ')' : '(none of ' + n + ')';
+        } else {
+            marker = '(' + plural(n, 'entry', 'entries') + ')';
+        }
+        if (!list) return rec.label + ' ' + marker + ' ' + readingText();
+        var pairs = [];
+        for (var i = 0; i < n && i < INLINE_MAX; i++) pairs.push(entries[i].count + '/' + list[i]);
+        return rec.label + ' ' + marker + '  ' + pairs.join(' ') + (n > INLINE_MAX ? ' +' + (n - INLINE_MAX) : '');
+    }
+
+    // One entry row of a queue's submenu. Idle rows carry the todo mark too,
+    // so the text does not shift when the queue starts. The current entry
+    // shows its run count instead of maps; earlier entries are only marked
+    // done because no per-entry history is kept.
+    function entryLabel(rec, entries, advs, i, pass) {
+        var plural = S.kernel.text.plural;
+        var e = entries[i];
+        var prog = progressOf(rec, entries);
+        var m = 'todo';
+        if (prog && i < prog.index) m = 'done';
+        else if (prog && i === prog.index) m = 'now';
+        var text = mark(m) + '  ' + (i + 1) + '. ' + e.label + '  ' + plural(e.count, 'run', 'runs') + ', ';
+        if (m === 'now') return text + 'run ' + (prog.finished + 1) + '/' + prog.count;
+        var maps = entryMapsAt(advs, i, pass);
+        if (maps === null) return text + readingText();
+        return text + plural(maps, 'map', 'maps') + (maps === 0 ? '  (no map)' : '');
+    }
+
+    // A factory, so each row captures its own index (ES5 has no block scope).
+    function entryRow(rec, entries, advs, i) {
+        return {
+            label: function (pass) { return entryLabel(rec, entries, advs, i, pass); },
+            enabled: false
+        };
+    }
+
+    // A queue's submenu: the Start row, then one row per entry. The entries
+    // are read here, once per build, so no label function reads a file.
     function queueItem(rec) {
         if (rec.error !== undefined) {
             return { label: rec.id + S.modules.adventures.templates.EXT + ' (unreadable)', enabled: false };
         }
-        var qs = S.modules.adventures.queues;
+        var entries = S.modules.adventures.queues.toRun(rec).entries;
         var advs = [];
-        for (var i = 0; i < rec.entries.length; i++) {
-            var er = qs.entryRecord(rec.entries[i]);
-            advs.push(er ? er.adventure : null);
-        }
-        var k = rec.entries.length;
-        return countRow(rec.label + ' (' + S.kernel.text.plural(k, 'entry', 'entries') + ')', function (pass) {
-            return queueMaps(rec, advs, pass);
-        }, function () {
-            var run = S.modules.adventures.run;
-            if (run) run.startQueue(rec.id);
-        });
+        var i;
+        for (i = 0; i < entries.length; i++) advs.push(entries[i].adventure || null);
+        var rows = [
+            countRow('Start queue', function (pass) {
+                return queueMaps(rec, advs, pass);
+            }, function () {
+                var run = S.modules.adventures.run;
+                if (run) run.startQueue(rec.id);
+            }),
+            { separator: true }
+        ];
+        for (i = 0; i < entries.length; i++) rows.push(entryRow(rec, entries, advs, i));
+        return {
+            label: function (pass) { return headLabel(rec, entries, advs, pass); },
+            items: rows
+        };
     }
 
     // One flat Queues folder; broken files last. Nothing without a queue.
