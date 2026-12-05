@@ -395,6 +395,9 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
   `IsInConstructionMode()` and `IsInDestruction()`. All three are present live on every
   building, and all read false. A value of true was not seen. An absent method is skipped; a
   throwing one blocks the building.
+- Depleted-deposit removal (`removeDepleted`) reads `IsInDestruction()` before sending the
+  destruct command: true is reported as `S.RemoveResult.Destroying` and a throwing read as
+  `Unreadable`, and nothing is sent in either case.
 - Depleted mines are separate building types (`MineDepletedDeposit*`), not seen live.
 - Apply is server action 61 with the building grid and the buff entry uid:
   `sendAction(61, 0, <building grid>, 0, <entry uid>)`. Confirmed by verified applies. It is
