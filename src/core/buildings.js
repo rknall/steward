@@ -737,8 +737,10 @@
 
     // True when the building is being destroyed, false when it is not or the host
     // has no such method, null when there is no building or the method is present
-    // but its call fails. Callers log this; a destroyed building is not refused
-    // on it, because a designed flow can send to a building that is coming down.
+    // but its call fails. Callers usually only log this, since a designed flow
+    // can send to a building that is coming down; a destroy command (core
+    // deposits removeDepleted) refuses on it so a building is never destroyed
+    // twice.
     function inDestruction(b) {
         var st = buffState(b);
         if (!st) return null;

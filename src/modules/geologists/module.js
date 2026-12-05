@@ -168,6 +168,9 @@
     // A removal is judged only on a read of the same map generation it was
     // sent in, on a loaded home map: a building list read right after a map
     // change may still be filling, and every building would read as gone.
+    // A deposit that is already being destroyed (for example after a script
+    // reload forgot the earlier send) is recorded as pending too, so it is
+    // judged the same way and never sent a second destruct.
     var REMOVE_VERIFY_MS = 30000;
     var removePending = {};   // grid -> { at: time sent, epoch: zone epoch then }
     var removeBreaker = S.core.breaker.create({
@@ -179,6 +182,13 @@
     });
 
     function removeKey(g) { return String(g); }
+
+    function markRemovePending(g) {
+        removePending[removeKey(g)] = {
+            at:    S.kernel.now(),
+            epoch: S.kernel.read.epoch()
+        };
+    }
 
     function planRemoval(s, delay) {
         if (!s || !s.removeDepleted) return;
@@ -384,13 +394,19 @@
             var b = S.core.buildings.byGrid(g);
             if (!b || !S.core.deposits.isManagedDepleted(b)) return;
             try {
-                if (S.core.deposits.removeDepleted(b)) {
-                    removePending[removeKey(g)] = {
-                        at:    S.kernel.now(),
-                        epoch: S.kernel.read.epoch()
-                    };
+                var res = S.core.deposits.removeDepleted(b);
+                if (res === S.RemoveResult.Sent) {
+                    markRemovePending(g);
                     S.kernel.log('geologists', 'removing depleted deposit',
                                  S.core.buildings.name(b), 'at grid', g);
+                } else if (res === S.RemoveResult.Destroying) {
+                    markRemovePending(g);
+                    S.kernel.log('geologists', 'depleted deposit',
+                                 S.core.buildings.name(b), 'at grid', g,
+                                 'is already being destroyed - waiting for it to go');
+                } else if (res === S.RemoveResult.Unreadable) {
+                    S.kernel.warn('geologists', 'removal refused for grid', g,
+                                  '- destruction state unreadable');
                 } else {
                     S.kernel.warn('geologists', 'removal refused for grid', g);
                 }

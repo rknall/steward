@@ -231,23 +231,30 @@
     // Sends the destruct command for one depleted deposit on the home zone.
     // The building is re-read from the zone by grid first and must still be a
     // managed depleted deposit, so a stale reference never destroys something
-    // else. Returns true when the command was sent, false when it was refused;
-    // a host throw propagates. Whether the building went away is for the
-    // caller to verify on a later read. The send is recorded in the packet
-    // stamps first, since it bypasses the packets wrapper.
+    // else. Returns an S.RemoveResult. A building already being destroyed is
+    // never sent a second destruct, since a script reload forgets which removals
+    // the caller already sent; an unreadable destruction state is refused rather
+    // than risk that, while a host without the method is removed as before. A
+    // host throw from the send propagates. Whether the building went away is for
+    // the caller to verify on a later read. Only a sent command is recorded in
+    // the packet stamps, since it bypasses the packets wrapper.
     function removeDepleted(b, opts) {
         opts = opts || {};
-        if (!S.core.zone.isHome()) return false;
+        var Res = S.RemoveResult;
+        if (!S.core.zone.isHome()) return Res.Refused;
         var zone = currentZone(opts.zone);
         if (!zone || typeof zone.GetBuildingFromGridPosition !== 'function' ||
-            typeof zone.SendDestructBuildingCommand !== 'function') return false;
+            typeof zone.SendDestructBuildingCommand !== 'function') return Res.Refused;
         var g = S.core.buildings.grid(b);
-        if (g === null || typeof g === 'undefined') return false;
+        if (g === null || typeof g === 'undefined') return Res.Refused;
         var live = zone.GetBuildingFromGridPosition(g);
-        if (!live || !isManagedDepleted(live)) return false;
+        if (!live || !isManagedDepleted(live)) return Res.Refused;
+        var d = S.core.buildings.inDestruction(live);
+        if (d === true) return Res.Destroying;
+        if (d === null) return Res.Unreadable;
         if (S.core.packets && typeof S.core.packets.noteSend === 'function') S.core.packets.noteSend();
         zone.SendDestructBuildingCommand(live, 'minimalInfoPanel');
-        return true;
+        return Res.Sent;
     }
 
     // Property-by-property assignment so helpers attached by sibling

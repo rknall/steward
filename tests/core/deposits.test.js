@@ -200,10 +200,12 @@ t.test('byType gives an empty result for a vector that is not array-like', funct
 });
 
 // removeDepleted bypasses the packets wrapper, so it stamps the packet record itself.
-function removalSetup(home) {
+function removalSetup(home, depOpts) {
     var H = harness.boot({ now: function () { return 5000; } });
     var zb = H.zone.zone();
-    zb.building(H.zone.building({ name: 'DepletedIronOre', grid: 7 }));
+    var dep = { name: 'DepletedIronOre', grid: 7 };
+    for (var k in depOpts) if (Object.prototype.hasOwnProperty.call(depOpts, k)) dep[k] = depOpts[k];
+    zb.building(H.zone.building(dep));
     zb.building(H.zone.building({ name: 'IronMine', grid: 8 }));
     var z = zb.mountOnPlayer((H.host.game.gi.mCurrentPlayer = {}));
     H.host.game.gi.mCurrentPlayerZone = z.zone;
@@ -220,7 +222,7 @@ t.test('removeDepleted stamps the packet record under the calling module', funct
     s.H.Steward.kernel._currentModule = 'geologists';
     var ok = s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7), { zone: s.zone });
     s.H.Steward.kernel._currentModule = null;
-    t.assert.strictEqual(ok, true);
+    t.assert.strictEqual(ok, s.H.Steward.RemoveResult.Sent);
     t.assert.strictEqual(s.zone.sent.length, 1);
     var got = s.H.Steward.core.packets.lastSent('adventures');
     t.assert.strictEqual(got.moduleId, 'geologists');
@@ -230,11 +232,38 @@ t.test('removeDepleted stamps the packet record under the calling module', funct
 
 t.test('a refused removeDepleted stamps nothing', function () {
     var away = removalSetup(false);
-    t.assert.strictEqual(away.H.Steward.core.deposits.removeDepleted(away.zone.GetBuildingFromGridPosition(7)), false);
+    t.assert.strictEqual(away.H.Steward.core.deposits.removeDepleted(away.zone.GetBuildingFromGridPosition(7)), away.H.Steward.RemoveResult.Refused);
     t.assert.strictEqual(away.H.Steward.core.packets.lastSent(null), null);
     away.restore();
     var s = removalSetup();
-    t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(8)), false);
+    t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(8)), s.H.Steward.RemoveResult.Refused);
+    t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
+    s.restore();
+});
+
+t.test('removeDepleted sends nothing to a deposit already being destroyed', function () {
+    var s = removalSetup(true, { destroying: true });
+    var res = s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7));
+    t.assert.strictEqual(res, s.H.Steward.RemoveResult.Destroying);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
+    s.restore();
+});
+
+t.test('removeDepleted still sends when the deposit is not being destroyed', function () {
+    var s = removalSetup(true, { destroying: false });
+    var res = s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7));
+    t.assert.strictEqual(res, s.H.Steward.RemoveResult.Sent);
+    t.assert.strictEqual(s.zone.sent.length, 1);
+    s.restore();
+});
+
+t.test('removeDepleted refuses when the destruction state throws', function () {
+    var s = removalSetup();
+    s.zone.GetBuildingFromGridPosition(7).IsInDestruction = function () { throw new Error('bridge'); };
+    var res = s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7));
+    t.assert.strictEqual(res, s.H.Steward.RemoveResult.Unreadable);
+    t.assert.strictEqual(s.zone.sent.length, 0);
     t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
     s.restore();
 });

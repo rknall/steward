@@ -228,4 +228,16 @@
         Special: 'MineSpecial'
     };
 
+    // Outcome of core deposits removeDepleted. Sent: destruct command went out.
+    // Destroying: the building is already coming down, nothing sent. Unreadable:
+    // its destruction state could not be read, nothing sent. Refused: not home,
+    // no host method, or not a managed depleted deposit.
+    // Users: core/deposits.js, modules/geologists.
+    S.RemoveResult = {
+        Sent:       'RemoveSent',
+        Destroying: 'RemoveDestroying',
+        Unreadable: 'RemoveUnreadable',
+        Refused:    'RemoveRefused'
+    };
+
 }(Steward));

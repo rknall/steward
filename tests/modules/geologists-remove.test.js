@@ -56,16 +56,16 @@ t.test('core removeDepleted sends the destruct command for a managed depleted de
         B.building({ name: 'IronMine', grid: 9 })
     ]);
     var d = s.H.Steward.core.deposits;
-    t.assert.strictEqual(d.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), true);
-    t.assert.strictEqual(d.removeDepleted(s.zone.GetBuildingFromGridPosition(8)), false);
-    t.assert.strictEqual(d.removeDepleted(s.zone.GetBuildingFromGridPosition(9)), false);
+    t.assert.strictEqual(d.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), s.H.Steward.RemoveResult.Sent);
+    t.assert.strictEqual(d.removeDepleted(s.zone.GetBuildingFromGridPosition(8)), s.H.Steward.RemoveResult.Refused);
+    t.assert.strictEqual(d.removeDepleted(s.zone.GetBuildingFromGridPosition(9)), s.H.Steward.RemoveResult.Refused);
     t.assert.strictEqual(s.zone.sent.length, 1);
     t.assert.strictEqual(s.zone.sent[0][1], 'minimalInfoPanel');
 });
 
 t.test('core removeDepleted refuses off the home island', function () {
     var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })], false);
-    t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), false);
+    t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), s.H.Steward.RemoveResult.Refused);
     t.assert.strictEqual(s.zone.sent.length, 0);
 });
 
@@ -225,4 +225,65 @@ t.test('without an epoch provider a removal is verified as before', function () 
     sdm.GetBuildings_vector = vec;
     mod.plan({ zone: { isHome: true } });
     t.assert.strictEqual(removals(s.H), 2, 'verified on the first absent list');
+});
+
+// A deposit that already reads as being destroyed, as after a script reload
+// that forgot the earlier send.
+function destroyingSetup(clock) {
+    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7, destroying: true })], true, clock);
+    s.H.settings.write('geologists', settings(true));
+    s.fire = removeAction(s.H);
+    s.mod = s.H.module('geologists');
+    s.plan = function () { s.mod.plan({ zone: { isHome: true } }); };
+    s.plan();
+    t.assert.strictEqual(removals(s.H), 1);
+    s.fire([7]);
+    return s;
+}
+
+t.test('the removal action records a deposit already being destroyed as pending', function () {
+    var s = destroyingSetup();
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    var refused = s.H.logs().filter(function (l) {
+        return l.level === 'warn' && /removal refused/.test(String(l.args && l.args.join(' ')));
+    });
+    t.assert.strictEqual(refused.length, 0);
+    s.plan();
+    t.assert.strictEqual(removals(s.H), 1, 'nothing more is queued while pending');
+});
+
+t.test('a pending destroying deposit is verified once it is gone', function () {
+    var s = destroyingSetup();
+    var sdm = s.zone.mStreetDataMap;
+    var vec = sdm.GetBuildings_vector;
+    sdm.GetBuildings_vector = function () { return []; };
+    s.plan();
+    sdm.GetBuildings_vector = vec;
+    s.plan();
+    t.assert.strictEqual(removals(s.H), 2, 'verified, so the next removal may go out');
+});
+
+t.test('a destroying deposit still present after the verify window is missed and re-queued', function () {
+    var clock = { T: 1000000 };
+    var s = destroyingSetup(clock);
+    clock.T += 30001;
+    s.plan();
+    t.assert.strictEqual(removals(s.H), 2);
+});
+
+t.test('the removal action refuses an unreadable destruction state', function () {
+    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })]);
+    s.H.settings.write('geologists', settings(true));
+    var fire = removeAction(s.H);
+    var mod = s.H.module('geologists');
+    s.zone.GetBuildingFromGridPosition(7).IsInDestruction = function () { throw new Error('bridge'); };
+    mod.plan({ zone: { isHome: true } });
+    fire([7]);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    var warned = s.H.logs().filter(function (l) {
+        return l.level === 'warn' && /destruction state unreadable/.test(String(l.args && l.args.join(' ')));
+    });
+    t.assert.strictEqual(warned.length, 1);
+    mod.plan({ zone: { isHome: true } });
+    t.assert.strictEqual(removals(s.H), 2, 'not pending, so it is queued again');
 });
