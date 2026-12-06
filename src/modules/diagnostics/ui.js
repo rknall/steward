@@ -77,6 +77,9 @@
             }
             S.kernel.log('diag', 'queue total depth:', S.kernel.queue.depth());
             S.kernel.log('diag', 'queue running:', S.kernel.queue.runningModule());
+            if (S.core.packets && typeof S.core.packets.reportJournal === 'function') {
+                S.core.packets.reportJournal('on request', { level: 'log' });
+            }
         } catch (e) { S.kernel.error('diag', 'kernel state dump threw:', e); }
         S.kernel.ui.notify('Kernel state dumped to log.');
     }

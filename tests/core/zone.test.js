@@ -333,3 +333,16 @@ t.test('homeHold holds on a lost connection and restarts the settle after it cle
     s.clock.T += 1;
     assert.strictEqual(s.Z.homeHold(), null);
 });
+
+// ---- visit journal ----------------------------------------------------------------
+
+t.test('visit journals one entry and leaves lastSent untouched', function () {
+    var s = setup();
+    readable(s, 7);
+    assert.strictEqual(s.S.core.zone.visit(9), true);
+    var e = s.S.core.packets.journalEntries();
+    assert.strictEqual(e.length, 1);
+    assert.strictEqual(e[0].kind, s.S.SendKind.Visit);
+    assert.strictEqual(e[0].zone, 9);
+    assert.strictEqual(s.S.core.packets.lastSent(null), null);
+});

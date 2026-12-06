@@ -200,6 +200,14 @@
                 if (!b) return false;
                 if (typeof game === 'undefined' || !game || !game.gi ||
                     typeof game.gi.SelectBuilding !== 'function') return false;
+                // Journal only: whether a select sends a packet is undocumented, so
+                // it must not count as the last send.
+                if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+                    S.core.packets.noteSend({
+                        kind: S.SendKind.Select, zone: target.zoneId, args: 'grid=' + grid,
+                        journalOnly: true
+                    });
+                }
                 game.gi.SelectBuilding(b);
                 // Refreshes the client's own panels, as a manual pick-up does.
                 if (typeof globalFlash !== 'undefined' && globalFlash && globalFlash.gui &&

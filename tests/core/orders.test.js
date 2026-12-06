@@ -490,6 +490,15 @@ t.test('sendToZone calls ServiceManager.specialist.sendToZone and verifies on tr
     assert.strictEqual(s.sent.actions.length, 0);
 });
 
+t.test('sendToZone journals one ToZone entry with the target zone', function () {
+    var g = AC.general({ uid: 'g1' });
+    var s = setup({ generals: [g], onSendToZone: function () { g.state.travelling = true; } });
+    run(s, s.orders.sendToZone('g1', 4711));
+    var e = s.S.core.packets.journalEntries().filter(function (x) { return x.kind === s.S.SendKind.ToZone; });
+    assert.strictEqual(e.length, 1);
+    assert.strictEqual(e[0].zone, 4711);
+});
+
 t.test('sendToZone verifies on the travel task or when the general left the list', function () {
     var g = AC.general({ uid: 'g1' });
     var s = setup({ generals: [g], onSendToZone: function () { g.state.task = { type: 7, newGrid: 0 }; } });

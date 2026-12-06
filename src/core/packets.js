@@ -15,10 +15,18 @@
  *
  * Every send stamps the time under the id of the module making it, so
  * lastSent can tell another module when the latest foreign packet left. The
- * direct host sends of the core stamp through noteSend (the deposits demolish,
- * the construction upgrade). The army unload does not, and neither does the
- * adventures module's own send, which lastSent('adventures') would exclude
- * anyway.
+ * direct host sends of the core stamp through noteSend too: the deposits
+ * demolish, the construction upgrade, the army unload and the general's
+ * send-to-zone. Zone travel and the pick-up select are passed as
+ * journal-only, since whether the host sends a packet for them is not
+ * documented and they must not start another module's quiet window.
+ *
+ * noteSend also appends each send to a bounded in-memory journal (time in
+ * ms, module, kind, id, zone, numeric arguments and the running action's
+ * label). reportJournal writes it to the log and to a JSON file in
+ * steward/dumps, so a server lockout can be read against what steward sent
+ * just before it. Arguments are recorded as numbers or type names only, so
+ * no message content reaches the journal.
  */
 
 (function (S) {
@@ -26,16 +34,166 @@
     // Time of the latest send per module id ('' for an untagged send).
     var sentBy = {};
 
+    // Bounds of the send journal. A lockout is read from the last few minutes
+    // before it, and a fixed bound keeps memory flat over a long session.
+    var JOURNAL_MAX = 100;
+    var JOURNAL_WINDOW_MS = 300000;
+
+    // Sends handed to the host, oldest first.
+    var journal = [];
+
+    // Drops entries beyond JOURNAL_MAX and entries older than the window
+    // before now. A now that is not a number keeps the window as it is.
+    function prune(now) {
+        while (journal.length > JOURNAL_MAX) journal.shift();
+        if (!S.kernel.is.finite(now)) return;
+        while (journal.length > 0 && now - journal[0].at > JOURNAL_WINDOW_MS) journal.shift();
+    }
+
+    // Label of the action whose send is running, or null. Actions loads
+    // before packets, but it is read at call time like every other core.
+    function runningLabel() {
+        try {
+            if (S.core.actions && typeof S.core.actions.sendingLabel === 'function') {
+                return S.core.actions.sendingLabel();
+            }
+        } catch (e) { /* no label */ }
+        return null;
+    }
+
+    // A value as the journal may hold it: the number when finite, 'none' when
+    // absent, else only its type name, so a VO or a text is never copied.
+    function dataSummary(d) {
+        if (d === null || d === undefined) return 'none';
+        if (S.kernel.is.finite(d)) return d;
+        return typeof d;
+    }
+
+    // An action parameter: the host gets 0 for a missing one, so the journal
+    // shows 0 too.
+    function paramSummary(v) {
+        return v ? dataSummary(v) : 0;
+    }
+
     // Records a send under the module that is making it, by the same rule the
-    // queue uses to tag an entry. Core sends that call the host directly use
-    // it too, so lastSent still sees them. It never stops a send.
-    function noteSend() {
+    // queue uses to tag an entry, and appends it to the journal. Core sends
+    // that call the host directly use it too, so lastSent still sees them.
+    // desc is optional: { kind (S.SendKind), id, zone, args (text),
+    // journalOnly }. A journalOnly entry is journaled but not stamped, for a
+    // host call that may not send a packet at all. It never stops a send.
+    function noteSend(desc) {
         try {
             var key = S.kernel._currentModule ||
                 (S.kernel.queue && typeof S.kernel.queue.runningModule === 'function' &&
                     S.kernel.queue.runningModule()) || '';
-            sentBy[key] = S.kernel.now();
+            var now = S.kernel.now();
+            var d = desc || {};
+            if (d.journalOnly !== true) sentBy[key] = now;
+            journal.push({
+                at:     now,
+                module: key === '' ? null : key,
+                kind:   d.kind === undefined ? null : d.kind,
+                id:     d.id === undefined ? null : d.id,
+                zone:   d.zone === undefined ? null : d.zone,
+                args:   typeof d.args === 'string' ? d.args : '',
+                label:  runningLabel()
+            });
+            prune(now);
         } catch (e) { /* a stamp must never block a send */ }
+    }
+
+    // The journal, pruned to now, as a new array (entries oldest first).
+    function journalEntries() {
+        var now = null;
+        try { now = S.kernel.now(); } catch (e) { now = null; }
+        prune(now);
+        return journal.slice(0);
+    }
+
+    // The host's connection-lost flag as { type, value }; value only when it
+    // is a boolean. The reason for a disconnect is not exposed by the host, so
+    // nothing more is recorded.
+    function connectionFlag() {
+        var v;
+        try {
+            var gi = gameInterface();
+            v = gi ? gi.mConnectionLost : undefined;
+        } catch (e) { v = undefined; }
+        return { type: typeof v, value: typeof v === 'boolean' ? v : null };
+    }
+
+    function clockOf(ms) {
+        return S.kernel.text.clock(new Date(ms), { seconds: true, ms: true });
+    }
+
+    function viewedZoneId() {
+        try {
+            if (S.core.zone && typeof S.core.zone.id === 'function') return S.core.zone.id();
+        } catch (e) { /* unknown */ }
+        return null;
+    }
+
+    // Logs the journal of the window before opts.at (default now) and writes
+    // it to steward/dumps when it holds any send. opts.level 'log' is for an
+    // on-demand report; the default 'warn' is for a connection loss. It only
+    // logs and writes a file, never sends. Returns { count, path, ok }.
+    function reportJournal(reason, opts) {
+        try {
+            opts = opts || {};
+            var at = S.kernel.is.finite(opts.at) ? opts.at : S.kernel.now();
+            var emit = opts.level === 'log' ? S.kernel.log : S.kernel.warn;
+            var windowS = S.kernel.text.seconds(JOURNAL_WINDOW_MS);
+            prune(at);
+            var list = journal.slice(0);
+            if (list.length === 0) {
+                emit('packets', 'send journal (' + reason + '): no sends in the ' + windowS +
+                    ' s before ' + clockOf(at));
+                return { count: 0, path: null, ok: true };
+            }
+            var flag = connectionFlag();
+            emit('packets', 'send journal (' + reason + '): ' + list.length + ' send(s) in the ' +
+                windowS + ' s before ' + clockOf(at) + '; connection flag ' + flag.type +
+                (flag.value === null ? '' : '=' + flag.value));
+            var entries = [];
+            for (var i = 0; i < list.length; i++) {
+                var e = list[i];
+                var gap = i === 0 ? 0 : e.at - list[i - 1].at;
+                var kindKey = e.kind === null ? null : S.kernel.enumKey(S.SendKind, e.kind);
+                var parts = [
+                    '  ' + clockOf(e.at),
+                    '-' + (at - e.at) + ' ms',
+                    '(+' + gap + ' ms)',
+                    e.module === null ? 'untagged' : e.module,
+                    kindKey === null ? '?' : kindKey,
+                    'id ' + (e.id === null ? '-' : e.id),
+                    'zone ' + (e.zone === null ? '-' : e.zone)
+                ];
+                if (e.args) parts.push(e.args);
+                if (e.label !== null) parts.push('"' + e.label + '"');
+                emit('packets', parts.join(' '));
+                entries.push({
+                    at: e.at, clock: clockOf(e.at), ageMs: at - e.at, gapMs: gap,
+                    module: e.module, kind: e.kind, kindKey: kindKey, id: e.id, zone: e.zone,
+                    args: e.args, label: e.label
+                });
+            }
+            var doc = {
+                kind: 'sendjournal', reason: reason, at: at, clock: clockOf(at),
+                windowMs: JOURNAL_WINDOW_MS, max: JOURNAL_MAX, connectionFlag: flag,
+                entries: entries
+            };
+            var file = S.kernel.files.dumpFileName('sendjournal', viewedZoneId());
+            var w = S.kernel.files.writeDump(file, JSON.stringify(doc, null, 2));
+            if (w && w.ok) {
+                emit('packets', 'send journal written: ' + S.kernel.files.stewardPath('dumps') + '/' + file);
+            } else {
+                emit('packets', 'send journal not written: ' + ((w && w.message) || 'write failed'));
+            }
+            return { count: list.length, path: (w && w.ok) ? w.path : null, ok: !!(w && w.ok) };
+        } catch (err) {
+            S.kernel.error('packets', 'send journal report threw:', err);
+            return { count: 0, path: null, ok: false };
+        }
     }
 
     // The latest send by any module other than exceptId, as { at, moduleId }
@@ -65,7 +223,13 @@
             S.kernel.warn('packets', 'sendAction: game.gi.SendServerAction unavailable');
             return false;
         }
-        noteSend();
+        var zone = null;
+        try { zone = gi.mCurrentViewedZoneID; } catch (e) { zone = null; }
+        noteSend({
+            kind: S.SendKind.Action, id: actionId, zone: zone,
+            args: 'p=' + paramSummary(p1) + ',' + paramSummary(p2) + ',' + paramSummary(p3) +
+                ' data=' + dataSummary(data)
+        });
         try {
             gi.SendServerAction(actionId, p1 || 0, p2 || 0, p3 || 0, data || null);
             return true;
@@ -83,7 +247,7 @@
             S.kernel.warn('packets', who + ': mClientMessages.SendMessagetoServer unavailable');
             return false;
         }
-        noteSend();
+        noteSend({ kind: S.SendKind.Message, id: messageId, zone: zoneId, args: 'data=' + dataSummary(data) });
         try {
             gi.mClientMessages.SendMessagetoServer(messageId, zoneId, data || null, responder || null);
             return true;
@@ -197,7 +361,11 @@
         trackedResponder: trackedResponder,
         answered:         answered,
         noteSend:         noteSend,   // for core sends that call the host directly
-        lastSent:         lastSent
+        lastSent:         lastSent,
+        journalEntries:   journalEntries,
+        reportJournal:    reportJournal,
+        JOURNAL_MAX:       JOURNAL_MAX,
+        JOURNAL_WINDOW_MS: JOURNAL_WINDOW_MS
     };
 
 }(Steward));

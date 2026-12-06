@@ -361,9 +361,8 @@
         try { text = JSON.stringify(doc, null, 2); }
         catch (e) { text = null; }
 
-        var army = S.modules.diagnostics.army;
         var w = (text !== null)
-            ? army.writeDump(army.dumpFileName('production', doc.zoneId), text) : null;
+            ? S.kernel.files.writeDump(S.kernel.files.dumpFileName('production', doc.zoneId), text) : null;
         if (w && w.ok) {
             S.kernel.log(cat, 'production written to ' + w.path);
             S.kernel.ui.notify('Production dumped to ' + w.path + '.');

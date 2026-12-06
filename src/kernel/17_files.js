@@ -25,7 +25,7 @@
  *     still resolving the file it would write to. They report through an
  *     optional note(level, message) callback (level: a Steward.LogLevel
  *     value) and never throw.
- *   - High level (stewardDir, stewardPath, info, readText, writeText, readBytes, writeBytes, list, remove, browse;
+ *   - High level (stewardDir, stewardPath, dumpFileName, writeDump, info, readText, writeText, readBytes, writeBytes, list, remove, browse;
  *     browse filters come from the caller) logs under category 'files' and is
  *     used by core and modules.
  *
@@ -453,20 +453,45 @@
         }
     }
 
+    // File name of a dump: <prefix>-<zone>-<epoch ms>.json, the zone id
+    // reduced to characters that are safe in a path.
+    function dumpFileName(prefix, zoneId) {
+        var safeId = (zoneId === null || zoneId === undefined) ? 'unknown'
+            : String(zoneId).replace(/[^A-Za-z0-9_\-]/g, '_');
+        return prefix + '-' + safeId + '-' + S.kernel.now() + '.json';
+    }
+
+    // Writes text into steward/dumps. stewardDir is looked up here, not
+    // cached, so a reload that swaps the files helper is honoured. path is
+    // null when there is no folder; ok says whether the write succeeded.
+    // Logs nothing, so each caller words its own lines.
+    function writeDump(fileName, text) {
+        var path = null;
+        try {
+            var d = S.kernel.files.stewardDir('dumps');
+            if (d && d.dir) path = d.dir.resolvePath(fileName).nativePath;
+        } catch (e) { path = null; }
+        if (!path) return { path: null, ok: false, message: 'no writable dumps folder' };
+        var r = S.kernel.files.writeText(path, text);
+        return { path: path, ok: !!(r && r.ok), message: r && r.message };
+    }
+
     S.kernel.files = {
-        appFile:     appFile,
-        ensureDir:   ensureDir,
-        writableDir: writableDir,
-        stewardDir:  stewardDir,
-        stewardPath: stewardPath,
-        info:        info,
-        readText:    readText,
-        writeText:   writeText,
-        readBytes:   readBytes,
-        writeBytes:  writeBytes,
-        list:        list,
-        remove:      remove,
-        browse:      browse
+        appFile:      appFile,
+        ensureDir:    ensureDir,
+        writableDir:  writableDir,
+        stewardDir:   stewardDir,
+        stewardPath:  stewardPath,
+        dumpFileName: dumpFileName,
+        writeDump:    writeDump,
+        info:         info,
+        readText:     readText,
+        writeText:    writeText,
+        readBytes:    readBytes,
+        writeBytes:   writeBytes,
+        list:         list,
+        remove:       remove,
+        browse:       browse
     };
 
 }(Steward));

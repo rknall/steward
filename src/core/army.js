@@ -746,6 +746,11 @@
                 try {
                     var util = game.def('MilitarySystem::cMilitaryUtil');
                     if (!util || typeof util.SendRaiseArmyToServer !== 'function') return false;
+                    // The host call bypasses packets.js, so the packet record and
+                    // the journal are told here, once the call is certain.
+                    if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+                        S.core.packets.noteSend({ kind: S.SendKind.RaiseArmy, zone: S.core.zone.id() });
+                    }
                     util.SendRaiseArmyToServer(game.gi, found, null);
                     return true;
                 } catch (e) {

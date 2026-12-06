@@ -430,29 +430,6 @@
         };
     }
 
-    // File name of a dump: <prefix>-<zone>-<epoch ms>.json, the zone id
-    // reduced to characters that are safe in a path.
-    function dumpFileName(prefix, zoneId) {
-        var safeId = (zoneId === null || zoneId === undefined) ? 'unknown'
-            : String(zoneId).replace(/[^A-Za-z0-9_\-]/g, '_');
-        return prefix + '-' + safeId + '-' + new Date().getTime() + '.json';
-    }
-
-    // Writes text into steward/dumps. stewardDir is looked up here, not
-    // cached, so a reload that swaps the files helper is honoured. path is
-    // null when there is no folder; ok says whether the write succeeded.
-    // Logs nothing, so each caller words its own lines.
-    function writeDump(fileName, text) {
-        var path = null;
-        try {
-            var d = S.kernel.files.stewardDir('dumps');
-            if (d && d.dir) path = d.dir.resolvePath(fileName).nativePath;
-        } catch (e) { path = null; }
-        if (!path) return { path: null, ok: false, message: 'no writable dumps folder' };
-        var r = S.kernel.files.writeText(path, text);
-        return { path: path, ok: !!(r && r.ok), message: r && r.message };
-    }
-
     // Writes every building of the viewed zone as sorted, pretty-printed JSON
     // with no timestamp inside, so two dumps taken around a click diff
     // directly. The scheduler may be paused, so the per-tick snapshot is
@@ -493,7 +470,7 @@
         try { text = JSON.stringify(doc, null, 2); }
         catch (e2) { text = null; }
 
-        var w = (text !== null) ? writeDump(dumpFileName('buildings', zoneId), text) : null;
+        var w = (text !== null) ? S.kernel.files.writeDump(S.kernel.files.dumpFileName('buildings', zoneId), text) : null;
         var written = false;
         if (w && w.path) {
             if (w.ok) {
@@ -773,8 +750,6 @@
         dumpQuests:      dumpQuests,
         dumpAdventures:  dumpAdventures,
         dumpBuildings:   dumpBuildings,
-        writeDump:       writeDump,
-        dumpFileName:    dumpFileName,
         dumpDefinitions: dumpDefinitions,
         toggleSampler:   toggleSampler,
         samplerRunning:  samplerRunning,

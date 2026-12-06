@@ -2,6 +2,8 @@
 
 var t = require('../runner');
 var harness = require('../harness');
+var airfs = require('../stubs/airfs');
+var AC = require('../stubs/actions');
 
 t.test('tick visits ready modules in registration order on first walk', function () {
     var H = harness.boot({ sections: ['kernel'] });
@@ -478,11 +480,12 @@ t.test('ctx.zone.state is notReady and isHome false while the zone loads', funct
 var HOME_SETTLE = 20000;
 
 // Boots kernel and core with a movable clock and a loaded home zone 5, plus a
-// homeOnly module and a plain one that count isReady and plan calls.
-function homeGateSetup() {
+// homeOnly module and a plain one that count isReady and plan calls. host is
+// the optional host override passed to the harness.
+function homeGateSetup(host) {
     var timers = makeTimers();
     var clock = { T: 1000 };
-    var H = harness.boot({ sections: ['kernel', 'core'], timers: timers, now: function () { return clock.T; } });
+    var H = harness.boot({ sections: ['kernel', 'core'], timers: timers, host: host, now: function () { return clock.T; } });
     var S = H.Steward;
     var K = S.kernel;
     var gi = H.host.game.gi;
@@ -1014,4 +1017,80 @@ t.test('hold: expiry before the owner visit does not throw or log not renewed', 
     t.assert.strictEqual(o.lines('error').length, 0);
     t.assert.strictEqual(o.holdResult, false);
     t.assert.strictEqual(o.grep('log', 'not renewed').length, 0);
+});
+
+// ---- connection loss reports the send journal -------------------------------------
+
+function journalLines(o) {
+    return o.H.logs().filter(function (l) { return l.category === 'packets'; });
+}
+
+function journalHeaders(o) {
+    return journalLines(o).filter(function (l) {
+        return /^send journal \(connection lost\)/.test(l.args.join(' '));
+    });
+}
+
+function journalFiles(fs) {
+    return Object.keys(fs.disk).filter(function (k) {
+        return /\/steward\/dumps\/sendjournal-[A-Za-z0-9_-]+-\d+\.json$/.test(k);
+    });
+}
+
+t.test('a lost connection reports the send journal once per loss episode', function () {
+    var fs = airfs.make();
+    var o = homeGateSetup({ air: fs.air });
+    AC.wire(o.H);
+    o.tick();
+    o.clock.T += HOME_SETTLE;
+    o.tick();
+    o.S.core.packets.sendAction(7, 1, 2, 3, null);
+    o.clock.T += 1000;
+    o.H.clearLogs();
+    o.gi.mConnectionLost = true;
+    o.tick();
+    o.tick();
+    var heads = journalHeaders(o);
+    t.assert.strictEqual(heads.length, 1);
+    t.assert.strictEqual(heads[0].level, 'warn');
+    t.assert.ok(/: 1 send\(s\) in the 300 s before /.test(heads[0].args.join(' ')), heads[0].args.join(' '));
+    t.assert.strictEqual(journalFiles(fs).length, 1);
+    var doc = JSON.parse(fs.disk[journalFiles(fs)[0]]);
+    t.assert.strictEqual(doc.reason, 'connection lost');
+    t.assert.strictEqual(doc.entries.length, 1);
+    t.assert.strictEqual(doc.entries[0].id, 7);
+
+    o.gi.mConnectionLost = false;
+    o.tick();
+    o.tick();
+    t.assert.strictEqual(journalHeaders(o).length, 1);
+    o.clock.T += 2000;
+    o.gi.mConnectionLost = true;
+    o.tick();
+    t.assert.strictEqual(journalHeaders(o).length, 2);
+    t.assert.strictEqual(journalFiles(fs).length, 2);
+});
+
+t.test('a connection loss with no sends logs one journal line and writes no file', function () {
+    var fs = airfs.make();
+    var o = homeGateSetup({ air: fs.air });
+    AC.wire(o.H);
+    o.tick();
+    o.H.clearLogs();
+    o.gi.mConnectionLost = true;
+    o.tick();
+    o.tick();
+    t.assert.strictEqual(journalHeaders(o).length, 1);
+    t.assert.ok(/no sends in the 300 s before /.test(journalHeaders(o)[0].args.join(' ')));
+    t.assert.strictEqual(journalFiles(fs).length, 0);
+});
+
+t.test('a throwing journal report never stops the connection hold', function () {
+    var o = homeGateSetup();
+    o.tick();
+    o.S.core.packets.reportJournal = function () { throw new Error('boom'); };
+    o.H.clearLogs();
+    o.gi.mConnectionLost = true;
+    o.tick();
+    t.assert.deepStrictEqual(connLines(o), ['warn: connection lost: holding all modules and the queue']);
 });

@@ -188,9 +188,8 @@
         try { text = JSON.stringify(doc, null, 2); }
         catch (e) { text = null; }
 
-        var army = S.modules.diagnostics.army;
         var w = (text !== null)
-            ? army.writeDump(army.dumpFileName('minebuffs', doc.zoneId), text) : null;
+            ? S.kernel.files.writeDump(S.kernel.files.dumpFileName('minebuffs', doc.zoneId), text) : null;
         if (w && w.ok) {
             S.kernel.log(cat, 'mine buffs written to ' + w.path);
             S.kernel.ui.notify('Mine buffs dumped to ' + w.path + '.');

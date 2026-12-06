@@ -8,36 +8,24 @@ var MS = require('../stubs/mail');
 
 var assert = t.assert;
 
-// A booted setup with an in-memory disk, the mail host fakes on the home
-// island and a controllable clock (the dump file name carries the epoch ms).
-// The caller restores the clock.
+// A booted setup with an in-memory disk and the mail host fakes on the home
+// island. The mail fakes own the bundle's clock (M.t, advanced with
+// M.advance), and the dump file name carries its epoch ms.
 function setup(list) {
-    var RealDate = Date;
-    var clock = { now: 2000000 };
-    function FakeDate(a) {
-        if (arguments.length) return new RealDate(a);
-        return new RealDate(clock.now);
-    }
-    FakeDate.prototype = RealDate.prototype;
-    FakeDate.now = function () { return clock.now; };
-    global.Date = FakeDate;
-
     var fs = airfs.make();
     var H = harness.boot({ host: { air: fs.air } });
     var sent = AC.wire(H);
-    var M = MS.install(H);
+    var M = MS.install(H, { now: 2000000 });
     H.host.game.gi.channels = { MailChannel: {}, ChatChannel: {} };
     if (list) M.prime(list);
     return {
-        H: H, M: M, fs: fs, clock: clock, sent: sent,
-        mail: H.Steward.modules.diagnostics.mail,
-        restore: function () { global.Date = RealDate; }
+        H: H, M: M, fs: fs, sent: sent,
+        mail: H.Steward.modules.diagnostics.mail
     };
 }
 
 function withSetup(list, fn) {
-    var s = setup(list);
-    try { fn(s); } finally { s.restore(); }
+    fn(setup(list));
 }
 
 function files(s) {
@@ -75,7 +63,7 @@ t.test('dump writes mail-<zone>-<ms>.json with every part', function () {
 t.test('two dumps do not overwrite each other', function () {
     withSetup([MS.mail(1, 6)], function (s) {
         s.mail.dump();
-        s.clock.now += 5;
+        s.M.advance(5);
         s.mail.dump();
         assert.strictEqual(files(s).length, 2);
     });

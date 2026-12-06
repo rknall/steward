@@ -261,6 +261,12 @@
             S.kernel.warn('zone', 'visit: game.gi.visitZone unavailable');
             return false;
         }
+        // Journal only: whether a zone visit sends a packet is undocumented, so
+        // it must not count as the last send. core/packets.js loads after this
+        // file, hence the call-time guard.
+        if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+            S.core.packets.noteSend({ kind: S.SendKind.Visit, zone: zoneId, journalOnly: true });
+        }
         try { g.visitZone(zoneId); return true; }
         catch (e) { S.kernel.error('zone', 'visit', zoneId, 'threw:', e); return false; }
     }

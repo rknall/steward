@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var airfs = require('../stubs/airfs');
 
 // opts.noResponder leaves the host without game.createResponder.
 function boot(opts) {
@@ -226,4 +227,255 @@ t.test('noteSend stamps a direct host send under the current module', function (
     t.assert.strictEqual(got.at, 31);
     t.assert.strictEqual(got.moduleId, 'geologists');
     t.assert.strictEqual(b.sent.actions.length, 0);
+});
+
+// ---- send journal ----------------------------------------------------------
+
+// A booted bundle with the clock the test moves and an in-memory disk, for
+// the journal report and its dump file.
+function journalBoot(clock) {
+    var fs = airfs.make();
+    var H = harness.boot({
+        sections: ['kernel', 'core'],
+        host: { air: fs.air },
+        now: function () { return clock.T; }
+    });
+    H.host.game.gi.mCurrentViewedZoneID = 5;
+    var sent = AC.wire(H);
+    return { H: H, K: H.Steward.kernel, S: H.Steward, P: H.Steward.core.packets, sent: sent, fs: fs };
+}
+
+function packetLogs(b) {
+    return b.H.logs().filter(function (l) { return l.category === 'packets'; });
+}
+
+function sendJournalFiles(b) {
+    return Object.keys(b.fs.disk).filter(function (k) {
+        return /\/steward\/dumps\/sendjournal-[A-Za-z0-9_-]+-\d+\.json$/.test(k);
+    });
+}
+
+t.test('sendAction, sendMessage, sendTo and noteSend each add one journal entry', function () {
+    var clock = { T: 1000 };
+    var b = journalBoot(clock);
+    var K = b.S.SendKind;
+    b.K._currentModule = 'mining';
+    b.P.sendAction(7, 1, 2, 3, null);
+    clock.T = 1100;
+    b.P.sendMessage(1175, 42);
+    clock.T = 1200;
+    b.P.sendTo(1050, 77, null);
+    clock.T = 1300;
+    b.P.noteSend({ kind: K.Upgrade, zone: 9, args: 'grid=12' });
+    b.K._currentModule = null;
+    var j = b.P.journalEntries();
+    t.assert.strictEqual(j.length, 4);
+    t.assert.deepStrictEqual(
+        [j[0].at, j[0].module, j[0].kind, j[0].id, j[0].zone, j[0].args],
+        [1000, 'mining', K.Action, 7, 5, 'p=1,2,3 data=none']);
+    t.assert.deepStrictEqual(
+        [j[1].at, j[1].module, j[1].kind, j[1].id, j[1].zone, j[1].args],
+        [1100, 'mining', K.Message, 1175, 5, 'data=42']);
+    t.assert.deepStrictEqual(
+        [j[2].at, j[2].kind, j[2].id, j[2].zone, j[2].args],
+        [1200, K.Message, 1050, 77, 'data=none']);
+    t.assert.deepStrictEqual(
+        [j[3].at, j[3].kind, j[3].id, j[3].zone, j[3].args],
+        [1300, K.Upgrade, null, 9, 'grid=12']);
+    t.assert.strictEqual(b.P.lastSent(null).at, 1300);
+});
+
+t.test('the journal module equals the lastSent key and is null for an untagged send', function () {
+    var b = journalBoot({ T: 50 });
+    b.K._currentModule = 'geologists';
+    b.P.sendAction(1);
+    b.K._currentModule = null;
+    b.P.sendAction(2);
+    var j = b.P.journalEntries();
+    t.assert.strictEqual(j[0].module, 'geologists');
+    t.assert.strictEqual(j[1].module, null);
+    t.assert.strictEqual(b.P.lastSent('geologists').moduleId, null);
+});
+
+t.test('an unavailable host or a refused sendTo adds no journal entry', function () {
+    var b = journalBoot({ T: 9 });
+    t.assert.strictEqual(b.P.sendTo(1, NaN, {}), false);
+    t.assert.strictEqual(b.P.sendTo(1, undefined, {}), false);
+    delete b.H.host.game.gi.SendServerAction;
+    t.assert.strictEqual(b.P.sendAction(7), false);
+    delete b.H.host.game.gi.mClientMessages.SendMessagetoServer;
+    t.assert.strictEqual(b.P.sendMessage(1, {}), false);
+    t.assert.strictEqual(b.P.journalEntries().length, 0);
+});
+
+t.test('VO data shows as its type, never its fields', function () {
+    var b = journalBoot({ T: 9 });
+    b.P.sendMessage(1175, { value: 5000, secret: 'text' });
+    b.P.sendAction(7, 0, 0, 0, { name: 'mail body' });
+    b.P.sendMessage(1176, 'plain text');
+    var j = b.P.journalEntries();
+    t.assert.strictEqual(j[0].args, 'data=object');
+    t.assert.strictEqual(j[1].args, 'p=0,0,0 data=object');
+    t.assert.strictEqual(j[2].args, 'data=string');
+    t.assert.ok(JSON.stringify(j).indexOf('mail body') === -1);
+    t.assert.ok(JSON.stringify(j).indexOf('5000') === -1);
+});
+
+t.test('a no-arg noteSend stamps and adds a kind-null entry', function () {
+    var b = journalBoot({ T: 31 });
+    b.K._currentModule = 'geologists';
+    b.P.noteSend();
+    b.K._currentModule = null;
+    var j = b.P.journalEntries();
+    t.assert.strictEqual(j.length, 1);
+    t.assert.deepStrictEqual(
+        [j[0].at, j[0].module, j[0].kind, j[0].id, j[0].zone, j[0].args, j[0].label],
+        [31, 'geologists', null, null, null, '', null]);
+    t.assert.strictEqual(b.P.lastSent('adventures').at, 31);
+});
+
+t.test('a journalOnly entry is journaled but not stamped', function () {
+    var b = journalBoot({ T: 31 });
+    b.P.noteSend({ kind: b.S.SendKind.Visit, zone: 9, journalOnly: true });
+    t.assert.strictEqual(b.P.journalEntries().length, 1);
+    t.assert.strictEqual(b.P.lastSent(null), null);
+});
+
+t.test('the journal holds at most JOURNAL_MAX entries, newest kept', function () {
+    var clock = { T: 1000 };
+    var b = journalBoot(clock);
+    var max = b.P.JOURNAL_MAX;
+    for (var i = 0; i < max + 25; i++) b.P.sendAction(i);
+    var j = b.P.journalEntries();
+    t.assert.strictEqual(j.length, max);
+    t.assert.strictEqual(j[0].id, 25);
+    t.assert.strictEqual(j[max - 1].id, max + 24);
+});
+
+t.test('entries older than JOURNAL_WINDOW_MS are dropped', function () {
+    var clock = { T: 1000 };
+    var b = journalBoot(clock);
+    b.P.sendAction(1);
+    clock.T = 1000 + b.P.JOURNAL_WINDOW_MS;
+    t.assert.strictEqual(b.P.journalEntries().length, 1);
+    clock.T += 1;
+    t.assert.strictEqual(b.P.journalEntries().length, 0);
+    b.P.sendAction(2);
+    t.assert.strictEqual(b.P.journalEntries().map(function (e) { return e.id; }).join(','), '2');
+});
+
+t.test('journalEntries returns a copy', function () {
+    var b = journalBoot({ T: 5 });
+    b.P.sendAction(1);
+    b.P.journalEntries().length = 0;
+    t.assert.strictEqual(b.P.journalEntries().length, 1);
+});
+
+t.test('the label of the running action send is recorded and cleared afterwards', function () {
+    var b = journalBoot({ T: 5 });
+    var A = b.S.core.actions;
+    var ok = A.attempt({
+        label: 'my act', category: 'testcat', timeoutMs: 1,
+        send: function () { return b.P.sendAction(7, 1, 0, 0, null); },
+        check: function () { return true; }
+    }, function () {});
+    t.assert.strictEqual(ok, true);
+    AC.drive(b.H, { max: 5 });
+    b.P.sendAction(8);
+    var j = b.P.journalEntries();
+    t.assert.strictEqual(j[0].id, 7);
+    t.assert.strictEqual(j[0].label, 'my act');
+    t.assert.strictEqual(j[1].label, null);
+    t.assert.strictEqual(A.sendingLabel(), null);
+});
+
+t.test('a throwing clock during noteSend still lets the host call happen', function () {
+    var b = journalBoot({ T: 5 });
+    b.K.now = function () { throw new Error('clock'); };
+    t.assert.strictEqual(b.P.sendAction(7, 1, 2, 3, null), true);
+    t.assert.strictEqual(b.P.sendMessage(1175, null), true);
+    t.assert.strictEqual(b.sent.actions.length, 1);
+    t.assert.strictEqual(b.sent.messages.length, 1);
+});
+
+t.test('reportJournal writes a header, one line per send, a footer and the dump', function () {
+    var clock = { T: 1000000 };
+    var b = journalBoot(clock);
+    b.K._currentModule = 'mining';
+    b.P.sendAction(7, 1, 2, 3, null);
+    b.K._currentModule = null;
+    clock.T += 250;
+    b.P.sendMessage(1175, { value: 1 });
+    clock.T += 250;
+    b.H.clearLogs();
+    var res = b.P.reportJournal('test');
+    var logs = packetLogs(b);
+    t.assert.strictEqual(logs.length, 4);
+    logs.forEach(function (l) { t.assert.strictEqual(l.level, 'warn'); });
+    var text = logs.map(function (l) { return l.args.join(' '); });
+    t.assert.ok(/^send journal \(test\): 2 send\(s\) in the 300 s before \d\d:\d\d:\d\d\.\d{3}; connection flag \w+/.test(text[0]), text[0]);
+    t.assert.ok(/^ {2}\d\d:\d\d:\d\d\.\d{3} -500 ms \(\+0 ms\) mining \S*Action id 7 zone 5 p=1,2,3 data=none$/.test(text[1]), text[1]);
+    t.assert.ok(/^ {2}\d\d:\d\d:\d\d\.\d{3} -250 ms \(\+250 ms\) untagged \S*Message id 1175 zone 5 data=object$/.test(text[2]), text[2]);
+    t.assert.ok(/^send journal written: .*steward\/dumps\/sendjournal-5-1000500\.json$/.test(text[3]), text[3]);
+
+    var found = sendJournalFiles(b);
+    t.assert.strictEqual(found.length, 1);
+    t.assert.strictEqual(res.count, 2);
+    t.assert.strictEqual(res.ok, true);
+    t.assert.strictEqual(res.path, found[0]);
+    var doc = JSON.parse(b.fs.disk[found[0]]);
+    t.assert.strictEqual(doc.kind, 'sendjournal');
+    t.assert.strictEqual(doc.reason, 'test');
+    t.assert.strictEqual(doc.at, 1000500);
+    t.assert.strictEqual(doc.windowMs, b.P.JOURNAL_WINDOW_MS);
+    t.assert.strictEqual(doc.max, b.P.JOURNAL_MAX);
+    t.assert.strictEqual(doc.entries.length, 2);
+    t.assert.strictEqual(doc.entries[0].at, 1000000);
+    t.assert.strictEqual(doc.entries[0].ageMs, 500);
+    t.assert.strictEqual(doc.entries[0].gapMs, 0);
+    t.assert.strictEqual(doc.entries[0].module, 'mining');
+    t.assert.strictEqual(doc.entries[0].id, 7);
+    t.assert.strictEqual(doc.entries[0].args, 'p=1,2,3 data=none');
+    t.assert.strictEqual(doc.entries[1].gapMs, 250);
+    t.assert.strictEqual(doc.entries[1].module, null);
+    t.assert.strictEqual(doc.entries[1].args, 'data=object');
+});
+
+t.test('reportJournal at an earlier time and the log level are honoured', function () {
+    var clock = { T: 1000 };
+    var b = journalBoot(clock);
+    b.P.sendAction(7);
+    clock.T = 5000;
+    b.H.clearLogs();
+    b.P.reportJournal('on request', { level: 'log', at: 1400 });
+    var logs = packetLogs(b);
+    t.assert.ok(logs.length >= 2);
+    logs.forEach(function (l) { t.assert.strictEqual(l.level, 'log'); });
+    t.assert.ok(/ -400 ms /.test(logs[1].args.join(' ')), logs[1].args.join(' '));
+});
+
+t.test('an empty journal emits one line and writes no file', function () {
+    var b = journalBoot({ T: 1000000 });
+    b.H.clearLogs();
+    var res = b.P.reportJournal('connection lost');
+    var logs = packetLogs(b);
+    t.assert.strictEqual(logs.length, 1);
+    t.assert.ok(/^send journal \(connection lost\): no sends in the 300 s before \d\d:\d\d:\d\d\.\d{3}$/.test(logs[0].args.join(' ')), logs[0].args.join(' '));
+    t.assert.strictEqual(sendJournalFiles(b).length, 0);
+    t.assert.strictEqual(res.count, 0);
+    t.assert.strictEqual(res.path, null);
+});
+
+t.test('reportJournal logs the failure when the dump cannot be written', function () {
+    var b = journalBoot({ T: 1000 });
+    b.P.sendAction(7);
+    b.K.files.stewardDir = function () { return null; };
+    b.H.clearLogs();
+    var res = b.P.reportJournal('test');
+    var logs = packetLogs(b).map(function (l) { return l.args.join(' '); });
+    t.assert.ok(/^send journal not written: /.test(logs[logs.length - 1]), logs[logs.length - 1]);
+    t.assert.strictEqual(res.count, 1);
+    t.assert.strictEqual(res.ok, false);
+    t.assert.strictEqual(res.path, null);
+    t.assert.strictEqual(b.sent.actions.length, 1);
 });

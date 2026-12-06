@@ -192,7 +192,9 @@
                 // told here; a plain place goes through sendAction, which
                 // records itself.
                 if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
-                    S.core.packets.noteSend();
+                    S.core.packets.noteSend({
+                        kind: S.SendKind.Upgrade, zone: S.core.zone.id(), args: 'grid=' + grid
+                    });
                 }
                 try {
                     z.UpgradeBuildingOnGridPosition(grid);
