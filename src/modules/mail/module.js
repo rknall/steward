@@ -22,7 +22,8 @@
  * A refused or failed mail is parked in a memory-only retry table for
  * RETRY_MS. A hold (the game's mail window is open, or a read refusal)
  * parks the whole module for HOLD_MS and is logged at debug only; a retry
- * that core refused for a hold reason counts as a hold too.
+ * that core refused for a hold reason counts as a hold too. The window is
+ * read before a def starts, so an open window never reaches the action log.
  *
  * Home island only. Each opened mail is logged at info level with its kind,
  * raw type number and sender id; the sender name and subject are never read.
@@ -91,6 +92,16 @@
         state.holdUntil = now() + HOLD_MS;
         state.hold = why;
         S.kernel.debug('mail', 'held (' + why + '), next try in ' + (HOLD_MS / 1000) + ' s');
+    }
+
+    // The hold the game's mail window puts on a dismiss, or null. Core's
+    // dismissRefusal() skips the window on purpose, so without this check a
+    // dismiss would start and its precheck refusal would reach the action
+    // log as a warning on every HOLD_MS while the player reads mail.
+    function windowHold() {
+        var w = S.core.mail.windowOpen();
+        if (!S.kernel.read.isOk(w)) return S.core.mail.WINDOW_UNREADABLE;
+        return w.value === true ? S.core.mail.HELD : null;
     }
 
     function park(picked) {
@@ -178,6 +189,12 @@
             picked.push({ id: h.id, type: h.type, kind: h.kind, senderId: h.senderId });
         }
         if (picked.length === 0) return;
+
+        var held = windowHold();
+        if (held) {
+            setHold(held);
+            return;
+        }
 
         var ids = [];
         for (var k = 0; k < picked.length; k++) ids.push(picked[k].id);

@@ -258,7 +258,7 @@ t.test('the mail window open holds the module without a warning', function () {
     assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
     assert.strictEqual(b.mod.isReady(HOME), false);
     assert.strictEqual(b.S.modules.mail.status().hold, b.api.HELD);
-    assert.strictEqual(warnedOpen(b).length, 0, lines(b, 'warn').join(' | '));
+    assert.strictEqual(lines(b, 'warn').length, 0, lines(b, 'warn').join(' | '));
 
     b.M.setWindow({ visible: false });
     b.M.advance(b.S.modules.mail.HOLD_MS - 1);
@@ -280,7 +280,9 @@ t.test('a retry refused for a hold is a hold, not a warning', function () {
         }
     });
     assert.strictEqual(b.M.sentOf(DISMISS).length, 1);
-    assert.strictEqual(warnedOpen(b).length, 0, warnedOpen(b).join(' | '));
+    // Core actions log their own one-off warns for a window opened between
+    // send and retry; only the module's warning would mean it parked the mail.
+    assert.strictEqual(warnedOpen(b).length, 0, lines(b, 'warn').join(' | '));
     assert.strictEqual(b.S.modules.mail.status().hold, b.api.HELD);
     assert.strictEqual(b.mod.isReady(HOME), false);
 });
