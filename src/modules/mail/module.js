@@ -29,7 +29,7 @@
  * raw type number and sender id; the sender name and subject are never read.
  * Every settings apply cancels the module's queued work, so a delete queued
  * before its switch went off never runs; the next plan() picks again from the
- * current settings. The module's card lives on the Collect tab.
+ * current settings. The module's card lives on its own Mail tab.
  *
  * Bundle place: modules load in directory then file name order, so mail/
  * sits after geologists/ and before mining/; inside it this file loads
@@ -264,9 +264,9 @@
         // Hooks are wrapped in closures so they resolve S.modules.mail.* at
         // call time: ui.js loads after this file, so a direct reference here
         // would be undefined and validateUi would reject the spec. No side
-        // column: the card sits below the collect module on the Collect tab.
+        // column: the card is the only content of the Mail tab.
         ui: {
-            tab: 'buildings',
+            tab: 'mail',
             section: {
                 id:      'mail',
                 title:   'Mail',

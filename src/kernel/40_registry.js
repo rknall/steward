@@ -98,8 +98,7 @@
  * `runsNow` marks a misc section whose buttons act at once, so Settings lists
  * it under "Runs at once"; its bound fields still wait for Save.
  *
- * Mail has no tab of its own: the mail module renders on the Collect tab
- * (`buildings`). Trades are not automated.
+ * The `mail` tab hosts the mail module's card. Trades are not automated.
  */
 
 (function (S) {
@@ -109,6 +108,7 @@
         geologists:  true,
         mining:      true,
         buildings:   true,
+        mail:        true,
         events:      true,
         production:  true,
         misc:        true

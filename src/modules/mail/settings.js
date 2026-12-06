@@ -17,7 +17,7 @@
 
     S.modules.mail.defaultSettings = {
         // The switch on the Overview tile (and the native quick toggle). On
-        // by default: the Collect tab card has no master switch, so a type
+        // by default: the Mail tab card has no master switch, so a type
         // switched on there must work without a second, hidden step. With
         // every type off the module is idle anyway.
         enabled: true,

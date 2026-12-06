@@ -1,6 +1,6 @@
 'use strict';
 
-// The Mail card on the Collect tab and the Overview tile.
+// The Mail card on the Mail tab and the Overview tile.
 
 var t = require('../runner');
 var harness = require('../harness');
@@ -65,6 +65,18 @@ t.test('every openable kind has a hand-written label', function () {
         assert.ok(mod.label(list[i].kind).indexOf('MailKind') < 0);
     }
     assert.strictEqual(mod.label('MailKindMadeUp'), 'MailKindMadeUp');
+});
+
+function tabIdsOf(b, tab) {
+    return b.S.kernel.registry.byTab(tab).map(function (m) { return m.id; });
+}
+
+t.test('the card is on the Mail tab and not on the Collect tab', function () {
+    var b = boot();
+    assert.ok(tabIdsOf(b, 'mail').indexOf('mail') >= 0);
+    assert.ok(tabIdsOf(b, 'buildings').indexOf('mail') < 0);
+    var sec = b.S.kernel.registry.get('mail').ui.section;
+    assert.ok(typeof sec.side !== 'function');
 });
 
 t.test('rows list the collect types first and battle reports last', function () {

@@ -1,7 +1,7 @@
 /*
  * Dashboard surface for the mail module.
  *
- * The Mail card on the Collect tab: one row per mail type the module may
+ * The Mail card, alone on the Mail tab: one row per mail type the module may
  * open (S.core.mail.openable(), collect types first, the delete-only battle
  * reports last), with the number of mails waiting and a Collect or Delete
  * switch. The card has no master switch and no settings column; the module's
