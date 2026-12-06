@@ -7,7 +7,7 @@
     <dd><ol>
       <li>Open the <code>~Steward~</code> menu and choose <code>Settings…</code>.</li>
       <li>Select the Diagnostics group.</li>
-      <li>Press Run next to a probe, for example "Dump host snapshot" or "Dump kernel state". Each button runs at once and Save is not needed; only the two sampler fields in the Army card use Save.</li>
+      <li>Press Run next to a probe, for example "Dump host snapshot" or "Dump kernel state" (it also logs the send journal, see Notes). Each button runs at once and Save is not needed; only the two sampler fields in the Army card use Save.</li>
     </ol></dd>
     <dt>Result</dt>
     <dd>The probe writes its lines to the log and the banner at the top of the group shows which probe ran last. See <a href="logs.html">Logs and data folder</a> for where the log is.</dd>
@@ -73,5 +73,6 @@
 <h2>Notes</h2>
 <ul>
   <li>The module does nothing on its own and runs no automation. Apart from the header request behind "Dump mail", it never queues work for the game.</li>
+  <li>The send journal is steward's short record of the packets it sent to the game (time, module, kind, id, zone, numbers and the action label, never any message text): the last 100 sends from the last 5 minutes. "Dump kernel state" writes it to the log. Steward also writes it by itself, to the log and to <code>steward/dumps/sendjournal-&lt;zone&gt;-&lt;time&gt;.json</code>, the first time it sees the connection lost.</li>
   <li>Dump files can be long and list game objects in detail. Check one before you share it.</li>
 </ul>
