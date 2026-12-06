@@ -53,7 +53,7 @@ Steward
 │   ├── buffing         ← shared building-buff engine: verified apply, per-grid hold, breaker; one instance per owner (mining, production)
 │   ├── buffs           ← buff stock and definitions; actions speed, camp, population, map, building
 │   ├── construction    ← building placement and upgrade action defs, verified on the grid
-│   ├── mail            ← opens the chosen mail types on the home island (Mail card on the Collect tab, 60 s read, up to 10 mails per dismiss, holds while the mail window is open)
+│   ├── mail            ← opens the chosen mail types on the home island (Mail card on the Mail tab, 60 s read, up to 10 mails per dismiss, holds while the mail window is open)
 │   ├── production      ← queue profiles and entries per type, generic order, complete, on/off, planner, demand ledger
 │   ├── quests          ← quest pool and claim action
 │   ├── resources       ← resource amount and free population reads

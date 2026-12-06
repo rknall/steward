@@ -19,8 +19,8 @@ one addition:
   autoTSO where it has the tab; Steward modules slot in.
 - **Settings** — a separate dialog, not a tab. It holds the Logging,
   Scheduler and `misc` sections.
-- **Mail/Trades** — no tab of its own. The Mail module (#6) renders its card on
-  the Collect tab; Trade is won't do, see aTrade.
+- **Mail** — its own tab. The Mail module (#6) renders its card there; Trade is
+  won't do, see aTrade.
 
 ## Reading the table
 
