@@ -479,3 +479,45 @@ t.test('reportJournal logs the failure when the dump cannot be written', functio
     t.assert.strictEqual(res.path, null);
     t.assert.strictEqual(b.sent.actions.length, 1);
 });
+
+t.test('reportJournal records a lost connection flag in the header and the dump', function () {
+    var b = journalBoot({ T: 1000 });
+    b.P.sendAction(7);
+    b.H.host.game.gi.mConnectionLost = true;
+    b.H.clearLogs();
+    b.P.reportJournal('test');
+    var header = packetLogs(b)[0].args.join(' ');
+    t.assert.ok(/connection flag boolean=true$/.test(header), header);
+    var found = sendJournalFiles(b);
+    t.assert.strictEqual(found.length, 1);
+    t.assert.deepStrictEqual(JSON.parse(b.fs.disk[found[0]]).connectionFlag, { type: 'boolean', value: true });
+});
+
+t.test('reportJournal reads the connection flag through S.core.zone', function () {
+    var b = journalBoot({ T: 1000 });
+    var Z = b.S.core.zone;
+    var orig = Z.connectionFlag;
+    Z.connectionFlag = function () { return { type: 'string', value: null }; };
+    try {
+        b.P.sendAction(7);
+        b.H.clearLogs();
+        b.P.reportJournal('test');
+        var header = packetLogs(b)[0].args.join(' ');
+        t.assert.ok(/connection flag string$/.test(header), header);
+    } finally {
+        Z.connectionFlag = orig;
+    }
+});
+
+t.test('sendAction journals the viewed zone from S.core.zone.id', function () {
+    var b = journalBoot({ T: 1000 });
+    var Z = b.S.core.zone;
+    var orig = Z.id;
+    Z.id = function () { return 42; };
+    try {
+        b.P.sendAction(7);
+        t.assert.strictEqual(b.P.journalEntries()[0].zone, 42);
+    } finally {
+        Z.id = orig;
+    }
+});

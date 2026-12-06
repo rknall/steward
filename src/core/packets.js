@@ -110,25 +110,31 @@
         return journal.slice(0);
     }
 
-    // The host's connection-lost flag as { type, value }; value only when it
-    // is a boolean. The reason for a disconnect is not exposed by the host, so
-    // nothing more is recorded.
+    // The host's connection-lost flag as { type, value }, read through
+    // S.core.zone (value only when it is a boolean). The reason for a
+    // disconnect is not exposed by the host, so nothing more is recorded.
+    // zone.js loads after this file, so the lookup happens at call time.
     function connectionFlag() {
-        var v;
         try {
-            var gi = gameInterface();
-            v = gi ? gi.mConnectionLost : undefined;
-        } catch (e) { v = undefined; }
-        return { type: typeof v, value: typeof v === 'boolean' ? v : null };
+            if (S.core.zone && typeof S.core.zone.connectionFlag === 'function') {
+                return S.core.zone.connectionFlag();
+            }
+        } catch (e) { /* unknown */ }
+        return { type: 'undefined', value: null };
     }
 
     function clockOf(ms) {
         return S.kernel.text.clock(new Date(ms), { seconds: true, ms: true });
     }
 
+    // The viewed zone through S.core.zone, null when unknown (an unset host
+    // field reads as undefined, which the journal shows as '-' like null).
     function viewedZoneId() {
         try {
-            if (S.core.zone && typeof S.core.zone.id === 'function') return S.core.zone.id();
+            if (S.core.zone && typeof S.core.zone.id === 'function') {
+                var z = S.core.zone.id();
+                return z === undefined ? null : z;
+            }
         } catch (e) { /* unknown */ }
         return null;
     }
@@ -223,10 +229,8 @@
             S.kernel.warn('packets', 'sendAction: game.gi.SendServerAction unavailable');
             return false;
         }
-        var zone = null;
-        try { zone = gi.mCurrentViewedZoneID; } catch (e) { zone = null; }
         noteSend({
-            kind: S.SendKind.Action, id: actionId, zone: zone,
+            kind: S.SendKind.Action, id: actionId, zone: viewedZoneId(),
             args: 'p=' + paramSummary(p1) + ',' + paramSummary(p2) + ',' + paramSummary(p3) +
                 ' data=' + dataSummary(data)
         });
