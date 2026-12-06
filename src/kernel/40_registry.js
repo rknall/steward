@@ -98,7 +98,8 @@
  * `runsNow` marks a misc section whose buttons act at once, so Settings lists
  * it under "Runs at once"; its bound fields still wait for Save.
  *
- * Mail/Trades is deliberately omitted until that subsystem ships.
+ * Mail has no tab of its own: the mail module renders on the Collect tab
+ * (`buildings`). Trades are not automated.
  */
 
 (function (S) {
