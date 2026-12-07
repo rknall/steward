@@ -23,6 +23,8 @@
  * nothing, since every send would fail. One line marks each change of that
  * state. A missing or unreadable flag counts as connected, so a client build
  * without it never freezes steward. ctx.session.connectionLost carries it.
+ * The first check of each loss also reports the send journal through core
+ * packets, when present.
  *
  * One module may hold the others with hold(ownerId, reason, maxMs), e.g. while
  * a step must not race other modules' sends. Every other module then gets no
@@ -108,6 +110,14 @@
                 if (state.connectionLostAt !== null) return;
                 state.connectionLostAt = S.kernel.now();
                 S.kernel.warn('scheduler', 'connection lost: holding all modules and the queue');
+                // The sends just before the drop are the only evidence of what
+                // may have caused it; report them once per loss. Core loads
+                // after the kernel, so look it up now and guard every step.
+                try {
+                    if (S.core && S.core.packets && typeof S.core.packets.reportJournal === 'function') {
+                        S.core.packets.reportJournal('connection lost', { at: state.connectionLostAt });
+                    }
+                } catch (e) { /* the report never stops the tick */ }
             } else {
                 if (state.connectionLostAt === null) return;
                 var since = state.connectionLostAt;

@@ -486,3 +486,31 @@ t.test('writeBytes and readBytes without air.ByteArray are FileUnavailable', fun
     assert.strictEqual(wr.error, 'FileUnavailable');
     assert.strictEqual(H2.Steward.kernel.files.readBytes('C:/x.bin').error, 'FileUnavailable');
 });
+
+// ---- dump writer ------------------------------------------------------------
+
+t.test('dumpFileName joins prefix, zone and the kernel clock', function () {
+    var s = setup();
+    s.S.kernel.now = function () { return 1234567; };
+    assert.strictEqual(s.files.dumpFileName('x', 'a/b'), 'x-a_b-1234567.json');
+    assert.strictEqual(s.files.dumpFileName('mail', 77), 'mail-77-1234567.json');
+    assert.strictEqual(s.files.dumpFileName('x', null), 'x-unknown-1234567.json');
+    assert.strictEqual(s.files.dumpFileName('x', undefined), 'x-unknown-1234567.json');
+});
+
+t.test('writeDump writes under steward/dumps and returns the path', function () {
+    var s = setup();
+    var r = s.files.writeDump('x-5-1.json', '{"a":1}');
+    assert.strictEqual(r.ok, true);
+    assert.ok(/\/steward\/dumps\/x-5-1\.json$/.test(r.path), r.path);
+    assert.strictEqual(s.fs.disk[r.path], '{"a":1}');
+});
+
+t.test('writeDump reports no path when there is no dumps folder', function () {
+    var s = setup();
+    s.files.stewardDir = function () { return null; };
+    var r = s.S.kernel.files.writeDump('x-5-1.json', 'text');
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.path, null);
+    assert.strictEqual(keysEndingWith(s.fs.disk, 'x-5-1.json').length, 0);
+});

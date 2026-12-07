@@ -252,7 +252,11 @@
         var d = S.core.buildings.inDestruction(live);
         if (d === true) return Res.Destroying;
         if (d === null) return Res.Unreadable;
-        if (S.core.packets && typeof S.core.packets.noteSend === 'function') S.core.packets.noteSend();
+        if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+            S.core.packets.noteSend({
+                kind: S.SendKind.Destruct, zone: S.core.zone.id(), args: 'grid=' + g
+            });
+        }
         zone.SendDestructBuildingCommand(live, 'minimalInfoPanel');
         return Res.Sent;
     }

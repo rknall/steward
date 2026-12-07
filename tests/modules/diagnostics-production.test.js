@@ -226,12 +226,12 @@ t.test('throwing accessors become error fields, not exceptions', function () {
     assert.ok(/zone/.test(typeOf(doc2, 3).queue.error));
 });
 
-t.test('dump writes production-<zone>-<epoch>.json through writeDump', function () {
+t.test('dump writes production-<zone>-<epoch>.json through S.kernel.files.writeDump', function () {
     var s = setup();
     var calls = [];
-    var army = s.H.Steward.modules.diagnostics.army;
-    var real = army.writeDump;
-    army.writeDump = function (name, text) { calls.push(name); return real(name, text); };
+    var files = s.H.Steward.kernel.files;
+    var real = files.writeDump;
+    files.writeDump = function (name, text) { calls.push(name); return real(name, text); };
     s.dg.dump();
     assert.strictEqual(calls.length, 1);
     assert.ok(/^production-[A-Za-z0-9_-]+-\d+\.json$/.test(calls[0]));

@@ -574,6 +574,16 @@ t.test('unload uses SendRaiseArmyToServer with null', function () {
     assert.strictEqual(s.sent.messages.length, 0);
 });
 
+t.test('unload journals one RaiseArmy entry on the viewed zone', function () {
+    var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
+    var s = actionSetup({ free: {}, generals: [g], onUnload: function () { g.state.army = {}; } });
+    s.H.host.game.gi.mCurrentViewedZoneID = 3;
+    runDef(s, s.army.unload('g1'));
+    var e = s.S.core.packets.journalEntries().filter(function (x) { return x.kind === s.S.SendKind.RaiseArmy; });
+    assert.strictEqual(e.length, 1);
+    assert.strictEqual(e[0].zone, 3);
+});
+
 t.test('unload verified when the army is empty', function () {
     var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
     var s = actionSetup({ free: {}, generals: [g], onUnload: function () { g.state.army = {}; } });

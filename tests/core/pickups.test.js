@@ -385,6 +385,16 @@ t.test('click is verified when mIsSelectable goes from true to false', function 
     t.assert.strictEqual(b.selected[0], b.made[0]);
 });
 
+t.test('click journals one Select entry and leaves lastSent untouched', function () {
+    var b = bootQuest();
+    run(b, b.P.click(questTarget(b, 12)), function () { b.made[0].mIsSelectable = false; });
+    var e = b.S.core.packets.journalEntries().filter(function (x) { return x.kind === b.S.SendKind.Select; });
+    t.assert.strictEqual(e.length, 1);
+    t.assert.strictEqual(e[0].zone, ZONE);
+    t.assert.strictEqual(e[0].args, 'grid=12');
+    t.assert.strictEqual(b.S.core.packets.lastSent(null), null);
+});
+
 t.test('click is verified when a collectible leaves its grid', function () {
     var b = boot({
         adventure: false,

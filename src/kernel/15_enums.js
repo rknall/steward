@@ -94,6 +94,20 @@
         Documents:   'FileLocationDocuments'
     };
 
+    // Kinds of packet steward hands to the host, recorded by core/packets.js
+    // in the send journal. The journal logs the key name, so a send can be
+    // read back without knowing the host call behind it.
+    S.SendKind = {
+        Action:    'SendKindAction',
+        Message:   'SendKindMessage',
+        Upgrade:   'SendKindUpgrade',
+        Destruct:  'SendKindDestruct',
+        RaiseArmy: 'SendKindRaiseArmy',
+        ToZone:    'SendKindToZone',
+        Visit:     'SendKindVisit',
+        Select:    'SendKindSelect'
+    };
+
     // Log levels, shared by the logger and the low-level notes of
     // kernel/17_files.js. The values are unprefixed on purpose: each one is
     // printed as the [LEVEL] tag of a log line, so prefixing them would change

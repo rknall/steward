@@ -318,6 +318,47 @@ t.test('connectionLost writes one debug line for repeated non-boolean reads', fu
     assert.strictEqual(lines.length, 1);
 });
 
+// The harness builds the result in another realm, so compare its fields.
+function flagOf(f) { return { type: f.type, value: f.value }; }
+
+t.test('connectionFlag returns the raw type, and the value only when boolean', function () {
+    var s = setup();
+    var gi = s.game.gi;
+    var Z = s.S.core.zone;
+    delete gi.mConnectionLost;
+    assert.deepStrictEqual(flagOf(Z.connectionFlag()), { type: 'undefined', value: null });
+    gi.mConnectionLost = true;
+    assert.deepStrictEqual(flagOf(Z.connectionFlag()), { type: 'boolean', value: true });
+    gi.mConnectionLost = false;
+    assert.deepStrictEqual(flagOf(Z.connectionFlag()), { type: 'boolean', value: false });
+    gi.mConnectionLost = 1;
+    assert.deepStrictEqual(flagOf(Z.connectionFlag()), { type: 'number', value: null });
+});
+
+t.test('connectionFlag reads undefined for a throwing getter and with no game.gi', function () {
+    var s = setup();
+    Object.defineProperty(s.game.gi, 'mConnectionLost', {
+        configurable: true,
+        get: function () { throw new Error('boom'); }
+    });
+    assert.deepStrictEqual(flagOf(s.S.core.zone.connectionFlag()), { type: 'undefined', value: null });
+    s.game.gi = null;
+    assert.deepStrictEqual(flagOf(s.S.core.zone.connectionFlag()), { type: 'undefined', value: null });
+});
+
+t.test('connectionFlag writes no debug line', function () {
+    var s = setup();
+    s.H.clearLogs();
+    s.game.gi.mConnectionLost = 'x';
+    s.S.core.zone.connectionFlag();
+    delete s.game.gi.mConnectionLost;
+    s.S.core.zone.connectionFlag();
+    var lines = s.H.logs().filter(function (l) {
+        return l.level === 'debug' && l.category === 'zone';
+    });
+    assert.strictEqual(lines.length, 0);
+});
+
 t.test('homeHold holds on a lost connection and restarts the settle after it clears', function () {
     var s = homeSetup();
     s.Z.homeHold();
@@ -332,4 +373,17 @@ t.test('homeHold holds on a lost connection and restarts the settle after it cle
     assert.strictEqual(s.Z.homeHold(), 'home settling');
     s.clock.T += 1;
     assert.strictEqual(s.Z.homeHold(), null);
+});
+
+// ---- visit journal ----------------------------------------------------------------
+
+t.test('visit journals one entry and leaves lastSent untouched', function () {
+    var s = setup();
+    readable(s, 7);
+    assert.strictEqual(s.S.core.zone.visit(9), true);
+    var e = s.S.core.packets.journalEntries();
+    assert.strictEqual(e.length, 1);
+    assert.strictEqual(e[0].kind, s.S.SendKind.Visit);
+    assert.strictEqual(e[0].zone, 9);
+    assert.strictEqual(s.S.core.packets.lastSent(null), null);
 });

@@ -89,6 +89,10 @@
     // its own even when the effect never becomes readable.
     var HOLD_MAX_MS = 60000;
 
+    // Label of the attempt whose send callback is running, else null. The
+    // packet journal reads it so each recorded send names the action behind it.
+    var runningSendLabel = null;
+
     // Poll gap: the kernel's own spacing between queued actions, read at call
     // time. A non-positive value would make the window never close, so it is
     // floored at 1 ms.
@@ -193,7 +197,13 @@
             state.base = call(state, 'baseline').value;
         }
 
-        var sent = call(state, 'send', state.base);
+        var sent;
+        runningSendLabel = labelOf(state.def);
+        try {
+            sent = call(state, 'send', state.base);
+        } finally {
+            runningSendLabel = null;
+        }
         // Not counted as a send. On a retry an earlier send did go out, so
         // ending there is a real failure, as with a precheck refusing.
         if (sent.ok && sent.value === NOT_SENT) {
@@ -309,6 +319,11 @@
         return enqueue(state);
     }
 
+    // The label of the attempt whose send is running, or null outside a send.
+    function sendingLabel() {
+        return runningSendLabel;
+    }
+
     S.core.actions = {
         RETRIES:  RETRIES,
         STEP:     STEP,
@@ -316,7 +331,8 @@
         SEND_FAILED: SEND_FAILED,
         HOLD_MAX_MS: HOLD_MAX_MS,
         attempt:  attempt,
-        step:     step
+        step:     step,
+        sendingLabel: sendingLabel
     };
 
     // The kernel loads before core, and a reload re-runs the kernel queue

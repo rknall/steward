@@ -21,7 +21,8 @@
  * for a while after the zone object appears. The scheduler and the queue hold
  * home-only modules on it. connectionLost() reads the client's connection flag
  * (true only on a real true), and homeHold() also holds, and restarts the
- * settle, while it is set.
+ * settle, while it is set. connectionFlag() returns the raw read as
+ * { type, value } for reports.
  */
 
 (function (S) {
@@ -77,20 +78,34 @@
         return false;
     }
 
+    // The one read of the client's connection flag. read is false when there
+    // is no game.gi or the getter throws, so callers can tell "unreadable"
+    // apart from a readable but odd value.
+    function readConnFlag() {
+        var g = gi();
+        if (!g) return { read: false };
+        try { return { read: true, v: g.mConnectionLost }; }
+        catch (e) { return { read: false }; }
+    }
+
     // Fail-open on purpose: only a real true counts, so a client build without
     // the field (or with another type) never freezes steward.
     var connFlagNoted = false;
     function connectionLost() {
-        var g = gi();
-        if (!g) return false;
-        var v;
-        try { v = g.mConnectionLost; }
-        catch (e) { return false; }
-        if (typeof v !== 'boolean' && !connFlagNoted) {
+        var r = readConnFlag();
+        if (!r.read) return false;
+        if (typeof r.v !== 'boolean' && !connFlagNoted) {
             connFlagNoted = true;
-            S.kernel.debug('zone', 'mConnectionLost is ' + typeof v + ', not a boolean: treated as connected');
+            S.kernel.debug('zone', 'mConnectionLost is ' + typeof r.v + ', not a boolean: treated as connected');
         }
-        return v === true;
+        return r.v === true;
+    }
+
+    // Raw read for diagnostics: the type, and the value only when boolean.
+    function connectionFlag() {
+        var r = readConnFlag();
+        var v = r.read ? r.v : undefined;
+        return { type: typeof v, value: typeof v === 'boolean' ? v : null };
     }
 
     // What the last view read saw. homeSince is when the home island was
@@ -261,6 +276,12 @@
             S.kernel.warn('zone', 'visit: game.gi.visitZone unavailable');
             return false;
         }
+        // Journal only: whether a zone visit sends a packet is undocumented, so
+        // it must not count as the last send. core/packets.js loads after this
+        // file, hence the call-time guard.
+        if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+            S.core.packets.noteSend({ kind: S.SendKind.Visit, zone: zoneId, journalOnly: true });
+        }
         try { g.visitZone(zoneId); return true; }
         catch (e) { S.kernel.error('zone', 'visit', zoneId, 'threw:', e); return false; }
     }
@@ -308,7 +329,8 @@
         isHome:       isHome,
         isAdventure:  isAdventure,
         connectionLost: connectionLost,
-        homePlayer:   homePlayer,
+        connectionFlag: connectionFlag,
+        homePlayer:  homePlayer,
         playerId:     playerId,
         homeId:       homeId,
         adventureName: adventureName,

@@ -476,6 +476,11 @@
                         S.kernel.warn(CATEGORY, 'sendToZone: ServiceManager.specialist unavailable');
                         return false;
                     }
+                    // The host call bypasses packets.js, so the packet record and
+                    // the journal are told here, once the call is certain.
+                    if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+                        S.core.packets.noteSend({ kind: S.SendKind.ToZone, zone: zoneId });
+                    }
                     inst.specialist.sendToZone(found, zoneId);
                     return true;
                 } catch (e) {
