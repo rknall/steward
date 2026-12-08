@@ -1,0 +1,84 @@
+<p class="ug-lead">Steward opens the mail types you switch on in the Mail card on the Mail tab, so you do not have to click through your inbox.</p>
+<h2>What you can do</h2>
+<div class="ug-story">
+  <p class="ug-want">You want loot mails collected automatically.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Steward dashboard and select the Mail tab.</li>
+      <li>In the "Mail" card, switch on the "Collect" switch of the rows you want, for example "Loot and treasure finds" or "Adventure loot", then press Save.</li>
+      <li>Stay on your home island.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>About once a minute steward opens the waiting mails of those types and the game puts the loot where its own mail route setting sends it. The "Waiting" column shows how many mails of each type are in the inbox.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want old battle reports cleared out of your inbox.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>On the Mail tab, find the "Battle reports" row in the "Mail" card. It carries a "Delete" badge.</li>
+      <li>Switch on its "Collect" switch, then press Save.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Battle reports are deleted, not collected. A deleted report cannot be restored, so switch this row on only if you do not need the reports.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want gifts collected for you.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>On the Mail tab, switch on the "Collect" switch of the "Gifts" row in the "Mail" card, then press Save.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Waiting gifts are collected along with the other mail types you switched on.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want to pause all mail opening for a while.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Overview tab.</li>
+      <li>Switch the Mail tile off.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>The tile reads "Off" and no mail is opened. The switches in the Mail card keep their choice, so switching the tile on again resumes exactly what you had.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want to read your mail yourself.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the game's mail window as usual.</li>
+      <li>Close it when you are done.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>While the mail window is open the tile shows "Waiting for the mail window to close" and steward touches nothing. It carries on once you close the window.</dd>
+  </dl>
+</div>
+<h2>Settings</h2>
+<p>Every setting, what it changes and when to touch it.</p>
+<div class="ug-set">
+  <h3><code>enabled</code></h3>
+  <p class="ug-def">Default: On</p>
+  <p>The switch on the Mail tile of the Overview. When off the module opens no mail. The choices in the Mail card are kept.</p>
+  <p><em>Change it when</em> you want to pause mail opening without losing your type choices.</p>
+</div>
+<div class="ug-set">
+  <h3><code>kinds</code></h3>
+  <p class="ug-def">Default: every mail type off</p>
+  <p>The "Collect" switches in the Mail card, one per type. "Loot and treasure finds", "Geologist finds", "Adventure loot" and "Gifts" are collected. "Battle reports" are deleted for good.</p>
+  <p><em>Change it when</em> you want steward to handle a type of mail you no longer want to open by hand.</p>
+</div>
+<h2>Notes</h2>
+<ul>
+  <li>Mail is opened on the home island only. Away from it the card shows "Away from home" and keeps your switches.</li>
+  <li>The inbox is read about once a minute. The "Waiting" column shows dashes until the inbox has been read.</li>
+  <li>Trades, trade results, invites, mails written by players and mails of an unknown type are never touched.</li>
+  <li>A mail the game will not let you collect, for example because the storehouse is full, is tried again after 10 minutes.</li>
+  <li>The log line for each mail shows its type, the game's raw type number and the sender id only.</li>
+</ul>

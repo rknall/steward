@@ -509,6 +509,101 @@ t.test('dismiss claim follows toStar, else the host route setting', function () 
     assert.strictEqual(claimOf(undefined, false), false);
 });
 
+// --- 6b. dismiss policy: openable kinds and delete-only kinds ---------------
+
+t.test('openable lists the dismissable kinds in core order', function () {
+    var b = boot();
+    var K = b.S.MailKind;
+    var l = b.api.openable();
+    assert.strictEqual(l.map(function (e) { return e.kind; }).join(','),
+        [K.Loot, K.Geologist, K.AdventureLoot, K.AdventureMessage, K.Gift].join(','));
+    assert.strictEqual(l.map(function (e) { return e.deleteOnly; }).join(','), 'false,false,false,true,false');
+});
+
+t.test('openable returns a fresh array', function () {
+    var b = boot();
+    var l = b.api.openable();
+    l.push({ kind: 'x' });
+    l[0].kind = 'y';
+    assert.strictEqual(b.api.openable().length, 5);
+    assert.strictEqual(b.api.openable()[0].kind, b.S.MailKind.Loot);
+});
+
+t.test('deleteOnly is true only for battle reports', function () {
+    var b = boot();
+    var K = b.S.MailKind;
+    Object.keys(K).forEach(function (name) {
+        assert.strictEqual(b.api.deleteOnly(K[name]), K[name] === K.AdventureMessage, name);
+    });
+    assert.strictEqual(b.api.deleteOnly('nothing'), false);
+});
+
+t.test('dismiss deletes a battle report the collect check refuses', function () {
+    var b = boot();
+    b.M.prime([b.M.mail(1, 8)]);
+    b.M.notCollectable[1] = true;
+    var r = b.M.run(b.api.dismiss([1]), { inbox: function () { return []; } });
+    assert.strictEqual(r.status, b.S.ActionResult.Verified);
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 1);
+    assert.deepEqual(b.M.sentOf(DISMISS)[0].data.mailsIDs_collection.items, [1]);
+});
+
+t.test('dismiss refuses a battle report marked not deletable', function () {
+    var b = boot();
+    b.M.prime([b.M.mail(1, 29, { isDeletable: false })]);
+    var r = b.M.run(b.api.dismiss([1]));
+    assert.strictEqual(r.status, b.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, b.api.NOT_DELETABLE);
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});
+
+t.test('dismiss sends a battle report whose isDeletable is missing', function () {
+    var b = boot();
+    b.M.prime([b.M.mail(1, 63), b.M.mail(2, 8, { isDeletable: 'no' })]);
+    var r = b.M.run(b.api.dismiss([1, 2]), { inbox: function () { return []; } });
+    assert.strictEqual(r.status, b.S.ActionResult.Verified);
+    assert.deepEqual(b.M.sentOf(DISMISS)[0].data.mailsIDs_collection.items, [1, 2]);
+});
+
+t.test('dismiss still refuses loot the collect check refuses', function () {
+    var b = boot();
+    b.M.prime([b.M.mail(1, 6, { isDeletable: true })]);
+    b.M.notCollectable[1] = true;
+    assert.strictEqual(b.M.run(b.api.dismiss([1])).reason, b.api.NOT_COLLECTABLE);
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});
+
+t.test('dismiss collects a gift with the host route', function () {
+    var b = boot();
+    b.M.prime([b.M.mail(1, 9)]);
+    var r = b.M.run(b.api.dismiss([1]), { inbox: function () { return []; } });
+    assert.strictEqual(r.status, b.S.ActionResult.Verified);
+    var l = b.M.sentOf(DISMISS);
+    assert.strictEqual(l.length, 1);
+    assert.strictEqual(l[0].data.claim, true);
+});
+
+t.test('dismissRefusal answers the precheck rule without sending', function () {
+    var b = boot();
+    assert.strictEqual(b.api.dismissRefusal(1), b.api.HEADERS_UNREADABLE, 'before any read');
+    b.M.prime([b.M.mail(1, 6), b.M.mail(2, 6), b.M.mail(3, 0), b.M.mail(4, 8, { isDeletable: false }),
+        b.M.mail(5, 8), b.M.mail(6, 1)]);
+    b.M.notCollectable[2] = true;
+    var before = b.M.messages.length;
+    assert.strictEqual(b.api.dismissRefusal(1), null);
+    assert.strictEqual(b.api.dismissRefusal(2), b.api.NOT_COLLECTABLE);
+    assert.strictEqual(b.api.dismissRefusal(3), b.api.WRONG_KIND);
+    assert.strictEqual(b.api.dismissRefusal(4), b.api.NOT_DELETABLE);
+    assert.strictEqual(b.api.dismissRefusal(5), null);
+    assert.strictEqual(b.api.dismissRefusal(6), b.api.WRONG_KIND);
+    assert.strictEqual(b.api.dismissRefusal(42), b.api.NOT_FOUND);
+    // No gate: an open mail window does not change the per-mail answer.
+    b.M.setWindow({ visible: true });
+    assert.strictEqual(b.api.dismissRefusal(1), null);
+    assert.strictEqual(b.M.messages.length, before, 'nothing was sent');
+    assert.strictEqual(b.H.queued().length, 0, 'nothing was queued');
+});
+
 // --- 7. trade / completeTrade -----------------------------------------------
 
 function tradeBoot() {

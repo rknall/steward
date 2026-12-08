@@ -19,11 +19,8 @@ one addition:
   autoTSO where it has the tab; Steward modules slot in.
 - **Settings** — a separate dialog, not a tab. It holds the Logging,
   Scheduler and `misc` sections.
-- **Mail/Trades** — *deferred*. The tab is intentionally absent until the
-  Mail module ships (#6; Trade is won't do, see aTrade). Modules can't register against `'mail'`
-  today (registry rejects unknown tabs). Re-add the tab to
-  `TAB_ORDER` in `90_ui_shell.js` and the `TABS` set in `40_registry.js`
-  when the first Mail/Trades module lands.
+- **Mail** — its own tab. The Mail module (#6) renders its card there; Trade is
+  won't do, see aTrade.
 
 ## Reading the table
 
@@ -49,7 +46,7 @@ These are the master on/off switches autoTSO surfaces in the menu (`aUI.menu.fea
 | `Quests` | aQuests.manage (auto-complete daily/letter/event quests) | `core/quests` claims quests inside adventure runs; no home-island module (#17) | ~ | must |
 | `Deposits` | aBuildings.deposits.manage (geologists + mine build/upgrade) | `modules/geologists` + `modules/mining`; removing depleted deposits is open (#15) | ~ | must |
 | `Buildings` | aBuildings.manage (auto-toggle production) | — (#18) | ✗ | must |
-| `Mail` | aMail.manage (loot mail + pending trades + invites) | — (#6, invites #7) | ✗ | must |
+| `Mail` | aMail.manage (loot mail + pending trades + invites) | `modules/mail` (loot and gift mail, battle report deletion; invites #7) | ~ | must |
 | `OpenMysteryBoxs` | aBuffs.openLootables (open inventory mystery boxes) | — (#19) | ✗ | should |
 | `FromStarToStore` | aResources.transferFromStarToStore (move buffed resources to warehouse) | — (#20) | ✗ | should |
 | `CollectPickups` | aBuildings.collectibles.manage | `modules/collect` | ✓ | must |
@@ -162,11 +159,11 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 | autoTSO | Steward | Status |
 |---|---|---|
 | `getHeaders` | `core/mail.js` `refresh`, `headers` (base API only) | ~ |
-| `handleHeaders` | `core/mail.js` `kindOf`, `match` (loot automation still open, #6) | ~ |
-| `acceptLootMails` | base `dismiss` in `core/mail.js`; loot automation still open (#6) | ✗ |
+| `handleHeaders` | `core/mail.js` `kindOf`, `match`; `modules/mail` picks the openable kinds | ✓ |
+| `acceptLootMails` | `dismiss` in `core/mail.js`, driven by `modules/mail` (message 1201 awaits first live use) | ~ |
 | Pending trade tracking (`aSession.mail.pendingTrades`) | — (#21, won't do) | ✗ |
 | Pending invite tracking | base `acceptInvite` in `core/mail.js`; invite automation still open (#7) | ✗ |
-| `getMailBody`, `setMonitor`, `manage` periodic check | `requestBody`, `body`, `subscribe`/`news` in `core/mail.js`; the periodic check is still open (#6) | ~ |
+| `getMailBody`, `setMonitor`, `manage` periodic check | `requestBody`, `body`, `subscribe`/`news` in `core/mail.js`; the periodic check is `modules/mail` (60 s, home island only) | ✓ |
 | Trade-log saved trades modal | — (#21, won't do) | ✗ |
 
 ### aTrade — Trade Automation

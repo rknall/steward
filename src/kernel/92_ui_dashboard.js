@@ -64,6 +64,7 @@
         { id: 'geologists',  label: 'Geologists' },
         { id: 'mining',      label: 'Mining' },
         { id: 'buildings',   label: 'Collect' },
+        { id: 'mail',        label: 'Mail' },
         { id: 'events',      label: 'Events' },
         { id: 'production',  label: 'Production' }
     ];

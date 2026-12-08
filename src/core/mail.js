@@ -33,6 +33,13 @@
  * every read refusal, which both mean "try again later". A hold on a retry
  * ends the attempt, and nothing more is sent.
  *
+ * A dismiss collects the attachments of loot-carrying kinds once the host's
+ * collect check allows it. The delete-only kinds (battle reports) carry no
+ * loot, so a dismiss deletes them without that check; only a header the host
+ * marks as not deletable refuses. dismissRefusal(id) answers the precheck's
+ * per-mail rule without the gate, so a caller can leave out the ids that
+ * would refuse a whole batch.
+ *
  * Verification: a mail counts as gone only when it is absent from a complete
  * header snapshot requested after the def's own send. A partial snapshot, or
  * one requested before the send, proves nothing. A dismiss is verified by
@@ -113,6 +120,7 @@
     var NOT_FOUND = 'mail not found';
     var WRONG_KIND = 'wrong mail kind';
     var NOT_COLLECTABLE = 'mail not collectable';
+    var NOT_DELETABLE = 'mail not deletable';
     var COLLECT_CHECK_MISSING = 'collect check unavailable';
     var BAD_IDS = 'bad mail ids';
 
@@ -144,8 +152,15 @@
     ];
 
     // Kinds a dismiss must never touch, because they need their own answer or
-    // were written by a player, and steward never deletes a player's mail.
+    // are mails a player wrote, and steward never deletes a player's mail. A
+    // gift is sent by a player too, but it carries items, so it is collected
+    // like loot.
     var NOT_DISMISSABLE = [S.MailKind.Trade, S.MailKind.TradeResult, S.MailKind.Invite, S.MailKind.Player];
+
+    // Kinds that carry no loot, so a dismiss deletes them without the host's
+    // collect check, whose answer for a mail without attachments is not
+    // known. Only a header with isDeletable === false refuses them.
+    var DELETE_ONLY = [S.MailKind.AdventureMessage];
 
     var KIND_OF_TYPE = {};
     (function () {
@@ -182,6 +197,24 @@
             if (RAW_TYPES[i][0] === kind) return RAW_TYPES[i][1].slice();
         }
         return [];
+    }
+
+    // Whether a dismiss deletes this kind without collecting anything.
+    function deleteOnly(kind) {
+        return DELETE_ONLY.indexOf(kind) >= 0;
+    }
+
+    // The kinds a dismiss may touch, in RAW_TYPES order, each as
+    // { kind, deleteOnly }. A new array per call, so a caller may change it.
+    // Unknown has no RAW_TYPES row, so it is never listed.
+    function openable() {
+        var out = [];
+        for (var i = 0; i < RAW_TYPES.length; i++) {
+            var k = RAW_TYPES[i][0];
+            if (NOT_DISMISSABLE.indexOf(k) >= 0) continue;
+            out.push({ kind: k, deleteOnly: deleteOnly(k) });
+        }
+        return out;
     }
 
     // The zone view when it reads ok and is the home island, else null.
@@ -862,7 +895,39 @@
         }
     }
 
-    // Def that collects the attachments of these mails and dismisses them.
+    // Whether the raw header says it may not be deleted. A missing or
+    // non-Boolean isDeletable, or a read that throws, is not a refusal: what
+    // the host puts there was never observed.
+    function markedUndeletable(raw) {
+        try {
+            return !!raw && raw.isDeletable === false;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // The dismiss rule for one header in the current snapshot: null when it
+    // may be dismissed, else the refusal.
+    function idRefusal(h) {
+        if (NOT_DISMISSABLE.indexOf(h.kind) >= 0) return WRONG_KIND;
+        var raw = snapshot ? snapshot.raw[h.id] : null;
+        if (deleteOnly(h.kind)) return markedUndeletable(raw) ? NOT_DELETABLE : null;
+        return collectRefusal(raw);
+    }
+
+    // The refusal a dismiss precheck would give this id, or null. It reads
+    // the snapshot only: no gate, no send, no header request.
+    function dismissRefusal(id) {
+        settle();
+        var r = headers();
+        if (!R.has(r)) return HEADERS_UNREADABLE;
+        var h = headerOf(r.value, id);
+        if (!h) return R.isOk(r) ? NOT_FOUND : HEADERS_UNREADABLE;
+        return idRefusal(h);
+    }
+
+    // Def that collects the attachments of these mails and dismisses them; a
+    // delete-only kind has nothing to collect and is deleted.
     // opts.toStar sends the loot to the star menu (true) or the storehouse
     // (false); without it the host's route setting decides. A second send of
     // the same ids is harmless, so the default retry applies; it re-checks
@@ -896,8 +961,7 @@
                         if (ss.sent) continue;
                         return R.isOk(r) ? NOT_FOUND : HEADERS_UNREADABLE;
                     }
-                    if (NOT_DISMISSABLE.indexOf(h.kind) >= 0) return WRONG_KIND;
-                    var why = collectRefusal(snapshot.raw[h.id]);
+                    var why = idRefusal(h);
                     if (why) return why;
                     present.push(h.id);
                 }
@@ -1064,6 +1128,9 @@
         match:         match,
         kindOf:        kindOf,
         typesOf:       typesOf,
+        openable:      openable,
+        deleteOnly:    deleteOnly,
+        dismissRefusal: dismissRefusal,
         dismiss:       dismiss,
         trade:         trade,
         completeTrade: completeTrade,
@@ -1078,6 +1145,7 @@
         NOT_FOUND:             NOT_FOUND,
         WRONG_KIND:            WRONG_KIND,
         NOT_COLLECTABLE:       NOT_COLLECTABLE,
+        NOT_DELETABLE:         NOT_DELETABLE,
         COLLECT_CHECK_MISSING: COLLECT_CHECK_MISSING,
         BAD_IDS:               BAD_IDS,
 

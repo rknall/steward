@@ -91,6 +91,39 @@ t.test('the production tab comes after events in the bar', function () {
     assert.deepStrictEqual(tabIds(open(s)), ['overview', 'mining', 'events', 'production']);
 });
 
+t.test('the mail tab sits between collect and events in the bar', function () {
+    var s = setup();
+    mod(s, 'events', 'events', {});
+    mod(s, 'ml', 'mail', {});
+    mod(s, 'cl', 'buildings', {});
+    assert.deepStrictEqual(tabIds(open(s)), ['overview', 'buildings', 'mail', 'events']);
+});
+
+// The mail tab's dot element, or null when the tab has none.
+function mailDot(s, $body) {
+    var dot = null;
+    $body.find('.steward-tab').each(function (i, node) {
+        if (node.attrs['data-tab'] !== 'mail') return;
+        var $d = s.$(node).find('.steward-tab-dot');
+        if ($d.length) dot = $d;
+    });
+    return dot;
+}
+
+t.test('the mail tab carries a dot lit while its module is on', function () {
+    var on = setup();
+    mod(on, 'ml', 'mail', {}, true);
+    var $dotOn = mailDot(on, open(on));
+    assert.ok($dotOn, 'dot present');
+    assert.ok($dotOn.hasClass('steward-live'));
+
+    var off = setup();
+    mod(off, 'ml', 'mail', {}, false);
+    var $dotOff = mailDot(off, open(off));
+    assert.ok($dotOff, 'dot present');
+    assert.ok(!$dotOff.hasClass('steward-live'));
+});
+
 t.test('opening on a tab that is not shown falls back to Overview', function () {
     var s = setup();
     mod(s, 'miner', 'mining', {});
