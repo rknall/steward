@@ -145,8 +145,11 @@
         var line2;
         var status = S.modules.mail.status();
         var r = S.core.mail.headers();
-        if (status && status.hold) {
+        // Only the window hold has a fixed wait; any other hold names its reason.
+        if (status && status.hold === S.core.mail.HELD) {
             line2 = 'Waiting for the mail window to close';
+        } else if (status && status.hold) {
+            line2 = 'Waiting: ' + status.hold;
         } else if (!isHome()) {
             line2 = 'Away from home';
         } else if (!S.kernel.read.has(r)) {
