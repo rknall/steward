@@ -15,10 +15,19 @@
   <li>Look at the first item of the menu. <code>Steward: &#10005; Paused</code> means everything is paused. Click it to resume, or use <code>Automation</code> on the dashboard's Overview.</li>
   <li>Check that the module is on: its quick toggle in the menu shows <code>&#10003;</code>, and the dashboard tab's dot is lit.</li>
   <li>Check the menu's status line. <code>queue held N min</code> means a dialog on screen is holding the actions; close it. If no steward window is visible, the game layer may be covering it, and restarting the client clears that.</li>
+  <li>If the status line says <code>autoTSO running</code>, steward holds map starts, building and deposit removal on purpose; see <a href="#autotso-holds">Map starts, building or deposit removal wait</a>.</li>
   <li>Look in the log for a <code>heartbeat</code> line about every 15 minutes. No heartbeat for longer means the timer stopped.</li>
   <li>A <code>tick gap</code> warning says the timer was held back, for example by a locked or disconnected session.</li>
   <li>When the game reports a lost server connection, steward holds all modules and the queue until the connection is back, then resumes by itself. The log has a <code>connection lost</code> warning and, later, <code>connection restored</code>; heartbeat lines end with <code>connection lost</code> and the seconds so far. The first <code>connection lost</code> warning is followed by a <code>send journal</code> block: the last sends steward made before the drop (up to 100, from the last 5 minutes), also saved as <code>sendjournal-&lt;zone&gt;-&lt;time&gt;.json</code> in <code>dumps/</code>. Attach it to a problem report. If the client never reconnects, restart it.</li>
   <li>Explorers, Geologists, Mining and Production work only on your home island. On an adventure map, while a map loads, and for about 20 seconds after you return home, they wait by design. The log then has <code>home-only modules held</code> with the reason, and <code>home ready</code> when they resume.</li>
+</ul>
+
+<h2 id="autotso-holds">Map starts, building or deposit removal wait</h2>
+<p>Steward and autoTSO (<code>user_auto.js</code>) both start maps, build and remove deposits, so they must not act at the same time. When steward sees autoTSO running in the same client, it writes one warning to the log (category <code>foreign</code>), shows one alert in the game and adds <code>autoTSO running: map starts and building held</code> to the menu status line. It then waits instead of sending map starts, building (placing, rebuilding, upgrading) and deposit removal. Adventures keeps running and shows a wait line; Mining and Geologists wait and try again. Army raises and run starts are not held.</p>
+<ul>
+  <li>To end the wait, stop or remove autoTSO. It has no shutdown, so it counts as running until about 2 minutes after its last action, and a removed script stays loaded until you restart the client. The log says when autoTSO is no longer running.</li>
+  <li>To run both on purpose, turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>) and press Save. It is off by default.</li>
+  <li>Only an autoTSO in the same client is detected, not one in a second client.</li>
 </ul>
 
 <h2>There is no log file</h2>
