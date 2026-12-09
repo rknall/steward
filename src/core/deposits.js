@@ -228,6 +228,17 @@
         return R.ok(out, r.zoneId);
     }
 
+    // The other-script gate's reason when it holds, else null; a missing
+    // kernel piece or a throw reads as not held (a steward fault, not autoTSO).
+    function foreignHeld() {
+        try {
+            var f = S.kernel.foreign;
+            return (f && typeof f.held === 'function') ? (f.held() || null) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
     // Sends the destruct command for one depleted deposit on the home zone.
     // The building is re-read from the zone by grid first and must still be a
     // managed depleted deposit, so a stale reference never destroys something
@@ -237,7 +248,10 @@
     // than risk that, while a host without the method is removed as before. A
     // host throw from the send propagates. Whether the building went away is for
     // the caller to verify on a later read. Only a sent command is recorded in
-    // the packet stamps, since it bypasses the packets wrapper.
+    // the packet stamps, since it bypasses the packets wrapper. While autoTSO
+    // runs in this client (and Settings does not allow running alongside it)
+    // nothing is sent and the result is Held, since autoTSO tears deposits
+    // down itself; it is not an actions def, so it asks the gate directly.
     function removeDepleted(b, opts) {
         opts = opts || {};
         var Res = S.RemoveResult;
@@ -252,6 +266,7 @@
         var d = S.core.buildings.inDestruction(live);
         if (d === true) return Res.Destroying;
         if (d === null) return Res.Unreadable;
+        if (foreignHeld()) return Res.Held;
         if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
             S.core.packets.noteSend({
                 kind: S.SendKind.Destruct, zone: S.core.zone.id(), args: 'grid=' + g

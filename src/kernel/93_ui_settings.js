@@ -4,8 +4,9 @@
  * A side nav on the left and one group at a time on the right:
  *
  *   - General: the kernel's own settings. Logging and Scheduler are cards
- *     of fields bound to the `logger` and `scheduler` namespaces, and About
- *     shows the build and the data folder.
+ *     of fields bound to the `logger` and `scheduler` namespaces, Other
+ *     scripts shows whether autoTSO runs and holds the switch to run
+ *     alongside it, and About shows the build and the data folder.
  *   - One group per `misc` module, nav text = its section heading. These
  *     modules have no game area of their own, so they live here instead of
  *     getting a dashboard tab. A module whose buttons act at once
@@ -57,7 +58,8 @@
             if (g.runsNow) now.push(g);
             else saved.push(g);
         }
-        return [{ id: GENERAL, label: 'General', ns: ['logger', 'scheduler'], mod: null, runsNow: false }]
+        return [{ id: GENERAL, label: 'General', ns: ['logger', 'scheduler', S.kernel.foreign.NS],
+                  mod: null, runsNow: false }]
             .concat(saved, now);
     }
 
@@ -95,6 +97,24 @@
         } catch (e) {
             return null;
         }
+    }
+
+    // Steward and autoTSO both start maps, build and remove deposits, so
+    // by default steward holds those while autoTSO runs. The defaults are
+    // the baseline, so an unstored switch flipped back counts as no change.
+    // The gate reads the setting on every call, so Save needs no apply hook.
+    function renderForeign($main, h, sc) {
+        var F = S.kernel.foreign;
+        var cfg = S.kernel.settings.merged(F.NS, F.DEFAULTS);
+        sc.baseline(F.NS, cfg);
+        var shown = h.shown(F.NS, cfg);
+        var label = 'Run alongside autoTSO';
+        var $card = h.card({ icon: '⚠', title: sc.nsName(F.NS) });
+        $card.append(h.field('Detected', F.describe(), null));
+        $card.append(h.field(label,
+            'Off: while autoTSO runs in this client, steward holds map starts, building and deposit removal',
+            h.toggle({ ns: F.NS, path: 'allowAutoTSO', checked: !!shown.allowAutoTSO, label: label })));
+        $main.append($card);
     }
 
     function renderGeneral($main, h) {
@@ -136,6 +156,8 @@
                 parse: parse.tickMs, show: show.seconds, unit: 's', label: 'Check for work every'
             })));
         $main.append($sched);
+
+        renderForeign($main, h, sc);
 
         var dir = dataFolder();
         var $about = h.card({ title: 'About', meta: 'Build ' + sc.buildLabel() });

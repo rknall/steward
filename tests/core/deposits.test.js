@@ -268,6 +268,25 @@ t.test('removeDepleted refuses when the destruction state throws', function () {
     s.restore();
 });
 
+t.test('removeDepleted sends nothing and stamps nothing while the autoTSO gate holds', function () {
+    var s = removalSetup();
+    var S = s.H.Steward;
+    var noted = 0;
+    var realNote = S.core.packets.noteSend;
+    S.core.packets.noteSend = function () { noted++; return realNote.apply(this, arguments); };
+    S.kernel.foreign.held = function () { return S.kernel.foreign.HELD; };
+    var res = S.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7));
+    t.assert.strictEqual(res, S.RemoveResult.Held);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    t.assert.strictEqual(noted, 0);
+    t.assert.strictEqual(S.core.packets.lastSent(null), null);
+    S.kernel.foreign.held = function () { return null; };
+    t.assert.strictEqual(S.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), S.RemoveResult.Sent);
+    t.assert.strictEqual(s.zone.sent.length, 1);
+    t.assert.strictEqual(noted, 1);
+    s.restore();
+});
+
 t.test('amountOf returns the host amount', function () {
     var Z = harness.boot().zone;
     var D = harness.boot().Steward.core.deposits;

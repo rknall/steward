@@ -552,3 +552,41 @@ t.test('no file API: plan still queues, the handler sends nothing', function () 
     assert.strictEqual(builds50(s).length, 0);
     assert.deepStrictEqual(plain(s.builds.entries()), {});
 });
+
+// autoTSO running in this client: a fresh aQueue.last holds the gate.
+function holdGate(s) {
+    s.H.ctx.aQueue = { queue: [], last: s.H.Steward.kernel.now() };
+}
+
+t.test('build and upgrade wait while another script runs: nothing queued, held, or written', function () {
+    var s = setup({ build: true, upgrade: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    assert.strictEqual(b.length, 1);
+    holdGate(s);
+    assert.strictEqual(s.H.Steward.kernel.foreign.held() !== null, true, 'gate is held');
+    var p = b[0].params;
+    assert.strictEqual(s.builds.build(p[0], p[1], p[2], p[3]), true);
+    assert.strictEqual(s.builds.upgrade(12, 'IronMine', 2), true);
+    AC.drive(s.H);
+    assert.strictEqual(s.sent.actions.length, 0, 'no packet');
+    assert.strictEqual(holdFile(s), null, 'no hold file written');
+    assert.deepStrictEqual(plain(s.builds.entries()), {});
+    assert.strictEqual(logged(s, 'log', /^mine builds and upgrades wait: autoTSO is running$/).length, 1,
+        'one line for both calls');
+});
+
+t.test('build goes out again once the gate is open', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    holdGate(s);
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3]);
+    AC.drive(s.H);
+    assert.strictEqual(builds50(s).length, 0);
+    // The override opens the gate while the script keeps running.
+    s.H.settings.write('foreign', { allowAutoTSO: true });
+    assert.strictEqual(s.H.Steward.kernel.foreign.held(), null);
+    s.builds.build(p[0], p[1], p[2], p[3]);
+    AC.drive(s.H);
+    assert.strictEqual(builds50(s).length, 1);
+});

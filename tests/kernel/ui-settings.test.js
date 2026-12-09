@@ -454,3 +454,67 @@ t.test('the Logging and Scheduler cards are titled by the shell\'s names', funct
     assert.ok(titles.indexOf(s.ui.screen.nsName('logger')) >= 0, titles.join('|'));
     assert.ok(titles.indexOf(s.ui.screen.nsName('scheduler')) >= 0, titles.join('|'));
 });
+
+// ---- Other scripts (autoTSO) card ------------------------------------------
+
+// autoTSO's queue global with a fresh last action makes the detector see it
+// running; check() takes the new reading at once.
+function autoTSORunning(s) {
+    s.H.ctx.aQueue = { queue: [], last: s.S.kernel.now() };
+    s.S.kernel.foreign.check();
+}
+
+t.test('the General group lists the foreign namespace and its card title', function () {
+    var s = setupJq();
+    s.ui.openSettings();
+    var F = s.S.kernel.foreign;
+    assert.strictEqual(s.ui.screen.nsName(F.NS), 'Other scripts');
+    var titles = [];
+    bodyOf(s).find('.steward-card-h span').each(function (i, node) {
+        titles.push(s.$(node).text());
+    });
+    assert.ok(titles.indexOf('Other scripts') >= 0, titles.join('|'));
+    // A foreign edit lights the General nav dot.
+    flip(fieldControl(s, 'Run alongside autoTSO'));
+    var $dot = bodyOf(s).find('.steward-snav-item').first().find('.steward-snav-dot');
+    assert.strictEqual($dot.css('display'), '');
+});
+
+t.test('the autoTSO card shows the detection and an unchecked switch', function () {
+    var s = setupJq();
+    s.ui.openSettings();
+    var $f = null;
+    bodyOf(s).find('.steward-field').each(function (i, node) {
+        var $n = s.$(node);
+        if ($n.find('.steward-field-name').text() === 'Detected') $f = $n;
+    });
+    assert.ok($f, 'no Detected field');
+    assert.ok(/not detected/.test($f.text()), $f.text());
+    assert.strictEqual(fieldControl(s, 'Run alongside autoTSO').prop('checked'), false);
+});
+
+t.test('allowing autoTSO counts one change under Other scripts and Save lifts the hold', function () {
+    var s = setupJq();
+    var F = s.S.kernel.foreign;
+    autoTSORunning(s);
+    assert.strictEqual(F.held(), F.HELD);
+    s.ui.openSettings();
+    var $sw = fieldControl(s, 'Run alongside autoTSO');
+    flip($sw);
+    var c = s.ui.screen.changes();
+    assert.strictEqual(c.count, 1);
+    assert.deepStrictEqual(plain(c.names), ['Other scripts']);
+    footerOf(s).find('button').first().trigger('click');
+    assert.deepStrictEqual(plain(s.H.settings.read('foreign')), { allowAutoTSO: true });
+    assert.strictEqual(F.held(), null);
+});
+
+t.test('the autoTSO switch flipped twice counts no change', function () {
+    var s = setupJq();
+    s.ui.openSettings();
+    var $sw = fieldControl(s, 'Run alongside autoTSO');
+    flip($sw);
+    flip($sw);
+    assert.strictEqual(s.ui.screen.changes().count, 0);
+    assert.strictEqual(s.ui.canSave(), false);
+});

@@ -1070,3 +1070,24 @@ t.test('the economy entry is enabled with a module and opens the economy modal',
     item.onSelect();
     t.assert.strictEqual(s.rig.made[s.rig.made.length - 1].id, 'StewardEconomy');
 });
+
+t.test('the status names the autoTSO hold while it runs', function () {
+    var s = setup();
+    var K = s.H.Steward.kernel;
+    K.ui.status.refresh();
+    t.assert.strictEqual(K.ui.status.get(), 'Active — 1 module');
+    s.H.ctx.aQueue = { queue: [], last: K.now() };
+    K.foreign.check();
+    K.ui.status.refresh();
+    t.assert.strictEqual(K.ui.status.get(),
+        'Active — 1 module — autoTSO running: map starts and building held');
+    s.H.settings.write(K.foreign.NS, { allowAutoTSO: true });
+    K.ui.status.refresh();
+    t.assert.strictEqual(K.ui.status.get(), 'Active — 1 module — autoTSO running (allowed in Settings)');
+    // A detection outlives autoTSO's last action by FOREIGN_RUNNING_MS.
+    var later = K.now() + K.TIMEOUTS.FOREIGN_RUNNING_MS + 1000;
+    K.now = function () { return later; };
+    K.foreign.check();
+    K.ui.status.refresh();
+    t.assert.strictEqual(K.ui.status.get(), 'Active — 1 module');
+});

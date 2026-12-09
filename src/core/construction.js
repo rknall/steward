@@ -28,7 +28,8 @@
  * zone never counts as home. A refusal that only means "a read failed" is a
  * registered read refusal, so a caller can tell "try again" from a decision.
  * Both defs default to no retry, since a resend of an unseen build or upgrade
- * can go out twice.
+ * can go out twice. Both carry heldByForeign, so neither starts while autoTSO
+ * runs in this client (it builds on its own) unless Settings allows it.
  *
  * Bundle slot: core, loads after buildings.js and core/buildings/ and before
  * deposits.js (core files load in name order). Other cores are used at call
@@ -121,6 +122,7 @@
             category:  'construction',
             timeoutMs: TIMEOUT_MS,
             retries:   0,
+            heldByForeign: true,
             satisfied: function () {
                 return onHomeWith(grid, buildingName);
             },
@@ -164,6 +166,7 @@
             category:  'construction',
             timeoutMs: TIMEOUT_MS,
             retries:   0,
+            heldByForeign: true,
             satisfied: function () {
                 return onHome(homeView()) && reached(S.core.buildings.byGrid(grid));
             },
