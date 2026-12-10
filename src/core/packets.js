@@ -4,6 +4,10 @@
  * Modules call sendAction / sendMessage instead of touching game.gi directly.
  * Failures are logged with category context and never propagate.
  *
+ * Wrong-typed ids, params and data are refused before the host call: the send
+ * returns false with a warning and leaves no journal entry. Unique id fields
+ * are checked by the sites that send them, through uidOk.
+ *
  * The responder() helper builds a callback object the host server-message
  * machinery accepts. Modules pass it as the last arg of sendAction/sendMessage
  * to receive the response when one comes back. That shape is unverified.
@@ -223,12 +227,59 @@
         return null;
     }
 
+    // A value described for a refusal warning only; the journal stays
+    // type-only. Strings are capped so a long text never floods the log.
+    function valueText(v) {
+        if (v === null) return 'null';
+        if (v === undefined) return 'undefined';
+        if (typeof v === 'number') return 'number ' + String(v);
+        if (typeof v === 'string') {
+            return 'string "' + v.slice(0, 24) + (v.length > 24 ? '...' : '') + '"';
+        }
+        return typeof v;
+    }
+
+    // Logs a wrong-typed field and returns false. A refused send made no host
+    // call, so it leaves no journal entry and no sentBy stamp: a stamp would
+    // start another module's quiet window for a packet that never left.
+    function refuse(who, id, field, v) {
+        S.kernel.warn('packets', who + ' ' + id + ': not sent, ' + field + ' is wrong-typed (' + valueText(v) + ')');
+        return false;
+    }
+
+    // True when a unique id read is the host object. Otherwise warns in
+    // category with the site's label and returns false, so the caller sends
+    // nothing and tries again after a fresh read.
+    function uidOk(category, label, field, v) {
+        if (S.kernel.is.uniqueId(v)) return true;
+        S.kernel.warn(category, label + ': not sent, ' + field + ' is no unique id object (' + valueText(v) + ')');
+        return false;
+    }
+
+    // An action parameter: absent (sent as 0) or a finite number.
+    function paramOk(v) {
+        return v === undefined || v === null || S.kernel.is.finite(v);
+    }
+
+    // Top-level packet data: absent, a finite number (a quest completion
+    // sends one) or an object (a VO or unique id). Text, booleans and NaN are
+    // never what the server reads here.
+    function dataOk(v) {
+        return v === undefined || v === null || S.kernel.is.finite(v) ||
+            (typeof v === 'object');
+    }
+
     function sendAction(actionId, p1, p2, p3, data) {
         var gi = gameInterface();
         if (!gi || typeof gi.SendServerAction !== 'function') {
             S.kernel.warn('packets', 'sendAction: game.gi.SendServerAction unavailable');
             return false;
         }
+        if (!S.kernel.is.finite(actionId)) return refuse('sendAction', actionId, 'action id', actionId);
+        if (!paramOk(p1)) return refuse('sendAction', actionId, 'p1', p1);
+        if (!paramOk(p2)) return refuse('sendAction', actionId, 'p2', p2);
+        if (!paramOk(p3)) return refuse('sendAction', actionId, 'p3', p3);
+        if (!dataOk(data)) return refuse('sendAction', actionId, 'data', data);
         noteSend({
             kind: S.SendKind.Action, id: actionId, zone: viewedZoneId(),
             args: 'p=' + paramSummary(p1) + ',' + paramSummary(p2) + ',' + paramSummary(p3) +
@@ -251,6 +302,8 @@
             S.kernel.warn('packets', who + ': mClientMessages.SendMessagetoServer unavailable');
             return false;
         }
+        if (!S.kernel.is.finite(messageId)) return refuse(who, messageId, 'message id', messageId);
+        if (!dataOk(data)) return refuse(who, messageId, 'data', data);
         noteSend({ kind: S.SendKind.Message, id: messageId, zone: zoneId, args: 'data=' + dataSummary(data) });
         try {
             gi.mClientMessages.SendMessagetoServer(messageId, zoneId, data || null, responder || null);
@@ -359,6 +412,7 @@
         sendAction:  sendAction,
         sendMessage: sendMessage,
         sendTo:      sendTo,
+        uidOk:       uidOk,
         responder:   responder,
         hostResponder:    hostResponder,
         sendState:        sendState,

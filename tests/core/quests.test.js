@@ -28,6 +28,9 @@ function world(H, quests) {
             GetUniqueId:       function () {
                 if (q.throwOn === 'uid') throw new Error('uid failed');
                 if (q.noKey === true) return null;
+                q.reads = (q.reads || 0) + 1;
+                // badAfter: reads past this count return a string, not the object.
+                if (q.badAfter !== undefined && q.reads > q.badAfter) return q.key;
                 return { toKeyString: function () { return q.key; } };
             },
             getQuestName_string: function () {
@@ -40,6 +43,7 @@ function world(H, quests) {
             },
             SetQuestMode:        function (mode) {
                 w.modes.push(mode);
+                if (q.readsAtMode === undefined) q.readsAtMode = q.reads;
                 q.mode = mode;
                 obj.mQuestMode = mode;
             },
@@ -182,6 +186,26 @@ t.test('claim sends 100 with type 1 and the quest uid', function () {
     t.assert.strictEqual(m.data.type, 1);
     t.assert.strictEqual(m.data.data.toKeyString(), 'a');
     t.assert.deepStrictEqual(b.w.modes, [1]);
+});
+
+t.test('claim with a string quest uid on the send read sends nothing and leaves the mode unset', function () {
+    // A probe run counts the uid reads up to the send read; the real run then
+    // turns the next read into a string.
+    var probe = boot([{ key: 'a', finished: true }]);
+    var pq = probe.w.quests[0];
+    run(probe, probe.Q.claim('a'));
+    t.assert.ok(pq.readsAtMode > 0);
+    var b = boot([{ key: 'a', finished: true, badAfter: pq.readsAtMode - 1 }]);
+    var r = run(b, b.Q.claim('a'));
+    t.assert.strictEqual(r.status, b.S.ActionResult.Refused);
+    t.assert.strictEqual(r.reason, 'nothing sent');
+    t.assert.strictEqual(b.sent.messages.length, 0);
+    t.assert.deepStrictEqual(b.w.modes, []);
+    // The action layer logs its own refusal in the same category.
+    var w = b.H.logs().filter(function (l) {
+        return l.level === 'warn' && l.category === 'quests' && l.args.join(' ').indexOf('no unique id') !== -1;
+    });
+    t.assert.strictEqual(w.length, 1);
 });
 
 t.test('claim verified when the quest leaves the pool', function () {

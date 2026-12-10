@@ -583,7 +583,7 @@
         try {
             if (typeof spec.GetUniqueID === 'function') {
                 var uid = spec.GetUniqueID();
-                if (uid && typeof uid.toKeyString === 'function') return uid.toKeyString();
+                if (S.kernel.is.uniqueId(uid)) return uid.toKeyString();
             }
         } catch (e) { /* fall through */ }
         return null;

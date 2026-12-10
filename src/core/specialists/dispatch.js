@@ -67,10 +67,9 @@
     // for searches; the VO carries the specialist's uniqueID in both cases.
     function sendPacket(spec, taskId, subTaskId, p2) {
         var uid = uniqueId(spec);
-        if (uid === null) {
-            S.kernel.warn('specialists', 'cannot resolve specialist GetUniqueID');
-            return false;
-        }
+        // A string or other non-object id would be sent as-is and the server
+        // drops the connection, so the shared packet rule refuses it here.
+        if (!S.core.packets.uidOk('specialists', 'dispatch task ' + taskId + ',' + (subTaskId || 0), 'uniqueID', uid)) return false;
         var taskVO = buildTaskVO(subTaskId);
         if (taskVO === null) {
             S.kernel.warn('specialists', 'cannot construct dStartSpecialistTaskVO');

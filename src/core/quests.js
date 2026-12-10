@@ -146,7 +146,7 @@
     function keyOf(q) {
         try {
             var uid = q.GetUniqueId();
-            if (uid && typeof uid.toKeyString === 'function') return uid.toKeyString();
+            if (S.kernel.is.uniqueId(uid)) return uid.toKeyString();
         } catch (e) { /* the entry is skipped by the caller */ }
         return null;
     }
@@ -645,14 +645,19 @@
     // Sets the quest's mode on the client and sends message 100 with the
     // given server-action type and the quest uid, as the client does. False
     // when the quest or the server action is missing or the send fails.
+    // NOT_SENT when the quest uid read is not the host object: the server
+    // needs that object, so neither the mode is set nor anything is sent.
     function sendTrigger(key, mode, type, label, ss) {
         var q = findQuest(key);
         if (!q) return false;
         var sa = game.def('Communication.VO::dServerAction', true);
         if (!sa) return false;
+        var uid = null;
+        try { uid = q.GetUniqueId(); } catch (e) { uid = null; }
+        if (!S.core.packets.uidOk('quests', label, 'quest uid', uid)) return S.core.actions.NOT_SENT;
         q.SetQuestMode(mode);
         sa.type = type;
-        sa.data = q.GetUniqueId();
+        sa.data = uid;
         // Sets ss.sent before the send; see packets.trackedResponder.
         var responder = S.core.packets.trackedResponder(ss, 'quests', label);
         return S.core.packets.sendMessage(TRIGGER_MESSAGE, sa, responder) === true;

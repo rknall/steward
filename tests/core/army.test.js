@@ -448,6 +448,15 @@ t.test('raise sends 1031 with the full target composition', function () {
         [['Rifle', 60], ['Sabre', 2]]);
 });
 
+t.test('raise sends nothing when the specialist VO is not an object', function () {
+    var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
+    g.CreateSpecialistVOFromSpecialist = function () { return 'g1'; };
+    var s = actionSetup({ free: { Rifle: 100 }, generals: [g] });
+    var r = runDef(s, s.army.raise('g1', { Rifle: 60 }));
+    assert.notStrictEqual(r.status, s.S.ActionResult.Verified);
+    assert.strictEqual(s.sent.messages.length, 0);
+});
+
 t.test('raise refuses mixed, over capacity, uncovered', function () {
     var g = AC.general({ uid: 'g1', army: {}, maxUnits: 10 });
     var s = actionSetup({ free: { Rifle: 3, EliteRifle: 3 }, generals: [g] });

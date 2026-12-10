@@ -95,6 +95,20 @@ t.test('is.finite rejects Infinity, NaN and non-numbers', function () {
     t.assert.strictEqual(is.finite(null), false);
 });
 
+t.test('uniqueId accepts a toKeyString object and rejects string, number, null, undefined and an object without toKeyString', function () {
+    var is = kernel().is;
+    t.assert.strictEqual(is.uniqueId({ toKeyString: function () { return 'k'; } }), true);
+    t.assert.strictEqual(is.uniqueId('k'), false);
+    t.assert.strictEqual(is.uniqueId(5), false);
+    t.assert.strictEqual(is.uniqueId(null), false);
+    t.assert.strictEqual(is.uniqueId(undefined), false);
+    t.assert.strictEqual(is.uniqueId({}), false);
+    t.assert.strictEqual(is.uniqueId({ toKeyString: 'k' }), false);
+    var thrower = {};
+    Object.defineProperty(thrower, 'toKeyString', { get: function () { throw new Error('x'); } });
+    t.assert.strictEqual(is.uniqueId(thrower), false);
+});
+
 t.test('enumKey finds the key of a value or gives null', function () {
     var K = kernel();
     var E = { A: 'a', B: 'b', N: 1 };

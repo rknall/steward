@@ -271,6 +271,10 @@
     }
 
     function visit(zoneId) {
+        if (!S.kernel.is.finite(zoneId)) {
+            S.kernel.warn('zone', 'visit: zone id is not a finite number:', zoneId);
+            return false;
+        }
         var g = gi();
         if (!g || typeof g.visitZone !== 'function') {
             S.kernel.warn('zone', 'visit: game.gi.visitZone unavailable');

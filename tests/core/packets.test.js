@@ -312,13 +312,68 @@ t.test('VO data shows as its type, never its fields', function () {
     var b = journalBoot({ T: 9 });
     b.P.sendMessage(1175, { value: 5000, secret: 'text' });
     b.P.sendAction(7, 0, 0, 0, { name: 'mail body' });
-    b.P.sendMessage(1176, 'plain text');
+    t.assert.strictEqual(b.P.sendMessage(1176, 'plain text'), false);
     var j = b.P.journalEntries();
+    t.assert.strictEqual(j.length, 2);
     t.assert.strictEqual(j[0].args, 'data=object');
     t.assert.strictEqual(j[1].args, 'p=0,0,0 data=object');
-    t.assert.strictEqual(j[2].args, 'data=string');
     t.assert.ok(JSON.stringify(j).indexOf('mail body') === -1);
     t.assert.ok(JSON.stringify(j).indexOf('5000') === -1);
+});
+
+function packetWarns(b) {
+    return b.H.logs().filter(function (l) { return l.level === 'warn' && l.category === 'packets'; });
+}
+
+t.test('sendAction refuses string data, NaN and string params without a host call or journal entry', function () {
+    var b = journalBoot({ T: 9 });
+    t.assert.strictEqual(b.P.sendAction(61, 0, 5, 1, 'abc'), false);
+    t.assert.strictEqual(b.P.sendAction(61, NaN, 5, 1, null), false);
+    t.assert.strictEqual(b.P.sendAction(61, 0, '5', 1, null), false);
+    t.assert.strictEqual(b.P.sendAction(NaN, 0, 5, 1, null), false);
+    t.assert.strictEqual(b.sent.actions.length, 0);
+    t.assert.strictEqual(b.P.journalEntries().length, 0);
+    t.assert.strictEqual(b.P.lastSent(), null);
+    t.assert.strictEqual(packetWarns(b).length, 4);
+});
+
+t.test('sendMessage and sendTo refuse string or boolean data', function () {
+    var b = journalBoot({ T: 9 });
+    t.assert.strictEqual(b.P.sendMessage(1176, 'text'), false);
+    t.assert.strictEqual(b.P.sendMessage(1176, true), false);
+    t.assert.strictEqual(b.P.sendTo(1176, 5, 'text'), false);
+    t.assert.strictEqual(b.P.sendTo(1176, 5, false), false);
+    t.assert.strictEqual(b.sent.messages.length, 0);
+    t.assert.strictEqual(b.P.journalEntries().length, 0);
+});
+
+t.test('null, object and finite-number data still send', function () {
+    var b = journalBoot({ T: 9 });
+    var vo = { value: 1 };
+    t.assert.strictEqual(b.P.sendAction(7, 1, 2, 3, vo), true);
+    t.assert.strictEqual(b.P.sendAction(7), true);
+    t.assert.strictEqual(b.P.sendMessage(1, null), true);
+    t.assert.strictEqual(b.P.sendMessage(1, 42), true);
+    t.assert.strictEqual(b.P.sendTo(1, 5, vo), true);
+    t.assert.strictEqual(b.sent.actions.length, 2);
+    t.assert.strictEqual(b.sent.messages.length, 3);
+});
+
+t.test('uidOk warns with field, typeof and a capped string sample', function () {
+    var b = journalBoot({ T: 9 });
+    var long = 'abcdefghijklmnopqrstuvwxyz0123456789ABCD';
+    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', { toKeyString: function () { return 'k'; } }), true);
+    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', long), false);
+    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', null), false);
+    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', 7), false);
+    var w = b.H.logs().filter(function (l) { return l.level === 'warn' && l.category === 'buffs'; });
+    t.assert.strictEqual(w.length, 3);
+    var text = w[0].args.join(' ');
+    t.assert.ok(text.indexOf('buff x: not sent, star-menu uid is no unique id object') !== -1);
+    t.assert.ok(text.indexOf('string "abcdefghijklmnopqrstuvwx...') !== -1);
+    t.assert.ok(text.indexOf('yz') === -1);
+    t.assert.ok(w[1].args.join(' ').indexOf('(null)') !== -1);
+    t.assert.ok(w[2].args.join(' ').indexOf('number 7') !== -1);
 });
 
 t.test('a no-arg noteSend stamps and adds a kind-null entry', function () {
