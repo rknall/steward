@@ -377,6 +377,17 @@ t.test('homeHold holds on a lost connection and restarts the settle after it cle
 
 // ---- visit journal ----------------------------------------------------------------
 
+t.test('visit refuses a string or NaN zone id without a host call or journal entry', function () {
+    var s = setup();
+    readable(s, 7);
+    var called = 0;
+    s.H.host.game.gi.visitZone = function () { called++; };
+    assert.strictEqual(s.S.core.zone.visit('9'), false);
+    assert.strictEqual(s.S.core.zone.visit(NaN), false);
+    assert.strictEqual(called, 0);
+    assert.strictEqual(s.S.core.packets.journalEntries().length, 0);
+});
+
 t.test('visit journals one entry and leaves lastSent untouched', function () {
     var s = setup();
     readable(s, 7);

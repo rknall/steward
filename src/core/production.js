@@ -479,10 +479,16 @@
             var shapes = shapesOf(remaining);
             var grid = gridOf(q);
             if (shapes.length === 0 || grid === null) return false;
+            var pt = q.mProductionType;
+            if (!S.kernel.is.finite(pt) || !S.kernel.is.finite(grid) || typeof item !== 'string') {
+                S.kernel.warn('production', 'order: not sent, productionType is ' + typeof pt +
+                    ', grid is ' + typeof grid + ', item is ' + typeof item);
+                return false;
+            }
             for (var i = 0; i < shapes.length; i++) {
                 var vo = game.def(VO_ORDER, true);
                 if (!vo) return false;
-                vo.productionType = q.mProductionType;
+                vo.productionType = pt;
                 vo.type_string = item;
                 vo.amount = shapes[i].amount;
                 vo.stacks = shapes[i].count;

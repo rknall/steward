@@ -1535,3 +1535,128 @@ t.test('startBuffs: label is the host text when translated and the built-in labe
     s.H.host.loca.GetText = function (cat, key) { return key; };
     assert.strictEqual(s.buffs.startBuffs()[0].label, 'Black Vortex');
 });
+
+// ---- star-menu unique id must be the host object ---------------------------------
+
+// Makes every star-menu entry's GetUniqueId return ctl.value while ctl.on is
+// true; with ctl.on false the stub's own uid object comes back.
+function uidAs(s, value) {
+    var ctl = { value: value, on: true };
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        for (var i = 0; i < vec.length; i++) {
+            (function (el) {
+                var own = el.GetUniqueId;
+                el.GetUniqueId = function () { return ctl.on ? ctl.value : own(); };
+            }(vec[i]));
+        }
+        return vec;
+    };
+    return ctl;
+}
+
+function uidWarns(s) {
+    return s.H.logs().filter(function (l) {
+        return l.level === 'warn' && l.category === 'buffs' && JSON.stringify(l).indexOf('no unique id') !== -1;
+    });
+}
+
+var LONG_UID = '0123456789abcdefghijklmnopqrstuvwxyz';
+
+// Each buff def with the setup it needs: name is what its warning must name.
+var UID_DEFS = [
+    { kind: 'building', name: 'MineBuff', make: function () {
+        var s = mineActing(2);
+        return { s: s, def: function () { return s.buffs.building('MineBuff', 12, 'IronMine', true); } };
+    } },
+    { kind: 'speed', name: 'GeneralSpeedBuff_A', make: function () {
+        var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 2 }] });
+        return { s: s, def: function () { return s.buffs.speed('GeneralSpeedBuff_A'); } };
+    } },
+    { kind: 'start buff', name: 'PropagationBuff_AdventureZoneTravelBoost_BlackTree', make: function () {
+        var n = 'PropagationBuff_AdventureZoneTravelBoost_BlackTree';
+        var s = acting({ buffs: [{ type: n, amount: 1 }] });
+        return { s: s, def: function () { return s.buffs.startBuff(n); } };
+    } },
+    { kind: 'camp', name: 'CampBuff', make: function () {
+        var s = campActing({ type: 'CampBuff', amount: 3 });
+        return { s: s, def: function () { return s.buffs.camp('CampBuff', 500); } };
+    } },
+    { kind: 'item', name: 'ItemA', make: function () {
+        var s = acting({ buffs: [{ type: 'ItemA', amount: 20 }] });
+        return { s: s, def: function () { return s.buffs.adventureItem('ItemA', 7, 10); } };
+    } },
+    { kind: 'population', name: 'Population', make: function () {
+        var s = acting({ buffs: [{ type: 'AddResource', resource: 'Population', amount: 500 }] });
+        return { s: s, def: function () { return s.buffs.population(120); } };
+    } },
+    { kind: 'map', name: 'AdvA', make: function () {
+        var s = acting({ buffs: [{ type: 'Adventure', resource: 'AdvA', amount: 1 }] });
+        return { s: s, def: function () { return s.buffs.map('AdvA'); } };
+    } }
+];
+
+t.test('a string, number or toKeyString-less uid is never sent by building, speed, start buff, camp, item, population or map', function () {
+    var bad = [LONG_UID, 42, {}];
+    UID_DEFS.forEach(function (d) {
+        bad.forEach(function (v) {
+            var m = d.make();
+            uidAs(m.s, v);
+            m.s.H.clearLogs();
+            var res = run(m.s, m.def());
+            var what = d.kind + ' with ' + JSON.stringify(v);
+            assert.strictEqual(res.status, m.s.S.ActionResult.Refused, what);
+            assert.strictEqual(res.reason, 'nothing sent', what);
+            assert.strictEqual(m.s.sent.actions.length, 0, what);
+            var w = uidWarns(m.s);
+            assert.strictEqual(w.length, 1, what);
+            var text = JSON.stringify(w[0]);
+            assert.ok(text.indexOf(d.name) !== -1, what + ': ' + text);
+            if (typeof v === 'string') {
+                assert.ok(text.indexOf('string \\"0123456789abcdefghijklmn...\\"') !== -1, what + ': ' + text);
+            }
+        });
+    });
+});
+
+t.test('building buff with a bad uid is Refused, so buffing does not hold the grid', function () {
+    var s = mineActing(2);
+    uidAs(s, 'u1');
+    var res = run(s, s.buffs.building('MineBuff', 12, 'IronMine', true));
+    assert.strictEqual(res.status, s.S.ActionResult.Refused);
+    assert.notStrictEqual(res.status, s.S.ActionResult.Failed);
+    assert.strictEqual(res.reason, s.S.core.actions.NOT_SENT);
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('a uid-bad entry still counts in stock and amount', function () {
+    var s = setup({ buffs: [
+        { type: 'GeneralSpeedBuff_A', amount: 3 },
+        { type: 'Adventure', resource: 'AdvA', amount: 2 }
+    ] });
+    uidAs(s, 'text');
+    assert.strictEqual(s.buffs.stock('GeneralSpeedBuff_A', ''), 3);
+    assert.strictEqual(s.buffs.amount('GeneralSpeedBuff_A'), 3);
+    assert.deepStrictEqual(plain(s.buffs.mapCounts()), { AdvA: 2 });
+    assert.deepStrictEqual(plain(s.buffs.stack('GeneralSpeedBuff_A', '')), { total: 3, largest: 3 });
+    assert.strictEqual(s.buffs.entry('GeneralSpeedBuff_A', ''), null);
+    assert.strictEqual(s.buffs.entry('Adventure', 'AdvA'), null);
+    assert.strictEqual(s.buffs.inventory()[0].uid, '');
+});
+
+t.test('a later read with an object uid sends normally', function () {
+    UID_DEFS.forEach(function (d) {
+        var m = d.make();
+        var ctl = uidAs(m.s, 'text');
+        assert.strictEqual(run(m.s, m.def()).reason, 'nothing sent', d.kind);
+        assert.strictEqual(m.s.sent.actions.length, 0, d.kind);
+        ctl.on = false;
+        run(m.s, m.def());
+        // A def with retries may send again while its effect is not seen.
+        assert.ok(m.s.sent.actions.length >= 1, d.kind);
+        assert.strictEqual(m.s.sent.actions[0].id, 61, d.kind);
+        assert.strictEqual(typeof m.s.sent.actions[0].data.toKeyString, 'function', d.kind);
+    });
+});

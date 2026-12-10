@@ -646,6 +646,27 @@ t.test('dispatch.sendTask puts the grid in p2 and send still passes 0', function
     assert.strictEqual(s.sent.actions.length, 2);
 });
 
+t.test('dispatch.sendTask with a string GetUniqueID sends nothing and warns', function () {
+    var g = AC.general({ uid: 'g1' });
+    var s = setup({ generals: [g] });
+    g.GetUniqueID = function () { return 'g1'; };
+    var before = s.H.logs().length;
+    assert.strictEqual(s.S.core.specialists.dispatch.sendTask(g, 4, 42), false);
+    assert.strictEqual(s.sent.actions.length, 0);
+    var hit = s.H.logs().slice(before).filter(function (l) {
+        var j = JSON.stringify(l);
+        return /specialists/.test(j) && /no unique id/.test(j);
+    });
+    assert.strictEqual(hit.length, 1);
+});
+
+t.test('sendToZone refuses NaN and Infinity zone ids', function () {
+    var s = setup({ generals: [AC.general({ uid: 'g1' })] });
+    assert.strictEqual(run(s, s.orders.sendToZone('g1', NaN)).reason, 'bad zone id NaN');
+    assert.strictEqual(run(s, s.orders.sendToZone('g1', Infinity)).reason, 'bad zone id Infinity');
+    assert.strictEqual(s.zoneCalls.length, 0);
+});
+
 t.test('orders send fails without a packet when the uid cannot be read', function () {
     var g = AC.general({ uid: 'g1' });
     var s = setup({ generals: [g] });

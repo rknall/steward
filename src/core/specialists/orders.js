@@ -452,7 +452,7 @@
             timeoutMs: ZONE_TIMEOUT_MS,
             precheck: function () {
                 found = null;
-                if (typeof zoneId !== 'number') return 'bad zone id ' + zoneId;
+                if (!S.kernel.is.finite(zoneId)) return 'bad zone id ' + zoneId;
                 var viewed = S.core.zone.id();
                 if (typeof viewed !== 'number') return 'viewed zone unreadable';
                 if (viewed === zoneId) return 'already on zone ' + zoneId;

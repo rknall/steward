@@ -609,10 +609,21 @@
             if (!spec || typeof game === 'undefined' || !game || typeof game.def !== 'function') return null;
             var vo = game.def('Communication.VO::dRaiseArmyVO', true);
             if (!vo || !vo.unitSquads) return null;
-            vo.armyHolderSpecialistVO = spec.CreateSpecialistVOFromSpecialist();
+            // The server needs the holder as a host object; a string or null
+            // there is refused before the packet instead of sent.
+            var holder = spec.CreateSpecialistVOFromSpecialist();
+            if (holder === null || typeof holder !== 'object') {
+                S.kernel.warn('army', 'raise: not sent, specialist VO is ' + (holder === null ? 'null' : typeof holder));
+                return null;
+            }
+            vo.armyHolderSpecialistVO = holder;
             var want = sameKeys(target);
             for (var unit in want) {
                 if (!has(want, unit)) continue;
+                if (!S.kernel.is.finite(want[unit])) {
+                    S.kernel.warn('army', 'raise: not sent, amount of ' + unit + ' is not a finite number');
+                    return null;
+                }
                 var r = game.def('Communication.VO::dResourceVO', true);
                 if (!r) return null;
                 r.name_string = unit;

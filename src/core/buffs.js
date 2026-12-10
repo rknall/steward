@@ -69,9 +69,10 @@
     // the player or the menu could not be read, so callers can tell "no buffs"
     // from "unreadable". An item whose type or amount read failed carries
     // bad = true (typeBad when it was the type), so an entry caught mid-update
-    // is not taken for an empty stock. Inside a host-read pass the menu is
-    // read once and the list is shared, so no caller may change it or its
-    // items.
+    // is not taken for an empty stock. uidBad marks an entry whose unique id
+    // is not the host object: it keeps its amount in the stock, but is never
+    // chosen as a usable entry. Inside a host-read pass the menu is read once
+    // and the list is shared, so no caller may change it or its items.
     function readEntries() {
         return S.kernel.hostRead.cached('buffs.readEntries', readEntriesNow);
     }
@@ -87,7 +88,7 @@
             var arr = S.kernel.hostRead.list(vec) || [];
             for (var i = 0; i < arr.length; i++) {
                 var b = arr[i];
-                var item = { type: '', resource: '', amount: 0, uid: null, bad: false, typeBad: false };
+                var item = { type: '', resource: '', amount: 0, uid: null, bad: false, typeBad: false, uidBad: false };
                 try {
                     var ty = b.GetType();
                     if (typeof ty === 'string') item.type = ty; else item.typeBad = true;
@@ -99,6 +100,9 @@
                 } catch (e3) { item.bad = true; }
                 if (item.typeBad) item.bad = true;
                 try { item.uid = b.GetUniqueId(); } catch (e4) { /* leave default */ }
+                // Set even when the read threw: the uid then stays null. bad is
+                // left alone, so the stock readers still count this entry.
+                item.uidBad = !S.kernel.is.uniqueId(item.uid);
                 out.push(item);
             }
             return out;
@@ -116,7 +120,7 @@
         var out = [];
         for (var i = 0; i < raw.length; i++) {
             var key = '';
-            try { key = raw[i].uid.toKeyString(); } catch (e) { /* leave default */ }
+            try { key = S.kernel.is.uniqueId(raw[i].uid) ? String(raw[i].uid.toKeyString()) : ''; } catch (e) { /* leave default */ }
             // bad is passed on, so a consumer never takes an entry caught
             // mid-update for a real amount.
             out.push({ type: raw[i].type, resource: raw[i].resource, amount: raw[i].amount, uid: key, bad: raw[i].bad });
@@ -178,27 +182,58 @@
         return raw ? entryIn(raw, type, resource, amount) : null;
     }
 
-    // entryAtLeast() over a list already read.
+    // entryAtLeast() over a list already read. Never returns a uid-bad entry.
     function entryIn(raw, type, resource, amount) {
+        return matchIn(raw, type, resource, amount, false);
+    }
+
+    // The entry a send uses: a usable one first, else a uid-bad one. The
+    // uid-bad entry is returned on purpose, so the send refuses it with a
+    // warning instead of the def reading it as no stock.
+    function pickIn(raw, type, resource, amount) {
+        return matchIn(raw, type, resource, amount, false) || matchIn(raw, type, resource, amount, true);
+    }
+
+    function matchIn(raw, type, resource, amount, uidBad) {
         var res = resource || '';
         for (var i = 0; i < raw.length; i++) {
             if (!raw[i].bad && raw[i].type === type && (raw[i].resource || '') === res &&
-                raw[i].amount > 0 && raw[i].amount >= amount) return raw[i];
+                raw[i].amount > 0 && raw[i].amount >= amount && !!raw[i].uidBad === uidBad) return raw[i];
         }
         return null;
     }
 
-    // The one place the buff packet is sent; false when there is no entry or
-    // the packet could not be sent.
+    // pickIn() over a fresh read.
+    function pick(type, resource, amount) {
+        var raw = readEntries();
+        return raw ? pickIn(raw, type, resource, amount) : null;
+    }
+
+    // Whether the entry's unique id may go into a packet; warns when not.
+    function uidUsable(e, label) {
+        return S.core.packets.uidOk('buffs', label, 'star-menu uid', e.uid);
+    }
+
+    // The one place the buff packet is sent: true when sent, false when the
+    // host call failed, NOT_SENT when nothing went out (no entry, or its
+    // unique id is not the host object), so the caller tries again after a
+    // fresh read instead of counting a failed send.
     function sendEntry(e, grid, amount) {
-        if (!e || !e.uid) return false;
+        if (!e) {
+            S.kernel.warn('buffs', 'buff -> ' + grid + ': not sent, no star-menu entry');
+            return S.core.actions.NOT_SENT;
+        }
+        if (!uidUsable(e, 'buff ' + e.type + (e.resource ? ' (' + e.resource + ')' : '') + ' -> ' + grid)) {
+            return S.core.actions.NOT_SENT;
+        }
         return S.core.packets.sendAction(61, 0, grid, amount, e.uid) === true;
     }
 
-    // Sends one buff of this type and resource to a grid; false when none is
-    // in stock or the packet could not be sent.
+    // Sends one buff of this type and resource to a grid: true when sent,
+    // false when the packet could not be sent, NOT_SENT when no entry is in
+    // stock or its unique id is unusable.
     function send(type, resource, grid, amount) {
-        return sendEntry(entry(type, resource), grid, amount);
+        return sendEntry(pick(type, resource, 0), grid, amount);
     }
 
     // Plain buffs only: entries bound to a resource are a different stock.
@@ -370,14 +405,14 @@
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
                 if (!b || !S.core.buildings.isEnemy(b)) return 'no enemy building at grid';
-                found = entryIn(raw, name, '', 0);
+                found = pickIn(raw, name, '', 0);
                 return null;
             },
             baseline: function () { return { stock: stock(name, '') }; },
             send: function () {
                 var e = found;
                 found = null;
-                if (!e || !e.uid) {
+                if (!e) {
                     S.kernel.warn('buffs', 'camp buff ' + name + ' -> ' + grid + ': not sent, no usable star-menu entry');
                     return S.core.actions.NOT_SENT;
                 }
@@ -632,7 +667,7 @@
 
     function uidText(e) {
         try {
-            if (e && e.uid && typeof e.uid.toKeyString === 'function') return String(e.uid.toKeyString());
+            if (e && S.kernel.is.uniqueId(e.uid)) return String(e.uid.toKeyString());
         } catch (err) { /* left as unknown */ }
         return '?';
     }
@@ -710,7 +745,7 @@
                 if (!isNum(n)) return 'buff stock unreadable';
                 if (!isNum(need) || need !== Math.floor(need) || need < amount) return 'invalid amount';
                 if (n < need) return 'not enough in stock';
-                found = entryIn(raw, name, '', need);
+                found = pickIn(raw, name, '', need);
                 if (!found) return 'no single stack of ' + need;
                 pre = n;
                 if (expected !== null) {
@@ -739,11 +774,14 @@
                 var m = moved;
                 found = null;
                 moved = null;
-                var why = m || (!e ? 'no star-menu entry' : (!e.uid ? 'its star-menu entry has no unique id' : null));
+                var why = m || (!e ? 'no star-menu entry' : null);
                 if (why) {
                     S.kernel.warn('buffs', 'item ' + name + ' -> ' + gridsText(grids) + ': not sent, ' + why);
                     return S.core.actions.NOT_SENT;
                 }
+                // Checked once before the loop, so a bad uid writes one
+                // warning and no packet of the burst goes out.
+                if (!uidUsable(e, 'item ' + name + ' -> ' + gridsText(grids))) return S.core.actions.NOT_SENT;
                 var t0 = new Date().getTime();
                 var went = [];
                 var failed = -1;
@@ -849,7 +887,7 @@
                 var n = stock(ADD_RESOURCE_TYPE, populationResource());
                 if (!isNum(n)) return 'buff stock unreadable';
                 if (n < amount) return 'not enough in stock';
-                if (!entryAtLeast(ADD_RESOURCE_TYPE, populationResource(), amount)) return 'no single stack of ' + amount;
+                if (!pick(ADD_RESOURCE_TYPE, populationResource(), amount)) return 'no single stack of ' + amount;
                 if (!isNum(S.core.resources.freePopulation())) return 'free population unreadable';
                 return null;
             },
@@ -860,7 +898,7 @@
                 };
             },
             send: function () {
-                return sendEntry(entryAtLeast(ADD_RESOURCE_TYPE, populationResource(), amount), PLAYER_GRID, amount);
+                return sendEntry(pick(ADD_RESOURCE_TYPE, populationResource(), amount), PLAYER_GRID, amount);
             },
             check: function (base) {
                 if (!base) return false;
@@ -925,7 +963,7 @@
                 if (!isNum(n)) return MAP_STOCK_UNREADABLE;
                 if (!(n > 0)) return 'no map in stock';
                 if (!S.core.adventures.own()) return ADVENTURES_UNREADABLE;
-                found = entryIn(raw, ADVENTURE_MAP_TYPE, name, 0);
+                found = pickIn(raw, ADVENTURE_MAP_TYPE, name, 0);
                 return null;
             },
             baseline: function () {
@@ -938,7 +976,7 @@
             send: function () {
                 var e = found;
                 found = null;
-                if (!e || !e.uid) {
+                if (!e) {
                     S.kernel.warn('buffs', 'start map ' + name + ': not sent, no usable star-menu entry');
                     return S.core.actions.NOT_SENT;
                 }

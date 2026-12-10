@@ -212,6 +212,13 @@ t.test('order does not verify while the queue cannot be read', function () {
     assert.strictEqual(b.sent.messages.length, 0);
 });
 
+t.test('order sends nothing when the queue\'s production type is not a number', function () {
+    var b = setup();
+    b.world.queues[0].type = 'x';
+    run(b, b.P.order('Rifleman', 10));
+    assert.strictEqual(b.sent.messages.length, 0);
+});
+
 t.test('order sends one message per stack shape with the building grid', function () {
     var b = setup();
     var r = run(b, b.P.order('Rifleman', 60), function (n) { if (n === 1) deliver(b); });
