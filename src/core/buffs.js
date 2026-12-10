@@ -187,10 +187,11 @@
         return matchIn(raw, type, resource, amount, false);
     }
 
-    // The same match as entryIn, but only over entries whose unique id is not
-    // the host object.
-    function uidBadIn(raw, type, resource, amount) {
-        return matchIn(raw, type, resource, amount, true);
+    // The entry a send uses: a usable one first, else a uid-bad one. The
+    // uid-bad entry is returned on purpose, so the send refuses it with a
+    // warning instead of the def reading it as no stock.
+    function pickIn(raw, type, resource, amount) {
+        return matchIn(raw, type, resource, amount, false) || matchIn(raw, type, resource, amount, true);
     }
 
     function matchIn(raw, type, resource, amount, uidBad) {
@@ -202,12 +203,10 @@
         return null;
     }
 
-    // The entry a send uses: a usable one first, else a uid-bad one. The
-    // uid-bad entry is returned on purpose, so the send refuses it with a
-    // warning instead of the def reading it as no stock.
+    // pickIn() over a fresh read.
     function pick(type, resource, amount) {
         var raw = readEntries();
-        return raw ? (entryIn(raw, type, resource, amount) || uidBadIn(raw, type, resource, amount)) : null;
+        return raw ? pickIn(raw, type, resource, amount) : null;
     }
 
     // Whether the entry's unique id may go into a packet; warns when not.
@@ -406,7 +405,7 @@
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
                 if (!b || !S.core.buildings.isEnemy(b)) return 'no enemy building at grid';
-                found = entryIn(raw, name, '', 0) || uidBadIn(raw, name, '', 0);
+                found = pickIn(raw, name, '', 0);
                 return null;
             },
             baseline: function () { return { stock: stock(name, '') }; },
@@ -746,7 +745,7 @@
                 if (!isNum(n)) return 'buff stock unreadable';
                 if (!isNum(need) || need !== Math.floor(need) || need < amount) return 'invalid amount';
                 if (n < need) return 'not enough in stock';
-                found = entryIn(raw, name, '', need) || uidBadIn(raw, name, '', need);
+                found = pickIn(raw, name, '', need);
                 if (!found) return 'no single stack of ' + need;
                 pre = n;
                 if (expected !== null) {
@@ -964,7 +963,7 @@
                 if (!isNum(n)) return MAP_STOCK_UNREADABLE;
                 if (!(n > 0)) return 'no map in stock';
                 if (!S.core.adventures.own()) return ADVENTURES_UNREADABLE;
-                found = entryIn(raw, ADVENTURE_MAP_TYPE, name, 0) || uidBadIn(raw, ADVENTURE_MAP_TYPE, name, 0);
+                found = pickIn(raw, ADVENTURE_MAP_TYPE, name, 0);
                 return null;
             },
             baseline: function () {
