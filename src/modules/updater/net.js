@@ -1,7 +1,7 @@
 /*
  * Network transports for the updater module.
  *
- * getJson(url, done) asks the GitHub API through the host's jQuery $.ajax;
+ * getJson(url, done, opts) asks the GitHub API through the host's jQuery $.ajax;
  * getBytes(url, done) downloads a release asset through air.URLLoader in
  * BINARY mode, because $.ajax in the AIR WebKit only hands back text and
  * would mangle the bytes the checksum is computed over.
@@ -47,8 +47,12 @@
         return (xhr && typeof xhr.status === 'number') ? xhr.status : 0;
     }
 
-    function getJson(url, done) {
+    // opts.quiet: a background check that fails (offline, rate limited) is
+    // expected and repeats on schedule, so it leaves no WARN line. Other
+    // failure reporting is unchanged.
+    function getJson(url, done, opts) {
         var F = S.UpdateFailure;
+        var quiet = !!(opts && opts.quiet);
         var REPO = S.modules.updater.REPO;
         var finish = once('getJson', url, done);
         if (!under(url, REPO.apiPrefix)) {
@@ -75,7 +79,11 @@
                     if (st === 403 || st === 429) failure = F.RateLimited;
                     else if (textStatus === 'timeout' || st === 0) failure = F.Network;
                     else failure = F.BadResponse;
-                    S.kernel.warn('updater', 'getJson failed', url, 'status', st, textStatus);
+                    if (quiet) {
+                        S.kernel.log('updater', 'getJson failed (quiet)', url, 'status', st, textStatus);
+                    } else {
+                        S.kernel.warn('updater', 'getJson failed', url, 'status', st, textStatus);
+                    }
                     finish(failure, null, st);
                 }
             });

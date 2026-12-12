@@ -733,3 +733,91 @@ t.test('the versions list hides test releases for a release build and shows them
     assert.ok(textB.indexOf('v0.12.0-beta1') >= 0, textB);
     assert.ok(textB.indexOf('(Test release)') >= 0 || textB.indexOf('Test') >= 0);
 });
+
+// ---- regular check: options, status line, bar entry ----------------------------
+
+function hoursInput($m) {
+    var $w = $m.find('.steward-unit');
+    for (var i = 0; i < $w.length; i++) {
+        if ($w.eq(i).text() === 'hours') return $w.eq(i).parent().find('input');
+    }
+    return null;
+}
+
+t.test('the options card has the regular-check toggle and the hours field', function () {
+    var s = setup('0.11.0');
+    var $m = render(s);
+    assert.ok($m.text().indexOf('Check for updates regularly') >= 0);
+    assert.ok($m.text().indexOf('Check every') >= 0);
+    assert.ok($m.text().indexOf(s.U.text.checkRegularlyHelp()) >= 0);
+    assert.ok($m.text().indexOf(s.U.text.checkEveryHelp()) >= 0);
+    var $i = hoursInput($m);
+    assert.ok($i && $i.length, 'hours input renders');
+});
+
+t.test('the hours field takes a value in range and rejects 0 and 25', function () {
+    var s = setup('0.11.0');
+    var $i = hoursInput(render(s));
+    $i.val('12').trigger('change');
+    assert.strictEqual($i.val(), '12');
+    assert.ok(!$i.hasClass('steward-invalid'));
+    $i.val('0').trigger('input');
+    assert.ok($i.hasClass('steward-invalid'), '0 is rejected');
+    $i.trigger('change');
+    assert.strictEqual($i.val(), '12');
+    $i.val('25').trigger('input');
+    assert.ok($i.hasClass('steward-invalid'), '25 is rejected');
+    $i.val('24').trigger('input');
+    assert.ok(!$i.hasClass('steward-invalid'), '24 is the upper bound');
+});
+
+t.test('the status meta shows the next check, or that automatic checks are off', function () {
+    var s = setup('0.11.0');
+    s.U.check.schedule.refresh();
+    var due = s.U.check.schedule.nextDue();
+    assert.ok(due !== null);
+    var next = s.U.text.nextCheck(due);
+    assert.ok(render(s).text().indexOf('n' + next.slice(1)) >= 0);
+
+    s.S.kernel.settings.write('updater', { checkRegularly: false });
+    s.U.check.schedule.refresh();
+    assert.ok(render(s).text().indexOf('automatic checks off') >= 0);
+});
+
+t.test('the new text functions return plain non-empty lines', function () {
+    var s = setup('0.11.0');
+    var T = s.U.text;
+    assert.strictEqual(T.barInfo('0.12.0'), 'Steward v0.12.0 is available');
+    assert.strictEqual(T.barOpen(), 'Open Updates\u2026');
+    assert.ok(T.checkRegularlyHelp().length > 0);
+    assert.ok(T.checkEveryHelp().indexOf('1 to 24 hours') === 0);
+    assert.strictEqual(T.nextCheck(null), '');
+    assert.ok(T.nextCheck(T0).indexOf('Next check ') === 0);
+    assert.strictEqual(T.autoOff(), 'Automatic checks off');
+});
+
+t.test('the registered bar entry has the title, a disabled info line and an item that opens Updates', function () {
+    var s = setup('0.11.0');
+    var bar = s.S.kernel.registry.get('updater').barMenu;
+    assert.strictEqual(bar.title, 'New version available');
+    assert.strictEqual(bar.items[0].enabled, false);
+    check(s, [gh('v0.12.0'), gh('v0.11.0')]);
+    assert.strictEqual(bar.items[0].label(), 'Steward v0.12.0 is available');
+    assert.strictEqual(bar.items[1].label(), 'Open Updates\u2026');
+    assert.strictEqual(bar.visible(), true);
+
+    var opened = [];
+    s.S.kernel.ui.openSettings = function (group) { opened.push(group); };
+    bar.items[1].onSelect();
+    assert.deepStrictEqual(opened, ['updater']);
+});
+
+t.test('a Save of the updater namespace refreshes the schedule', function () {
+    var s = setup('0.11.0');
+    s.S.kernel.registry.get('updater').boot();
+    s.U.check.schedule.refresh = function () { s.refreshed = (s.refreshed | 0) + 1; };
+    var hook = s.S.kernel.lifecycle.applySettings.updater;
+    assert.strictEqual(typeof hook, 'function');
+    hook();
+    assert.strictEqual(s.refreshed, 1);
+});

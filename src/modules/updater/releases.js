@@ -1,9 +1,10 @@
 /*
  * Release list of the updater module.
  *
- * fetch(done) reads the newest REPO.api page (30 releases) once; the same
+ * fetch(done, opts) reads the newest REPO.api page (30 releases) once; the same
  * list serves the latest-version check and the step-down choice, so a check
- * costs one API request. The list is kept in memory only and is gone after a
+ * costs one API request. opts is passed to net.getJson unchanged (quiet for
+ * background checks). The list is kept in memory only and is gone after a
  * script reload.
  *
  * parse(json) keeps only releases that can be installed safely:
@@ -127,7 +128,7 @@
     }
 
     // done(failure, list, skipped).
-    function fetch(done) {
+    function fetch(done, opts) {
         var U = S.modules.updater;
         U.net.getJson(U.REPO.api, function (failure, data) {
             if (failure) {
@@ -151,7 +152,7 @@
             S.kernel.log('updater', 'releases fetched:', res.list.length, 'usable,',
                 res.skipped, 'skipped');
             done(null, res.list, res.skipped);
-        });
+        }, opts);
     }
 
     function latest(list, prereleases) {

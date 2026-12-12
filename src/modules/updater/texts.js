@@ -303,6 +303,36 @@
         return 'At most one check ' + every() + ', whatever you set.';
     }
 
+    // The root entry's info line in the menu bar, and its item.
+    function barInfo(latestText) {
+        return 'Steward ' + v(latestText) + ' is available';
+    }
+
+    function barOpen() {
+        return 'Open Updates…';
+    }
+
+    // The background check is quiet, so the help says so next to the toggle.
+    function checkRegularlyHelp() {
+        return 'Quiet background check; no popup. Backs off after failures.';
+    }
+
+    // The bounds come from the settings rule, so the field and the clamp agree.
+    function checkEveryHelp() {
+        var range = U().checkHoursRange();
+        return range.min + ' to ' + range.max + ' hours.';
+    }
+
+    // ms is the next due time from the schedule; '' when no check is planned.
+    function nextCheck(ms) {
+        var when = dateTimeText(ms);
+        return when === '' ? '' : 'Next check ' + when;
+    }
+
+    function autoOff() {
+        return 'Automatic checks off';
+    }
+
     U().text = {
         failure:       failure,
         step:          step,
@@ -329,7 +359,13 @@
         installFailedField: installFailedField,
         autoInstallName:   autoInstallName,
         autoInstallHelp:   autoInstallHelp,
-        checkOnStartHelp:  checkOnStartHelp
+        checkOnStartHelp:  checkOnStartHelp,
+        barInfo:           barInfo,
+        barOpen:           barOpen,
+        checkRegularlyHelp: checkRegularlyHelp,
+        checkEveryHelp:    checkEveryHelp,
+        nextCheck:         nextCheck,
+        autoOff:           autoOff
     };
 
 }(Steward));

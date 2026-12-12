@@ -1,13 +1,18 @@
 /*
  * Updater module.
  *
- * Registers the "Updates" Settings section (misc tab) and the ~Steward~ >
- * Updates submenu. It never enqueues queue work: the check and the install
- * run from the check-on-start in boot, from the buttons and from the menu.
+ * Registers the "Updates" Settings section (misc tab), the ~Steward~ >
+ * Updates submenu and the "New version available" root entry beside
+ * ~Steward~. Besides the check-on-start in boot, the buttons and the menu,
+ * the scheduler drives a quiet background check at Idle priority through
+ * check.schedule; that check raises no alert, a newer version shows as the
+ * bar entry instead, which opens the Updates group and goes once the new
+ * version runs.
  *
  * Every label and notification text comes from S.modules.updater.text at call
- * time. Only the registry metadata (section and menu titles) is literal here,
- * because register() runs at bundle load, before texts.js has loaded.
+ * time. Only the registry metadata (section, menu and bar entry titles) is
+ * literal here, because register() runs at bundle load, before texts.js has
+ * loaded.
  *
  * Output goes to category 'updater' in the standard log file.
  */
@@ -16,16 +21,46 @@
 
     if (!S.modules.updater) S.modules.updater = {};
 
-    function isReady() { return false; }    // the updater never enqueues; boot, buttons and menu drive it
-    function plan()    { /* no-op */ }
+    // Late-bound: check.js loads after this file, and a script reload may
+    // replace it, so the tick asks for the schedule at call time.
+    function schedule() {
+        var check = S.modules.updater.check;
+        return check && check.schedule ? check.schedule : null;
+    }
 
-    // Each step in its own try: a failing seed must not skip the start check.
+    function isReady() {
+        var sched = schedule();
+        return sched ? sched.isReady() === true : false;
+    }
+
+    function plan() {
+        var sched = schedule();
+        if (sched) sched.plan();
+    }
+
+    // A Save of the Updates group recomputes the due time and the bar entry
+    // at once, so turning checks or test releases off takes effect without a
+    // reload.
+    function applySettings() {
+        var U = S.modules.updater;
+        U.check.schedule.refresh();
+        if (typeof U.redraw === 'function') U.redraw();
+    }
+
+    // Each step in its own try: a failing seed must not skip the start check,
+    // and neither may stop the background schedule from starting.
     function boot() {
         var U = S.modules.updater;
         try { U.seed(); }
         catch (e) { S.kernel.warn('updater', 'seed failed', e && e.message ? e.message : e); }
         try { U.check.onBoot(); }
         catch (e2) { S.kernel.warn('updater', 'boot check failed', e2 && e2.message ? e2.message : e2); }
+        try {
+            S.kernel.lifecycle.applySettings.updater = applySettings;
+            U.check.schedule.refresh();
+        } catch (e3) {
+            S.kernel.warn('updater', 'schedule start failed', e3 && e3.message ? e3.message : e3);
+        }
     }
 
     function menuStatusLabel() {
@@ -40,6 +75,20 @@
     function menuOpenLabel() {
         var U = S.modules.updater;
         return U.text.menuOpen(U.check.status());
+    }
+
+    function barInfoLabel() {
+        var U = S.modules.updater;
+        return U.text.barInfo(U.check.status().latestSeen);
+    }
+
+    function barOpenLabel() {
+        return S.modules.updater.text.barOpen();
+    }
+
+    function barVisible() {
+        var sched = schedule();
+        return sched ? sched.visible() === true : false;
     }
 
     function onCheck() {
@@ -86,6 +135,16 @@
                 { label: menuCheckLabel,  onSelect: onCheck },
                 { label: menuOpenLabel,   onSelect: onOpen }
             ]
+        },
+        // A root entry with a submenu, never a plain clickable root item: the
+        // AIR host does not reliably fire SELECT on root items.
+        barMenu: {
+            title: 'New version available',
+            items: [
+                { label: barInfoLabel, enabled: false },
+                { label: barOpenLabel, onSelect: onOpen }
+            ],
+            visible: barVisible
         }
     });
 

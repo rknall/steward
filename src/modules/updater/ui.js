@@ -89,12 +89,25 @@
         U().check.run({ manual: true }, function () { redraw(); });
     }
 
+    // The checked line plus when the next automatic check runs, or that they are
+    // off; a running check has no next time yet.
+    function metaText(status, cfg) {
+        var T = U().text;
+        var meta = T.checkedMeta(status);
+        if (status.state === S.UpdateState.Checking) return meta;
+        var tail = cfg.checkRegularly === false
+            ? T.autoOff()
+            : T.nextCheck(U().check.schedule.nextDue());
+        if (!tail) return meta;
+        return meta + ' \u00b7 ' + tail.charAt(0).toLowerCase() + tail.slice(1);
+    }
+
     function statusCard(h, status, cfg) {
         var St = S.UpdateState;
         var busy = status.state === St.Installing;
         var $card = h.card({
             title: 'Updates',
-            meta: busy ? h.badge('busy', U().text.badge(status, false)) : U().text.checkedMeta(status)
+            meta: busy ? h.badge('busy', U().text.badge(status, false)) : metaText(status, cfg)
         });
 
         var $check = h.button('Check now', {
@@ -219,6 +232,20 @@
         $card.append(h.field('Check for updates when the client starts',
             U().text.checkOnStartHelp(),
             h.toggle({ ns: 'updater', path: 'checkOnStart', label: 'Check for updates when the client starts' })));
+        $card.append(h.field('Check for updates regularly',
+            U().text.checkRegularlyHelp(),
+            h.toggle({ ns: 'updater', path: 'checkRegularly', label: 'Check for updates regularly' })));
+        $card.append(h.field('Check every',
+            U().text.checkEveryHelp(),
+            h.number({
+                ns: 'updater', path: 'checkEveryHours', width: '54px', unit: 'hours',
+                label: 'Check every',
+                parse: function (text) {
+                    var n = S.kernel.ui.settingsParse.whole(text);
+                    var range = U().checkHoursRange();
+                    return (n === null || n < range.min || n > range.max) ? null : n;
+                }
+            })));
         $card.append(h.field('Install updates automatically',
             'Releases only; a settings backup is made first.',
             h.toggle({ ns: 'updater', path: 'autoInstall', label: 'Install updates automatically' })));

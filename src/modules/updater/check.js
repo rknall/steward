@@ -10,15 +10,31 @@
  *
  * Every run stores lastCheck before the request and again when it settles,
  * so neither a failure nor a reload in the middle of a request makes the
- * boot check retry within REPO.checkMinIntervalMs.
+ * boot check retry within REPO.checkMinIntervalMs. A failed check also
+ * counts failures and keeps lastFailure; a successful one resets both.
  *
- * A check that was not asked for (the boot check) also:
- *  - notifies once per version, remembered in notifiedVersion, so a reload
- *    never repeats the same alert;
- *  - starts an automatic install only when the user turned it on, both the
- *    running and the target version are plain releases with the target
- *    newer, GitHub published a checksum, the queue is idle and Settings has
- *    no unsaved edits.
+ * A check that was not asked for (the boot check and the background check)
+ * is quiet: it raises no alert, and a failure leaves one debug line instead
+ * of a WARN, because being offline or rate limited is expected and the next
+ * check follows on schedule. A newer version shows as the "New version
+ * available" entry in the menu bar instead. Such a check starts an automatic
+ * install only when the user turned it on, both the running and the target
+ * version are plain releases with the target newer, GitHub published a
+ * checksum, the queue is idle and Settings has no unsaved edits. A manual
+ * check keeps its WARN on failure; its result alert is the caller's.
+ *
+ * schedule drives the background check from the scheduler tick:
+ *  - refresh() recomputes whether it is on and when it is due from the
+ *    settings and the stored state, and shows or hides the bar entry. It
+ *    runs at boot, after every check and after the Updates group is saved;
+ *  - isReady() reads only that cached due time, the clock and the memory
+ *    state, so a tick stays cheap;
+ *  - the wait is checkEveryHours (U().checkIntervalMs) and doubles with each
+ *    failure in a row, one step more after a rate limit, capped at
+ *    REPO.checkMaxIntervalMs, so the unauthenticated API is never hammered;
+ *  - visible() is true while the stored latest release is newer than the
+ *    running bundle, so the entry survives reloads and goes once the new
+ *    version runs.
  *
  * onBoot() first reports the notice an install left for the next boot (the
  * new version loaded or not, and whether a step-down restore is still
@@ -115,14 +131,9 @@
             && !S.kernel.ui.hasOpenEdits();
     }
 
-    // The boot check's follow-up on an available version: one alert per
-    // version, then the gated automatic install.
-    function announce(cfg, running, rel) {
-        var st = U().state();
-        if (st.notifiedVersion !== rel.text) {
-            S.kernel.ui.notify(U().text.available(rel.text));
-            U().saveState({ notifiedVersion: rel.text });
-        }
+    // An automatic check's follow-up on an available version: the gated
+    // automatic install. No alert; the bar entry shows the version.
+    function followUp(cfg, running, rel) {
         if (!autoAllowed(cfg, running, rel)) return;
         S.kernel.log('updater', 'automatic install of', rel.text);
         U().install.run(rel, { auto: true, restore: null }, function (result) {
@@ -137,10 +148,17 @@
         var running = S.kernel.semver.running();
 
         if (fail) {
-            U().saveState({ lastCheck: U().now() });
+            U().saveState({
+                lastCheck:   U().now(),
+                failures:    storedFailures(U().state()) + 1,
+                lastFailure: fail
+            });
             failure = fail;
-            S.kernel.warn('updater', 'update check failed:', fail);
-            setState(UP.Failed);
+            if (manual) S.kernel.warn('updater', 'update check failed:', fail);
+            else S.kernel.debug('updater', 'automatic update check failed:', fail);
+            current = UP.Failed;
+            refreshSchedule();
+            redraw();
             callDone(done);
             return;
         }
@@ -148,7 +166,7 @@
         var list = fetched || [];
         var prereleases = U().showPrereleases(cfg, running);
         latest = U().releases.latest(list, prereleases);
-        var patch = { lastCheck: U().now() };
+        var patch = { lastCheck: U().now(), failures: 0, lastFailure: null };
         if (latest) patch.latest = latest.text;
         U().saveState(patch);
 
@@ -163,11 +181,12 @@
 
         if (!manual && next === UP.Available) {
             try {
-                announce(cfg, running, latest);
+                followUp(cfg, running, latest);
             } catch (e) {
-                S.kernel.error('updater', 'update notice threw:', e);
+                S.kernel.error('updater', 'update follow-up threw:', e);
             }
         }
+        refreshSchedule();
         redraw();
         callDone(done);
     }
@@ -175,6 +194,7 @@
     function run(opts, done) {
         var UP = S.UpdateState;
         var manual = !!(opts && opts.manual);
+        var quiet = !manual;
         if (stateValue() === UP.Checking || installBusy()) {
             callDone(done);
             return;
@@ -196,12 +216,14 @@
                 // later run until a reload.
                 S.kernel.error('updater', 'update check threw:', e);
                 failure = S.UpdateFailure.BadResponse;
-                setState(UP.Failed);
+                current = UP.Failed;
+                refreshSchedule();
+                redraw();
                 callDone(done);
             }
         }
         try {
-            U().releases.fetch(onFetched);
+            U().releases.fetch(onFetched, { quiet: quiet });
         } catch (e) {
             S.kernel.error('updater', 'release fetch threw:', e);
             onFetched(S.UpdateFailure.BadResponse, null);
@@ -245,12 +267,105 @@
         }
         // Idle; status().latestSeen shows the version the last check found.
         current = S.UpdateState.Idle;
+        refreshSchedule();
+    }
+
+    // ---- Background check schedule ----
+
+    // Cached by refresh() so isReady() reads no settings per tick.
+    var schedOn = false;    // checkRegularly at the last refresh
+    var due = null;         // ms of the next background check, null when off
+
+    // Consecutive failed checks as stored; anything hand-edited or missing
+    // counts as none.
+    function storedFailures(st) {
+        var n = st ? st.failures : 0;
+        return typeof n === 'number' && isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    }
+
+    // Wait after `failures` failed checks in a row: the interval at first,
+    // then doubling, one step further after a rate limit. The cap never
+    // undercuts the interval itself.
+    function waitMs(base, failures, lastFailure) {
+        if (failures === 0) return base;
+        var exp = failures - 1 + (lastFailure === S.UpdateFailure.RateLimited ? 1 : 0);
+        if (exp > 10) exp = 10;
+        var cap = Math.max(U().REPO.checkMaxIntervalMs, base);
+        return Math.min(base * Math.pow(2, exp), cap);
+    }
+
+    function refresh() {
+        var cfg = U().config();
+        var st = U().state();
+        schedOn = cfg.checkRegularly === true;
+        if (schedOn) {
+            var now = U().now();
+            var last = typeof st.lastCheck === 'number' && isFinite(st.lastCheck) ? st.lastCheck : 0;
+            var lastFailure = S.kernel.enumHas(S.UpdateFailure, st.lastFailure) ? st.lastFailure : null;
+            // A clock stepped back must not push the next check far ahead.
+            due = Math.min(last, now) + waitMs(U().checkIntervalMs(cfg), storedFailures(st), lastFailure);
+        } else {
+            due = null;
+        }
+        var ui = S.kernel.ui;
+        if (ui && typeof ui.showBarMenu === 'function') ui.showBarMenu('updater', visible());
+    }
+
+    // Callers run after a check or at boot; a broken refresh must not undo
+    // their work.
+    function refreshSchedule() {
+        try {
+            refresh();
+        } catch (e) {
+            S.kernel.error('updater', 'schedule refresh threw:', e);
+        }
+    }
+
+    function isReady() {
+        return schedOn && due !== null && U().now() >= due
+            && stateValue() !== S.UpdateState.Checking && !installBusy();
+    }
+
+    function plan() {
+        // Pushed out first, so a throw below can never make the next tick
+        // start it again at once; the settled check sets the real due time.
+        due = U().now() + U().REPO.checkMinIntervalMs;
+        run({ manual: false });
+    }
+
+    // Whether the bar entry shows: the stored latest release is newer than
+    // the running bundle and is not a test release the user does not see.
+    function visible() {
+        try {
+            var st = U().state();
+            var sem = S.kernel.semver;
+            var v = sem.parse(st.latest);
+            if (!v) return false;
+            var running = sem.running();
+            if (v.kind === S.VersionKind.Prerelease && !U().showPrereleases(U().config(), running)) {
+                return false;
+            }
+            return sem.isNewer(v, running);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function nextDue() {
+        return schedOn ? due : null;
     }
 
     S.modules.updater.check = {
         status: status,
         run:    run,
-        onBoot: onBoot
+        onBoot: onBoot,
+        schedule: {
+            refresh:  refresh,
+            isReady:  isReady,
+            plan:     plan,
+            visible:  visible,
+            nextDue:  nextDue
+        }
     };
 
 }(Steward));

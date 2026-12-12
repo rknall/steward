@@ -1,7 +1,7 @@
 'use strict';
 
 // The check state machine of the updater: the boot check and its rate limit,
-// the state after a success or a failure, the once-per-version alert, the
+// the state after a success or a failure, the absence of any alert, the
 // gates of the automatic install and the notice an install leaves for the
 // next boot.
 
@@ -103,13 +103,66 @@ t.test('a failed check stores lastCheck and onBoot makes no second request withi
     assert.strictEqual(s.net.requests.length, 2);
 });
 
-t.test('a rate limit failure is reported with its code and never retried by itself', function () {
+// Captures the kernel's warn and debug lines written by the updater.
+function capture(s) {
+    var lines = { warn: [], debug: [] };
+    s.S.kernel.warn = function () {
+        lines.warn.push(Array.prototype.slice.call(arguments).join(' '));
+    };
+    s.S.kernel.debug = function () {
+        lines.debug.push(Array.prototype.slice.call(arguments).join(' '));
+    };
+    return lines;
+}
+
+t.test('a rate limit failure is reported with its code, stored with a failure count and not retried by itself', function () {
     var s = setup('0.11.0');
+    var lines = capture(s);
     s.U.check.onBoot();
     s.net.failJson(0, 403, 'error');
     assert.strictEqual(s.U.check.status().failure, s.S.UpdateFailure.RateLimited);
+    assert.strictEqual(s.state().failures, 1);
+    assert.strictEqual(s.state().lastFailure, s.S.UpdateFailure.RateLimited);
     assert.strictEqual(s.net.requests.length, 1);
     assert.strictEqual(s.notes.length, 0);
+    assert.strictEqual(lines.warn.length, 0);
+});
+
+t.test('a success resets the failure count and the stored failure code', function () {
+    var s = setup('0.11.0');
+    s.S.kernel.settings.write('updaterState', { failures: 3, lastFailure: s.S.UpdateFailure.Network });
+    check(s, [gh('v0.11.0')], true);
+    assert.strictEqual(s.state().failures, 0);
+    assert.strictEqual(s.state().lastFailure, null);
+});
+
+t.test('failed checks in a row add up in the stored failure count', function () {
+    var s = setup('0.11.0');
+    capture(s);
+    s.U.check.run({ manual: false }, function () {});
+    s.net.failJson(s.net.requests.length - 1, 0, 'timeout');
+    s.U.check.run({ manual: false }, function () {});
+    s.net.failJson(s.net.requests.length - 1, 0, 'timeout');
+    assert.strictEqual(s.state().failures, 2);
+});
+
+t.test('a failed automatic check writes one debug line and no warning', function () {
+    var s = setup('0.11.0');
+    var lines = capture(s);
+    s.U.check.run({ manual: false }, function () {});
+    s.net.failJson(0, 0, 'timeout');
+    assert.strictEqual(lines.warn.length, 0);
+    assert.strictEqual(lines.debug.length, 1);
+    assert.ok(lines.debug[0].indexOf('updater') === 0);
+});
+
+t.test('a failed manual check still warns', function () {
+    var s = setup('0.11.0');
+    var lines = capture(s);
+    s.U.check.run({ manual: true }, function () {});
+    s.net.failJson(0, 0, 'timeout');
+    assert.ok(lines.warn.length >= 1);
+    assert.strictEqual(lines.debug.length, 0);
 });
 
 t.test('onBoot does nothing when checkOnStart is off and shows the stored latest', function () {
@@ -249,29 +302,27 @@ t.test('a release list that makes the fetch throw ends in Failed, never stuck at
 
 // ---- alert once per version -------------------------------------------------
 
-t.test('the boot check alerts once per version', function () {
+t.test('an automatic check posts no notice for a new version and stores no announcement', function () {
     var s = setup('0.11.0');
     s.U.check.run({ manual: false });
     answer(s, [gh('v0.12.0'), gh('v0.11.0')]);
-    assert.deepStrictEqual(s.notes, [s.U.text.available('0.12.0')]);
-    assert.strictEqual(s.state().notifiedVersion, '0.12.0');
-
-    s.U.check.run({ manual: false });
-    answer(s, [gh('v0.12.0'), gh('v0.11.0')]);
-    assert.strictEqual(s.notes.length, 1);
+    assert.strictEqual(s.notes.length, 0);
+    assert.strictEqual(s.state().latest, '0.12.0');
+    assert.strictEqual(s.state().notifiedVersion, undefined);
 
     s.U.check.run({ manual: false });
     answer(s, [gh('v0.13.0'), gh('v0.12.0')]);
-    assert.strictEqual(s.notes.length, 2);
-    assert.strictEqual(s.notes[1], s.U.text.available('0.13.0'));
+    assert.strictEqual(s.notes.length, 0);
+    assert.strictEqual(s.state().latest, '0.13.0');
 });
 
-t.test('a reload does not repeat the alert for a version already announced', function () {
+t.test('a stored notifiedVersion from an older build is ignored', function () {
     var s = setup('0.11.0');
     s.S.kernel.settings.write('updaterState', { notifiedVersion: '0.12.0' });
     s.U.check.run({ manual: false });
     answer(s, [gh('v0.12.0')]);
     assert.strictEqual(s.notes.length, 0);
+    assert.strictEqual(s.state().latest, '0.12.0');
 });
 
 t.test('no alert when nothing newer exists', function () {
@@ -311,7 +362,7 @@ t.test('the automatic install is off by default', function () {
     s.U.check.run({ manual: false });
     answer(s, [gh('v0.12.0')]);
     assert.strictEqual(s.installs.length, 0);
-    assert.strictEqual(s.notes.length, 1);
+    assert.strictEqual(s.notes.length, 0);
 });
 
 t.test('a manual check never installs by itself', function () {
@@ -320,12 +371,12 @@ t.test('a manual check never installs by itself', function () {
     assert.strictEqual(s.installs.length, 0);
 });
 
-t.test('a development running version blocks the automatic install but still alerts', function () {
+t.test('a development running version blocks the automatic install and posts no notice', function () {
     var s = setup('0.11.0-3-gabc1234', { config: AUTO });
     s.U.check.run({ manual: false });
     answer(s, [gh('v0.12.0')]);
     assert.strictEqual(s.installs.length, 0);
-    assert.strictEqual(s.notes.length, 1);
+    assert.strictEqual(s.notes.length, 0);
 });
 
 t.test('a test release running version blocks the automatic install', function () {
@@ -340,7 +391,7 @@ t.test('a prerelease target blocks the automatic install', function () {
     s.U.check.run({ manual: false });
     answer(s, [gh('v0.12.0-beta1')]);
     assert.strictEqual(s.installs.length, 0);
-    assert.strictEqual(s.notes.length, 1);
+    assert.strictEqual(s.notes.length, 0);
 });
 
 t.test('a release without a digest blocks the automatic install', function () {
