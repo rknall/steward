@@ -189,6 +189,18 @@
         return e;
     }
 
+    // The template entry that plans `spec` in this plan, or null. A non-empty
+    // by-name override wins over the template, so such a geologist stays in
+    // the auto pool where its override list applies. The dashboard asks the
+    // same question, so both read this one rule.
+    function templateFor(s, spec) {
+        var c = S.core.specialists;
+        var te = templateEntry(s, c.uniqueIdKey(spec));
+        if (!te) return null;
+        var ov = c.namedOverride((s && s.overrides) || {}, c.name(spec));
+        return (ov && ov.length) ? null : te;
+    }
+
     // Depleted-deposit removal. One removal per plan, spaced by the dispatch
     // delay, each checked on a later plan: the grid must lose its depleted
     // building. REMOVE_MISSES unverified removals in a row open the breaker
@@ -355,9 +367,8 @@
         var autoGeos = [];
         for (var it = 0; it < idleGeos.length; it++) {
             var gt = idleGeos[it];
-            var te = templateEntry(s, c.uniqueIdKey(gt));
-            var ovt = te ? c.namedOverride(overrides, c.name(gt)) : null;
-            if (te && !(ovt && ovt.length)) {
+            var te = templateFor(s, gt);
+            if (te) {
                 if (!Object.prototype.hasOwnProperty.call(tmplByDep, te.deposit)) tmplByDep[te.deposit] = [];
                 tmplByDep[te.deposit].push(gt);
             } else {
@@ -446,6 +457,7 @@
     S.modules.geologists.kindRule = kindRule;
     S.modules.geologists.eligibleForDeposit = eligibleForDeposit;
     S.modules.geologists.templateEntry = templateEntry;
+    S.modules.geologists.templateFor = templateFor;
 
     function boot() {
         if (!S.kernel.settings.read('geologists')) {

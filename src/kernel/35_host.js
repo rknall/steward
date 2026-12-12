@@ -82,16 +82,21 @@
         return [parseInt(parts[0], 10), parseInt(parts[1], 10)];
     }
 
-    // A kind without its own key falls back to the global in the host, so a
-    // missing key returns null and the caller chains on.
-    function explDefTaskByType(kind) {
-        var ms = hostMainSettings();
-        if (!ms || typeof kind !== 'number' || !isFinite(kind)) return null;
-        var map = ms.explDefTaskByType;
+    // Shared by the explorer and geologist readers: the host keys both per-kind
+    // maps by the kind's GetType() number, valued '<taskId>,<subTaskId>'. A kind
+    // without its own key falls back to the global in the host, so a missing
+    // key returns null and the caller chains on.
+    function defTaskByType(map, kind) {
+        if (typeof kind !== 'number' || !isFinite(kind)) return null;
         if (!map || typeof map !== 'object') return null;
         var key = String(kind);
         if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
         return parseTaskPair(map[key]);
+    }
+
+    function explDefTaskByType(kind) {
+        var ms = hostMainSettings();
+        return ms ? defTaskByType(ms.explDefTaskByType, kind) : null;
     }
 
     function explDefTaskGlobal() {
@@ -99,16 +104,9 @@
         return ms ? parseTaskPair(ms.explDefTask) : null;
     }
 
-    // Geologists mirror the explorer readers: keyed by the kind's GetType()
-    // number, valued '<taskId>,<subTaskId>'.
     function geoDefTaskByType(kind) {
         var ms = hostMainSettings();
-        if (!ms || typeof kind !== 'number' || !isFinite(kind)) return null;
-        var map = ms.geoDefTaskByType;
-        if (!map || typeof map !== 'object') return null;
-        var key = String(kind);
-        if (!Object.prototype.hasOwnProperty.call(map, key)) return null;
-        return parseTaskPair(map[key]);
+        return ms ? defTaskByType(ms.geoDefTaskByType, kind) : null;
     }
 
     function geoDefTaskGlobal() {

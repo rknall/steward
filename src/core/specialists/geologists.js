@@ -7,6 +7,8 @@
  * the time we extend it here.
  *
  * What lives here:
+ *   - depositOfPair(pair) — deposit type name of a host
+ *     '<taskId>,<subTaskId>' pair, null when it is no deposit search
  *   - pickDeposits(geologist) — host-aware deposit-type recommendation
  *     (per-spec override → events → host default → empty)
  *   - geologistScoreFor(geo, depositName) — per-(geo, deposit) capacity
@@ -218,6 +220,7 @@
         return (!requirePositive && rows.length) ? rows[0] : null;
     }
 
+    S.core.specialists.depositOfPair            = depositOfPair;
     S.core.specialists.pickDeposits             = pickDeposits;
     S.core.specialists.geologistScoreFor        = geologistScoreFor;
     S.core.specialists.rankGeologistsForDeposit = rankGeologistsForDeposit;

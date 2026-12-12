@@ -57,7 +57,6 @@
         Salpeter:    { mineId: 63,   mineName: 'SalpeterMine', masonName: null }
     };
 
-    // Cache the type-table so callers can iterate without rebuilding.
     // Player level a geologist search for each deposit needs. Source: the
     // host's geoDropSpec requirements in tso_client 4-specialists.js.
     var MIN_LEVEL = {
@@ -72,6 +71,7 @@
         Salpeter:    62
     };
 
+    // Cache the type-table so callers can iterate without rebuilding.
     var TABLE = [];
     for (var j = 0; j < TYPE_ORDER.length; j++) {
         var nm = TYPE_ORDER[j];

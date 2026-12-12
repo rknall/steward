@@ -350,3 +350,105 @@ t.test('saveExplorers opens no dialog when no owned explorer has an override', f
     assert.strictEqual(got.ok, false);
     assert.strictEqual(H.fs.browses.length, 0);
 });
+
+// ---- depositOfPair --------------------------------------------------------------------
+
+t.test('depositOfPair names a search pair and rejects other families and unknown indexes', function () {
+    var H = boot();
+    var c = H.Steward.core.specialists;
+    var ix = H.Steward.core.deposits.indexOf;
+    assert.strictEqual(c.depositOfPair([0, ix('IronOre')]), 'IronOre');
+    assert.strictEqual(c.depositOfPair([1, 1]), null);
+    assert.strictEqual(c.depositOfPair([0, 99]), null);
+    assert.strictEqual(c.depositOfPair([0, -1]), null);
+});
+
+// ---- mode helpers ------------------------------------------------------------------------
+
+t.test('mode keeps a known value and falls back to Auto', function () {
+    var H = boot();
+    var S = H.Steward;
+    var m = tpl(H).mode;
+    assert.strictEqual(m(S.SpecialistMode.Template), S.SpecialistMode.Template);
+    assert.strictEqual(m(S.SpecialistMode.Auto), S.SpecialistMode.Auto);
+    assert.strictEqual(m('x'), S.SpecialistMode.Auto);
+    assert.strictEqual(m(undefined), S.SpecialistMode.Auto);
+});
+
+t.test('modeOptions has one option per SpecialistMode key and modeLabel names the mode', function () {
+    var H = boot();
+    var S = H.Steward;
+    var opts = plain(tpl(H).modeOptions());
+    var keys = Object.keys(S.SpecialistMode);
+    assert.strictEqual(opts.length, keys.length);
+    for (var i = 0; i < keys.length; i++) {
+        assert.deepStrictEqual(opts[i], { value: S.SpecialistMode[keys[i]], label: keys[i] });
+    }
+    assert.strictEqual(tpl(H).modeLabel(S.SpecialistMode.Template), 'Template');
+    assert.strictEqual(tpl(H).modeLabel('x'), 'Auto');
+});
+
+// ---- entries / summary --------------------------------------------------------------------
+
+t.test('entries gives the stored object or an empty one', function () {
+    var H = boot();
+    var e = tpl(H).entries;
+    var stored = { a: { key: '1_0' } };
+    assert.strictEqual(e({ entries: stored }), stored);
+    assert.deepStrictEqual(plain(e(null)), {});
+    assert.deepStrictEqual(plain(e({})), {});
+    assert.deepStrictEqual(plain(e({ entries: 'x' })), {});
+});
+
+t.test('summary says none imported, or the file and entry count, with the time only for a finite at', function () {
+    var H = boot();
+    var s = tpl(H).summary;
+    var text = H.Steward.kernel.text;
+    assert.strictEqual(s(null), 'none imported');
+    assert.strictEqual(s(undefined), 'none imported');
+    assert.strictEqual(s({ file: 'a.json', entries: { x: {} } }),
+        'a.json · ' + text.plural(1, 'entry', 'entries'));
+    assert.strictEqual(s({ entries: { x: {}, y: {} } }),
+        'template · ' + text.plural(2, 'entry', 'entries'));
+    assert.strictEqual(s({ file: 'a.json', entries: {}, at: NaN }),
+        'a.json · ' + text.plural(0, 'entry', 'entries'));
+    var at = 1700000000000;
+    assert.strictEqual(s({ file: 'a.json', entries: {}, at: at }),
+        'a.json · ' + text.plural(0, 'entry', 'entries') + ' · imported ' + text.dateTime(new Date(at)));
+});
+
+// ---- entryOwner -------------------------------------------------------------------------------
+
+t.test('entryOwner: a complete read settles owned and not owned', function () {
+    var H = boot();
+    var S = H.Steward;
+    var a = expl(H, 1402, 0);
+    var key = S.core.specialists.uniqueIdKey(a);
+    var r = S.kernel.read.ok([a, expl(H, 1403, 0)]);
+    var owned = tpl(H).entryOwner(r, key);
+    assert.strictEqual(owned.spec, a);
+    assert.strictEqual(owned.settled, true);
+    var missing = tpl(H).entryOwner(r, 'nobody');
+    assert.strictEqual(missing.spec, null);
+    assert.strictEqual(missing.settled, true);
+});
+
+t.test('entryOwner: a partial read finds a present entry but never proves an absent one', function () {
+    var H = boot();
+    var S = H.Steward;
+    var a = expl(H, 1402, 0);
+    var r = S.kernel.read.partial([a], 1, 'one lost');
+    var found = tpl(H).entryOwner(r, S.core.specialists.uniqueIdKey(a));
+    assert.strictEqual(found.spec, a);
+    assert.strictEqual(found.settled, true);
+    var gone = tpl(H).entryOwner(r, 'nobody');
+    assert.strictEqual(gone.spec, null);
+    assert.strictEqual(gone.settled, false);
+});
+
+t.test('entryOwner: an unreadable read is never settled', function () {
+    var H = boot();
+    var o = tpl(H).entryOwner(H.Steward.kernel.read.unreadable('no list'), 'e1402_0');
+    assert.strictEqual(o.spec, null);
+    assert.strictEqual(o.settled, false);
+});

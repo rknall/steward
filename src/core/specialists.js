@@ -650,8 +650,7 @@
             if (typeof spec.GetUniqueID === 'function') {
                 var uid = spec.GetUniqueID();
                 if (S.kernel.is.uniqueId(uid) &&
-                    typeof uid.uniqueID1 === 'number' && isFinite(uid.uniqueID1) &&
-                    typeof uid.uniqueID2 === 'number' && isFinite(uid.uniqueID2)) {
+                    S.kernel.is.finite(uid.uniqueID1) && S.kernel.is.finite(uid.uniqueID2)) {
                     return uid.uniqueID1 + '_' + uid.uniqueID2;
                 }
             }

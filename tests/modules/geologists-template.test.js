@@ -153,3 +153,35 @@ t.test('mode Auto ignores the template', function () {
                         { mode: H.Steward.SpecialistMode.Auto, ignoreMax: true });
     t.assert.deepStrictEqual(sent, ['g1>Stone:Auto']);
 });
+
+// ---- templateFor -----------------------------------------------------------
+
+function templateFor(H, s, spec) { return H.Steward.modules.geologists.templateFor(s, spec); }
+
+function tplSettings(H, extra) {
+    var s = extra || {};
+    if (!s.mode) s.mode = H.Steward.SpecialistMode.Template;
+    s.template = { file: 'geologists.json', entries: { g1: { key: 'g1', deposit: 'IronOre', name: 'g1' } } };
+    return s;
+}
+
+t.test('templateFor returns the entry in mode Template', function () {
+    var H = boot();
+    var e = templateFor(H, tplSettings(H), geo(H, 'g1'));
+    t.assert.strictEqual(e.deposit, 'IronOre');
+    t.assert.strictEqual(templateFor(H, tplSettings(H), geo(H, 'g2')), null);
+});
+
+t.test('templateFor is null with a non-empty by-name override', function () {
+    var H = boot();
+    var s = tplSettings(H, { overrides: { 'Ginger A': ['Stone'] } });
+    t.assert.strictEqual(templateFor(H, s, geo(H, 'g1', { name: 'Ginger A' })), null);
+    var empty = tplSettings(H, { overrides: { 'Ginger A': [] } });
+    t.assert.strictEqual(templateFor(H, empty, geo(H, 'g1', { name: 'Ginger A' })).deposit, 'IronOre');
+});
+
+t.test('templateFor is null in mode Auto', function () {
+    var H = boot();
+    var s = tplSettings(H, { mode: H.Steward.SpecialistMode.Auto });
+    t.assert.strictEqual(templateFor(H, s, geo(H, 'g1')), null);
+});

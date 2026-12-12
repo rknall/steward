@@ -70,10 +70,9 @@
                      Object.keys((typeof mainSettings !== 'undefined' && mainSettings &&
                                   mainSettings.explDefTaskByType) || {}).length);
 
-        var tpl = templateInfo(s.template);
-        S.kernel.log('explorers', 'mode:', modeLabel(s.mode),
-                     '  template:', tpl ? tpl.file + ' (' + S.kernel.text.plural(tpl.count, 'entry', 'entries') + ')'
-                                        : 'none imported');
+        var tt = S.core.specialists.templates;
+        S.kernel.log('explorers', 'mode:', tt.modeLabel(s.mode),
+                     '  template:', tt.summary(s.template));
 
         var c = S.core.specialists;
         var read = listExplorers();
@@ -459,49 +458,6 @@
     // Mode and imported template.
     // ---------------------------------------------------------------
 
-    // A stored mode that is not a SpecialistMode value reads as Auto, as the
-    // dispatcher reads it.
-    function modeOf(value) {
-        return S.kernel.enumHas(S.SpecialistMode, value) ? value : S.SpecialistMode.Auto;
-    }
-
-    // Dropdown options straight from the enum, labelled with its key names.
-    function modeOptions() {
-        var out = [];
-        for (var key in S.SpecialistMode) {
-            if (S.kernel.is.has(S.SpecialistMode, key)) out.push({ value: S.SpecialistMode[key], label: key });
-        }
-        return out;
-    }
-
-    function modeLabel(value) {
-        var mode = modeOf(value);
-        var opts = modeOptions();
-        for (var i = 0; i < opts.length; i++) {
-            if (opts[i].value === mode) return opts[i].label;
-        }
-        return String(mode);
-    }
-
-    // { file, at, count, entries } of a stored or buffered template, or null
-    // when none is imported.
-    function templateInfo(tpl) {
-        if (!tpl || typeof tpl !== 'object') return null;
-        var entries = (tpl.entries && typeof tpl.entries === 'object') ? tpl.entries : {};
-        return {
-            file: (typeof tpl.file === 'string' && tpl.file) ? tpl.file : '?',
-            at: S.kernel.is.finite(tpl.at) ? tpl.at : null,
-            count: Object.keys(entries).length,
-            entries: entries
-        };
-    }
-
-    function templateText(info) {
-        if (!info) return 'none imported';
-        return info.file + ' · ' + S.kernel.text.plural(info.count, 'entry', 'entries') +
-            (info.at !== null ? ' · imported ' + S.kernel.text.dateTime(new Date(info.at)) : '');
-    }
-
     // The last import of this tab draw, with every row it read (kept and
     // skipped). The buffer only holds the kept entries, so this is what lets
     // the preview list the skipped rows until Save, Discard or a redraw.
@@ -532,21 +488,19 @@
 
     // Rows of the stored (or buffered) template. An entry whose explorer is
     // no longer owned is marked so; the dispatcher never reaches it.
-    function storedRows(h, info, read) {
+    // A partly read list leaves an absent entry unsettled, not "not owned".
+    function storedRows(h, entries, read) {
         var c = S.core.specialists;
-        var owned = {};
-        for (var i = 0; i < read.list.length; i++) {
-            var k = c.uniqueIdKey(read.list[i]);
-            if (k !== null) owned[k] = read.list[i];
-        }
+        var tt = c.templates;
         var rows = [];
-        var keys = Object.keys(info.entries);
+        var keys = Object.keys(entries);
         for (var j = 0; j < keys.length; j++) {
-            var e = info.entries[keys[j]] || {};
-            var spec = S.kernel.is.has(owned, keys[j]) ? owned[keys[j]] : null;
+            var e = entries[keys[j]] || {};
+            var o = tt.entryOwner(read.r, keys[j]);
+            var spec = o.spec;
             var who = (spec && c.name(spec)) || e.name || e.key || keys[j];
             var state;
-            if (!read.has) state = { text: h.READING, cls: 'steward-muted' };
+            if (!spec && !o.settled) state = { text: h.READING, cls: 'steward-muted' };
             else if (!spec) state = { text: 'not owned', cls: 'steward-warn' };
             else if (!c.knownTask(e.task)) state = { text: 'unknown task', cls: 'steward-warn' };
             else state = 'owned';
@@ -563,7 +517,7 @@
     function templateBlock(h, redraw) {
         var tt = S.core.specialists.templates;
         var pending = livePending(h);
-        var info = templateInfo(h.shown('explorers', readSettings()).template);
+        var tpl = h.shown('explorers', readSettings()).template;
         var $b = $('<div>');
 
         var $import = h.button('Import…', {
@@ -575,22 +529,22 @@
                         S.kernel.ui.notify('Template not imported: ' + ((r && r.why) || 'unknown error'));
                         return;
                     }
-                    var tpl = { file: r.file, at: r.at, entries: r.entries };
-                    h.set('explorers', 'template', tpl);
-                    pendingImport = { template: tpl, result: r };
+                    var imported = { file: r.file, at: r.at, entries: r.entries };
+                    h.set('explorers', 'template', imported);
+                    pendingImport = { template: imported, result: r };
                     S.kernel.ui.notify(r.kept + ' entries ready, ' + r.skipped + ' skipped - Save to keep');
                     redraw();
                 });
             }
         });
-        var $txt = $('<span>').text(templateText(info));
+        var $txt = $('<span>').text(tt.summary(tpl));
         if (h.isChanged('explorers', 'template')) $txt.addClass('steward-dirty');
         $b.append(h.field('Template', 'Used in mode Template, after per-explorer overrides',
             $('<span>').append($txt).append(' ').append($import), { wide: true, wrap: true }));
 
         var rows;
         if (pending) rows = pendingRows(pending);
-        else if (info) rows = storedRows(h, info, listExplorers());
+        else if (Object.keys(tt.entries(tpl)).length) rows = storedRows(h, tt.entries(tpl), listExplorers());
         else return $b;
 
         $b.append(h.table({
@@ -650,9 +604,9 @@
         // by-name override, paused while a treasure event drops items);
         // Auto ignores the template.
         $card.append(h.field('Mode', 'Template: explorers with a template entry get its task',
-            h.dropdown(modeOptions(), {
+            h.dropdown(S.core.specialists.templates.modeOptions(), {
                 ns: 'explorers', path: 'mode',
-                selected: modeOf(s.mode)
+                selected: S.core.specialists.templates.mode(s.mode)
             })));
         // A fresh draw of the tab ends an import preview; the buffer still
         // holds the imported template until Save or Discard.
@@ -828,10 +782,10 @@
         var lines = [$line, 'Default task: ' + taskLabelFor(s.defaultTask)];
         var rc = restrictedCount(S.core.specialists.indexKinds(read.list), shownKinds(h));
         if (rc.kinds) lines.push(S.kernel.text.plural(rc.kinds, 'kind') + ' restricted');
-        if (modeOf(s.mode) === S.SpecialistMode.Template) {
-            var tpl = templateInfo(s.template);
-            lines.push('Mode: ' + modeLabel(s.mode) + ' (' +
-                S.kernel.text.plural(tpl ? tpl.count : 0, 'entry', 'entries') + ')');
+        var tt = S.core.specialists.templates;
+        if (tt.mode(s.mode) === S.SpecialistMode.Template) {
+            lines.push('Mode: ' + tt.modeLabel(s.mode) + ' (' +
+                S.kernel.text.plural(Object.keys(tt.entries(s.template)).length, 'entry', 'entries') + ')');
         }
         return [{
             title: 'Explorers',

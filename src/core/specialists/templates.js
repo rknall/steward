@@ -10,7 +10,7 @@
  * Filename sort puts this after `specialists.js` and `sendguard.js`, so the
  * parent `S.core.specialists.*` namespace is populated by the time we extend
  * it. S.core.deposits, S.kernel.files and S.kernel.host are only read at call
- * time.
+ * time, as is `depositOfPair` from `geologists.js` (which sorts first).
  *
  * Every function here is total: a failure comes back as { ok: false, why }.
  * Whether a template applies at send time stays in the modules; this file only
@@ -24,6 +24,12 @@
  *   - importFile(type, cat, cb)     - picker + read for one module
  *   - exportExplorers(overrides)    - explorer overrides in the client format
  *   - saveExplorers(overrides, ...) - save picker + write of that text
+ *   - mode(value)                   - a valid SpecialistMode, Auto otherwise
+ *   - modeOptions()                 - dropdown options derived from the enum
+ *   - modeLabel(value)              - label of mode(value)
+ *   - entries(tpl)                  - the stored entries of a template, or {}
+ *   - summary(tpl)                  - one-line text of a stored template
+ *   - entryOwner(read, uidKey)      - owned / still unknown state of an entry
  */
 
 (function (S) {
@@ -81,14 +87,6 @@
         return S.core.specialists.rawToExplorerTask(pair[0], pair[1]);
     }
 
-    // The deposit type name of a parsed pair, null when it is not a deposit
-    // search of a known type.
-    function depositOf(pair) {
-        if (pair[0] !== S.core.specialists.geologistSearchTaskId()) return null;
-        var types = S.core.deposits.types();
-        return (pair[1] >= 0 && pair[1] < types.length) ? types[pair[1]].name : null;
-    }
-
     function read(text, type) {
         var c = S.core.specialists;
         var isExpl = (type === S.SpecialistType.Explorer);
@@ -126,7 +124,7 @@
 
             if (row.skip === null && spec) {
                 var task = isExpl ? explorerTaskOf(pair) : null;
-                var deposit = isExpl ? null : depositOf(pair);
+                var deposit = isExpl ? null : c.depositOfPair(pair);
                 if (c.classify(spec) !== type || (isExpl ? task === null : deposit === null)) {
                     row.skip = S.TemplateSkip.WrongType;
                 } else if (isExpl ? c.availableTasks(spec).indexOf(task) < 0
@@ -268,11 +266,70 @@
         return opened;
     }
 
+    // A stored mode value when it is a known SpecialistMode, else Auto.
+    function mode(value) {
+        return S.kernel.enumHas(S.SpecialistMode, value) ? value : S.SpecialistMode.Auto;
+    }
+
+    function modeOptions() {
+        var out = [];
+        for (var key in S.SpecialistMode) {
+            if (S.kernel.is.has(S.SpecialistMode, key)) out.push({ value: S.SpecialistMode[key], label: key });
+        }
+        return out;
+    }
+
+    function modeLabel(value) {
+        var m = mode(value);
+        var opts = modeOptions();
+        for (var i = 0; i < opts.length; i++) {
+            if (opts[i].value === m) return opts[i].label;
+        }
+        return String(m);
+    }
+
+    // The stored entries (uidKey -> entry) of a template, {} when there are none.
+    function entries(tpl) {
+        return (tpl && typeof tpl === 'object' && tpl.entries && typeof tpl.entries === 'object')
+            ? tpl.entries : {};
+    }
+
+    // One line for a stored template; the import time carries the date too,
+    // since a template can be kept for days.
+    function summary(tpl) {
+        if (!tpl || typeof tpl !== 'object') return 'none imported';
+        var file = (typeof tpl.file === 'string' && tpl.file) ? tpl.file : 'template';
+        var n = Object.keys(entries(tpl)).length;
+        return file + ' · ' + S.kernel.text.plural(n, 'entry', 'entries') +
+            ((S.kernel.is.finite(tpl.at) && tpl.at > 0)
+                ? ' · imported ' + S.kernel.text.dateTime(new Date(tpl.at)) : '');
+    }
+
+    // Whether the specialist behind a stored entry is owned. spec is that
+    // specialist or null; settled is false while the list is still unread or
+    // only partly read, so a missing specialist is not yet "not owned".
+    function entryOwner(read, uidKey) {
+        var c = S.core.specialists;
+        var spec = null;
+        if (S.kernel.read.has(read)) {
+            for (var i = 0; i < read.value.length; i++) {
+                if (c.uniqueIdKey(read.value[i]) === uidKey) { spec = read.value[i]; break; }
+            }
+        }
+        return { spec: spec, settled: spec !== null || S.kernel.read.isOk(read) };
+    }
+
     S.core.specialists.templates.parse           = parse;
     S.core.specialists.templates.read            = read;
     S.core.specialists.templates.skipText        = skipText;
     S.core.specialists.templates.importFile      = importFile;
     S.core.specialists.templates.exportExplorers = exportExplorers;
     S.core.specialists.templates.saveExplorers   = saveExplorers;
+    S.core.specialists.templates.mode            = mode;
+    S.core.specialists.templates.modeOptions     = modeOptions;
+    S.core.specialists.templates.modeLabel       = modeLabel;
+    S.core.specialists.templates.entries         = entries;
+    S.core.specialists.templates.summary         = summary;
+    S.core.specialists.templates.entryOwner      = entryOwner;
 
 }(Steward));

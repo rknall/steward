@@ -447,3 +447,40 @@ t.test('Save as template with no owned override opens no dialog and says why', f
     t.assert.strictEqual(H.fs.browses.length, 0);
     t.assert.ok(H.notes[0].indexOf('Template not saved: ') === 0, H.notes[0]);
 });
+
+// A stored entry whose explorer is absent from the list: "not owned" only
+// when the whole list was read, otherwise the muted reading cell.
+function absentEntryText(H, withGhost) {
+    var E = H.Steward.ExplorerTask;
+    var list = [H.specs.spec({ type: 1, name: 'Alpha', uid: 'e1', uid1: 1402, uid2: 0 })];
+    if (withGhost) {
+        var ghost = H.specs.spec({ type: 1, name: 'Lost', uid: 'e9', uid1: 1500, uid2: 0 });
+        H.specs.ghost(ghost);
+        list.push(ghost);
+    }
+    mount(H, list);
+    H.settings.write('explorers', { enabled: true, dispatchDelay: 0,
+        mode: H.Steward.SpecialistMode.Template,
+        template: { file: 't.txt', entries: { zz: { key: '9999_0', task: E.Long, name: 'Gone' } } } });
+    var $el = drawSide(H);
+    var cell = null;
+    $el.find('tbody tr').each(function () {
+        var $r = H.ctx.$(this);
+        if ($r.text().indexOf('Gone') >= 0) cell = $r.find('td').last();
+    });
+    t.assert.ok(cell, 'the stored row is listed');
+    return { text: cell.text(), muted: cell.find('.steward-muted').length > 0 || cell.hasClass('steward-muted') };
+}
+
+t.test('a stored entry absent from a partial explorer read shows reading, not "not owned"', function () {
+    var H = bootTpl();
+    var r = absentEntryText(H, true);
+    t.assert.strictEqual(r.text, H.Steward.kernel.ui.helpers.READING);
+    t.assert.ok(r.muted, 'the cell is muted');
+});
+
+t.test('a stored entry absent from a complete explorer read shows "not owned"', function () {
+    var H = bootTpl();
+    var r = absentEntryText(H, false);
+    t.assert.strictEqual(r.text, 'not owned');
+});

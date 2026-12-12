@@ -198,3 +198,19 @@ t.test('the live table shows the template deposit with a badge and the Template 
     $el = draw(H, 'render');
     t.assert.strictEqual($el.find('tbody tr').eq(0).find('.steward-b-tag').length, 0, 'no badge in Auto');
 });
+
+t.test('the Template field shows the shared summary and the Mode dropdown offers every mode', function () {
+    var H = bootTpl();
+    var S = H.Steward;
+    var tt = S.core.specialists.templates;
+    var tpl = { file: 'g.txt', at: 1700000000000,
+        entries: { g1: { key: '1402_0', deposit: 'IronOre', name: 'irongut' } } };
+    H.settings.write('geologists', { enabled: true, dispatchDelay: 0, mode: S.SpecialistMode.Template,
+        deposits: { IronOre: { enabled: true, max: 2 } }, overrides: {}, template: tpl });
+    var $el = drawSide(H);
+    t.assert.ok($el.text().indexOf(tt.summary(tpl)) >= 0, 'summary text: ' + $el.text());
+    var values = [];
+    $el.find('select').eq(0).find('option').each(function () { values.push(H.ctx.$(this).attr('value')); });
+    var modes = Object.keys(S.SpecialistMode).map(function (k) { return String(S.SpecialistMode[k]); });
+    t.assert.deepStrictEqual(values.slice().sort(), modes.slice().sort());
+});

@@ -110,53 +110,10 @@
     }
 
     // ---------------------------------------------------------------
-    // Mode and template.
+    // Mode and template. The mode options, the summary text and the
+    // entry-owner rule come from the shared template helpers, so this
+    // view and the explorers view cannot drift apart.
     // ---------------------------------------------------------------
-
-    var MODE_OPTIONS = [
-        { label: 'Auto',     value: S.SpecialistMode.Auto },
-        { label: 'Template', value: S.SpecialistMode.Template }
-    ];
-
-    // A stored mode that is not a SpecialistMode reads as Auto, as the
-    // dispatcher reads it.
-    function modeOf(v) {
-        return S.kernel.enumHas(S.SpecialistMode, v) ? v : S.SpecialistMode.Auto;
-    }
-
-    function modeLabel(v) {
-        var m = modeOf(v);
-        for (var i = 0; i < MODE_OPTIONS.length; i++) {
-            if (MODE_OPTIONS[i].value === m) return MODE_OPTIONS[i].label;
-        }
-        return String(m);
-    }
-
-    function templateEntries(tpl) {
-        return (tpl && tpl.entries && typeof tpl.entries === 'object') ? tpl.entries : {};
-    }
-
-    // '<file> · N entries · imported <date>', or 'none imported'.
-    function templateText(tpl) {
-        if (!tpl || typeof tpl !== 'object') return 'none imported';
-        var n = Object.keys(templateEntries(tpl)).length;
-        var parts = [tpl.file ? String(tpl.file) : 'template', S.kernel.text.plural(n, 'entry', 'entries')];
-        if (typeof tpl.at === 'number' && isFinite(tpl.at) && tpl.at > 0) {
-            parts.push('imported ' + S.kernel.text.date(new Date(tpl.at)));
-        }
-        return parts.join(' · ');
-    }
-
-    // The template entry the dispatcher plans `spec` with, or null. A
-    // non-empty by-name override wins over the template, so such a
-    // geologist is routed by its override and shows no template deposit.
-    function templateFor(c, s, spec) {
-        var te = S.modules.geologists.templateEntry(s, c.uniqueIdKey(spec));
-        if (!te) return null;
-        var ov = c.namedOverride((s && s.overrides) || {}, c.name(spec));
-        return (ov && ov.length) ? null : te;
-    }
-
 
     // Live state link: dump per-deposit ranking + state. Helps users
     // tune `deposits.*.max` and overrides before flipping `enabled`.
@@ -164,12 +121,13 @@
         var s = readSettings();
         var c = S.core.specialists;
         var d = S.core.deposits;
+        var tt = S.core.specialists.templates;
         S.kernel.log('geologists', '--- geologist state ---');
         S.kernel.log('geologists', 'enabled:', !!s.enabled,
                      '  dispatchDelay:', s.dispatchDelay, 'ms');
-        S.kernel.log('geologists', 'mode:', modeLabel(s.mode),
+        S.kernel.log('geologists', 'mode:', tt.modeLabel(s.mode),
                      '  ignoreMax:', !!s.ignoreMax,
-                     '  template:', templateText(s.template));
+                     '  template:', tt.summary(s.template));
 
         var gr = readGeologists();
         if (!S.kernel.read.has(gr)) {
@@ -205,7 +163,7 @@
         var autoGeos = [];
         var tmplIdle = {};   // deposit name → names of idle template geologists
         for (var a = 0; a < allGeos.length; a++) {
-            var te = templateFor(c, s, allGeos[a]);
+            var te = S.modules.geologists.templateFor(s, allGeos[a]);
             if (!te) { autoGeos.push(allGeos[a]); continue; }
             if (stateOf(c, allGeos[a]) !== 'idle') continue;
             if (!Object.prototype.hasOwnProperty.call(tmplIdle, te.deposit)) tmplIdle[te.deposit] = [];
@@ -442,25 +400,19 @@
     // entry not found reads as unsettled, never as not owned.
     function entryRows(h, tpl) {
         var c = S.core.specialists;
-        var entries = templateEntries(tpl);
+        var tt = S.core.specialists.templates;
+        var entries = tt.entries(tpl);
         var keys = Object.keys(entries);
         if (!keys.length) return [];
-        var owned = {};
         var gr = readGeologists();
-        var complete = S.kernel.read.isOk(gr);
-        if (S.kernel.read.has(gr)) {
-            for (var g = 0; g < gr.value.length; g++) {
-                var k = c.uniqueIdKey(gr.value[g]);
-                if (k !== null) owned[k] = true;
-            }
-        }
         var rows = [];
         for (var i = 0; i < keys.length; i++) {
             var e = entries[keys[i]] || {};
             var name = c.knownName(keys[i]) || e.name || e.key || keys[i];
+            var o = tt.entryOwner(gr, keys[i]);
             var state;
-            if (owned[keys[i]] === true) state = { text: 'owned' };
-            else if (complete) state = { text: 'not owned', cls: 'steward-muted' };
+            if (o.spec) state = { text: 'owned' };
+            else if (o.settled) state = { text: 'not owned', cls: 'steward-muted' };
             else state = unknownCell(h, 'The geologists could not be read');
             rows.push([
                 { text: name, title: name + (e.key ? ' (' + e.key + ')' : '') },
@@ -476,11 +428,12 @@
     // appears when there are rows to show, and scrolls on its own so a long
     // template does not push the deposits table out of the column.
     function templateCard(h, redraw) {
+        var tt = S.core.specialists.templates;
         var $card = h.card({ title: 'Template', meta: 'per geologist' });
-        $card.append(h.field('Mode', 'Template sends listed geologists to their deposit', h.dropdown(MODE_OPTIONS, {
+        $card.append(h.field('Mode', 'Template sends listed geologists to their deposit', h.dropdown(tt.modeOptions(), {
             ns:       'geologists',
             path:     'mode',
-            selected: modeOf(shown(h, 'mode')),
+            selected: tt.mode(shown(h, 'mode')),
             label:    'Mode'
         })));
         $card.append(h.field('Ignore max for template geologists',
@@ -497,7 +450,7 @@
             title:   'Read a geologist template file saved by the client',
             onClick: function () { importTemplate(h, redraw); }
         });
-        var $tplField = h.field('Template', templateText(tpl), $import);
+        var $tplField = h.field('Template', tt.summary(tpl), $import);
         if (h.isChanged('geologists', 'template')) $tplField.children('.steward-field-lbl').children('.steward-field-help').addClass('steward-dirty');
         $card.append($tplField);
 
@@ -761,7 +714,7 @@
                 name:  c.name(spec) || '?',
                 state: state,
                 best:  best,
-                tmpl:  templateFor(c, s, spec),
+                tmpl:  S.modules.geologists.templateFor(s, spec),
                 task:  state === 'busy' ? searching(spec, types) : null
             };
             out[state]++;
