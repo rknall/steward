@@ -776,8 +776,7 @@ t.test('the status meta shows the next check, or that automatic checks are off',
     s.U.check.schedule.refresh();
     var due = s.U.check.schedule.nextDue();
     assert.ok(due !== null);
-    var next = s.U.text.nextCheck(due);
-    assert.ok(render(s).text().indexOf('n' + next.slice(1)) >= 0);
+    assert.ok(render(s).text().indexOf('next check ') >= 0);
 
     s.S.kernel.settings.write('updater', { checkRegularly: false });
     s.U.check.schedule.refresh();
@@ -791,9 +790,16 @@ t.test('the new text functions return plain non-empty lines', function () {
     assert.strictEqual(T.barOpen(), 'Open Updates\u2026');
     assert.ok(T.checkRegularlyHelp().length > 0);
     assert.ok(T.checkEveryHelp().indexOf('1 to 24 hours') === 0);
-    assert.strictEqual(T.nextCheck(null), '');
-    assert.ok(T.nextCheck(T0).indexOf('Next check ') === 0);
-    assert.strictEqual(T.autoOff(), 'Automatic checks off');
+});
+
+t.test('scheduleMeta owns the whole meta line', function () {
+    var s = setup('0.11.0');
+    var T = s.U.text;
+    var st = s.U.check.status();
+    assert.strictEqual(T.scheduleMeta({ state: s.S.UpdateState.Checking }, 5).indexOf('\u00b7'), -1);
+    var off = T.scheduleMeta(st, null);
+    assert.ok(off.slice(-'\u00b7 automatic checks off'.length) === '\u00b7 automatic checks off');
+    assert.ok(T.scheduleMeta(st, T0).indexOf('\u00b7 next check ') >= 0);
 });
 
 t.test('the registered bar entry has the title, a disabled info line and an item that opens Updates', function () {

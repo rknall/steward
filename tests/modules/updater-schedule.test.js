@@ -195,7 +195,7 @@ t.test('an automatic check that finds a newer version posts no notice', function
     assert.strictEqual(s.U.check.status().state, s.S.UpdateState.Available);
 });
 
-t.test('an automatic failure leaves no warning and one debug line', function () {
+t.test('an automatic failure writes only debug lines', function () {
     var s = setup('0.11.0', { state: { lastCheck: T0 - 7 * HOUR } });
     s.sched.refresh();
     s.H.clearLogs();
@@ -203,7 +203,10 @@ t.test('an automatic failure leaves no warning and one debug line', function () 
     s.net.failJson(0, 0, 'timeout');
     var lines = s.H.logs().filter(function (l) { return l.category === 'updater'; });
     assert.strictEqual(lines.filter(function (l) { return l.level === 'warn'; }).length, 0);
-    assert.strictEqual(lines.filter(function (l) { return l.level === 'debug'; }).length, 1);
+    ['log', 'warn', 'error'].forEach(function (level) {
+        assert.strictEqual(lines.filter(function (l) { return l.level === level; }).length, 0, level);
+    });
+    assert.ok(lines.filter(function (l) { return l.level === 'debug'; }).length >= 1);
 });
 
 t.test('a manual failure keeps its warning', function () {
@@ -228,6 +231,38 @@ t.test('net.getJson warns on failure unless quiet', function () {
     s.U.net.getJson(url, function () {});
     s.net.failJson(1, 0, 'timeout');
     assert.strictEqual(warns(), 1);
+});
+
+t.test('a quiet getJson failure adds one debug line and no log line', function () {
+    var s = setup('0.11.0');
+    s.H.clearLogs();
+    s.U.net.getJson(s.U.REPO.apiPrefix + 'x', function () {}, { quiet: true });
+    s.net.failJson(0, 0, 'timeout');
+    var lines = s.H.logs().filter(function (l) { return l.category === 'updater'; });
+    assert.strictEqual(lines.filter(function (l) { return l.level === 'debug'; }).length, 1);
+    assert.strictEqual(lines.filter(function (l) { return l.level === 'log'; }).length, 0);
+});
+
+t.test('a stored lastCheck of NaN or Infinity is due at once and reads as never checked', function () {
+    [NaN, Infinity].forEach(function (bad) {
+        var s = setup('0.11.0', { state: { lastCheck: bad } });
+        s.sched.refresh();
+        assert.ok(s.sched.nextDue() <= s.clock.ms);
+        assert.strictEqual(s.U.check.status().checkedAt, null);
+    });
+});
+
+t.test('a quiet check whose reply is not a list fails without a warning', function () {
+    var s = setup('0.11.0', { state: { lastCheck: T0 - 7 * HOUR } });
+    s.sched.refresh();
+    s.H.clearLogs();
+    s.sched.plan();
+    s.net.respondJson(0, {});
+    var warns = s.H.logs().filter(function (l) { return l.level === 'warn' && l.category === 'updater'; });
+    assert.strictEqual(warns.length, 0);
+    var st = s.U.check.status();
+    assert.strictEqual(st.state, s.S.UpdateState.Failed);
+    assert.strictEqual(st.failure, s.S.UpdateFailure.BadResponse);
 });
 
 // ---- bar entry -------------------------------------------------------------

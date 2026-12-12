@@ -105,7 +105,10 @@ t.test('a failed check stores lastCheck and onBoot makes no second request withi
 
 // Captures the kernel's warn and debug lines written by the updater.
 function capture(s) {
-    var lines = { warn: [], debug: [] };
+    var lines = { warn: [], log: [], debug: [] };
+    s.S.kernel.log = function () {
+        lines.log.push(Array.prototype.slice.call(arguments).join(' '));
+    };
     s.S.kernel.warn = function () {
         lines.warn.push(Array.prototype.slice.call(arguments).join(' '));
     };
@@ -146,14 +149,15 @@ t.test('failed checks in a row add up in the stored failure count', function () 
     assert.strictEqual(s.state().failures, 2);
 });
 
-t.test('a failed automatic check writes one debug line and no warning', function () {
+t.test('a failed automatic check writes only debug lines', function () {
     var s = setup('0.11.0');
     var lines = capture(s);
     s.U.check.run({ manual: false }, function () {});
     s.net.failJson(0, 0, 'timeout');
     assert.strictEqual(lines.warn.length, 0);
-    assert.strictEqual(lines.debug.length, 1);
-    assert.ok(lines.debug[0].indexOf('updater') === 0);
+    assert.strictEqual(lines.log.filter(function (l) { return l.indexOf('updater') === 0; }).length, 0);
+    assert.ok(lines.debug.length >= 1);
+    assert.ok(lines.debug.some(function (l) { return l.indexOf('automatic update check failed') >= 0; }));
 });
 
 t.test('a failed manual check still warns', function () {
@@ -163,6 +167,13 @@ t.test('a failed manual check still warns', function () {
     s.net.failJson(0, 0, 'timeout');
     assert.ok(lines.warn.length >= 1);
     assert.strictEqual(lines.debug.length, 0);
+});
+
+t.test('onBoot treats a stored lastCheck of NaN as never checked', function () {
+    var s = setup('0.11.0', { config: { checkOnStart: true } });
+    s.S.kernel.settings.write('updaterState', { lastCheck: NaN });
+    s.U.check.onBoot();
+    assert.strictEqual(s.net.requests.length, 1);
 });
 
 t.test('onBoot does nothing when checkOnStart is off and shows the stored latest', function () {

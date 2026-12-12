@@ -89,25 +89,12 @@
         U().check.run({ manual: true }, function () { redraw(); });
     }
 
-    // The checked line plus when the next automatic check runs, or that they are
-    // off; a running check has no next time yet.
-    function metaText(status, cfg) {
-        var T = U().text;
-        var meta = T.checkedMeta(status);
-        if (status.state === S.UpdateState.Checking) return meta;
-        var tail = cfg.checkRegularly === false
-            ? T.autoOff()
-            : T.nextCheck(U().check.schedule.nextDue());
-        if (!tail) return meta;
-        return meta + ' \u00b7 ' + tail.charAt(0).toLowerCase() + tail.slice(1);
-    }
-
     function statusCard(h, status, cfg) {
         var St = S.UpdateState;
         var busy = status.state === St.Installing;
         var $card = h.card({
             title: 'Updates',
-            meta: busy ? h.badge('busy', U().text.badge(status, false)) : metaText(status, cfg)
+            meta: busy ? h.badge('busy', U().text.badge(status, false)) : U().text.scheduleMeta(status, U().check.schedule.nextDue())
         });
 
         var $check = h.button('Check now', {

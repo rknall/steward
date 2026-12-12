@@ -161,7 +161,7 @@
     // checkHoursRange(). This is the only copy of the rule.
     function checkIntervalMs(cfg) {
         var hours = cfg ? cfg.checkEveryHours : undefined;
-        if (typeof hours !== 'number' || !isFinite(hours) || Math.floor(hours) !== hours) {
+        if (!S.kernel.is.finite(hours) || Math.floor(hours) !== hours) {
             hours = S.modules.updater.defaultSettings.checkEveryHours;
         }
         var range = checkHoursRange();

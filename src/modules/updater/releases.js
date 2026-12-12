@@ -136,7 +136,10 @@
                 return;
             }
             if (!Array.isArray(data)) {
-                S.kernel.warn('updater', 'release list is not an array');
+                // A background check gets the same answer again on schedule,
+                // so only a manual check reports it as a WARN.
+                if (opts && opts.quiet) S.kernel.debug('updater', 'release list is not an array');
+                else S.kernel.warn('updater', 'release list is not an array');
                 done(S.UpdateFailure.BadResponse, null, 0);
                 return;
             }

@@ -276,6 +276,17 @@
         return (status.state === K.Failed ? 'Last check ' : 'Checked ') + dateTimeText(status.checkedAt);
     }
 
+    // The whole status meta line lives here so its wording and casing have one
+    // owner. nextDue is check.schedule.nextDue(): null means automatic checks
+    // are off; a running check has no next time yet.
+    function scheduleMeta(status, nextDue) {
+        var meta = checkedMeta(status);
+        if (status.state === S.UpdateState.Checking) return meta;
+        if (nextDue === null || nextDue === undefined) return meta + ' · automatic checks off';
+        var when = dateTimeText(nextDue);
+        return when === '' ? meta : meta + ' · next check ' + when;
+    }
+
     function runningField(status) {
         return 'Running: Steward ' + (status.running ? v(status.running.text) : 'of unknown version');
     }
@@ -323,16 +334,6 @@
         return range.min + ' to ' + range.max + ' hours.';
     }
 
-    // ms is the next due time from the schedule; '' when no check is planned.
-    function nextCheck(ms) {
-        var when = dateTimeText(ms);
-        return when === '' ? '' : 'Next check ' + when;
-    }
-
-    function autoOff() {
-        return 'Automatic checks off';
-    }
-
     U().text = {
         failure:       failure,
         step:          step,
@@ -364,8 +365,7 @@
         barOpen:           barOpen,
         checkRegularlyHelp: checkRegularlyHelp,
         checkEveryHelp:    checkEveryHelp,
-        nextCheck:         nextCheck,
-        autoOff:           autoOff
+        scheduleMeta:      scheduleMeta
     };
 
 }(Steward));

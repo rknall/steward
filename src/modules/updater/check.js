@@ -14,9 +14,10 @@
  * counts failures and keeps lastFailure; a successful one resets both.
  *
  * A check that was not asked for (the boot check and the background check)
- * is quiet: it raises no alert, and a failure leaves one debug line instead
- * of a WARN, because being offline or rate limited is expected and the next
- * check follows on schedule. A newer version shows as the "New version
+ * is quiet: it raises no alert, and a failure leaves only debug lines (the
+ * request's and the outcome's), never an INFO or WARN line, because being
+ * offline or rate limited is expected and the next check follows on
+ * schedule. A newer version shows as the "New version
  * available" entry in the menu bar instead. Such a check starts an automatic
  * install only when the user turned it on, both the running and the target
  * version are plain releases with the target newer, GitHub published a
@@ -98,6 +99,20 @@
         return !running || running.kind === K.Unknown || running.kind === K.Dev;
     }
 
+    // lastCheck as stored; anything not a finite number counts as never
+    // checked.
+    function storedLastCheck(st) {
+        var v = st ? st.lastCheck : null;
+        return S.kernel.is.finite(v) ? v : null;
+    }
+
+    // Consecutive failed checks as stored; anything hand-edited or missing
+    // counts as none.
+    function storedFailures(st) {
+        var n = st ? st.failures : 0;
+        return S.kernel.is.finite(n) && n > 0 ? Math.floor(n) : 0;
+    }
+
     function status() {
         var st = U().state();
         var running = S.kernel.semver.running();
@@ -109,7 +124,7 @@
             failure:    failure,
             latest:     latest,
             list:       c && c.list ? c.list : [],
-            checkedAt:  typeof st.lastCheck === 'number' ? st.lastCheck : null,
+            checkedAt:  storedLastCheck(st),
             running:    running,
             latestSeen: latest ? latest.text : (typeof st.latest === 'string' ? st.latest : null),
             devBuild:   isDevBuild(running)
@@ -156,9 +171,8 @@
             failure = fail;
             if (manual) S.kernel.warn('updater', 'update check failed:', fail);
             else S.kernel.debug('updater', 'automatic update check failed:', fail);
-            current = UP.Failed;
             refreshSchedule();
-            redraw();
+            setState(UP.Failed);
             callDone(done);
             return;
         }
@@ -216,9 +230,8 @@
                 // later run until a reload.
                 S.kernel.error('updater', 'update check threw:', e);
                 failure = S.UpdateFailure.BadResponse;
-                current = UP.Failed;
                 refreshSchedule();
-                redraw();
+                setState(UP.Failed);
                 callDone(done);
             }
         }
@@ -260,7 +273,8 @@
         }
 
         var cfg = U().config();
-        var last = typeof st.lastCheck === 'number' ? st.lastCheck : 0;
+        var last = storedLastCheck(st);
+        if (last === null) last = 0;
         if (cfg.checkOnStart && U().now() - last >= U().REPO.checkMinIntervalMs) {
             run({ manual: false });
             return;
@@ -275,13 +289,6 @@
     // Cached by refresh() so isReady() reads no settings per tick.
     var schedOn = false;    // checkRegularly at the last refresh
     var due = null;         // ms of the next background check, null when off
-
-    // Consecutive failed checks as stored; anything hand-edited or missing
-    // counts as none.
-    function storedFailures(st) {
-        var n = st ? st.failures : 0;
-        return typeof n === 'number' && isFinite(n) && n > 0 ? Math.floor(n) : 0;
-    }
 
     // Wait after `failures` failed checks in a row: the interval at first,
     // then doubling, one step further after a rate limit. The cap never
@@ -300,7 +307,8 @@
         schedOn = cfg.checkRegularly === true;
         if (schedOn) {
             var now = U().now();
-            var last = typeof st.lastCheck === 'number' && isFinite(st.lastCheck) ? st.lastCheck : 0;
+            var last = storedLastCheck(st);
+            if (last === null) last = 0;
             var lastFailure = S.kernel.enumHas(S.UpdateFailure, st.lastFailure) ? st.lastFailure : null;
             // A clock stepped back must not push the next check far ahead.
             due = Math.min(last, now) + waitMs(U().checkIntervalMs(cfg), storedFailures(st), lastFailure);

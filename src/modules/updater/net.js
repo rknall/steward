@@ -48,8 +48,8 @@
     }
 
     // opts.quiet: a background check that fails (offline, rate limited) is
-    // expected and repeats on schedule, so it leaves no WARN line. Other
-    // failure reporting is unchanged.
+    // expected and repeats on schedule, so a failed request writes a debug
+    // line instead of the WARN. Other failure reporting is unchanged.
     function getJson(url, done, opts) {
         var F = S.UpdateFailure;
         var quiet = !!(opts && opts.quiet);
@@ -80,7 +80,7 @@
                     else if (textStatus === 'timeout' || st === 0) failure = F.Network;
                     else failure = F.BadResponse;
                     if (quiet) {
-                        S.kernel.log('updater', 'getJson failed (quiet)', url, 'status', st, textStatus);
+                        S.kernel.debug('updater', 'getJson failed (quiet)', url, 'status', st, textStatus);
                     } else {
                         S.kernel.warn('updater', 'getJson failed', url, 'status', st, textStatus);
                     }
