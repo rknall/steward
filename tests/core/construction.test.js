@@ -330,6 +330,40 @@ t.test('capacity: ok with the four counts, notReady without a player, unreadable
     assert.strictEqual(s.S.core.construction.capacity().state, R.NOT_READY);
 });
 
+t.test('capacity: a queue or player missing a member, or a throwing member read, is build queue unreadable', function () {
+    var s = setup();
+    var R = s.S.kernel.read;
+    s.z.buildQueue(1, 3);
+    var player = s.gi.mCurrentPlayer;
+    var queue = player.mBuildQueue;
+
+    var vec = queue.GetQueue_vector;
+    delete queue.GetQueue_vector;
+    var c = s.S.core.construction.capacity();
+    assert.strictEqual(c.state, R.UNREADABLE);
+    assert.strictEqual(c.why, 'build queue unreadable');
+    queue.GetQueue_vector = vec;
+
+    var max = player.GetMaxBuildingCount;
+    player.GetMaxBuildingCount = 100;
+    c = s.S.core.construction.capacity();
+    assert.strictEqual(c.state, R.UNREADABLE);
+    assert.strictEqual(c.why, 'build queue unreadable');
+    player.GetMaxBuildingCount = max;
+
+    var bridged = {};
+    Object.defineProperty(bridged, 'GetTotalAvailableSlots', {
+        get: function () { throw new Error('bridge'); }
+    });
+    bridged.GetQueue_vector = vec;
+    player.mBuildQueue = bridged;
+    c = s.S.core.construction.capacity();
+    assert.strictEqual(c.state, R.UNREADABLE);
+    assert.strictEqual(c.why, 'build queue unreadable');
+    player.mBuildQueue = queue;
+    assert.strictEqual(s.S.core.construction.capacity().state, R.OK);
+});
+
 t.test('place: a building list and grid lookup that disagree refuse as buildings unreadable', function () {
     var s = setup();
     var lookup = s.H.host.game.zone.GetBuildingFromGridPosition;

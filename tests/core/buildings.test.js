@@ -201,6 +201,17 @@ t.test('buffRemainingMs is null without a host clock or a buff', function () {
     t.assert.strictEqual(C.Steward.core.buildings.buffRemainingMs(null), null);
 });
 
+t.test('buffRemainingMs is null when the definition or appliance lacks a member', function () {
+    var H = bootClock(100 * HOUR);
+    var noDuration = H.zone.buff({ pct: 1000, duration: 5 * HOUR, start: 99 * HOUR });
+    delete noDuration.GetBuffDefinition().getDuration;
+    t.assert.strictEqual(H.Steward.core.buildings.buffRemainingMs(H.zone.building({ buffs: [noDuration] })), null);
+
+    var noStart = H.zone.buff({ pct: 1000, duration: 5 * HOUR, start: 99 * HOUR });
+    delete noStart.GetStartTime;
+    t.assert.strictEqual(H.Steward.core.buildings.buffRemainingMs(H.zone.building({ buffs: [noStart] })), null);
+});
+
 t.test('buffBlock: eligible mine with state 0 and no buff', function () {
     var H = harness.boot();
     var B = H.Steward.core.buildings;

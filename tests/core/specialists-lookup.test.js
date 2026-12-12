@@ -117,6 +117,32 @@ t.test('the reader drops an entry lacking any required member', function () {
     }
 });
 
+t.test('an entry whose GetUniqueID is not a function is dropped and counted under it', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var c = H.Steward.core.specialists;
+    var bad = spec('x');
+    bad.GetUniqueID = 'not a function';
+    var good = spec('k1');
+    var list = c.all({ zone: zoneOf([bad, good]) });
+    t.assert.strictEqual(list.length, 1);
+    t.assert.strictEqual(list[0], good);
+    t.assert.strictEqual(c.dropped(), 1);
+    var lines = dropLines(H);
+    t.assert.strictEqual(lines.length, 1);
+    t.assert.ok(/GetUniqueID x1/.test(String(lines[0].args[0])));
+});
+
+t.test('memberGone is true for null, a missing member and a throwing getter, false for a function', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var gone = H.Steward.core.specialists.memberGone;
+    var thrower = {};
+    Object.defineProperty(thrower, 'GetTask', { get: function () { throw new Error('bridge'); } });
+    t.assert.strictEqual(gone(null, 'GetTask'), true);
+    t.assert.strictEqual(gone({}, 'GetTask'), true);
+    t.assert.strictEqual(gone(thrower, 'GetTask'), true);
+    t.assert.strictEqual(gone(spec('k'), 'GetTask'), false);
+});
+
 t.test('the reader drops an entry whose uid key is null or whose member throws', function () {
     var H = harness.boot({ sections: ['kernel', 'core'] });
     var c = H.Steward.core.specialists;

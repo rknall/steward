@@ -577,9 +577,8 @@
         try {
             if (!a) return null;
             var def = knownDef || S.kernel.hostRead.call(a, 'GetBuffDefinition');
-            if (!def || typeof def.getDuration !== 'function' ||
-                typeof a.GetApplicanceMode !== 'function' ||
-                typeof a.GetStartTime !== 'function') return null;
+            if (!S.kernel.is.hostObject(def, ['getDuration']) ||
+                !S.kernel.is.hostObject(a, ['GetApplicanceMode', 'GetStartTime'])) return null;
             var left = def.getDuration(a.GetApplicanceMode()) - (now - a.GetStartTime());
             return (typeof left === 'number' && left > 0) ? left : null;
         } catch (e) { return null; }

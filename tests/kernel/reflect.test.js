@@ -30,11 +30,11 @@ var XML =
     '</type>';
 
 function boot() {
-    return harness.boot();
+    return harness.boot({ sections: ['kernel'] });
 }
 
 function reflectOf(H) {
-    return H.Steward.modules.diagnostics.reflect;
+    return H.Steward.kernel.reflect;
 }
 
 function fakeUtils(H, utils) {

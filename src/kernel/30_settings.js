@@ -36,9 +36,11 @@
     }
 
     function hostSettings() {
+        // The typeof test is a global-presence check: naming an undeclared
+        // global throws a ReferenceError. The host `settings` is an instance,
+        // so the host-object rule (object only, function members) fits it.
         try {
-            if (typeof settings !== 'undefined' && settings && typeof settings.read === 'function' &&
-                typeof settings.store === 'function') {
+            if (typeof settings !== 'undefined' && S.kernel.is.hostObject(settings, ['read', 'store'])) {
                 return settings;
             }
         } catch (e) { /* fall through */ }

@@ -241,6 +241,16 @@ t.test('a refused removeDepleted stamps nothing', function () {
     s.restore();
 });
 
+t.test('removeDepleted refuses and sends nothing for a zone without SendDestructBuildingCommand', function () {
+    var s = removalSetup();
+    var live = s.zone.GetBuildingFromGridPosition(7);
+    s.zone.SendDestructBuildingCommand = undefined;
+    t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(live, { zone: s.zone }), s.H.Steward.RemoveResult.Refused);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
+    s.restore();
+});
+
 t.test('removeDepleted sends nothing to a deposit already being destroyed', function () {
     var s = removalSetup(true, { destroying: true });
     var res = s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7));

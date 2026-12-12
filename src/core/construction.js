@@ -221,17 +221,19 @@
         return typeof v === 'number' && isFinite(v);
     }
 
-    // A read that throws is left to the read engine, which reports it as
+    // A call that throws is left to the read engine, which reports it as
     // unreadable and does not memoize it, so the next read in the pass retries.
+    // A member read that throws while checking the shape is caught by the guard
+    // and gives 'build queue unreadable' instead; that result is memoized for
+    // this pass only and marks it unsettled, so the next pass reads again.
     function readCapacity(arg, ctx) {
         var gi = (typeof game !== 'undefined' && game) ? game.gi : null;
         if (!gi) return R.notReady('no game.gi', ctx.zoneId);
         var p = gi.mCurrentPlayer;
         if (!p) return R.notReady('no player', ctx.zoneId);
         var q = p.mBuildQueue;
-        if (!q || typeof q.GetTotalAvailableSlots !== 'function' ||
-            typeof q.GetQueue_vector !== 'function' ||
-            typeof p.GetMaxBuildingCount !== 'function') {
+        if (!S.kernel.is.hostObject(q, ['GetTotalAvailableSlots', 'GetQueue_vector']) ||
+            !S.kernel.is.hostObject(p, ['GetMaxBuildingCount'])) {
             return R.unreadable('build queue unreadable', ctx.zoneId);
         }
         var vec = q.GetQueue_vector();

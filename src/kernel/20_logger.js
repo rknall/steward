@@ -370,6 +370,38 @@
         };
     };
 
+    // The stamp-and-held core of limited, for a caller that must decide whether
+    // a line is due before it builds what goes into it (a dump, say), or that
+    // writes its own line.
+    //   var pass = S.kernel.log.gate(function () { return S.kernel.TIMEOUTS.LOG_REPEAT_MS; });
+    //   var held = pass();
+    //   if (held >= 0) { /* due: build and write; held passes were refused since */ }
+    // pass() returns -1 when the last pass is younger than ms (and counts it as
+    // held), else the number held since the last pass (0 on the first), and stamps
+    // now. ms may be a function, read on every call; a non-finite ms counts as 0.
+    // Never throws: a throw returns -1, so the caller stays quiet.
+    log.gate = function (ms) {
+        var lastAt = null;
+        var held = 0;
+        return function pass() {
+            try {
+                var window = typeof ms === 'function' ? ms() : ms;
+                if (typeof window !== 'number' || !isFinite(window)) window = 0;
+                var now = S.kernel.now();
+                if (lastAt !== null && now - lastAt < window) {
+                    held++;
+                    return -1;
+                }
+                lastAt = now;
+                var was = held;
+                held = 0;
+                return was;
+            } catch (e) {
+                return -1;
+            }
+        };
+    };
+
     // One limiter per condition: a failure that repeats on every tick would
     // flood the log, so at most one line goes out per ms and the next line
     // written says how many were held back in between.
@@ -378,20 +410,12 @@
     // ms may be a function, read on every call. Returns true when a line was
     // written. Never throws: logging must not stop the caller.
     log.limited = function (ms) {
-        var lastAt = null;
-        var held = 0;
+        var pass = log.gate(ms);
         return function note(level, category, text, detail) {
             try {
-                var window = typeof ms === 'function' ? ms() : ms;
-                if (typeof window !== 'number' || !isFinite(window)) window = 0;
-                var now = S.kernel.now();
-                if (lastAt !== null && now - lastAt < window) {
-                    held++;
-                    return false;
-                }
-                lastAt = now;
+                var held = pass();
+                if (held < 0) return false;
                 var more = held > 0 ? ' (' + held + ' more since the last line)' : '';
-                held = 0;
                 var line = text + more + (arguments.length >= 4 ? ': ' + detail : '');
                 var sink = level === 'debug' || level === 'warn' || level === 'error' ? level : 'log';
                 S.kernel[sink](category, line);
