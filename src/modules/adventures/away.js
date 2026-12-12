@@ -292,7 +292,7 @@
             fail: {
                 reason: S.RunPause.StarFailed,
                 what: 'star',
-                text: function (f, key) { return 'star ' + key + ' failed: ' + f.reason; }
+                text: function (f, key) { return 'star ' + ld().who(null, key) + ' failed: ' + f.reason; }
             },
             next: function () { st().go(S.RunStep.Horseshoe, 'every general at the star'); }
         });

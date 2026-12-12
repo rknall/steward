@@ -150,6 +150,17 @@ t.test('checkSequence: a general missing from the loadout', function () {
     assert.ok(/not in the loadout/.test(out[0].message));
 });
 
+t.test('checkSequence: the not-in-loadout message prints the general through the resolver', function () {
+    var s = setup();
+    var ctx = function (names) {
+        return { loadoutKeys: { '1.1': true }, names: names, waveKeys: function () { return null; }, fileName: fileName };
+    };
+    var named = s.steps.checkSequence(['C:/b/w1.txt', { step: 'unload', generals: ['9.9'] }], ctx({ '9.9': 'Hans' }));
+    assert.strictEqual(named[0].message, 'Hans (9.9) is not in the loadout');
+    var bare = s.steps.checkSequence(['C:/b/w1.txt', { step: 'unload', generals: ['9.9'] }], ctx({}));
+    assert.strictEqual(bare[0].message, '9.9 is not in the loadout');
+});
+
 t.test('checkSequence: unload after send home names the row', function () {
     var out = check(['C:/b/w1.txt', { step: 'home', generals: ['1.1'] }, { step: 'unload', generals: ['1.1'] }],
         ['1.1']);

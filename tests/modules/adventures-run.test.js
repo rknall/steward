@@ -1518,6 +1518,23 @@ t.test('StarAll: a general that keeps its army at the star pauses StarFailed or 
         r.pause.reason + ': ' + r.pause.message);
 });
 
+t.test('StarAll: a refused star pauses StarFailed naming the general through the resolver', function () {
+    var w = homeWorld();
+    w.g1.state.army = { Rifle: 5 };
+    onIsland(w);
+    var send = w.gi.SendServerAction;
+    w.gi.SendServerAction = function (id, p1) {
+        if (p1 === w.code.star) throw new Error('refused');
+        return send.apply(this, arguments);
+    };
+    series(w, { step: w.S.RunStep.StarAll, zoneId: ZONE });
+    drive(w, { max: 300 });
+    var r = w.st.run();
+    assert.strictEqual(r.status, w.S.RunStatus.Paused, 'status ' + r.status + ' at ' + stepName(w));
+    assert.strictEqual(r.pause.reason, w.S.RunPause.StarFailed, r.pause.reason + ': ' + r.pause.message);
+    assert.ok(/^star (Anna|Bert) \((1\.1|1\.2)\) failed: /.test(r.pause.message), r.pause.message);
+});
+
 t.test('StarAll: an unlisted general with an unreadable inventory is not counted as starred and holds with no limit (M1)', function () {
     var w = homeWorld();
     w.g1.state.grid = 0;

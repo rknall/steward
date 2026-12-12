@@ -180,9 +180,12 @@
         for (var i = 0; i < keys.length; i++) {
             var key = keys[i];
             var name = nameOf(ctx.names, key);
+            // The file or loadout name is only a hint; the resolver prints a
+            // live name first and the bare key when neither is known.
+            var hint = ctx.names && has(ctx.names, key) ? ctx.names[key] : '';
             if (ctx.loadoutKeys && !has(ctx.loadoutKeys, key)) {
                 out.push({ code: S.BattleProblem.NotInLoadout, key: key,
-                    message: (name === key ? key : name + ' (' + key + ')') + ' is not in the loadout' });
+                    message: S.core.specialists.label(key, hint) + ' is not in the loadout' });
             }
             if (ctx.sentBefore && has(ctx.sentBefore, key)) {
                 out.push({ code: S.BattleProblem.BadLine, key: key,
