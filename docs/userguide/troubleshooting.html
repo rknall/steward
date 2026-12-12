@@ -39,7 +39,7 @@
 
 <h2>An update was not installed</h2>
 <ul>
-  <li>Open the <code>Updates</code> menu or the Updates group on the Settings screen and run a check. Steward checks on start at most once per hour; nothing installs without a confirm unless automatic install is on.</li>
+  <li>Open the <code>Updates</code> menu or the Updates group on the Settings screen and run a check. Steward checks on start (at most once per hour) and then every 6 hours by default, quietly; a newer version shows as a <code>New version available</code> entry beside <code>~Steward~</code>; nothing installs without a confirm unless automatic install is on.</li>
   <li>If GitHub cannot be reached, check the connection and try again.</li>
   <li>An update is installed only when its size, checksum and version match. A release with no published checksum cannot be installed automatically.</li>
   <li>Test releases and releases older than 0.12.0 show up only when the matching switches in the Updates group are on. A development build is never installed automatically.</li>

@@ -307,7 +307,7 @@
         return on
             ? 'A newer release is installed without asking when Steward is idle and ' +
               'the release has a checksum. A settings backup is made first.'
-            : 'Steward notifies you and installs only after you confirm.';
+            : 'Steward shows the New version available entry and installs only after you confirm.';
     }
 
     function checkOnStartHelp() {
