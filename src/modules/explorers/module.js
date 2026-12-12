@@ -6,6 +6,9 @@
  *
  *   1. settings.overrides[<name>]                  — Steward's per-explorer
  *                                                     override (most specific)
+ *   1a. settings.template.entries[<uid>]            — imported client template,
+ *      only in mode Template and only while no treasure event drops items
+ *      (the event routing below decides then)
  *   1b. kind allowed searches                       — settings.kinds[<GetType>]
  *      (core.specialists.chooseTask); an explorer that can run none of
  *      its kind's allowed searches is left idle and logged once
@@ -33,6 +36,10 @@
 
 (function (S) {
 
+    // This file is bundled before settings.js and ui.js, so it may be the
+    // first to need the namespace for its exports.
+    if (!S.modules.explorers) S.modules.explorers = {};
+
     // The reader lives in ui.js and is looked up at call time, so the
     // dashboard's merge is the only one.
     function readSettings() {
@@ -49,12 +56,34 @@
     // (taskId=1 vs taskId=2) is handled inside core.specialists.send via
     // EXPLORER_TASK_PACKET. Validation goes through core.specialists.knownTask
     // so we don't duplicate the enum list here.
-    // Returns { task, idle, kindKey, sig, choice }: `idle` when the kind's
-    // allowed searches hold nothing this explorer can run; `kindKey` and
-    // `sig` feed the once-per-change idle log.
+    // The imported template's task for this explorer, or null. Only in mode
+    // Template, and never while a treasure event drops items: the event
+    // routing (forceTreasureOnEvents, the kinds' events flags) decides then,
+    // as it does for every explorer without a template. `ctx` is one
+    // activeEventContext(), built here when a caller has none, so a caller
+    // without one never reads an event as "no event". A stored task that is
+    // no longer a known ExplorerTask reads as no entry.
+    function templateTask(s, uidKey, ctx) {
+        if (!s || s.mode !== S.SpecialistMode.Template) return null;
+        if (!uidKey || !s.template || !s.template.entries) return null;
+        var entries = s.template.entries;
+        if (!Object.prototype.hasOwnProperty.call(entries, uidKey)) return null;
+        var entry = entries[uidKey];
+        if (!entry || !S.core.specialists.knownTask(entry.task)) return null;
+        if (!ctx) ctx = S.core.specialists.activeEventContext();
+        if (ctx && ctx.anyTreasureEvent) return null;
+        return entry.task;
+    }
+
+    // Returns { task, source, idle, kindKey, sig, choice }: `source` is a
+    // TaskSource value; `idle` when the kind's allowed searches hold nothing
+    // this explorer can run; `kindKey` and `sig` feed the once-per-change
+    // idle log. `ctx` is one activeEventContext() for the caller's whole
+    // pass, built here when omitted.
     function pickForExplorer(explorer, ctx) {
         var s = readSettings();
         var c = S.core.specialists;
+        if (!ctx) ctx = c.activeEventContext();
 
         // 1. Per-name override (Steward's settings).
         if (s.overrides) {
@@ -62,26 +91,34 @@
             var enumVal = c.namedOverride(s.overrides, name);
             if (enumVal) {
                 if (c.knownTask(enumVal)) {
-                    return { task: enumVal, idle: false, kindKey: null, sig: null, choice: null };
+                    return { task: enumVal, source: S.TaskSource.Override, idle: false,
+                             kindKey: null, sig: null, choice: null };
                 }
                 S.kernel.warn('explorers',
                     'override for', name, 'is not a recognised ExplorerTask value:', enumVal);
             }
         }
 
+        // 1a. Imported template entry, keyed by the explorer's uid.
+        var tmpl = templateTask(s, c.uniqueIdKey(explorer), ctx);
+        if (tmpl) {
+            return { task: tmpl, source: S.TaskSource.Template, idle: false,
+                     kindKey: null, sig: null, choice: null };
+        }
+
         // 2-5. Kind allowed searches, then host per-type, event-aware, host
         // global, baseline — all behind chooseTask, which never throws.
-        var choice = c.chooseTask(explorer, ctx ? { ctx: ctx } : undefined);
+        var choice = c.chooseTask(explorer, { ctx: ctx });
         var kindKey = (choice.kind === null || choice.kind === undefined) ? null : String(choice.kind);
         if (choice.idle) {
             return {
-                task: null, idle: true, kindKey: kindKey, choice: choice,
+                task: null, source: S.TaskSource.Auto, idle: true, kindKey: kindKey, choice: choice,
                 sig: choice.set.join(',') + '|' + choice.events + '|' + choice.tasks.join(',')
             };
         }
         // The Short fallback only covers an unrestricted pick that failed;
         // a restricted choice always names an allowed task.
-        return { task: choice.task || S.ExplorerTask.Short, idle: false,
+        return { task: choice.task || S.ExplorerTask.Short, source: S.TaskSource.Auto, idle: false,
                  kindKey: kindKey, sig: null, choice: choice };
     }
 
@@ -166,10 +203,13 @@
         // the same kind that can run the set (a skill the first lacks) must
         // not clear the note, or every pass would log the idle one again.
         var idleThisPass = {};
+        // One event read for the whole pass, so every explorer is judged
+        // against the same event state.
+        var evCtx = c.activeEventContext();
 
         for (var i = 0; i < idleExplorers.length && dispatched < room; i++) {
             var spec = idleExplorers[i];
-            var picked = pickForExplorer(spec);
+            var picked = pickForExplorer(spec, evCtx);
             if (picked.idle) {
                 // Not sent, so it takes no room from the explorers after it.
                 noteIdle(picked.kindKey, picked);
@@ -203,6 +243,9 @@
             S.kernel.log('explorers', 'queued dispatch for', dispatched, 'idle explorer(s)');
         }
     }
+
+    S.modules.explorers.pick         = pickForExplorer;
+    S.modules.explorers.templateTask = templateTask;
 
     function boot() {
         idleNoted = {};
@@ -254,12 +297,18 @@
             // A Save between plan and send can take the task out of the
             // kind's allowed searches. A task that came from the by-name
             // override still naming it is the user's explicit choice and is
-            // not checked against the kind.
+            // not checked against the kind; nor is a task the template still
+            // names, unless a treasure event started since the plan.
+            var fireCtx = c.activeEventContext();
             var fromOverride = false;
+            var fromTemplate = false;
             try {
-                fromOverride = c.namedOverride(readSettings().overrides, c.name(spec)) === taskEnum;
-            } catch (eOv) { fromOverride = false; }
-            if (!fromOverride && !c.taskAllowed(spec, taskEnum)) {
+                var fireSettings = readSettings();
+                fromOverride = c.namedOverride(fireSettings.overrides, c.name(spec)) === taskEnum;
+                fromTemplate = !fromOverride &&
+                    templateTask(fireSettings, uidKey, fireCtx) === taskEnum;
+            } catch (eOv) { fromOverride = false; fromTemplate = false; }
+            if (!fromOverride && !fromTemplate && !c.taskAllowed(spec, taskEnum, fireCtx)) {
                 S.kernel.log('explorers', c.label(uidKey, displayName), 'task', taskEnum,
                     'no longer allowed — skipping');
                 return;
@@ -269,7 +318,8 @@
                 var ok = c.send(spec, taskEnum);
                 if (ok) {
                     c.sendGuard.note('explorers', uidKey, displayName, taskEnum);
-                    S.kernel.log('explorers', 'sent', c.label(uidKey, displayName), '→', taskEnum);
+                    S.kernel.log('explorers', 'sent', c.label(uidKey, displayName), '→', taskEnum +
+                        (fromTemplate ? ' (template)' : ''));
                 } else {
                     S.kernel.warn('explorers', 'send returned false for', c.label(uidKey, displayName));
                 }

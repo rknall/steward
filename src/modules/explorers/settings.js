@@ -9,7 +9,12 @@
  *     overrides:     { '<explorer name>': 'TaskExplorerShort', ... },
  *     kinds:         { '<GetType>': { tasks: ['TaskExplorerLong', ...],
  *                                     events: true|false }, ... },
- *     dispatchDelay: QUEUE_ACTION_GAP_MS (1500)  // ms between queued sends
+ *     dispatchDelay: QUEUE_ACTION_GAP_MS (1500), // ms between queued sends
+ *     mode:          'ModeAuto' | 'ModeTemplate',  // S.SpecialistMode
+ *     template:      null | { file: 'explTemplate.txt', at: <epoch ms>,
+ *                             entries: { '<uidKey>': { key: '1402_0',
+ *                                                      task: 'TaskExplorer...',
+ *                                                      name: '<name at import>' } } }
  *   }
  *
  * `kinds` restricts every explorer of one kind (host GetType, as a string
@@ -18,6 +23,13 @@
  * suggested set off); a missing key means no setting. `events: false`
  * leaves the kind on the normal routing while a treasure event drops
  * items. A by-name override still wins over its kind's set.
+ *
+ * `template` is a client explorer template (the F3 per-explorer file),
+ * imported once and stored keyed by the explorer's uniqueID key, with the
+ * task as an ExplorerTask enum value rather than the client's "t,s"
+ * string. Its entries are used only in mode Template, after a by-name
+ * override and before the kind sets, and pause while a treasure event
+ * drops items. `file` is the base name only, never a user path.
  *
  * Naming the override map by explorer NAME (not by GetType) is intentional:
  *   - The host's mainSettings.explDefTaskByType uses GetType keys, but
@@ -61,7 +73,14 @@
         // better off-event" baseline). Honours all subtask choices —
         // treasure or adventure — so users can route vanilla explorers
         // to adventures if they prefer.
-        defaultTask: null
+        defaultTask: null,
+        // Auto picks every task; Template first sends each explorer the
+        // task its imported template entry names. A stored value that is
+        // not a SpecialistMode reads as Auto.
+        mode:          S.SpecialistMode.Auto,
+        // Always written whole, like `kinds`, so a re-import never keeps
+        // entries of the previous file.
+        template:      null
     };
 
 }(Steward));

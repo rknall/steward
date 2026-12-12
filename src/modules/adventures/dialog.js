@@ -91,7 +91,7 @@
     }
 
     function startDir() {
-        return T().lastDir() || S.kernel.host.battleTemplateDir() || '';
+        return T().lastDir() || S.kernel.host.templateDir('battle') || '';
     }
 
     function rememberDir(path) {

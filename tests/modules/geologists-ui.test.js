@@ -8,6 +8,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var jq = require('../stubs/jq');
+var airfs = require('../stubs/airfs');
 
 function mount(H, list) {
     var z = H.zone.zone()
@@ -83,4 +84,117 @@ t.test('one list read feeds the whole draw', function () {
     sp.byTypeRead = function () { reads++; return orig.apply(sp, arguments); };
     draw(H, 'render');
     t.assert.strictEqual(reads, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Mode, ignore-max and the imported template.
+// ---------------------------------------------------------------------------
+
+// One owned geologist "irongut" (uid g1, key 1402_0), an IronOre deposit
+// type and the host player at level 60.
+function bootTpl() {
+    var fs = airfs.make();
+    var H = harness.boot({ host: { air: fs.air } });
+    jq.install(H);
+    H.fs = fs;
+    H.host.game.player = { GetPlayerLevel: function () { return 60; } };
+    mount(H, [H.specs.geologist({ name: 'irongut', uid: 'g1', uid1: 1402, uid2: 0 })]);
+    H.notes = [];
+    H.Steward.kernel.ui.notify = function (text) { H.notes.push(text); };
+    return H;
+}
+
+function helpers(H) { return H.Steward.kernel.ui.helpers; }
+
+function drawSide(H) {
+    var $el = H.ctx.$('<div>');
+    H.Steward.modules.geologists.side($el, helpers(H));
+    return $el;
+}
+
+function buttonByText(H, $el, text) {
+    var hit = null;
+    $el.find('button').each(function () {
+        if (H.ctx.$(this).text() === text) hit = H.ctx.$(this);
+    });
+    return hit;
+}
+
+function plain(v) { return JSON.parse(JSON.stringify(v)); }
+
+function stored(H, mode) {
+    H.settings.write('geologists', { enabled: true, dispatchDelay: 0, mode: mode,
+        deposits: { IronOre: { enabled: true, max: 2 } }, overrides: {},
+        template: { file: 'g.txt', entries: { g1: { key: '1402_0', deposit: 'IronOre', name: 'irongut' } } } });
+}
+
+t.test('the Mode dropdown writes the mode to the buffer', function () {
+    var H = bootTpl();
+    var M = H.Steward.SpecialistMode;
+    var $el = drawSide(H);
+    var $sel = $el.find('select').eq(0);
+    var labels = [];
+    $sel.find('option').each(function () { labels.push(H.ctx.$(this).text()); });
+    t.assert.deepStrictEqual(labels, ['Auto', 'Template']);
+    $sel.val(M.Template).trigger('change');
+    t.assert.strictEqual(helpers(H).get('geologists', 'mode'), M.Template);
+});
+
+t.test('the ignore-max toggle writes ignoreMax to the buffer', function () {
+    var H = bootTpl();
+    var $el = drawSide(H);
+    var $in = null;
+    $el.find('label').each(function () {
+        if (H.ctx.$(this).attr('title') === 'Ignore max for template geologists') $in = H.ctx.$(this).find('input');
+    });
+    t.assert.ok($in, 'the toggle exists');
+    $in.prop('checked', true);
+    $in.trigger('change');
+    t.assert.strictEqual(helpers(H).get('geologists', 'ignoreMax'), true);
+});
+
+t.test('Import puts the template in the buffer and previews kept and skipped rows', function () {
+    var H = bootTpl();
+    var $el = drawSide(H);
+    H.fs.disk['C:/docs/g.txt'] = '{"1402_0":"0,3","1999_0":"0,3"}';
+    buttonByText(H, $el, 'Import…').click();
+    var b = H.fs.browses[0];
+    t.assert.ok(b, 'the picker opened');
+    H.fs.fire(b.file, 'select', { target: H.fs.file('C:/docs/g.txt') });
+    var tpl = plain(helpers(H).get('geologists', 'template'));
+    t.assert.strictEqual(tpl.file, 'g.txt');
+    t.assert.deepStrictEqual(Object.keys(tpl.entries), ['g1']);
+    t.assert.strictEqual(tpl.entries.g1.deposit, 'IronOre');
+    t.assert.deepStrictEqual(H.notes, ['1 entries ready, 1 skipped - Save to keep']);
+    var text = $el.text();
+    t.assert.ok(text.indexOf('g.txt') >= 0, 'the file name is shown: ' + text);
+    t.assert.ok(text.indexOf('kept') >= 0, 'the kept row is listed');
+    t.assert.ok(text.indexOf(H.Steward.core.specialists.templates.skipText(H.Steward.TemplateSkip.NotOwned)) >= 0,
+        'the skipped row is listed with its reason');
+});
+
+t.test('a failed Import tells why and leaves the buffer alone', function () {
+    var H = bootTpl();
+    var $el = drawSide(H);
+    buttonByText(H, $el, 'Import…').click();
+    H.fs.fire(H.fs.browses[0].file, 'select', { target: H.fs.file('C:/docs/none.txt') });
+    t.assert.strictEqual(H.notes.length, 1);
+    t.assert.ok(H.notes[0].indexOf('Template not imported: ') === 0, H.notes[0]);
+    t.assert.ok(!helpers(H).get('geologists', 'template'));
+});
+
+t.test('the live table shows the template deposit with a badge and the Template chip', function () {
+    var H = bootTpl();
+    stored(H, H.Steward.SpecialistMode.Template);
+    var $el = draw(H, 'render');
+    var $badge = $el.find('tbody tr').eq(0).find('.steward-b-tag');
+    t.assert.strictEqual($badge.length, 1);
+    t.assert.strictEqual($badge.text(), 'template');
+    var labels = [];
+    $el.find('.steward-chip').each(function () { labels.push(H.ctx.$(this).text()); });
+    t.assert.ok(labels.indexOf('Template 1') >= 0, labels.join('|'));
+
+    stored(H, H.Steward.SpecialistMode.Auto);
+    $el = draw(H, 'render');
+    t.assert.strictEqual($el.find('tbody tr').eq(0).find('.steward-b-tag').length, 0, 'no badge in Auto');
 });

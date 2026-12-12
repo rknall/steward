@@ -7,12 +7,25 @@
  *      (S.core.specialists.sendGuard): a send counts once the geologist
  *      leaves Idle. Pending and held geologists are not candidates, and
  *      pending ones count as on task for their deposit.
- *   1. Walk every enabled deposit type (ordered by S.core.deposits.types).
- *   2. Compute "wanted slots" per deposit:
+ *   1. Split the idle geologists once. In mode Template, one with an
+ *      imported template entry for a known deposit and no by-name
+ *      override is a template geologist of that deposit; every other one
+ *      is in the auto pool. Template geologists never enter the auto pool
+ *      and ignore kind lists and reserved kinds.
+ *   2. Walk every deposit type (ordered by S.core.deposits.types). With
+ *      `ignoreMax` on, every idle template geologist of the type is picked
+ *      first, whatever the row's Search toggle, max or on-map count. Then
+ *      stop for a type whose Search is off or whose max is 0 (with
+ *      `ignoreMax` off its template geologists wait), and compute
+ *      "wanted slots":
  *        wanted = max - onMapCount - onTaskCount
  *      where onMapCount = current deposits of that type on the home zone,
- *            onTaskCount = busy geologists currently searching it.
- *   3. For each wanted slot, pick the best idle geologist via
+ *            onTaskCount = busy geologists currently searching it, plus
+ *            pending sends and the template picks of this pass.
+ *      With `ignoreMax` off, template geologists of the type fill wanted
+ *      slots first.
+ *   3. For each remaining wanted slot, pick the best idle geologist of the
+ *      auto pool via
  *      S.core.specialists.bestGeologistForDeposit (capacity primary,
  *      speed tiebreak; ignores friendpremiumbuff1 — see core/specialists/
  *      geologists.js for the algorithm). Two filters narrow the pool
@@ -25,7 +38,8 @@
  *          searches only the types that list it and stays idle
  *          otherwise. A geologist whose kind cannot be read never
  *          enters a listed type, and searches default types as usual.
- *   4. Collect the picks, then enqueue them via
+ *   4. Collect the picks [uid, name, deposit, TaskSource], then enqueue
+ *      them via
  *      queue.add('geologists.dispatch', ...) unless the specialist list
  *      lost entries during the pass; such a pass queues nothing. While
  *      the guard's breaker is open it stops this step or limits it to
@@ -159,6 +173,20 @@
             out.push(g);
         }
         return out;
+    }
+
+    // The template entry that plans the geologist with `uidKey`, or null:
+    // only in mode Template, and only for an entry whose deposit is a known
+    // type, so a stale or hand-edited entry falls back to auto routing.
+    function templateEntry(s, uidKey) {
+        if (!s || s.mode !== S.SpecialistMode.Template || !uidKey) return null;
+        var tpl = s.template;
+        if (!tpl || !tpl.entries || typeof tpl.entries !== 'object') return null;
+        if (!Object.prototype.hasOwnProperty.call(tpl.entries, uidKey)) return null;
+        var e = tpl.entries[uidKey];
+        if (!e || typeof e.deposit !== 'string') return null;
+        if (!S.core.deposits || S.core.deposits.indexOf(e.deposit) < 0) return null;
+        return e;
     }
 
     // Depleted-deposit removal. One removal per plan, spaced by the dispatch
@@ -313,6 +341,7 @@
         var types = S.core.deposits.types();
         var depCfg = (s && s.deposits) || {};
         var overrides = (s && s.overrides) || {};
+        var ignoreMax = !!(s && s.ignoreMax);
         var rule = kindRule(depCfg, types);
         var assigned = {};   // uid → true (this tick)
         var picks = [];
@@ -320,9 +349,52 @@
         // counting it as on task keeps a second geologist off the same slot.
         var pendingTags = c.sendGuard.pendingTags('geologists');
 
+        // A by-name override wins over the template, so such a geologist
+        // stays in the auto pool where its override list applies.
+        var tmplByDep = {};   // deposit name → idle template geologists
+        var autoGeos = [];
+        for (var it = 0; it < idleGeos.length; it++) {
+            var gt = idleGeos[it];
+            var te = templateEntry(s, c.uniqueIdKey(gt));
+            var ovt = te ? c.namedOverride(overrides, c.name(gt)) : null;
+            if (te && !(ovt && ovt.length)) {
+                if (!Object.prototype.hasOwnProperty.call(tmplByDep, te.deposit)) tmplByDep[te.deposit] = [];
+                tmplByDep[te.deposit].push(gt);
+            } else {
+                autoGeos.push(gt);
+            }
+        }
+
+        // Pick up to `limit` geologists from `from` for `depositName`,
+        // re-ranking per slot so the exclude set updates between picks.
+        // Returns the number picked.
+        function pickFor(from, depositName, limit, source) {
+            var n = 0;
+            while (n < limit) {
+                var best = c.bestGeologistForDeposit(depositName, {
+                    from:            from,
+                    exclude:         assigned,
+                    requirePositive: false   // accept vanilla geo when no specialist is idle
+                });
+                if (!best) break;
+                // best.uid is non-null: the ranking skips entries without one.
+                assigned[best.uid] = true;
+                picks.push([best.uid, c.learn(best.geo, best.uid), depositName, source]);
+                n++;
+            }
+            return n;
+        }
+
         for (var t = 0; t < types.length; t++) {
             var info = types[t];
             var cfg = depCfg[info.name];
+            var tpool = Object.prototype.hasOwnProperty.call(tmplByDep, info.name) ? tmplByDep[info.name] : [];
+            // Ignore-max template geologists search whenever idle, so they
+            // go before the row's toggle and max are looked at.
+            var tmplHere = 0;
+            if (ignoreMax && tpool.length) {
+                tmplHere = pickFor(tpool, info.name, tpool.length, S.TaskSource.Template);
+            }
             if (!cfg || !cfg.enabled) continue;
             var max = (typeof cfg.max === 'number') ? cfg.max : 0;
             if (max <= 0) continue;
@@ -335,27 +407,20 @@
                 continue;
             }
             var onMap = onMapR.value.length;
-            var onTask = busyOnDeposit(allGeos, info.index) + countTag(pendingTags, info.name);
+            var onTask = busyOnDeposit(allGeos, info.index) + countTag(pendingTags, info.name) + tmplHere;
             var wanted = max - onMap - onTask;
             if (wanted <= 0) continue;
 
-            // Apply the name and kind constraints to the candidate pool, then
-            // ask the scoring helper for ranking. We re-rank per slot so the
-            // exclude set updates between picks.
-            var pool = eligibleForDeposit(idleGeos, info.name, overrides, rule);
-            for (var w = 0; w < wanted; w++) {
-                var best = c.bestGeologistForDeposit(info.name, {
-                    from:            pool,
-                    exclude:         assigned,
-                    requirePositive: false   // accept vanilla geo when no specialist is idle
-                });
-                if (!best) break;
-                // best.uid is non-null: the ranking skips entries without one.
-                assigned[best.uid] = true;
-
-                var displayName = c.learn(best.geo, best.uid);
-                picks.push([best.uid, displayName, info.name]);
+            // Template geologists of this type take the wanted slots first.
+            if (!ignoreMax && tpool.length) {
+                wanted -= pickFor(tpool, info.name, wanted, S.TaskSource.Template);
+                if (wanted <= 0) continue;
             }
+
+            // Apply the name and kind constraints to the auto pool, then ask
+            // the scoring helper for ranking.
+            var pool = eligibleForDeposit(autoGeos, info.name, overrides, rule);
+            pickFor(pool, info.name, wanted, S.TaskSource.Auto);
         }
 
         if (!picks.length) return;
@@ -380,6 +445,7 @@
     S.modules.geologists.rowKinds = rowKinds;
     S.modules.geologists.kindRule = kindRule;
     S.modules.geologists.eligibleForDeposit = eligibleForDeposit;
+    S.modules.geologists.templateEntry = templateEntry;
 
     function boot() {
         if (!S.kernel.settings.read('geologists')) {
@@ -426,6 +492,7 @@
             var uidKey = params[0];
             var displayName = params[1] || '';
             var depositName = params[2];
+            var fromTemplate = params[3] === S.TaskSource.Template;
             var c = S.core.specialists;
 
             var depIdx = (S.core.deposits && S.core.deposits.indexOf)
@@ -466,7 +533,7 @@
                 if (ok) {
                     c.sendGuard.note('geologists', uidKey, displayName, depositName);
                     S.kernel.log('geologists', 'sent', c.label(uidKey, displayName), '→', depositName,
-                                 '(subTaskId', depIdx + ')');
+                                 '(subTaskId', depIdx + ')' + (fromTemplate ? ' (template)' : ''));
                 } else {
                     S.kernel.warn('geologists', 'send returned false for', c.label(uidKey, displayName));
                 }

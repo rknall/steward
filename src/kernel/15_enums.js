@@ -266,4 +266,36 @@
         Running: 'ForeignRunning'
     };
 
+    // How the explorers and geologists modules pick tasks. Auto: the module's
+    // own rules. Template: an imported client template decides for the
+    // specialists it lists, the module's rules for the rest.
+    // Users: modules/explorers, modules/geologists.
+    S.SpecialistMode = {
+        Auto:     'ModeAuto',
+        Template: 'ModeTemplate'
+    };
+
+    // Why an imported template entry is not kept. NoTask: the client's "no
+    // task" option (value "0"). Malformed: the key is not <digits>_<digits> or
+    // the value is not a "task,subtask" pair. NotOwned: no owned specialist has
+    // that uid. WrongType: the specialist or the task belongs to the other
+    // module. CannotRun: a level, skill or deposit gate blocks the task.
+    // Users: core/specialists/templates.js, modules/explorers, modules/geologists.
+    S.TemplateSkip = {
+        NoTask:    'SkipNoTask',
+        Malformed: 'SkipMalformed',
+        NotOwned:  'SkipNotOwned',
+        WrongType: 'SkipWrongType',
+        CannotRun: 'SkipCannotRun'
+    };
+
+    // Where a planned specialist task came from. Override: a by-name override.
+    // Template: an imported template entry. Auto: the module's own choice.
+    // Users: modules/explorers, modules/geologists.
+    S.TaskSource = {
+        Override: 'SourceOverride',
+        Template: 'SourceTemplate',
+        Auto:     'SourceAuto'
+    };
+
 }(Steward));

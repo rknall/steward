@@ -358,7 +358,7 @@ t.test('browse without air.File returns false', function () {
     assert.strictEqual(H.Steward.kernel.files.browse({}, function () {}), false);
 });
 
-// ---- battleTemplateDir ------------------------------------------------------
+// ---- templateDir ------------------------------------------------------------
 
 // Host settings with the real host semantics: read(key, ns), namespace
 // defaulting to 'global', null for a missing or empty value.
@@ -373,28 +373,87 @@ function hostSettings(global) {
     };
 }
 
-function templateDir(global, mainSettings) {
+function templateDir(global, mainSettings, module) {
     var s = setup({}, { settings: hostSettings(global), mainSettings: mainSettings });
-    return s.S.kernel.host.battleTemplateDir();
+    return s.S.kernel.host.templateDir(module || 'battle');
 }
 
-t.test('battleTemplateDir uses battlelastDir', function () {
+t.test('templateDir(battle) uses battlelastDir', function () {
     assert.strictEqual(templateDir({ battlelastDir: 'C:/docs/Gen' }, { shortcutsDir: 'C:/sc/' }), 'C:/docs/Gen');
 });
 
-t.test('battleTemplateDir makes a relative lastDir absolute with shortcutsDir', function () {
+t.test('templateDir(battle) makes a relative lastDir absolute with shortcutsDir', function () {
     assert.strictEqual(
         templateDir({ battlelastDir: 'Gen/ToK' }, { shortAsGlobalRelative: true, shortcutsDir: 'C:/sc/' }),
         'C:/sc/Gen/ToK');
 });
 
-t.test('battleTemplateDir falls back to shortcutsDir', function () {
+t.test('templateDir(battle) falls back to shortcutsDir', function () {
     assert.strictEqual(templateDir({}, { shortcutsDir: 'C:/sc' }), 'C:/sc');
 });
 
-t.test('battleTemplateDir is null when nothing is set', function () {
+t.test('templateDir(battle) is null when nothing is set', function () {
     assert.strictEqual(templateDir({}, { shortcutsDir: '' }), null);
     assert.strictEqual(templateDir({}, {}), null);
+});
+
+t.test('templateDir reads the lastDir of the explorer and geologist folders', function () {
+    var g = { expllastDir: 'C:/docs/Expl', geolastDir: 'C:/docs/Geo' };
+    assert.strictEqual(templateDir(g, { shortcutsDir: 'C:/sc/' }, 'expl'), 'C:/docs/Expl');
+    assert.strictEqual(templateDir(g, { shortcutsDir: 'C:/sc/' }, 'geo'), 'C:/docs/Geo');
+    assert.strictEqual(templateDir({ battlelastDir: 'C:/docs/Gen' }, { shortcutsDir: 'C:/sc' }, 'geo'), 'C:/sc');
+});
+
+t.test('templateDir is null for a module that is not a non-empty string', function () {
+    var s = setup({}, { settings: hostSettings({}), mainSettings: { shortcutsDir: 'C:/sc' } });
+    assert.strictEqual(s.S.kernel.host.templateDir(''), null);
+    assert.strictEqual(s.S.kernel.host.templateDir(undefined), null);
+    assert.strictEqual(s.S.kernel.host.templateDir(7), null);
+});
+
+// ---- browseForSave ------------------------------------------------------------
+
+t.test('browseForSave proposes defaultName in startDir and fires onPick with the chosen path', function () {
+    var s = setup();
+    s.fs.dirs['C:/docs/expl'] = true;
+    var picked = null;
+    var ok = s.files.browseForSave({
+        title: 'Save it', startDir: 'C:/docs/expl', defaultName: 'explTemplate.txt'
+    }, function (p) { picked = p; });
+    assert.strictEqual(ok, true);
+    assert.strictEqual(s.fs.browses.length, 1);
+    var b = s.fs.browses[0];
+    assert.strictEqual(b.save, true);
+    assert.strictEqual(b.title, 'Save it');
+    assert.strictEqual(b.file.nativePath, 'C:/docs/expl/explTemplate.txt');
+    s.fs.fire(b.file, 'select', { target: s.fs.file('C:/docs/expl/mine.txt') });
+    assert.strictEqual(picked, 'C:/docs/expl/mine.txt');
+    assert.strictEqual(b.file.listenerCount('select'), 0);
+    assert.strictEqual(b.file.listenerCount('cancel'), 0);
+});
+
+t.test('browseForSave falls back to the documents folder and a default title', function () {
+    var s = setup();
+    s.files.browseForSave({ startDir: 'C:/nowhere' }, function () {});
+    var b = s.fs.browses[0];
+    assert.strictEqual(b.file.nativePath, 'C:/docs');
+    assert.strictEqual(b.title, 'Save');
+});
+
+t.test('browseForSave cancel calls nothing and removes listeners', function () {
+    var s = setup();
+    var calls = 0;
+    s.files.browseForSave({ defaultName: 'a.txt' }, function () { calls++; });
+    var b = s.fs.browses[0];
+    s.fs.fire(b.file, 'cancel', {});
+    assert.strictEqual(calls, 0);
+    assert.strictEqual(b.file.listenerCount('select'), 0);
+    assert.strictEqual(b.file.listenerCount('cancel'), 0);
+});
+
+t.test('browseForSave without air.File returns false', function () {
+    var H = harness.boot({ sections: ['kernel'], host: { air: { Introspector: { Console: {} } } } });
+    assert.strictEqual(H.Steward.kernel.files.browseForSave({}, function () {}), false);
 });
 
 // ---- writeBytes / readBytes ---------------------------------------------------

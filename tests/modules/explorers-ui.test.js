@@ -319,3 +319,131 @@ t.test('summary and tile say how many kinds are restricted', function () {
     var lines = H.Steward.modules.explorers.tiles(h)[0].lines;
     t.assert.strictEqual(lines[lines.length - 1], '1 kind restricted');
 });
+
+// ---------------------------------------------------------------------------
+// Mode and imported template: the Mode dropdown, the Import preview, the
+// live table's template badge and chip, and Save as template.
+// ---------------------------------------------------------------------------
+
+var airfs = require('../stubs/airfs');
+
+// A harness with the in-memory file system, one owned explorer "Alpha"
+// (uid 1402_0, game uid e1) and the host player at level 60.
+function bootTpl() {
+    var fs = airfs.make();
+    var H = harness.boot({ host: { air: fs.air } });
+    jq.install(H);
+    H.fs = fs;
+    var cls = H.specs.kindClass({}, 1);
+    H.host.game.def = function (n) { return n === 'Specialists::cSpecialist' ? cls : null; };
+    H.host.game.player = { GetPlayerLevel: function () { return 60; } };
+    mount(H, [H.specs.spec({ type: 1, name: 'Alpha', uid: 'e1', uid1: 1402, uid2: 0 })]);
+    H.notes = [];
+    H.Steward.kernel.ui.notify = function (text) { H.notes.push(text); };
+    return H;
+}
+
+function buttonByText(H, $el, text) {
+    var hit = null;
+    $el.find('button').each(function () {
+        if (H.ctx.$(this).text() === text) hit = H.ctx.$(this);
+    });
+    return hit;
+}
+
+function selectWith(H, $el, value) {
+    var hit = null;
+    $el.find('select').each(function () {
+        var $s = H.ctx.$(this);
+        $s.find('option').each(function () {
+            if (H.ctx.$(this).attr('value') === String(value)) hit = $s;
+        });
+    });
+    return hit;
+}
+
+t.test('the Mode dropdown writes the mode to the buffer', function () {
+    var H = bootTpl();
+    var M = H.Steward.SpecialistMode;
+    var $el = drawSide(H);
+    var $sel = selectWith(H, $el, M.Template);
+    t.assert.ok($sel, 'the Mode dropdown exists');
+    var labels = [];
+    $sel.find('option').each(function () { labels.push(H.ctx.$(this).text()); });
+    t.assert.deepStrictEqual(labels, ['Auto', 'Template']);
+    $sel.val(M.Template).trigger('change');
+    t.assert.strictEqual(helpers(H).get('explorers', 'mode'), M.Template);
+});
+
+t.test('Import puts the template in the buffer and previews kept and skipped rows', function () {
+    var H = bootTpl();
+    var $el = drawSide(H);
+    H.fs.disk['C:/docs/t.txt'] = '{"1402_0":"1,6","1999_0":"1,1"}';
+    buttonByText(H, $el, 'Import…').click();
+    var b = H.fs.browses[0];
+    t.assert.ok(b, 'the picker opened');
+    H.fs.fire(b.file, 'select', { target: H.fs.file('C:/docs/t.txt') });
+    var tpl = plain(helpers(H).get('explorers', 'template'));
+    t.assert.strictEqual(tpl.file, 't.txt');
+    t.assert.deepStrictEqual(Object.keys(tpl.entries), ['e1']);
+    t.assert.strictEqual(tpl.entries.e1.task, H.Steward.ExplorerTask.Prolonged);
+    t.assert.deepStrictEqual(H.notes, ['1 entries ready, 1 skipped - Save to keep']);
+    var text = $el.text();
+    t.assert.ok(text.indexOf('t.txt') >= 0, 'the file name is shown: ' + text);
+    t.assert.ok(text.indexOf('kept') >= 0, 'the kept row is listed');
+    t.assert.ok(text.indexOf(H.Steward.core.specialists.templates.skipText(H.Steward.TemplateSkip.NotOwned)) >= 0,
+        'the skipped row is listed with its reason');
+});
+
+t.test('a failed Import tells why and leaves the buffer alone', function () {
+    var H = bootTpl();
+    var $el = drawSide(H);
+    buttonByText(H, $el, 'Import…').click();
+    H.fs.fire(H.fs.browses[0].file, 'select', { target: H.fs.file('C:/docs/none.txt') });
+    t.assert.strictEqual(H.notes.length, 1);
+    t.assert.ok(H.notes[0].indexOf('Template not imported: ') === 0, H.notes[0]);
+    t.assert.ok(!helpers(H).get('explorers', 'template'));
+});
+
+t.test('the live table shows the template badge and chip in mode Template', function () {
+    var H = bootTpl();
+    var E = H.Steward.ExplorerTask;
+    var base = { enabled: true, dispatchDelay: 0,
+        template: { file: 't.txt', entries: { e1: { key: '1402_0', task: E.Long, name: 'Alpha' } } } };
+    base.mode = H.Steward.SpecialistMode.Template;
+    H.settings.write('explorers', base);
+    var $el = render(H);
+    t.assert.ok($el.find('tbody tr').eq(0).text().indexOf('template') >= 0, 'badge in the row');
+    var labels = [];
+    $el.find('.steward-chip').each(function () { labels.push(H.ctx.$(this).text()); });
+    t.assert.ok(labels.indexOf('Template 1') >= 0, labels.join('|'));
+    var lines = H.Steward.modules.explorers.tiles(helpers(H))[0].lines;
+    t.assert.ok(lines.join('|').indexOf('Mode: Template (1 entry)') >= 0, lines.join('|'));
+
+    base.mode = H.Steward.SpecialistMode.Auto;
+    H.settings.write('explorers', base);
+    $el = render(H);
+    t.assert.ok($el.find('tbody tr').eq(0).text().indexOf('template') < 0, 'no badge in Auto');
+});
+
+t.test('Save as template writes the host format through the save picker', function () {
+    var H = bootTpl();
+    var E = H.Steward.ExplorerTask;
+    H.settings.write('explorers', { enabled: true, dispatchDelay: 0, overrides: { Alpha: E.Prolonged } });
+    var $el = drawSide(H);
+    buttonByText(H, $el, 'Save as template').click();
+    var b = H.fs.browses[0];
+    t.assert.strictEqual(b.save, true);
+    H.fs.fire(b.file, 'select', { target: H.fs.file('C:/docs/out.txt') });
+    t.assert.deepStrictEqual(JSON.parse(H.fs.disk['C:/docs/out.txt']), { '1402_0': '1,6' });
+    t.assert.strictEqual(H.notes.length, 1);
+    t.assert.ok(H.notes[0].indexOf('out.txt: 1 explorer written') === 0, H.notes[0]);
+});
+
+t.test('Save as template with no owned override opens no dialog and says why', function () {
+    var H = bootTpl();
+    var $el = drawSide(H);
+    buttonByText(H, $el, 'Save as template').click();
+    t.assert.strictEqual(H.fs.browses.length, 0);
+    t.assert.ok(H.notes[0].indexOf('Template not saved: ') === 0, H.notes[0]);
+});

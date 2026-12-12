@@ -74,3 +74,16 @@ t.test('mineKind tells regular, special and other buildings apart', function () 
     t.assert.strictEqual(kind('IronOre', ''), null);
     t.assert.strictEqual(kind('IronOre', undefined), null);
 });
+
+t.test('minLevel gives the host level gate per deposit and -1 for an unknown name', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var min = H.Steward.core.deposits.minLevel;
+    t.assert.strictEqual(min('Stone'), 0);
+    t.assert.strictEqual(min('IronOre'), 20);
+    t.assert.strictEqual(min('Granite'), 60);
+    t.assert.strictEqual(min('Salpeter'), 62);
+    t.assert.strictEqual(min('x'), -1);
+    t.assert.strictEqual(min(undefined), -1);
+    var rows = H.Steward.core.deposits.types();
+    for (var i = 0; i < rows.length; i++) t.assert.strictEqual(min(rows[i].name), rows[i].minLevel);
+});

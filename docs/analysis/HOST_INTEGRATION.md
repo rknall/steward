@@ -57,7 +57,7 @@ Selected fields relevant to Steward:
 | `menuStyle` | `'grouped'` | Drives `99-menu.js` between grouped (sub-menus) vs flat layout. |
 | `experimental` | `false` | Gates host-experimental features. Userscripts should respect. |
 | `explDefTask`, `explDefTaskByType` | `0`, `{}` | Default explorer tasks. Per-type overrides keyed by the kind's `GetType()`; values are `'<taskId>,<subTaskId>'` strings, `'0'` / `0` = none. A missing key falls back to the global. |
-| `geoDefTask`, `geoDefTaskByType` | `0`, `{}` | Same for geologists. |
+| `geoDefTask`, `geoDefTaskByType` | `0`, `{}` | Same for geologists, with the kind's `GetType()` as the per-type key (not the deposit name). The value is `'0,<index>'`, where `<index>` is the deposit type's position in Steward's deposit list; `0` / `'0'` = none. |
 | `specDefTimeType` | `false` | Display-time mode. |
 | `highlight*` | various | Building-highlight visual config. |
 | `lruCacheSize`, `lruDisableDuplicates` | `3`, `false` | Recently-used templates cache. |
@@ -67,6 +67,11 @@ Selected fields relevant to Steward:
 Userscripts read these to *cooperate* with the host's defaults (e.g.
 `pickTask` should prefer `mainSettings.explDefTaskByType[GetType()]` before falling
 back to its own logic).
+
+Steward's template picker opens in the host's per-module last-directory folder.
+`S.kernel.host.templateDir(module)` reads the `<module>lastDir` setting (`battle`,
+`expl`, `geo`), applies the same shortcut fallback as before and returns null for an
+empty or non-string module name.
 
 ## How the host's settings system works
 

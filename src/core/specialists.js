@@ -641,6 +641,24 @@
         return null;
     }
 
+    // The key the client's per-specialist template files use:
+    // "<uniqueID1>_<uniqueID2>" read off the live dUniqueID, the same way the
+    // host builds it. Null when either part is missing or not a finite number.
+    function templateKey(spec) {
+        if (!spec) return null;
+        try {
+            if (typeof spec.GetUniqueID === 'function') {
+                var uid = spec.GetUniqueID();
+                if (S.kernel.is.uniqueId(uid) &&
+                    typeof uid.uniqueID1 === 'number' && isFinite(uid.uniqueID1) &&
+                    typeof uid.uniqueID2 === 'number' && isFinite(uid.uniqueID2)) {
+                    return uid.uniqueID1 + '_' + uid.uniqueID2;
+                }
+            }
+        } catch (e) { /* fall through */ }
+        return null;
+    }
+
     function specTask(spec) {
         if (!spec) return null;
         try { return typeof spec.GetTask === 'function' ? spec.GetTask() : null; }
@@ -1156,6 +1174,21 @@
         return !!EXPLORER_TASK_PACKET[taskEnum];
     }
 
+    // ExplorerTask enum -> [taskId, subTaskId], the inverse of
+    // rawToExplorerTask, for writing the client's template format. Null for an
+    // unknown task.
+    function explorerTaskPair(task) {
+        var pkt = Object.prototype.hasOwnProperty.call(EXPLORER_TASK_PACKET, task) ?
+            EXPLORER_TASK_PACKET[task] : null;
+        return pkt ? [pkt.taskId, pkt.subTaskId] : null;
+    }
+
+    // The taskId a geologist search carries; its subTaskId is the deposit
+    // index (see core/deposits/types.js).
+    function geologistSearchTaskId() {
+        return GEOLOGIST_TASK_PACKET[S.GeologistTask.Search].taskId;
+    }
+
     // Read `spec.getSkillTree().getItems_vector()` into a {skillId: level}
     // map. Skill tree only — these are the "permanent" skills that gate
     // task availability (matches the host's own filter at
@@ -1355,6 +1388,10 @@
     S.core.specialists.taskLabel        = taskLabel;
     S.core.specialists.knownTask        = knownTask;
     S.core.specialists.rawToExplorerTask = rawToExplorerTask;
+    S.core.specialists.explorerTaskPair = explorerTaskPair;
+    S.core.specialists.geologistSearchTaskId = geologistSearchTaskId;
+    S.core.specialists.playerLevel      = playerLevel;
+    S.core.specialists.templateKey      = templateKey;
     S.core.specialists.availableTasks   = availableTasks;
     S.core.specialists.unskilledTasks   = unskilledTasks;
     S.core.specialists.explorerTasks    = explorerTasks;

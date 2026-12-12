@@ -8,7 +8,12 @@
  *     dispatchDelay: QUEUE_ACTION_GAP_MS (1500),
  *     removeDepleted: false,
  *     deposits:      { <Name>: { enabled: bool, max: int, kinds: [GetType] }, ... },
- *     overrides:     { '<geologist name>': ['Stone', 'Marble'] }
+ *     overrides:     { '<geologist name>': ['Stone', 'Marble'] },
+ *     mode:          S.SpecialistMode.Auto,
+ *     ignoreMax:     false,
+ *     template:      null   // or { file: 'geoTemplate.txt', at: <epoch ms>,
+ *                           //      entries: { '<uidKey>': { key: '1402_0',
+ *                           //                 deposit: '<Deposit name>', name: '<name at import>' } } }
  *   }
  *
  * `removeDepleted` lets the module destroy depleted deposit buildings of
@@ -34,6 +39,22 @@
  * applies on top: a geologist must pass both. The dashboard stores
  * `kinds: []` when a saved list is cleared, which means the same as an
  * absent key.
+ *
+ * `mode` picks how idle geologists are planned: Auto routes every one by
+ * the rules above; Template sends a geologist listed in the imported
+ * `template` to its entry's deposit, unless a name in `overrides` pins it
+ * (the override wins). A stored value that is not a SpecialistMode reads
+ * as Auto. Template geologists ignore the rows' kind lists and reserved
+ * kinds, and never join the auto pool.
+ *
+ * `ignoreMax` lets template geologists search their deposit whenever they
+ * are idle, whatever the row's Search toggle, max or on-map count. Off,
+ * they take the row's wanted slots first and wait while the row is off.
+ *
+ * `template` holds the imported client template, keyed by the specialist's
+ * uniqueID key, with the deposit stored by name (never the client's
+ * "taskId,subTaskId" string). It is always written whole; `file` is the
+ * base name only.
  */
 
 (function (S) {
@@ -74,7 +95,11 @@
         overrides: {
             // 'Stone Geologist Foo': ['Stone'],
             // 'Bewitching Geologist': ['IronOre', 'TitaniumOre']
-        }
+        },
+
+        mode:      S.SpecialistMode.Auto,
+        ignoreMax: false,
+        template:  null
     };
 
 }(Steward));

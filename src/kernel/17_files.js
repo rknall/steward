@@ -388,6 +388,64 @@
         return out;
     }
 
+    // Shared wiring of the native pickers. The File that opens the picker is
+    // a fresh one, so the listeners never sit on a shared directory object,
+    // and both listeners go away on select and on cancel. startFor(startDir)
+    // gives the File the picker opens from, open(start) shows the picker and
+    // onSelect(ev, start) reports the choice. Returns false when the picker
+    // could not be opened.
+    function runPicker(name, selectType, startFor, open, onSelect) {
+        if (!hasFileApi()) {
+            logNote(S.LogLevel.Error, name + ' failed: air.File unavailable');
+            return false;
+        }
+        var start = null;
+
+        function cleanup() {
+            try {
+                start.removeEventListener(selectType, handleSelect);
+                start.removeEventListener(air.Event.CANCEL, handleCancel);
+            } catch (e) { /* listeners are gone with the File anyway */ }
+        }
+
+        function handleSelect(ev) {
+            cleanup();
+            try {
+                onSelect(ev, start);
+            } catch (e) {
+                logNote(S.LogLevel.Error, name + ' selection handler threw: ' + e);
+            }
+        }
+
+        function handleCancel() {
+            cleanup();
+        }
+
+        var listening = false;
+        try {
+            start = startFor();
+            start.addEventListener(selectType, handleSelect);
+            start.addEventListener(air.Event.CANCEL, handleCancel);
+            listening = true;
+            open(start);
+            return true;
+        } catch (e) {
+            if (start && listening) cleanup();
+            logNote(S.LogLevel.Error, name + ' failed: ' + e);
+            return false;
+        }
+    }
+
+    // The folder a picker opens in: startDir when it exists, else the user's
+    // documents folder. A new File each time (see runPicker).
+    function pickerStart(startDir) {
+        if (typeof startDir === 'string' && startDir !== '') {
+            var i0 = info(startDir);
+            if (i0 && i0.exists) return new air.File(startDir);
+        }
+        return new air.File(air.File.documentsDirectory.nativePath);
+    }
+
     // Opens the native file picker. opts = { title, multiple, startDir,
     // filters }, filters being [{ label, pattern }] chosen by the caller.
     // onPick(paths) is called with the chosen native paths (in the picker's
@@ -395,25 +453,21 @@
     // picker could not be opened.
     function browse(opts, onPick) {
         opts = opts || {};
-        if (!hasFileApi()) {
-            logNote(S.LogLevel.Error, 'browse failed: air.File unavailable');
-            return false;
-        }
-        var start = null;
         var multiple = !!opts.multiple;
         var selectType = null;
-
-        function cleanup() {
-            try {
-                start.removeEventListener(selectType, onSelect);
-                start.removeEventListener(air.Event.CANCEL, onCancel);
-            } catch (e) { /* listeners are gone with the File anyway */ }
+        if (hasFileApi()) {
+            selectType = multiple ? air.FileListEvent.SELECT_MULTIPLE : air.Event.SELECT;
         }
-
-        function onSelect(ev) {
-            cleanup();
-            var paths = [];
-            try {
+        return runPicker('browse', selectType,
+            function () { return pickerStart(opts.startDir); },
+            function (start) {
+                var filters = pickerFilters(opts.filters);
+                var title = opts.title || 'Open';
+                if (multiple) start.browseForOpenMultiple(title, filters);
+                else start.browseForOpen(title, filters);
+            },
+            function (ev, start) {
+                var paths = [];
                 if (multiple) {
                     var files = (ev && ev.files) || [];
                     for (var i = 0; i < files.length; i++) paths.push(files[i].nativePath);
@@ -421,36 +475,29 @@
                     paths.push((ev && ev.target ? ev.target : start).nativePath);
                 }
                 if (typeof onPick === 'function') onPick(paths);
-            } catch (e) {
-                logNote(S.LogLevel.Error, 'browse selection handler threw: ' + e);
-            }
-        }
+            });
+    }
 
-        function onCancel() {
-            cleanup();
-        }
-
-        try {
-            if (typeof opts.startDir === 'string' && opts.startDir !== '') {
-                var i0 = info(opts.startDir);
-                if (i0 && i0.exists) start = new air.File(opts.startDir);
-            }
-            // A fresh File, so the listeners never sit on a shared directory object.
-            if (!start) start = new air.File(air.File.documentsDirectory.nativePath);
-
-            var filters = pickerFilters(opts.filters);
-            var title = opts.title || 'Open';
-            selectType = multiple ? air.FileListEvent.SELECT_MULTIPLE : air.Event.SELECT;
-            start.addEventListener(selectType, onSelect);
-            start.addEventListener(air.Event.CANCEL, onCancel);
-            if (multiple) start.browseForOpenMultiple(title, filters);
-            else start.browseForOpen(title, filters);
-            return true;
-        } catch (e) {
-            if (start && selectType) cleanup();
-            logNote(S.LogLevel.Error, 'browse failed: ' + e);
-            return false;
-        }
+    // Opens the native save picker. opts = { title, startDir, defaultName }:
+    // the picker starts in startDir (documents when it is missing) with
+    // defaultName proposed. onPick(nativePath) is called with the chosen path;
+    // a cancel calls nothing. The picker writes nothing: the caller does.
+    // Returns false when the picker could not be opened.
+    function browseForSave(opts, onPick) {
+        opts = opts || {};
+        return runPicker('browseForSave', hasFileApi() ? air.Event.SELECT : null,
+            function () {
+                var dir = pickerStart(opts.startDir);
+                var name = typeof opts.defaultName === 'string' ? opts.defaultName : '';
+                return name === '' ? dir : dir.resolvePath(name);
+            },
+            function (start) {
+                start.browseForSave(opts.title || 'Save');
+            },
+            function (ev, start) {
+                var path = (ev && ev.target ? ev.target : start).nativePath;
+                if (typeof onPick === 'function') onPick(path);
+            });
     }
 
     // File name of a dump: <prefix>-<zone>-<epoch ms>.json, the zone id
@@ -491,7 +538,8 @@
         writeBytes:   writeBytes,
         list:         list,
         remove:       remove,
-        browse:       browse
+        browse:       browse,
+        browseForSave: browseForSave
     };
 
 }(Steward));

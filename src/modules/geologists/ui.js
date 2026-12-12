@@ -13,6 +13,16 @@
  * once, filtered the way the dispatcher filters, so users can preview
  * routing before they switch the module on.
  *
+ * The Template card holds the Mode (Auto or Template), the ignore-max
+ * switch and the imported client template. Import reads a geologist
+ * template file and puts the new `template` object into the dashboard
+ * buffer, so the dashboard's Save stores it and Discard drops it; until
+ * the tab redraws, the preview lists every row of that file, skipped ones
+ * with their reason. Otherwise it lists the shown entries and marks those
+ * whose geologist is no longer owned. In the live list a geologist the
+ * template plans shows its template deposit with a `template` badge,
+ * using the stored settings the dispatcher plans with.
+ *
  * Shown values are the buffer laid over readSettings() by h.shown;
  * readSettings() merges the defaults because the stored settings may lack
  * a deposit row the module still searches with its default.
@@ -99,6 +109,54 @@
         return ks.length ? 'only ' + kindNames(index, ks) : 'default';
     }
 
+    // ---------------------------------------------------------------
+    // Mode and template.
+    // ---------------------------------------------------------------
+
+    var MODE_OPTIONS = [
+        { label: 'Auto',     value: S.SpecialistMode.Auto },
+        { label: 'Template', value: S.SpecialistMode.Template }
+    ];
+
+    // A stored mode that is not a SpecialistMode reads as Auto, as the
+    // dispatcher reads it.
+    function modeOf(v) {
+        return S.kernel.enumHas(S.SpecialistMode, v) ? v : S.SpecialistMode.Auto;
+    }
+
+    function modeLabel(v) {
+        var m = modeOf(v);
+        for (var i = 0; i < MODE_OPTIONS.length; i++) {
+            if (MODE_OPTIONS[i].value === m) return MODE_OPTIONS[i].label;
+        }
+        return String(m);
+    }
+
+    function templateEntries(tpl) {
+        return (tpl && tpl.entries && typeof tpl.entries === 'object') ? tpl.entries : {};
+    }
+
+    // '<file> · N entries · imported <date>', or 'none imported'.
+    function templateText(tpl) {
+        if (!tpl || typeof tpl !== 'object') return 'none imported';
+        var n = Object.keys(templateEntries(tpl)).length;
+        var parts = [tpl.file ? String(tpl.file) : 'template', S.kernel.text.plural(n, 'entry', 'entries')];
+        if (typeof tpl.at === 'number' && isFinite(tpl.at) && tpl.at > 0) {
+            parts.push('imported ' + S.kernel.text.date(new Date(tpl.at)));
+        }
+        return parts.join(' · ');
+    }
+
+    // The template entry the dispatcher plans `spec` with, or null. A
+    // non-empty by-name override wins over the template, so such a
+    // geologist is routed by its override and shows no template deposit.
+    function templateFor(c, s, spec) {
+        var te = S.modules.geologists.templateEntry(s, c.uniqueIdKey(spec));
+        if (!te) return null;
+        var ov = c.namedOverride((s && s.overrides) || {}, c.name(spec));
+        return (ov && ov.length) ? null : te;
+    }
+
 
     // Live state link: dump per-deposit ranking + state. Helps users
     // tune `deposits.*.max` and overrides before flipping `enabled`.
@@ -109,6 +167,9 @@
         S.kernel.log('geologists', '--- geologist state ---');
         S.kernel.log('geologists', 'enabled:', !!s.enabled,
                      '  dispatchDelay:', s.dispatchDelay, 'ms');
+        S.kernel.log('geologists', 'mode:', modeLabel(s.mode),
+                     '  ignoreMax:', !!s.ignoreMax,
+                     '  template:', templateText(s.template));
 
         var gr = readGeologists();
         if (!S.kernel.read.has(gr)) {
@@ -138,6 +199,19 @@
         // dispatcher could send to each type.
         var rule = S.modules.geologists.kindRule(s.deposits || {}, types);
         var index = S.core.specialists.indexKinds(allGeos);
+
+        // Template geologists never join the auto pool, so the auto ranking
+        // leaves them out; the idle ones are listed under their deposit.
+        var autoGeos = [];
+        var tmplIdle = {};   // deposit name → names of idle template geologists
+        for (var a = 0; a < allGeos.length; a++) {
+            var te = templateFor(c, s, allGeos[a]);
+            if (!te) { autoGeos.push(allGeos[a]); continue; }
+            if (stateOf(c, allGeos[a]) !== 'idle') continue;
+            if (!Object.prototype.hasOwnProperty.call(tmplIdle, te.deposit)) tmplIdle[te.deposit] = [];
+            tmplIdle[te.deposit].push(c.name(allGeos[a]) || '?');
+        }
+
         S.kernel.log('geologists', '--- per-deposit ranking (capacity / time) ---');
         for (var t = 0; t < types.length; t++) {
             var info = types[t];
@@ -159,10 +233,13 @@
                 '  on map=' + onMapText + '  on task=' + onTask +
                 '  wanted=' + wanted);
             S.kernel.log('geologists', '  kinds: ' + kindsText(index, cfg));
+            if (Object.prototype.hasOwnProperty.call(tmplIdle, info.name)) {
+                S.kernel.log('geologists', '  template, idle: ' + tmplIdle[info.name].join(', '));
+            }
 
             if (!c.rankGeologistsForDeposit) continue;
             var ranked = c.rankGeologistsForDeposit(info.name, {
-                from:     S.modules.geologists.eligibleForDeposit(allGeos, info.name, s.overrides || {}, rule),
+                from:     S.modules.geologists.eligibleForDeposit(autoGeos, info.name, s.overrides || {}, rule),
                 idleOnly: false
             });
             var topN = Math.min(5, ranked.length);
@@ -290,6 +367,20 @@
         })));
         $side.append($card);
 
+        // An import redraws only the template card, inside its own holder.
+        // A fresh draw of the tab forgets the import's preview; its entries
+        // stay in the buffer until Save or Discard.
+        pendingImport = null;
+        var $tplHolder = $('<div>');
+        $side.append($tplHolder);
+        var tplDrawn = false;
+        function redrawTemplate() {
+            $tplHolder.empty().append(templateCard(h, redrawTemplate));
+            if (tplDrawn) h.fit();
+            tplDrawn = true;
+        }
+        redrawTemplate();
+
         // An editor pick redraws only the deposits card, inside its own
         // holder so the first card stays. The dashboard sizes the fill
         // after the first draw, h.fit() after each later one.
@@ -308,6 +399,121 @@
     // The deposit whose kind override editor is open, or null. One at a
     // time; a fresh draw of the tab starts with none open.
     var editing = null;
+
+    // The last import's full read result (kept and skipped rows) while its
+    // entries wait in the buffer, or null. Kept only until the tab redraws.
+    var pendingImport = null;
+
+    function importTemplate(h, redraw) {
+        S.core.specialists.templates.importFile(S.SpecialistType.Geologist, 'geologists', function (r) {
+            if (!r || !r.ok) {
+                S.kernel.ui.notify('Template not imported: ' + ((r && r.why) || 'unknown error'));
+                return;
+            }
+            // Written whole: a template is never merged with an older one.
+            h.set('geologists', 'template', { file: r.file, at: r.at, entries: r.entries });
+            pendingImport = r;
+            S.kernel.ui.notify(r.kept + ' entries ready, ' + r.skipped + ' skipped - Save to keep');
+            redraw();
+        });
+    }
+
+    // Preview rows of the pending import: every row of the file in file
+    // order, a skipped one with its reason.
+    function importRows(r) {
+        var t = S.core.specialists.templates;
+        var rows = [];
+        for (var i = 0; i < r.rows.length; i++) {
+            var row = r.rows[i];
+            rows.push([
+                row.name ? { text: row.name, title: row.name + ' (' + row.key + ')' }
+                         : { text: row.key, cls: 'steward-muted' },
+                row.skip === null ? { text: row.label, title: row.deposit }
+                                  : { text: '—', cls: 'steward-muted' },
+                row.skip === null ? { text: 'kept' }
+                                  : { text: t.skipText(row.skip), cls: 'steward-muted' }
+            ]);
+        }
+        return rows;
+    }
+
+    // Preview rows of the shown template's entries. A geologist that is no
+    // longer owned is marked; when the list could not be fully read an
+    // entry not found reads as unsettled, never as not owned.
+    function entryRows(h, tpl) {
+        var c = S.core.specialists;
+        var entries = templateEntries(tpl);
+        var keys = Object.keys(entries);
+        if (!keys.length) return [];
+        var owned = {};
+        var gr = readGeologists();
+        var complete = S.kernel.read.isOk(gr);
+        if (S.kernel.read.has(gr)) {
+            for (var g = 0; g < gr.value.length; g++) {
+                var k = c.uniqueIdKey(gr.value[g]);
+                if (k !== null) owned[k] = true;
+            }
+        }
+        var rows = [];
+        for (var i = 0; i < keys.length; i++) {
+            var e = entries[keys[i]] || {};
+            var name = c.knownName(keys[i]) || e.name || e.key || keys[i];
+            var state;
+            if (owned[keys[i]] === true) state = { text: 'owned' };
+            else if (complete) state = { text: 'not owned', cls: 'steward-muted' };
+            else state = unknownCell(h, 'The geologists could not be read');
+            rows.push([
+                { text: name, title: name + (e.key ? ' (' + e.key + ')' : '') },
+                typeof e.deposit === 'string' ? { text: S.core.locale.res(e.deposit), title: e.deposit }
+                                              : { text: '—', cls: 'steward-muted' },
+                state
+            ]);
+        }
+        return rows;
+    }
+
+    // Mode, ignore-max and the imported template. The preview table only
+    // appears when there are rows to show, and scrolls on its own so a long
+    // template does not push the deposits table out of the column.
+    function templateCard(h, redraw) {
+        var $card = h.card({ title: 'Template', meta: 'per geologist' });
+        $card.append(h.field('Mode', 'Template sends listed geologists to their deposit', h.dropdown(MODE_OPTIONS, {
+            ns:       'geologists',
+            path:     'mode',
+            selected: modeOf(shown(h, 'mode')),
+            label:    'Mode'
+        })));
+        $card.append(h.field('Ignore max for template geologists',
+            'Template geologists search their deposit whenever idle', h.toggle({
+                ns:      'geologists',
+                path:    'ignoreMax',
+                checked: !!shown(h, 'ignoreMax'),
+                label:   'Ignore max for template geologists'
+            })));
+
+        var tpl = shown(h, 'template');
+        var $import = h.button('Import…', {
+            size:    'sm',
+            title:   'Read a geologist template file saved by the client',
+            onClick: function () { importTemplate(h, redraw); }
+        });
+        var $tplField = h.field('Template', templateText(tpl), $import);
+        if (h.isChanged('geologists', 'template')) $tplField.children('.steward-field-lbl').children('.steward-field-help').addClass('steward-dirty');
+        $card.append($tplField);
+
+        var rows = pendingImport ? importRows(pendingImport) : entryRows(h, tpl);
+        if (rows.length) {
+            $card.append($('<div>').css({ maxHeight: '150px', overflowY: 'auto' }).append(h.table({
+                cols: [
+                    { label: 'Geologist', width: '42%' },
+                    { label: 'Deposit',   width: '30%' },
+                    { label: 'State',     width: '28%' }
+                ],
+                rows: rows
+            })));
+        }
+        return $card;
+    }
 
     function depositsCard(h, redraw) {
         var index = kindIndex();
@@ -487,7 +693,8 @@
         all:   'No geologists on this island.',
         busy:  'No geologist is busy right now.',
         idle:  'No geologist is idle right now.',
-        trait: 'No geologist has a trait.'
+        trait: 'No geologist has a trait.',
+        template: 'No geologist follows the template.'
     };
 
     function typeByIndex(types, index) {
@@ -531,7 +738,7 @@
     // whose status could not be read counts in `unknown`, neither idle nor busy.
     function snapshot() {
         var c = S.core.specialists;
-        var out = { ok: true, partial: false, list: [], busy: 0, idle: 0, unknown: 0, trait: 0 };
+        var out = { ok: true, partial: false, list: [], busy: 0, idle: 0, unknown: 0, trait: 0, template: 0 };
         var r = readGeologists();
         if (!S.kernel.read.has(r)) {
             S.kernel.warn('geologists', 'could not list geologists:', r.why);
@@ -540,6 +747,9 @@
         }
         out.partial = r.state === S.kernel.read.PARTIAL;
         var types = S.core.deposits.types();
+        // The stored settings, the ones the dispatcher plans with: an
+        // import shows here once it is saved.
+        var s = readSettings();
         var geos = r.value.slice();
         geos.sort(c.compareByName);
         for (var i = 0; i < geos.length; i++) {
@@ -551,10 +761,12 @@
                 name:  c.name(spec) || '?',
                 state: state,
                 best:  best,
+                tmpl:  templateFor(c, s, spec),
                 task:  state === 'busy' ? searching(spec, types) : null
             };
             out[state]++;
             if (best.trait) out.trait++;
+            if (g.tmpl) out.template++;
             out.list.push(g);
         }
         return out;
@@ -564,10 +776,16 @@
         if (filter === 'busy')  return g.state === 'busy';
         if (filter === 'idle')  return g.state === 'idle';
         if (filter === 'trait') return g.best.trait;
+        if (filter === 'template') return !!g.tmpl;
         return true;
     }
 
-    function bestCell(g) {
+    function bestCell(h, g) {
+        if (g.tmpl) {
+            var dep = S.core.locale.res(g.tmpl.deposit);
+            var $t = $('<span>').text(dep).append(' ').append(h.badge('tag', 'template'));
+            return { $: $t, title: dep + ' · from the template' };
+        }
         if (!g.best.trait) return { text: 'no trait', cls: 'steward-muted' };
         var label = S.core.locale.res(g.best.name);
         var detail = ' · amount ×' + fmtFactor(g.best.cap) + ' · time ×' + fmtFactor(g.best.time);
@@ -610,12 +828,18 @@
             return $card;
         }
 
-        $card.append(h.chips([
+        var chipItems = [
             { id: 'all',   label: 'All ' + snap.list.length },
             { id: 'busy',  label: 'Busy ' + snap.busy },
             { id: 'idle',  label: 'Idle ' + snap.idle },
             { id: 'trait', label: 'With a trait ' + snap.trait }
-        ], filter, function (id) {
+        ];
+        // Shown while the template plans someone, or while it is the
+        // picked filter so the pick can be seen and undone.
+        if (snap.template > 0 || filter === 'template') {
+            chipItems.push({ id: 'template', label: 'Template ' + snap.template });
+        }
+        $card.append(h.chips(chipItems, filter, function (id) {
             filter = id;
             redraw();
         }));
@@ -632,7 +856,7 @@
                 },
                 g.state === 'unknown' ? unknownCell(h, 'The status could not be read')
                     : h.statusBadge(g.state === 'idle', g.state === 'idle' ? null : S.core.specialists.orders.remaining(g.spec)),
-                bestCell(g),
+                bestCell(h, g),
                 g.task ? { text: S.core.locale.res(g.task), title: g.task } : { text: '—', cls: 'steward-muted' }
             ]);
         }

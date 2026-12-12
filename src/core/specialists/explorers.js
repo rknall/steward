@@ -947,5 +947,6 @@
     S.core.specialists.restrictionFor   = restrictionFor;
     S.core.specialists.chooseTask       = chooseTask;
     S.core.specialists.taskAllowed      = taskAllowed;
+    S.core.specialists.activeEventContext = activeEventContext;
 
 }(Steward));

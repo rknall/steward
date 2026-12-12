@@ -48,10 +48,15 @@ function makeSpec(opts) {
     return {
         GetType:     function () { return getType; },
         GetUniqueID: function () {
-            return {
+            var id = {
                 toKeyString: function () { return uid; },
                 toString:    function () { return uid; }
             };
+            // The client's template key is built from these two parts; they
+            // are absent unless a test asks for them.
+            if (typeof opts.uid1 !== 'undefined') id.uniqueID1 = opts.uid1;
+            if (typeof opts.uid2 !== 'undefined') id.uniqueID2 = opts.uid2;
+            return id;
         },
         getPlayerID: function () { return typeof opts.playerId === 'number' ? opts.playerId : 1; },
         GetTask:     function () { return task; },

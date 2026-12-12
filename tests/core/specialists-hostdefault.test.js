@@ -124,3 +124,56 @@ t.test('an explorer without a kind skips the per-type step', function () {
     spec.GetType = function () { return undefined; };
     t.assert.strictEqual(pick(H, spec), H.Steward.ExplorerTask.Prolonged);
 });
+
+function geoSpec(H, kind) {
+    return H.specs.spec({ type: 2, kind: kind, name: 'Geo' });
+}
+
+t.test('geoDefTaskByType parses the pair for its own kind only', function () {
+    var host = boot({ geoDefTaskByType: { '5': '0,3' } }).Steward.kernel.host;
+    t.assert.deepStrictEqual(Array.prototype.slice.call(host.geoDefTaskByType(5)), [0, 3]);
+    t.assert.strictEqual(host.geoDefTaskByType(6), null);
+    t.assert.strictEqual(host.geoDefTaskByType('5'), null);
+    t.assert.strictEqual(host.geoDefTaskByType(null), null);
+});
+
+t.test('geoDefTaskGlobal treats the untouched default and malformed values as none', function () {
+    var bad = [0, '0', '', undefined, 'x', '1', '0,1,2'];
+    for (var i = 0; i < bad.length; i++) {
+        var host = boot({ geoDefTask: bad[i] }).Steward.kernel.host;
+        t.assert.strictEqual(host.geoDefTaskGlobal(), null, 'value ' + String(bad[i]));
+    }
+    var ok = boot({ geoDefTask: '0,3' }).Steward.kernel.host.geoDefTaskGlobal();
+    t.assert.deepStrictEqual(Array.prototype.slice.call(ok), [0, 3]);
+});
+
+t.test('pickDeposits uses the per-kind host default, wrapped as one deposit', function () {
+    var H = boot({ geoDefTaskByType: { '5': '0,3' } });
+    var pd = H.Steward.core.specialists.pickDeposits;
+    t.assert.deepStrictEqual(Array.prototype.slice.call(pd(geoSpec(H, 5))), ['IronOre']);
+    t.assert.deepStrictEqual(Array.prototype.slice.call(pd(geoSpec(H, 6))), []);
+});
+
+t.test('pickDeposits uses the global host default when the kind has none', function () {
+    var H = boot({ geoDefTask: '0,3' });
+    t.assert.deepStrictEqual(
+        Array.prototype.slice.call(H.Steward.core.specialists.pickDeposits(geoSpec(H, 5))), ['IronOre']);
+});
+
+t.test('pickDeposits gives nothing for the untouched default 0', function () {
+    var H = boot({ geoDefTask: 0 });
+    t.assert.deepStrictEqual(
+        Array.prototype.slice.call(H.Steward.core.specialists.pickDeposits(geoSpec(H, 5))), []);
+});
+
+t.test('pickDeposits ignores a pair that is no deposit search or an unknown deposit index', function () {
+    var H = boot({ geoDefTaskByType: { '5': '1,3' }, geoDefTask: '0,99' });
+    t.assert.deepStrictEqual(
+        Array.prototype.slice.call(H.Steward.core.specialists.pickDeposits(geoSpec(H, 5))), []);
+});
+
+t.test('pickDeposits: a bare geologist name no longer keys the host default', function () {
+    var H = boot({ geoDefTaskByType: { 'Geo': '0,3' } });
+    t.assert.deepStrictEqual(
+        Array.prototype.slice.call(H.Steward.core.specialists.pickDeposits(geoSpec(H, 5))), []);
+});

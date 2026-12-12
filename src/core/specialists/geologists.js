@@ -30,25 +30,35 @@
 
     if (!S.core.specialists) S.core.specialists = {};
 
+    // The deposit type name a host '<taskId>,<subTaskId>' default points at,
+    // or null when the pair is no deposit search (another task family, or a
+    // subTaskId outside the known deposit types).
+    function depositOfPair(pair) {
+        if (!pair || pair[0] !== S.core.specialists.geologistSearchTaskId()) return null;
+        var types = S.core.deposits.types();
+        return (pair[1] >= 0 && pair[1] < types.length) ? types[pair[1]].name : null;
+    }
+
     function pickDeposits(geologist) {
         // Returns an ordered list of deposit type names the geologist should
         // prioritize. Precedence:
-        //   1. mainSettings.geoDefTaskByType[<name>] — per-spec host override
+        //   1. mainSettings.geoDefTaskByType[<kind>] — per-kind host default
         //   2. event-aware deposit modifiers
         //   3. mainSettings.geoDefTask              — host's global default
         //   4. []                                    — caller falls back to own config
         //
-        // The host stores defaults as a single deposit-type index (not a list)
-        // so when only the host default applies we return a one-element array.
-        // Per-geologist skill weighting plugs in here once the routing module
-        // lands.
+        // The host stores defaults as a single '<taskId>,<subTaskId>' pair
+        // (the subTaskId is the deposit-type index), so when only the host
+        // default applies we return a one-element array. Per-geologist skill
+        // weighting plugs in here once the routing module lands.
         var out = [];
         if (!geologist) return out;
 
-        // 1. Per-spec host override (returns a single index → wrap as one-elem list).
+        // 1. Per-kind host default (a single pair, wrapped as a one-element list).
         if (S.kernel.host) {
-            var perName = S.kernel.host.geoDefTaskByName(S.core.specialists.name(geologist));
-            if (typeof perName === 'number') return ['' + perName];
+            var perKind = depositOfPair(
+                S.kernel.host.geoDefTaskByType(S.core.specialists.kind(geologist)));
+            if (perKind) return [perKind];
         }
 
         // 2. Event-aware deposit modifiers.
@@ -68,8 +78,8 @@
 
         // 3. Host global default.
         if (S.kernel.host) {
-            var global = S.kernel.host.geoDefTaskGlobal();
-            if (typeof global === 'number') return ['' + global];
+            var global = depositOfPair(S.kernel.host.geoDefTaskGlobal());
+            if (global) return [global];
         }
 
         return out;

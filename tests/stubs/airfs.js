@@ -28,7 +28,8 @@
  *   stats: { opens, closes, moves } FileStream and moveTo counters; moves
  *          counts every call, failed or not
  *   browses: one record per browseForOpen / browseForOpenMultiple call,
- *          { file, title, filters, multiple }
+ *          { file, title, filters, multiple }, and per browseForSave call,
+ *          { file, title, save: true }
  *   fire(file, type, event): calls the listeners `file` holds for `type`
  *          (event.target defaults to file).
  *
@@ -254,6 +255,12 @@ function make(opts) {
 
     File.prototype.browseForOpenMultiple = function (title, filters) {
         browses.push({ file: this, title: title, filters: filters, multiple: true });
+    };
+
+    // The save picker is recorded like the open pickers; the File it is
+    // called on is the proposed file.
+    File.prototype.browseForSave = function (title) {
+        browses.push({ file: this, title: title, save: true });
     };
 
     // AIR's static directory getters return a fresh File on each access.

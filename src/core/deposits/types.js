@@ -58,6 +58,20 @@
     };
 
     // Cache the type-table so callers can iterate without rebuilding.
+    // Player level a geologist search for each deposit needs. Source: the
+    // host's geoDropSpec requirements in tso_client 4-specialists.js.
+    var MIN_LEVEL = {
+        Stone:       0,
+        BronzeOre:   9,
+        Marble:      19,
+        IronOre:     20,
+        GoldOre:     23,
+        Coal:        24,
+        Granite:     60,
+        TitaniumOre: 61,
+        Salpeter:    62
+    };
+
     var TABLE = [];
     for (var j = 0; j < TYPE_ORDER.length; j++) {
         var nm = TYPE_ORDER[j];
@@ -66,6 +80,7 @@
             name:       nm,
             enumVal:    nm,
             index:      j,
+            minLevel:   MIN_LEVEL[nm],
             typeString: 'FindDeposit' + nm,
             mineId:     md.mineId,
             mineName:   md.mineName,
@@ -90,6 +105,12 @@
         if (typeof depositName !== 'string') return -1;
         var idx = INDEX_BY_NAME[depositName];
         return (typeof idx === 'number') ? idx : -1;
+    };
+
+    // Player level needed to search a deposit type; -1 for unknown names.
+    S.core.deposits.minLevel = function (depositName) {
+        var idx = S.core.deposits.indexOf(depositName);
+        return idx < 0 ? -1 : TABLE[idx].minLevel;
     };
 
     // 'IronOre' → 'FindDepositIronOre'. The `type_string` field on
