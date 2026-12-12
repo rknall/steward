@@ -5,7 +5,7 @@
 <p>Steward keeps its files in a <code>steward/</code> folder inside the client folder (<code>&lt;TSO client folder&gt;/steward/</code>). The Settings screen shows the exact path: open <code>Settings&hellip;</code>, group <code>General</code>, card <code>About</code>, field <code>Data folder</code>. If steward cannot use that folder, the field reads <code>No writable steward folder</code>.</p>
 <ul>
   <li><code>logs/console.log</code>: the current log. Older logs sit beside it as <code>console.log.1</code>, <code>console.log.2</code> and so on, the lowest number being the newest.</li>
-  <li><code>dumps/</code>: files written by the <a href="diagnostics.html">Diagnostics</a> probes, and the send journal steward writes when the game connection is lost.</li>
+  <li><code>dumps/</code>: files written by the <a href="diagnostics.html">Diagnostics</a> probes, the send journal steward writes when the game connection is lost, and probe dumps (<code>uidprobe</code> files). A probe dump is written when the game hands steward a value it does not expect, for example an odd star-menu id. A <code>WARN</code> line names the file. At most one is written per probe every 10 minutes and three per probe per session. Attach these files to a report.</li>
   <li>adventure templates, written by the <a href="adventures.html">Adventures</a> module.</li>
   <li><code>backups/</code>: settings backups the <a href="updater.html">Updates</a> module takes before an install.</li>
 </ul>
