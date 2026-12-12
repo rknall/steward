@@ -94,16 +94,6 @@
         S.kernel.debug('mail', 'held (' + why + '), next try in ' + (HOLD_MS / 1000) + ' s');
     }
 
-    // The hold the game's mail window puts on a dismiss, or null. Core's
-    // dismissRefusal() skips the window on purpose, so without this check a
-    // dismiss would start and its precheck refusal would reach the action
-    // log as a warning on every HOLD_MS while the player reads mail.
-    function windowHold() {
-        var w = S.core.mail.windowOpen();
-        if (!S.kernel.read.isOk(w)) return S.core.mail.WINDOW_UNREADABLE;
-        return w.value === true ? S.core.mail.HELD : null;
-    }
-
     function park(picked) {
         var at = now() + RETRY_MS;
         for (var i = 0; i < picked.length; i++) state.retries[picked[i].id] = at;
@@ -190,7 +180,10 @@
         }
         if (picked.length === 0) return;
 
-        var held = windowHold();
+        // Checked before a def starts: an open mail window would otherwise
+        // reach the action log as a precheck warning on every HOLD_MS. A hold
+        // is logged at debug level only.
+        var held = S.core.mail.windowRefusal();
         if (held) {
             setHold(held);
             return;

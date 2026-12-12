@@ -403,6 +403,24 @@ t.test('windowOpen reads the mail window\'s IsVisible() first', function () {
     assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
 });
 
+t.test('windowRefusal answers the window part of the gate', function () {
+    var b = dismissBoot();
+    b.M.setWindow({ IsVisible: function () { return true; } });
+    assert.strictEqual(b.api.windowRefusal(), b.api.HELD);
+    b.M.setWindow({ IsVisible: function () { return false; } });
+    assert.strictEqual(b.api.windowRefusal(), null);
+    b.M.setWindow({ IsVisible: function () { throw new Error('boom'); } });
+    assert.strictEqual(b.api.windowRefusal(), b.api.WINDOW_UNREADABLE);
+    b.M.setWindow(null);
+    assert.strictEqual(b.api.windowRefusal(), null);
+
+    b.M.setWindow({ IsVisible: function () { return true; } });
+    b.M.home = false;
+    assert.strictEqual(b.api.windowRefusal(), b.api.HELD, 'the zone is not part of it');
+    assert.strictEqual(b.M.run(b.api.dismiss([1])).reason, b.api.NOT_HOME);
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});
+
 t.test('dismiss refuses wrong kinds, uncollectable, unknown and bad ids', function () {
     var b = dismissBoot();
     b.M.setWindow({ visible: false });

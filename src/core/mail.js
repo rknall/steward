@@ -38,7 +38,9 @@
  * loot, so a dismiss deletes them without that check; only a header the host
  * marks as not deletable refuses. dismissRefusal(id) answers the precheck's
  * per-mail rule without the gate, so a caller can leave out the ids that
- * would refuse a whole batch.
+ * would refuse a whole batch. windowRefusal() answers the window part of
+ * gate() alone, so a caller can wait instead of starting a def that would
+ * be held.
  *
  * Verification: a mail counts as gone only when it is absent from a complete
  * header snapshot requested after the def's own send. A partial snapshot, or
@@ -138,7 +140,10 @@
     // Host mail type numbers per kind. The groups are autoTSO's, except type 0,
     // which was seen live as a mail written by a player of the own guild;
     // whether other player mails share it is not known. Types left out read as
-    // Unknown.
+    // Unknown. Type 32 is the host's LocaLootMail; it was seen live only from
+    // the own player id on the home island, matching occasional geologist
+    // finds. Another userscript names it "Geologist / Smuggler", so a smuggler
+    // may share it (not seen).
     var RAW_TYPES = [
         [S.MailKind.Player,           [0]],
         [S.MailKind.Loot,             [6, 25, 26, 27, 28, 41, 42, 43, 44, 45]],
@@ -762,6 +767,16 @@
         }
     }
 
+    // The hold the game's mail window puts on a write: HELD while it is
+    // shown, WINDOW_UNREADABLE when that cannot be told, else null. Exported
+    // so a caller can skip starting a def that gate() would refuse; core's
+    // dismissRefusal() leaves the window out on purpose.
+    function windowRefusal() {
+        var w = windowOpen();
+        if (!R.isOk(w)) return WINDOW_UNREADABLE;
+        return w.value === true ? HELD : null;
+    }
+
     // Null when a write may go out now, else the reason it may not.
     function gate() {
         var v;
@@ -772,9 +787,7 @@
         }
         if (!R.isOk(v)) return S.core.zone.UNREADABLE;
         if (!v.value || v.value.home !== true) return NOT_HOME;
-        var w = windowOpen();
-        if (!R.isOk(w)) return WINDOW_UNREADABLE;
-        return w.value === true ? HELD : null;
+        return windowRefusal();
     }
 
     function isHold(reason) {
@@ -1131,6 +1144,7 @@
         openable:      openable,
         deleteOnly:    deleteOnly,
         dismissRefusal: dismissRefusal,
+        windowRefusal: windowRefusal,
         dismiss:       dismiss,
         trade:         trade,
         completeTrade: completeTrade,

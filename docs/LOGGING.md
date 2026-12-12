@@ -193,6 +193,25 @@ Examples:
 
 Reading a stall: no heartbeat for more than 15 min means the timer stopped. A `deferring` line with no `resumed` means a dialog holds the queue. A `second hide` WARN marks the moment the stage may have been wedged.
 
+## Mail lines
+
+The mail module and the mail core log under `mail`. `<label>` is the def's action label: `mail dismiss`, `mail trade accept`, `mail trade reject`, `mail trade collect` or `mail invite accept`.
+
+| Level | Text (values in `<>`) | When |
+|---|---|---|
+| log | `headers: <n> mail(s), <ok\|partial>[ (<why>)]` | the header count changed (the same text at debug when unchanged) |
+| log | `mail dismiss <ids>: ActionVerified after <n> send(s); <detail>` | a verified mail def (any def label) |
+| log | `collected\|deleted mail <id>: <Kind> (type <n>), sender <senderId>` | each mail after a verified dismiss (module) |
+| log | `<label>: not observable, holding the check` | the verify wait |
+| warn | `<label>: <status> after <n> send(s) (<reason>)` | a def that did not verify |
+| warn | `could not open <n> mail(s) (<reason>), retry in 600 s` | module, status Failed (debug for other non-hold results) |
+| warn | `headers: no answer within 30000 ms`, `body <id>: no answer within 30000 ms`, `<label>: server fault[ for send <seq>]`, `headers: answer is not a list` | read or send failures |
+| warn | `CanCollectMail threw`, `<label>: building the request threw`, `mail filter threw`, `subscribe: bad filter for <owner>` | host or caller surprises |
+| error | `<label>: result\|fault callback threw`, `<label>: onDone threw`, `dismiss of <ids> threw` | broken code paths |
+| debug | `held (<why>), next try in 30 s`, `mail <id> (<Kind> type <n>) skipped: <why>, retry in 600 s`, `body <id>: read`, the server result per send | diagnosis |
+
+A hold (mail window open or unreadable) is caught before a def starts and logs only the debug `held` line.
+
 ## Output sinks
 
 The logger writes to (in order):
@@ -204,7 +223,7 @@ Sinks fail safely — if the file write throws, the console write still happens.
 
 ## Conventions
 
-- Use the module ID as the category. Don't reuse another module's category. The production module and the production core (queue readers, planner, demand ledger, complete and on/off actions) log under `production`; the diagnostics dump of the production queues logs under `diag:production`.
+- Use the module ID as the category. Don't reuse another module's category. The production module and the production core (queue readers, planner, demand ledger, complete and on/off actions) log under `production`; the diagnostics dump of the production queues logs under `diag:production`. The mail module and the mail core (headers, bodies, the dismiss, trade and invite defs and their action-log lines) log under `mail`; see Mail lines.
 - Reserve `kernel:*` prefixes for internal kernel logging (`scheduler`, `queue`, `lifecycle`).
 - Don't `try/catch` around `Steward.kernel.log` — the logger swallows its own failures.
 - Don't log at INFO level inside hot loops. The scheduler tick writes no INFO line per cycle; its only INFO line is the rate-limited heartbeat.

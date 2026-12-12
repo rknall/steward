@@ -193,8 +193,11 @@ t.test('the tile follows enabled, the types on and the hold', function () {
     setKinds(b, kinds, true);
     sameLines(tile(b).lines, ['Opens 2 mail types', '2 mails to open']);
 
-    b.S.modules.mail.status = function () { return { hold: 'mail window open' }; };
+    b.S.modules.mail.status = function () { return { hold: b.S.core.mail.HELD }; };
     assert.strictEqual(tile(b).lines[1], 'Waiting for the mail window to close');
+
+    b.S.modules.mail.status = function () { return { hold: 'mail headers unreadable' }; };
+    assert.strictEqual(tile(b).lines[1], 'Waiting: mail headers unreadable');
 });
 
 t.test('the tile says away from home and inbox not read', function () {
