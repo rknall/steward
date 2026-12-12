@@ -108,7 +108,11 @@
     // kernel expired the hold and the client is still home, the map did not
     // load: the series stops and the expiry is acknowledged. On another or a
     // loading zone the map may still be loading, so the hold stays refused
-    // (others stay free) until the run leaves the window.
+    // (others stay free) until the run leaves the window. While autoTSO runs
+    // and the kernel gate holds map starts, StartMap releases instead: the
+    // start cannot go out, so a hold would only run out its 15 minutes at
+    // home and stop the series. Once the gate clears the next visit takes a
+    // fresh hold; after the start (Depart, Jump) the hold stays either way.
     function syncHold() {
         var sch = S.kernel.scheduler;
         if (!sch || typeof sch.hold !== 'function' || typeof sch.release !== 'function') return;
@@ -121,6 +125,8 @@
             else if (run.status !== S.RunStatus.Running) why = 'run done';
             else if (!inWindow(run)) {
                 why = st.position(run.step) >= st.position(S.RunStep.Arrive) ? 'map loaded' : 'left the map start';
+            } else if (run.step === S.RunStep.StartMap && S.kernel.foreign.held()) {
+                why = 'map start held: autoTSO running';
             }
             if (why !== null) {
                 sch.release('adventures', why);

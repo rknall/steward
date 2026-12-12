@@ -245,13 +245,25 @@
     // Outcome of core deposits removeDepleted. Sent: destruct command went out.
     // Destroying: the building is already coming down, nothing sent. Unreadable:
     // its destruction state could not be read, nothing sent. Refused: not home,
-    // no host method, or not a managed depleted deposit.
+    // no host method, or not a managed depleted deposit. Held: autoTSO runs in
+    // this client and is not allowed alongside, nothing sent.
     // Users: core/deposits.js, modules/geologists.
     S.RemoveResult = {
         Sent:       'RemoveSent',
         Destroying: 'RemoveDestroying',
         Unreadable: 'RemoveUnreadable',
-        Refused:    'RemoveRefused'
+        Refused:    'RemoveRefused',
+        Held:       'RemoveHeld'
+    };
+
+    // Whether autoTSO (user_auto.js) is in this client. Absent: no sign of it.
+    // Loaded: its script is in the page but has not acted lately. Running: it
+    // acted within the running window, so the foreign gate holds.
+    // Users: kernel/38_foreign.js and its callers.
+    S.ForeignState = {
+        Absent:  'ForeignAbsent',
+        Loaded:  'ForeignLoaded',
+        Running: 'ForeignRunning'
     };
 
 }(Steward));

@@ -287,3 +287,22 @@ t.test('the removal action refuses an unreadable destruction state', function ()
     mod.plan({ zone: { isHome: true } });
     t.assert.strictEqual(removals(s.H), 2, 'not pending, so it is queued again');
 });
+
+t.test('a held removal is not marked pending and is queued again by the next plan', function () {
+    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })]);
+    s.H.settings.write('geologists', settings(true));
+    var fire = removeAction(s.H);
+    var mod = s.H.module('geologists');
+    s.H.Steward.core.deposits.removeDepleted = function () { return s.H.Steward.RemoveResult.Held; };
+    mod.plan({ zone: { isHome: true } });
+    t.assert.strictEqual(removals(s.H), 1);
+    fire([7]);
+    fire([7]);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    var lines = s.H.logs().filter(function (l) {
+        return l.category === 'geologists' && /autoTSO is running/.test(String(l.args && l.args.join(' ')));
+    });
+    t.assert.strictEqual(lines.length, 1, 'one rate-limited line');
+    mod.plan({ zone: { isHome: true } });
+    t.assert.strictEqual(removals(s.H), 2, 'not pending, so it is queued again');
+});

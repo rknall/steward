@@ -31,6 +31,12 @@
  *                game has settled, so an early read cannot end it
  *   retries      how many more sends may follow the first (default RETRIES);
  *                0 for an action that must not go out twice
+ *   heldByForeign  true for an action that must not start while another
+ *                script (autoTSO) runs in this client: map starts, building,
+ *                anything both would otherwise send twice. Before the first
+ *                send (after satisfied) the attempt is Refused with reason
+ *                S.kernel.foreign.HELD while that gate holds. A retry is not
+ *                asked again: its first send is already out
  * Every callback is wrapped in try/catch. satisfied, precheck, check and
  * describe re-find host objects themselves; send may use what its precheck
  * found, since sendStep always runs precheck right before send in the same
@@ -136,6 +142,25 @@
         return S.kernel.queue.add(STEP, [state], pollGap()) === true;
     }
 
+    // The other-script gate's refusal reason when it holds, else null. A
+    // missing kernel piece or a throw reads as not held: the detector keeps a
+    // real detection until it ages out, so a throw here is a steward fault
+    // and must not stop steward's own sends.
+    function foreignHeld() {
+        try {
+            var f = S.kernel.foreign;
+            if (!f || typeof f.held !== 'function') return null;
+            return f.held() || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function isForeignHeld(status, reason) {
+        return status === S.ActionResult.Refused && S.kernel.foreign &&
+            reason === S.kernel.foreign.HELD;
+    }
+
     function finish(state, status, reason, unseen) {
         var def = state.def;
         state.phase = 'done';
@@ -152,7 +177,10 @@
         if (extra.ok && extra.value !== undefined && extra.value !== null && extra.value !== '') {
             text += '; ' + String(extra.value);
         }
+        // A gate refusal is expected and repeats while autoTSO runs; the gate
+        // already warned once when it saw autoTSO start.
         if (status === S.ActionResult.Verified) S.kernel.log(categoryOf(def), text);
+        else if (isForeignHeld(status, result.reason)) S.kernel.debug(categoryOf(def), text);
         else S.kernel.warn(categoryOf(def), text);
 
         if (typeof state.onDone === 'function') {
@@ -173,6 +201,13 @@
             if (sat.ok && sat.value === true) {
                 finish(state, S.ActionResult.Verified, '');
                 return;
+            }
+            if (state.def.heldByForeign === true) {
+                var why = foreignHeld();
+                if (why) {
+                    finish(state, S.ActionResult.Refused, why);
+                    return;
+                }
             }
         }
 

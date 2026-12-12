@@ -209,11 +209,26 @@
         }
     }
 
+    // While autoTSO runs in this client the status says what steward holds
+    // back (or that the user allowed both), so a stalled map start or build
+    // has a visible reason. The status interval also keeps the detection
+    // fresh, because statusText() rechecks when its last look is stale.
+    function foreignSuffix() {
+        try {
+            var f = S.kernel.foreign;
+            if (!f || typeof f.statusText !== 'function') return '';
+            var text = f.statusText();
+            return text ? ' — ' + text : '';
+        } catch (e) {
+            return '';
+        }
+    }
+
     function statusLabel() {
         var n = 0;
         try { n = S.kernel.registry.count(); } catch (e) { /* ignore */ }
         return (paused ? 'Paused' : 'Active') + ' — ' + S.kernel.text.plural(n, 'module')
-            + heldSuffix();
+            + heldSuffix() + foreignSuffix();
     }
 
     // Adaptive placement: the host's `mainSettings.menuStyle` decides whether
@@ -893,6 +908,7 @@
     function nsName(ns) {
         if (ns === 'logger') return 'Logging';
         if (ns === 'scheduler') return 'Scheduler';
+        if (S.kernel.foreign && ns === S.kernel.foreign.NS) return 'Other scripts';
         var mod = null;
         try { mod = S.kernel.registry.get(ns); } catch (e) { mod = null; }
         if (mod && mod.ui && mod.ui.section) {

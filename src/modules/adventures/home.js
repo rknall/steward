@@ -50,7 +50,10 @@
  * followed a start sent while another home action was still unsettled. That
  * is checked in the step and again in the attempt's precheck, since another
  * module may enqueue a write between the two; the wait has no limit and never
- * skips the start. Resume never sends a map start again:
+ * skips the start. The start waits the same way while autoTSO runs in this
+ * client and Settings > General does not allow both; an attempt the kernel
+ * gate refused for that sent nothing, so it is dropped and waited out, never
+ * counted as a failure or a read to wait for. Resume never sends a map start again:
  * a start that was sent but never seen is decided by the map stock read
  * before the send and kept on its mark, which tells a started map from a
  * lost packet.
@@ -351,9 +354,17 @@
     // OTHERS_QUIET_MS after this step last saw it. A busy list that cannot be
     // read counts as busy: a failed read is never taken for a clear queue.
     // It also waits out quietLeft(), counted from the last packet and build
-    // order themselves rather than from a sighting.
+    // order themselves rather than from a sighting. Before all of that it
+    // waits while autoTSO runs in this client: the kernel gate would refuse
+    // the start anyway, and waiting here keeps the run from counting that as
+    // a failed start.
     // True when the step waits.
     function othersWait(r) {
+        if (S.kernel.foreign.held()) {
+            ld().waitBusy(r, null, 'map start waits: autoTSO is running in this client ' +
+                '(Settings > General can allow it)');
+            return true;
+        }
         var ids = othersBusy();
         if (ids === null) {
             seeOthers(r);
@@ -804,6 +815,15 @@
             // sighting starts the quiet time, then the step waits as above.
             st().dropRound('map start: ' + res.reason);
             seeOthers(r);
+            othersWait(r);
+            return;
+        }
+        if (res && res.status === S.ActionResult.Refused && res.reason === S.kernel.foreign.HELD) {
+            // autoTSO started running between the step and the send, and the
+            // kernel gate refused the start before anything went out. Checked
+            // before nothingSent, so it is never taken for a read to wait for
+            // (that one pauses after READ_MAX_MS) nor settled as a failure.
+            st().dropRound('map start: ' + res.reason);
             othersWait(r);
             return;
         }

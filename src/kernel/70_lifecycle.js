@@ -7,9 +7,11 @@
  *   2. Configure logger from settings (also applied once at bundle load, at
  *      the end of this file, so the first file write already honours them)
  *   3. Run each registered module's boot() hook
- *   4. Initialize UI shell
- *   5. Start the scheduler
- *   6. Log the build and any dialog already visible (a steward window
+ *   4. Check once for autoTSO in this client, so a running one is held from
+ *      the first tick
+ *   5. Initialize UI shell
+ *   6. Start the scheduler
+ *   7. Log the build and any dialog already visible (a steward window
  *      survives a script reload and holds the queue)
  *
  * Boot is auto-scheduled at the end of this file via a deferred setTimeout —
@@ -75,6 +77,12 @@
         applySchedulerSettings();
 
         runModuleBoots();
+
+        try {
+            if (S.kernel.foreign) S.kernel.foreign.check();
+        } catch (e) {
+            S.kernel.warn('lifecycle', 'foreign check threw:', e);
+        }
 
         // Honour persisted master-pause state. Seed the UI's flag *before*
         // ui.init() so the menu's pause toggle renders with the right label,

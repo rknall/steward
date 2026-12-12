@@ -386,6 +386,8 @@
             S.kernel.settings.write('geologists', S.modules.geologists.defaultSettings);
         }
 
+        var removeHeldNote = S.kernel.log.limited(function () { return S.kernel.TIMEOUTS.LOG_REPEAT_MS; });
+
         S.kernel.queue.action('geologists.removeDepleted', function (params) {
             var g = params[0];
             var s = readSettings();
@@ -404,6 +406,11 @@
                     S.kernel.log('geologists', 'depleted deposit',
                                  S.core.buildings.name(b), 'at grid', g,
                                  'is already being destroyed - waiting for it to go');
+                } else if (res === S.RemoveResult.Held) {
+                    // Not pending: nothing was sent, so the next plan queues
+                    // the removal again once the gate is open.
+                    removeHeldNote('log', 'geologists',
+                        'depleted deposit removal waits: autoTSO is running');
                 } else if (res === S.RemoveResult.Unreadable) {
                     S.kernel.warn('geologists', 'removal refused for grid', g,
                                   '- destruction state unreadable');

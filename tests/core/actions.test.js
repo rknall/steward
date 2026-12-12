@@ -609,3 +609,94 @@ t.test('HOLD_MAX_MS is exported', function () {
     var b = boot();
     assert.strictEqual(b.A.HOLD_MAX_MS, 60000);
 });
+
+// The other-script gate, stubbed: held() answers HELD while gate.on is set.
+function stubGate(b, gate) {
+    b.S.kernel.foreign.held = function () { return gate.on ? b.S.kernel.foreign.HELD : null; };
+}
+
+t.test('a heldByForeign def is refused with HELD and zero sends while held', function () {
+    var b = boot();
+    stubGate(b, { on: true });
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, { heldByForeign: true }));
+    assert.strictEqual(r.results.length, 1);
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Refused);
+    assert.strictEqual(r.results[0].reason, b.S.kernel.foreign.HELD);
+    assert.strictEqual(r.results[0].sends, 0);
+    assert.strictEqual(world.sends, 0);
+    assert.strictEqual(logsAt(b, 'warn', 'testcat').length, 0);
+    assert.strictEqual(logsAt(b, 'debug', 'testcat').length, 1);
+});
+
+t.test('a heldByForeign def verifies while the gate is open', function () {
+    var b = boot();
+    stubGate(b, { on: false });
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, {
+        heldByForeign: true,
+        send: function () { world.sends++; world.done = true; return true; }
+    }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(world.sends, 1);
+});
+
+t.test('an unflagged def is never gated', function () {
+    var b = boot();
+    stubGate(b, { on: true });
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, { send: function () { world.sends++; world.done = true; return true; } }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(world.sends, 1);
+});
+
+t.test('a satisfied heldByForeign def verifies with zero sends while held', function () {
+    var b = boot();
+    stubGate(b, { on: true });
+    var world = { sends: 0 };
+    var r = run(b, def(world, { heldByForeign: true, satisfied: function () { return true; } }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(r.results[0].sends, 0);
+    assert.strictEqual(world.sends, 0);
+});
+
+t.test('a retry after the first send is not gated', function () {
+    var b = boot();
+    var gate = { on: false };
+    stubGate(b, gate);
+    var world = { sends: 0, done: false };
+    var d = def(world, {
+        heldByForeign: true,
+        timeoutMs: 2 * gap(b),
+        send: function () {
+            world.sends++;
+            // autoTSO appears right after the first send went out.
+            gate.on = true;
+            if (world.sends === 2) world.done = true;
+            return true;
+        }
+    });
+    var r = run(b, d);
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(r.results[0].sends, 2);
+    assert.strictEqual(world.sends, 2);
+});
+
+t.test('a gate that throws reads as not held', function () {
+    var b = boot();
+    b.S.kernel.foreign.held = function () { throw new Error('boom'); };
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, {
+        heldByForeign: true,
+        send: function () { world.sends++; world.done = true; return true; }
+    }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(world.sends, 1);
+});
+
+t.test('map start, place and upgrade defs carry heldByForeign', function () {
+    var b = boot();
+    assert.strictEqual(b.S.core.construction.place(1, 5, 'Woodcutter').heldByForeign, true);
+    assert.strictEqual(b.S.core.construction.upgrade(5, 'Woodcutter', 2).heldByForeign, true);
+    assert.strictEqual(b.S.core.buffs.map('AdvA').heldByForeign, true);
+});

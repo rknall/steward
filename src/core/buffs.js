@@ -947,13 +947,15 @@
     // precheck, and the send uses that entry (see adventureItem); with no
     // usable entry nothing goes out (NOT_SENT). The final log line names the
     // stock and open count before and after, so an unseen start shows what the
-    // game did.
+    // game did. heldByForeign: autoTSO starts maps on its own, so no start goes
+    // out while it runs in this client unless Settings allows it.
     function map(name) {
         var found = null;
         return {
             label:     'start map ' + name,
             category:  'buffs',
             timeoutMs: MAP_TIMEOUT_MS,
+            heldByForeign: true,
             precheck: function () {
                 found = null;
                 var off = homeRefusal();
