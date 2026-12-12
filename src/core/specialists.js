@@ -20,6 +20,9 @@
  * classifiable), unreadable or not ready, so "absent" is never read from a
  * lossy list. status() is Unknown, not Idle, when the task or in-use flag
  * cannot be read, and troopCapacityOf() is null when a getter throws.
+ *
+ * label(key, hint) is the one way to print a specialist in logs and texts:
+ * 'Name (key)' once learn() has read the name live, the bare key until then.
  */
 
 (function (S) {
@@ -418,12 +421,18 @@
 
     // Localized, cleaned name of a specialist description: the description's
     // getName_string() is a loca key, looked up when the locale is ready. ''
-    // when the description or the key is missing or a call throws.
-    function descName(desc) {
+    // when the description or the key is missing or a call throws. With strict
+    // set, only a real translation counts: a locale that is not ready hands
+    // back the raw key, which is no name and must not be remembered as one.
+    function descName(desc, strict) {
         try {
             if (desc && typeof desc.getName_string === 'function') {
                 var key = desc.getName_string();
                 if (key) {
+                    if (strict) {
+                        var t = (S.core.locale && S.core.locale.known) ? S.core.locale.known('SPE', key) : null;
+                        return t ? cleanName(t) : '';
+                    }
                     return cleanName((S.core.locale && S.core.locale.spe) ? S.core.locale.spe(key) : key);
                 }
             }
@@ -452,6 +461,11 @@
     }
 
     function specName(spec) {
+        return readName(spec, false);
+    }
+
+    // The name read from the host right now; strict as in descName.
+    function readName(spec, strict) {
         if (!spec) return '';
         // ArgumentError #1063 (wrong number of arguments) varies by
         // specialist subtype: some take getName(), others getName(false).
@@ -480,10 +494,48 @@
         // name; raw key returned if loca isn't ready.
         try {
             if (typeof spec.GetSpecialistDescription === 'function') {
-                return descName(spec.GetSpecialistDescription());
+                return descName(spec.GetSpecialistDescription(), strict);
             }
         } catch (e) { /* fall through */ }
         return '';
+    }
+
+    // Last name read live and successfully, per uid key. Filled only by
+    // learn(), never from '' or a caller's hint, so a fallback is never kept
+    // and the first good read names every later print. In memory only: a
+    // script reload starts empty and the next live read fills it again.
+    var knownNames = {};
+
+    // Reads the specialist's name now and remembers it for its uid key.
+    // key defaults to the spec's own uid key. Returns the name read, '' when
+    // none could be read (then nothing is stored). Never throws.
+    function learn(spec, key) {
+        var name = '';
+        try {
+            var k = key || uniqueIdKey(spec);
+            name = readName(spec, true);
+            if (typeof k === 'string' && k && typeof name === 'string' && name) {
+                knownNames[k] = name;
+            }
+        } catch (e) { name = ''; }
+        return (typeof name === 'string') ? name : '';
+    }
+
+    // The remembered name for a uid key, '' when none was read yet.
+    function knownName(key) {
+        if (key === null || key === undefined) return '';
+        var k = String(key);
+        return Object.prototype.hasOwnProperty.call(knownNames, k) ? knownNames[k] : '';
+    }
+
+    // How a specialist is printed: 'Name (key)' once a name is known, the bare
+    // key otherwise. A remembered live name wins over hint, a name the caller
+    // already holds (inventory entry, battle line, run file); the hint is used
+    // for this print only and never stored.
+    function label(key, hint) {
+        var k = (key === null || key === undefined) ? '' : String(key);
+        var n = knownName(k) || ((typeof hint === 'string' && hint) ? hint : '');
+        return n ? n + ' (' + k + ')' : k;
     }
 
     // Portrait <img> markup per icon id and size. Only real images are kept, so
@@ -1324,5 +1376,8 @@
     S.core.specialists.indexedKindName  = indexedKindName;
     S.core.specialists.namedOverride    = namedOverride;
     S.core.specialists.uniqueIdKey      = uniqueIdKey;
+    S.core.specialists.learn            = learn;
+    S.core.specialists.knownName        = knownName;
+    S.core.specialists.label            = label;
 
 }(Steward));

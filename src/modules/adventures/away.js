@@ -616,14 +616,14 @@
             return;
         }
         var next = ld().settleRound(r, S.RunStep.PackStar, function (f) {
-            st().pause(S.RunPause.PackFailed, 'place ' + f.key + ' failed: ' + f.reason, { general: f.key });
+            st().pause(S.RunPause.PackFailed, 'place ' + ld().who(inv, f.key) + ' failed: ' + f.reason, { general: f.key });
         }, 'place');
         if (next !== 'new') return;
         var round = ld().startRound(r, S.RunStep.PackStar, []);
         var text = [];
         for (var i = 0; i < c.moves.length; i++) {
             ld().attempt(round, c.moves[i].key, S.core.specialists.orders.move(c.moves[i].key, c.moves[i].grid));
-            text.push(c.moves[i].key + ' -> ' + c.moves[i].grid);
+            text.push(ld().who(inv, c.moves[i].key) + ' -> ' + c.moves[i].grid);
         }
         log('placing ' + c.moves.length + ' holder(s): ' + text.join(', '));
     }
@@ -668,7 +668,7 @@
             }
         }
         var next = ld().settleRound(r, S.RunStep.Pack, function (f) {
-            st().pause(S.RunPause.PackFailed, 'pack ' + f.key + ' refused: ' + f.reason, { general: f.key });
+            st().pause(S.RunPause.PackFailed, 'pack ' + ld().who(inv, f.key) + ' refused: ' + f.reason, { general: f.key });
         }, 'pack');
         if (next !== 'new') return;
         round = ld().startRound(r, S.RunStep.Pack, []);

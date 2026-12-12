@@ -19,6 +19,10 @@
  * Code 6 (Recovering) is different: it was seen in steward logs as the task of
  * a general resting after a lost battle. It is read only; sendTask refuses it.
  *
+ * Labels are functions: the general's name is resolved when the label is
+ * printed, after precheck has read it, so a log line carries `Name (key)`
+ * and falls back to the bare key while no name could be read.
+ *
  * precheck finds the general by uid key through S.core.specialists.lookup.
  * send uses the object precheck found instead of reading the list again,
  * because actions.sendStep runs precheck right before send in the same queue
@@ -290,7 +294,9 @@
         var found = null;
         var plain = !!(opts && opts.plain === true);
         var def = {
-            label:     'move ' + key + ' -> ' + grid + (plain ? ' (plain)' : ''),
+            label:     function () {
+                return 'move ' + S.core.specialists.label(key) + ' -> ' + grid + (plain ? ' (plain)' : '');
+            },
             category:  CATEGORY,
             timeoutMs: plain ? WALK_TIMEOUT_MS : MOVE_TIMEOUT_MS,
             satisfied: function () {
@@ -309,6 +315,7 @@
                     return 'not placeable at ' + grid;
                 }
                 found = r.spec;
+                S.core.specialists.learn(found, key);
                 return null;
             },
             send: function () {
@@ -339,7 +346,7 @@
     function attack(key, target, fromGrid) {
         var found = null;
         return {
-            label:     'attack ' + key + ' -> ' + target,
+            label:     function () { return 'attack ' + S.core.specialists.label(key) + ' -> ' + target; },
             category:  CATEGORY,
             timeoutMs: ATTACK_TIMEOUT_MS,
             precheck: function () {
@@ -361,6 +368,7 @@
                 if (!S.core.buildings.isEnemy(b)) return 'target ' + target + ' not enemy';
                 if (!hasPath(r.spec, target)) return 'no path to ' + target;
                 found = r.spec;
+                S.core.specialists.learn(found, key);
                 return null;
             },
             send: function () {
@@ -394,7 +402,7 @@
     function star(key) {
         var found = null;
         return {
-            label:     'star ' + key,
+            label:     function () { return 'star ' + S.core.specialists.label(key); },
             category:  CATEGORY,
             timeoutMs: STAR_TIMEOUT_MS,
             satisfied: function () {
@@ -409,6 +417,7 @@
                 if (g === null) return S.core.specialists.UNREADABLE;
                 if (typeof g !== 'number' || !(g > 0)) return 'not on the map';
                 found = r.spec;
+                S.core.specialists.learn(found, key);
                 return null;
             },
             baseline: function () {
@@ -447,7 +456,7 @@
     function sendToZone(key, zoneId) {
         var found = null;
         return {
-            label:     'send ' + key + ' to zone ' + zoneId,
+            label:     function () { return 'send ' + S.core.specialists.label(key) + ' to zone ' + zoneId; },
             category:  CATEGORY,
             timeoutMs: ZONE_TIMEOUT_MS,
             precheck: function () {
@@ -459,6 +468,7 @@
                 var r = ready(key);
                 if (!r.spec) return r.reason;
                 found = r.spec;
+                S.core.specialists.learn(found, key);
                 return null;
             },
             baseline: function () {

@@ -17,6 +17,9 @@
  * validate() is pure over an injected context, so this file has no
  * dependency on core/army.js; production passes army's classOf/total in.
  *
+ * Names print through the specialists label resolver at call time, so a
+ * name read live later still shows.
+ *
  * Bundle place: core, before buildings. At load time it only fills the enum
  * slots and assigns S.core.battles; S.kernel.files is used at call time.
  */
@@ -243,8 +246,7 @@
 
     function who(line, fighters) {
         var f = fighters && fighters[line.key];
-        var name = (f && f.name) || line.name || '';
-        return (name ? name + ' ' : '') + '(' + line.key + ')';
+        return S.core.specialists.label(line.key, (f && f.name) || line.name);
     }
 
     function target(line) {

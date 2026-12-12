@@ -237,7 +237,7 @@ t.test('move plain sends code 4 without the placeable check', function () {
     var s = setup({ generals: [g] });
     s.sent.placeable = 1;
     var def = s.orders.move('g1', 42, { plain: true });
-    assert.ok(/\(plain\)$/.test(def.label));
+    assert.ok(/\(plain\)$/.test(s.S.core.actions.labelOf(def)));
     var r = run(s, def, function (n) { if (n === 3) g.state.grid = 42; });
     assert.strictEqual(r.status, s.S.ActionResult.Verified);
     assert.strictEqual(r.sends, 1);

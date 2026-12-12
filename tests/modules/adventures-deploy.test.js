@@ -140,7 +140,7 @@ t.test('Deploy: a star general with a remembered grid is moved there once, then 
     assert.strictEqual(movesOf(w).length, 1);
     assert.strictEqual(movesOf(w)[0].key, '1.1');
     assert.strictEqual(movesOf(w)[0].grid, 10);
-    assert.ok(logged(w, /placing 1 general\(s\) from the star menu: 1\.1 -> 10/));
+    assert.ok(logged(w, /placing 1 general\(s\) from the star menu: Anna \(1\.1\) -> 10/));
     for (var i = 0; i < 10; i++) pass(w);
     assertStep(w, 'Deploy');
     waiting(w, /Anna \(1\.1\) walking to his grid/);

@@ -503,7 +503,7 @@ t.test('Home load: a donor outside the loadout is unloaded and named, then the l
     drive(w, { until: at('StartMap') });
     assertStep(w, 'StartMap');
     assert.deepStrictEqual(w.unloads, ['1.3']);
-    assert.ok(logged(w, /Supply -> Unload \(unload 1\.3\)/), 'the donor is named');
+    assert.ok(logged(w, /Supply -> Unload \(unload [^)]*1\.3\)/), 'the donor is named');
     assert.deepStrictEqual(plain(w.g1.state.army), { Rifle: 5 });
     assert.deepStrictEqual(plain(w.g2.state.army), { Rifle: 3 });
 });
@@ -1204,10 +1204,10 @@ t.test('Depart: a verified send that never shows stays one send and pauses NotOb
     var end = w.st.run().marks['depart:1.1'].sentAt + loaderOf(w).ORDER_WAIT_MS;
     passesFor(w, end - 1 - w.t);
     assertStep(w, 'Depart');
-    waiting(w, /departure of 1\.1 sent, waiting to see it/);
+    waiting(w, /departure of Anna \(1\.1\) sent, waiting to see it/);
     w.t = end;
     tick(w);
-    assertPaused(w, w.S.RunPause.NotObserved, /departure of 1\.1 sent but not seen/);
+    assertPaused(w, w.S.RunPause.NotObserved, /departure of Anna \(1\.1\) sent but not seen/);
     assert.strictEqual(w.st.run().pause.general, '1.1');
     assert.strictEqual(w.st.run().rounds, 0);
     assert.strictEqual(sendsOf(w, '1.1').length, 1);
@@ -1231,7 +1231,7 @@ t.test('Depart: a failed send still pauses DepartFailed while another general is
     w.g2.state.task = null;
     tick(w);
     play(w);
-    assertPaused(w, w.S.RunPause.DepartFailed, /send 1\.1 failed/);
+    assertPaused(w, w.S.RunPause.DepartFailed, /send Anna \(1\.1\) failed/);
     assert.strictEqual(sendsOf(w, '1.2').length, 0);
 });
 
@@ -2074,7 +2074,7 @@ t.test('Pack: carriers first, then generals; one class each within capacity; the
     assert.ok(logged(w, /left in the free pool: /, 'warn'));
     assert.deepStrictEqual(plain(w.frees[ZONE]), { Rifle: 1, Knight: 1 });
     assert.strictEqual(claimsOf(w, 'q9').length, 0, 'the last quest waits for the pack');
-    assert.ok(logged(w, /placing 2 holder\(s\): 1\.1 -> 500, 1\.2 -> 501/));
+    assert.ok(logged(w, /placing 2 holder\(s\): Anna \(1\.1\) -> 500, Bert \(1\.2\) -> 501/));
     assert.strictEqual(countOf(w, 'PackStar', 'Pack'), 1);
     assert.strictEqual(countOf(w, 'Pack', 'Clear'), 1);
     assert.strictEqual(countOf(w, 'Clear', 'LastQuest'), 1);
@@ -2087,7 +2087,7 @@ t.test('Pack: a raise refused by the client precheck pauses PackFailed with the 
     w.c.GetGarrison = function () { return null; };
     series(w, { step: w.S.RunStep.Pack, zoneId: ZONE, keys: PACK_KEYS });
     drive(w, { max: 20 });
-    assertPaused(w, w.S.RunPause.PackFailed, /pack 1\.5 refused: no garrison/);
+    assertPaused(w, w.S.RunPause.PackFailed, /pack Cara \(1\.5\) refused: no garrison/);
     assert.strictEqual(w.c.state.grid, 30);
     assert.strictEqual(w.raises.indexOf('1.5'), -1);
 });
@@ -2145,7 +2145,7 @@ t.test('PackStar: a move the client never shows pauses PackFailed; no raise', fu
     w.auto.move = false;
     series(w, { step: w.S.RunStep.PackStar, zoneId: ZONE, keys: PACK_KEYS });
     drive(w, { max: 200 });
-    assertPaused(w, w.S.RunPause.PackFailed, /place 1\.1 failed/);
+    assertPaused(w, w.S.RunPause.PackFailed, /place Anna \(1\.1\) failed/);
     assert.strictEqual(w.g1.state.grid, 0, 'the holder stayed at the star');
     assert.deepStrictEqual(w.raises, []);
 });

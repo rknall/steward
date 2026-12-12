@@ -8,7 +8,8 @@
  * the caller, so the cores remain policy-free.
  *
  * Def shape (send, check and timeoutMs are required, the rest optional):
- *   label        string for the log lines
+ *   label        string for the log lines, or a function returning one,
+ *                evaluated at each print
  *   category     log category of the owning core (default 'actions')
  *   satisfied()  true when the effect already holds; checked once before the
  *                first send, and then the action verifies with zero sends
@@ -115,8 +116,19 @@
         return (typeof def.category === 'string' && def.category) ? def.category : DEFAULT_CATEGORY;
     }
 
+    // A function label is evaluated at each print, so a name learned after the
+    // def was built (by the precheck) shows up. It never warns: the warn path
+    // itself calls this.
     function labelOf(def) {
-        return (typeof def.label === 'string' && def.label) ? def.label : 'action';
+        var l = def.label;
+        if (typeof l === 'function') {
+            try {
+                l = l();
+            } catch (e) {
+                l = '';
+            }
+        }
+        return (typeof l === 'string' && l) ? l : 'action';
     }
 
     // Calls an optional def callback. Returns { ok, value }; ok is false when
@@ -367,7 +379,8 @@
         HOLD_MAX_MS: HOLD_MAX_MS,
         attempt:  attempt,
         step:     step,
-        sendingLabel: sendingLabel
+        sendingLabel: sendingLabel,
+        labelOf:  labelOf
     };
 
     // The kernel loads before core, and a reload re-runs the kernel queue

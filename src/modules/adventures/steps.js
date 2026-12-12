@@ -109,8 +109,11 @@
         S.modules.adventures.executor.advance(r, why, why);
     }
 
+    // The name for a subject text: the file's/loadout's, else one read live
+    // earlier, else the key.
     function nameOf(names, key) {
-        return (names && has(names, key) && names[key]) ? names[key] : key;
+        if (names && has(names, key) && names[key]) return names[key];
+        return S.core.specialists.knownName(key) || key;
     }
 
     function namesText(keys, names) {
@@ -179,7 +182,7 @@
             var name = nameOf(ctx.names, key);
             if (ctx.loadoutKeys && !has(ctx.loadoutKeys, key)) {
                 out.push({ code: S.BattleProblem.NotInLoadout, key: key,
-                    message: name + ' (' + key + ') is not in the loadout' });
+                    message: (name === key ? key : name + ' (' + key + ')') + ' is not in the loadout' });
             }
             if (ctx.sentBefore && has(ctx.sentBefore, key)) {
                 out.push({ code: S.BattleProblem.BadLine, key: key,
