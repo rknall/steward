@@ -935,7 +935,7 @@ t.test('Verify: a mismatch twice pauses LoadMismatch', function () {
     var r = w.st.run();
     assert.strictEqual(r.status, w.S.RunStatus.Paused);
     assert.strictEqual(r.pause.reason, w.S.RunPause.LoadMismatch);
-    assert.ok(/1\.2/.test(r.pause.message), r.pause.message);
+    assert.ok(/: Bert \(1\.2\) /.test(r.pause.message), r.pause.message);
     // Two rounds of one raise, each sent at most twice by the attempt runner.
     assert.ok(w.raises.length >= 2 && w.raises.length <= 4, String(w.raises.length));
 });

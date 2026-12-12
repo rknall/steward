@@ -1061,9 +1061,8 @@
             return;
         }
         var f = firstFailure(round);
-        var g = gen(inv, m.key);
         st().pause(S.RunPause.LoadMismatch, who(inv, m.key) +
-            ' army does not match the battle file' + (f ? ': ' + f.key + ' ' + f.reason : ''), { general: m.key });
+            ' army does not match the battle file' + (f ? ': ' + who(inv, f.key) + ' ' + f.reason : ''), { general: m.key });
     }
 
     // ---- Send markers -------------------------------------------------------
@@ -1092,6 +1091,11 @@
         if (!r.marks || !has(r.marks, name)) return;
         delete r.marks[name];
         st().save();
+    }
+
+    // What a marked order's log lines print: the step's verb and the general.
+    function shownOf(what, inv, key) {
+        return function () { return what + ' of ' + who(inv, key); };
     }
 
     // def with its send wrapped: the mark is written and saved before the
@@ -1303,7 +1307,7 @@
         var round = startRound(r, step, []);
         for (i = 0; i < os.length; i++) {
             var o = os[i];
-            attempt(round, o.mark || o.key, o.mark ? wrapSend(r, o.mark, o.def) : o.def,
+            attempt(round, o.mark || o.key, o.mark ? wrapSend(r, o.mark, o.def, shownOf(def.fail.what, inv, o.key)) : o.def,
                 o.mark ? seenOnVerified(o.mark) : undefined);
         }
     }
