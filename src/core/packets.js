@@ -422,7 +422,6 @@
         lastSent:         lastSent,
         journalEntries:   journalEntries,
         reportJournal:    reportJournal,
-        viewedZoneId:     viewedZoneId,
         JOURNAL_MAX:       JOURNAL_MAX,
         JOURNAL_WINDOW_MS: JOURNAL_WINDOW_MS
     };

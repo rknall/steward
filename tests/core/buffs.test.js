@@ -1709,6 +1709,7 @@ var BAD_UIDS = [
 BAD_UIDS.forEach(function (c) {
     t.test('star-uid probe: a ' + c.kind + ' uid gives one WARN and one dump with the entry context', function () {
         var p = probeSetup([rawEntry('Good', 2), badEntry('B', c.uid)]);
+        p.H.host.game.gi.mCurrentViewedZoneID = 4242;
         var inv = p.buffs.inventory();
         assert.strictEqual(inv.length, 2);
         var w = probeWarns(p);
@@ -1716,7 +1717,7 @@ BAD_UIDS.forEach(function (c) {
         assert.strictEqual(w[0].category, 'buffs');
         assert.ok(JSON.stringify(w[0]).indexOf('no unique id') === -1);
         assert.strictEqual(p.writes.length, 1);
-        assert.ok(/^uidprobe-/.test(p.writes[0].file), p.writes[0].file);
+        assert.ok(/^uidprobe-4242-\d+\.json$/.test(p.writes[0].file), p.writes[0].file);
         var doc = JSON.parse(p.writes[0].text);
         assert.strictEqual(doc.value.type, c.type);
         var ctx = doc.context;
@@ -1743,6 +1744,14 @@ BAD_UIDS.forEach(function (c) {
         // The menu read plus the one reread of a due dump.
         assert.strictEqual(p.vectorReads, 2);
     });
+});
+
+t.test('star-uid probe: the dump file name says unknown when no zone is viewed', function () {
+    var p = probeSetup([badEntry('B', function () { return 'abc'; })]);
+    p.H.host.game.gi.mCurrentViewedZoneID = null;
+    p.buffs.inventory();
+    assert.strictEqual(p.writes.length, 1);
+    assert.ok(/^uidprobe-unknown-\d+\.json$/.test(p.writes[0].file), p.writes[0].file);
 });
 
 t.test('star-uid probe: a second bad read within the interval writes nothing, the next dump reports it', function () {

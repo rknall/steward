@@ -148,7 +148,7 @@
                     category: 'buffs',
                     label: 'star-menu uid probe',
                     prefix: 'uidprobe',
-                    zone: S.core.packets.viewedZoneId(),
+                    zone: S.core.zone.id(),
                     context: function () {
                         var b = first.b;
                         var it = first.item;
