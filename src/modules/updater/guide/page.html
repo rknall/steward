@@ -9,7 +9,19 @@
       <li>The first line shows the status. Choose <code>Check for updates now</code> to look again.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A game alert tells you the result. By default steward also checks once when the client starts, at most once an hour.</dd>
+    <dd>A game alert tells you the result of a check you start. By default steward also checks by itself when the client starts and then every 6 hours, quietly and with no popup.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want to see at a glance that a newer version is waiting.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Look at the menu bar beside <code>~Steward~</code>. When a newer version is found, a <code>New version available</code> entry appears.</li>
+      <li>Open it. The first line names the version; choose <code>Open Updates…</code> to go to the Updates group of the Settings screen.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>The entry disappears once you run that version. If GitHub cannot be reached, the automatic check stays silent and tries again later, waiting longer after each failure (never more than 24 hours).</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -61,8 +73,20 @@
 <div class="ug-set">
   <h3><code>checkOnStart</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>Shown as "Check for updates when the client starts". At most one check an hour, whatever you set.</p>
+  <p>Shown as "Check for updates when the client starts". At most one check an hour, whatever you set. A newer version found at start shows the menu-bar entry, not a popup.</p>
   <p><em>Change it when</em> you do not want steward to contact GitHub on start. You can still check by hand.</p>
+</div>
+<div class="ug-set">
+  <h3><code>checkRegularly</code></h3>
+  <p class="ug-def">Default: On</p>
+  <p>Shown as "Check for updates regularly". A quiet background check at low priority; it raises no popup and backs off after failures. The status line in the Updates card shows when the next check is due, or "automatic checks off".</p>
+  <p><em>Change it when</em> you do not want steward to contact GitHub while it runs. You can still check by hand.</p>
+</div>
+<div class="ug-set">
+  <h3><code>checkEveryHours</code></h3>
+  <p class="ug-def">Default: 6</p>
+  <p>Shown as "Check every", in whole hours from 1 to 24. It stays editable when the regular check is off but then has no effect.</p>
+  <p><em>Change it when</em> you want newer versions noticed sooner or want fewer checks.</p>
 </div>
 <div class="ug-set">
   <h3><code>autoInstall</code></h3>

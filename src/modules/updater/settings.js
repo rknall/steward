@@ -5,9 +5,10 @@
  * boot() writes the defaults on first run and adds any key the stored
  * settings lack, keeping every stored value.
  *
- * Runtime state (last check time, last seen release, notify-once marker and
- * the post-reload notice) lives under 'steward.updaterState', apart from the
- * user settings, so the Settings screen's edit buffer never holds or saves it.
+ * Runtime state (last check time, last seen release, failed-check backoff
+ * and the post-reload notice) lives under 'steward.updaterState', apart from
+ * the user settings, so the Settings screen's edit buffer never holds or
+ * saves it. A notifiedVersion stored by older versions is ignored.
  */
 
 (function (S) {
@@ -18,6 +19,14 @@
         // Look for a new release once when the client starts (rate-limited
         // by REPO.checkMinIntervalMs, so reloads do not hit the API).
         checkOnStart: true,
+
+        // Look again in the background while the client runs. The check is
+        // quiet: a newer version only shows as an entry in the menu bar.
+        checkRegularly: true,
+
+        // Hours between background checks, clamped by checkIntervalMs() to
+        // REPO.checkMinIntervalMs .. REPO.checkMaxIntervalMs.
+        checkEveryHours: 6,
 
         // Install a newer plain release without asking. Off by default: an
         // install replaces the bundle every profile loads.
@@ -53,6 +62,9 @@
         bundleBackupPath:   'userscripts/user_steward.js.backup',
         backupSub:          'backups',
         checkMinIntervalMs: 3600000,
+        // Longest wait between background checks, and the cap on the wait
+        // after failed checks, so an offline client still looks once a day.
+        checkMaxIntervalMs: 86400000,
         apiTimeoutMs:       15000,
         downloadTimeoutMs:  60000,
         reloadDelayMs:      1500,
@@ -62,8 +74,9 @@
         firstUpdaterVersion: '0.12.0'
     };
 
-    // Settings namespace of the runtime state: { lastCheck, latest,
-    // notifiedVersion, notice }.
+    // Settings namespace of the runtime state: { lastCheck, latest, failures,
+    // lastFailure, notice }. A notifiedVersion stored by older versions is
+    // ignored.
     S.modules.updater.STATE_NS = 'updaterState';
 
     // Stored values win when they have the default's type, so a hand-edited
@@ -131,6 +144,32 @@
         return !!(cfg && cfg.showOldReleases === true);
     }
 
+    var HOUR_MS = 3600000;
+
+    // Whole hours a user may pick for checkEveryHours, derived from the REPO
+    // bounds so the options screen and the rule below never disagree.
+    function checkHoursRange() {
+        var repo = S.modules.updater.REPO;
+        return {
+            min: Math.ceil(repo.checkMinIntervalMs / HOUR_MS),
+            max: Math.floor(repo.checkMaxIntervalMs / HOUR_MS)
+        };
+    }
+
+    // Milliseconds between background checks. A missing, fractional or
+    // non-numeric value falls back to the default; the result is clamped to
+    // checkHoursRange(). This is the only copy of the rule.
+    function checkIntervalMs(cfg) {
+        var hours = cfg ? cfg.checkEveryHours : undefined;
+        if (!S.kernel.is.finite(hours) || Math.floor(hours) !== hours) {
+            hours = S.modules.updater.defaultSettings.checkEveryHours;
+        }
+        var range = checkHoursRange();
+        if (hours < range.min) hours = range.min;
+        if (hours > range.max) hours = range.max;
+        return hours * HOUR_MS;
+    }
+
     // The version text a log line, a notice or a backup name uses; an
     // unparseable build shows its raw VERSION.
     function runningText(running) {
@@ -145,6 +184,8 @@
     S.modules.updater.config    = config;
     S.modules.updater.showPrereleases = showPrereleases;
     S.modules.updater.showOldReleases = showOldReleases;
+    S.modules.updater.checkHoursRange = checkHoursRange;
+    S.modules.updater.checkIntervalMs = checkIntervalMs;
     S.modules.updater.runningText     = runningText;
     S.modules.updater.predatesUpdater = predatesUpdater;
     S.modules.updater.state     = state;

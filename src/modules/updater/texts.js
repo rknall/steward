@@ -276,6 +276,17 @@
         return (status.state === K.Failed ? 'Last check ' : 'Checked ') + dateTimeText(status.checkedAt);
     }
 
+    // The whole status meta line lives here so its wording and casing have one
+    // owner. nextDue is check.schedule.nextDue(): null means automatic checks
+    // are off; a running check has no next time yet.
+    function scheduleMeta(status, nextDue) {
+        var meta = checkedMeta(status);
+        if (status.state === S.UpdateState.Checking) return meta;
+        if (nextDue === null || nextDue === undefined) return meta + ' · automatic checks off';
+        var when = dateTimeText(nextDue);
+        return when === '' ? meta : meta + ' · next check ' + when;
+    }
+
     function runningField(status) {
         return 'Running: Steward ' + (status.running ? v(status.running.text) : 'of unknown version');
     }
@@ -296,11 +307,31 @@
         return on
             ? 'A newer release is installed without asking when Steward is idle and ' +
               'the release has a checksum. A settings backup is made first.'
-            : 'Steward notifies you and installs only after you confirm.';
+            : 'Steward shows the New version available entry and installs only after you confirm.';
     }
 
     function checkOnStartHelp() {
         return 'At most one check ' + every() + ', whatever you set.';
+    }
+
+    // The root entry's info line in the menu bar, and its item.
+    function barInfo(latestText) {
+        return 'Steward ' + v(latestText) + ' is available';
+    }
+
+    function barOpen() {
+        return 'Open Updates…';
+    }
+
+    // The background check is quiet, so the help says so next to the toggle.
+    function checkRegularlyHelp() {
+        return 'Quiet background check; no popup. Backs off after failures.';
+    }
+
+    // The bounds come from the settings rule, so the field and the clamp agree.
+    function checkEveryHelp() {
+        var range = U().checkHoursRange();
+        return range.min + ' to ' + range.max + ' hours.';
     }
 
     U().text = {
@@ -329,7 +360,12 @@
         installFailedField: installFailedField,
         autoInstallName:   autoInstallName,
         autoInstallHelp:   autoInstallHelp,
-        checkOnStartHelp:  checkOnStartHelp
+        checkOnStartHelp:  checkOnStartHelp,
+        barInfo:           barInfo,
+        barOpen:           barOpen,
+        checkRegularlyHelp: checkRegularlyHelp,
+        checkEveryHelp:    checkEveryHelp,
+        scheduleMeta:      scheduleMeta
     };
 
 }(Steward));

@@ -94,7 +94,7 @@
         var busy = status.state === St.Installing;
         var $card = h.card({
             title: 'Updates',
-            meta: busy ? h.badge('busy', U().text.badge(status, false)) : U().text.checkedMeta(status)
+            meta: busy ? h.badge('busy', U().text.badge(status, false)) : U().text.scheduleMeta(status, U().check.schedule.nextDue())
         });
 
         var $check = h.button('Check now', {
@@ -219,6 +219,20 @@
         $card.append(h.field('Check for updates when the client starts',
             U().text.checkOnStartHelp(),
             h.toggle({ ns: 'updater', path: 'checkOnStart', label: 'Check for updates when the client starts' })));
+        $card.append(h.field('Check for updates regularly',
+            U().text.checkRegularlyHelp(),
+            h.toggle({ ns: 'updater', path: 'checkRegularly', label: 'Check for updates regularly' })));
+        $card.append(h.field('Check every',
+            U().text.checkEveryHelp(),
+            h.number({
+                ns: 'updater', path: 'checkEveryHours', width: '54px', unit: 'hours',
+                label: 'Check every',
+                parse: function (text) {
+                    var n = S.kernel.ui.settingsParse.whole(text);
+                    var range = U().checkHoursRange();
+                    return (n === null || n < range.min || n > range.max) ? null : n;
+                }
+            })));
         $card.append(h.field('Install updates automatically',
             'Releases only; a settings backup is made first.',
             h.toggle({ ns: 'updater', path: 'autoInstall', label: 'Install updates automatically' })));

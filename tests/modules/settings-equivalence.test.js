@@ -356,7 +356,11 @@ t.test('adventures reads every fixture as before', function () {
 });
 
 t.test('updater reads every fixture as before', function () {
-    runFixtures('updater', [['right types win', { checkOnStart: false, keepBackups: 3, extra: 'y' }]]);
+    runFixtures('updater', [
+        ['right types win', { checkOnStart: false, keepBackups: 3, extra: 'y' }],
+        ['the regular check off and a shorter interval', { checkRegularly: false, checkEveryHours: 3 }],
+        ['wrong types fall back to the defaults', { checkRegularly: 'no', checkEveryHours: '3' }]
+    ]);
 });
 
 // ---- Derived defaults ---------------------------------------------------------
