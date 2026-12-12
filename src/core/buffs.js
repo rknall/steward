@@ -11,7 +11,9 @@
  * menu and the target table are read once; buildingBuffCandidates and
  * speedBuffs read them once per call even outside a pass, and the action defs
  * always read live, except that an adventure item sends the entry its
- * precheck read.
+ * precheck read. A star-menu read that finds an entry whose unique id is not
+ * the host object hands it to S.kernel.probe, which writes a rate-limited dump
+ * of the value and its entry so the odd shape can be read instead of guessed.
  */
 
 (function (S) {
@@ -77,6 +79,13 @@
         return S.kernel.hostRead.cached('buffs.readEntries', readEntriesNow);
     }
 
+    // Star-menu reads that returned a list, and how many of them held at least
+    // one uidBad entry; the probe dump carries both so a dump says how rare
+    // the odd value is. probing stops a probe from starting another one.
+    var uidReads = 0;
+    var uidBadReads = 0;
+    var probing = false;
+
     function readEntriesNow() {
         try {
             if (typeof game === 'undefined' || !game.gi || !game.gi.mCurrentPlayer) return null;
@@ -86,8 +95,13 @@
             if (!vec) return null;
             var out = [];
             var arr = S.kernel.hostRead.list(vec) || [];
+            var firstBad = null;
+            var badCount = 0;
             for (var i = 0; i < arr.length; i++) {
                 var b = arr[i];
+                // Kept in a local, not on the item: items are shared and
+                // their shape is fixed.
+                var uidErr = null;
                 var item = { type: '', resource: '', amount: 0, uid: null, bad: false, typeBad: false, uidBad: false };
                 try {
                     var ty = b.GetType();
@@ -99,16 +113,99 @@
                     if (typeof am === 'number' && isFinite(am)) item.amount = am; else item.bad = true;
                 } catch (e3) { item.bad = true; }
                 if (item.typeBad) item.bad = true;
-                try { item.uid = b.GetUniqueId(); } catch (e4) { /* leave default */ }
+                try { item.uid = b.GetUniqueId(); } catch (e4) { uidErr = e4; }
                 // Set even when the read threw: the uid then stays null. bad is
                 // left alone, so the stock readers still count this entry.
                 item.uidBad = !S.kernel.is.uniqueId(item.uid);
+                if (item.uidBad) {
+                    badCount++;
+                    if (!firstBad) firstBad = { b: b, item: item, err: uidErr, index: i };
+                }
                 out.push(item);
+            }
+            uidReads++;
+            if (firstBad) {
+                uidBadReads++;
+                if (!probing) probeBadUid(firstBad, out.length, badCount);
             }
             return out;
         } catch (e) {
             S.kernel.warn('buffs', 'inventory() threw:', e);
             return null;
+        }
+    }
+
+    // Hands the first uidBad entry of a read to the kernel probe. The context
+    // function runs only when a dump is due, so the second GetUniqueId call
+    // and the extra menu read happen at most once per probe interval. It
+    // never touches the list the read returns, and nothing here may throw
+    // into the read.
+    function probeBadUid(first, entries, badCount) {
+        try {
+            probing = true;
+            try {
+                S.kernel.probe.record('buffs.star-uid', first.item.uid, {
+                    category: 'buffs',
+                    label: 'star-menu uid probe',
+                    prefix: 'uidprobe',
+                    zone: S.core.packets.viewedZoneId(),
+                    context: function () {
+                        var b = first.b;
+                        var it = first.item;
+                        var getType;
+                        try { getType = typeof b.GetUniqueId; } catch (eg) { getType = 'threw'; }
+                        var second;
+                        try { second = S.kernel.probe.snapshot(b.GetUniqueId()); } catch (es) { second = { error: String(es) }; }
+                        return {
+                            entryClass: S.kernel.reflect.className(b),
+                            getUniqueIdType: getType,
+                            type: it.type,
+                            resource: it.resource,
+                            amount: it.amount,
+                            typeBad: it.typeBad,
+                            bad: it.bad,
+                            uidError: first.err === null ? null : String(first.err),
+                            secondRead: second,
+                            reread: rereadUid(it.type, it.resource),
+                            index: first.index,
+                            badInRead: badCount,
+                            entriesInRead: entries,
+                            session: { reads: uidReads, badReads: uidBadReads }
+                        };
+                    }
+                });
+            } finally {
+                probing = false;
+            }
+        } catch (e) { /* the probe only observes; the read stands */ }
+    }
+
+    // One fresh read of the star menu, straight from the host: never through
+    // readEntries (whose list a host-read pass shares) and never forgetting
+    // the pass memo. Tells whether a new read of the same entry gives the
+    // host object.
+    function rereadUid(type, resource) {
+        try {
+            var vec = S.kernel.hostRead.call(game.gi.mCurrentPlayer, 'getAvailableBuffs_vector');
+            var arr = S.kernel.hostRead.list(vec) || [];
+            for (var i = 0; i < arr.length; i++) {
+                var ty = null, res = null;
+                try { ty = arr[i].GetType(); } catch (e1) { /* not a match */ }
+                try { res = arr[i].GetResourceName_string(); } catch (e2) { /* not a match */ }
+                if (ty !== type || res !== resource) continue;
+                var uid;
+                try { uid = arr[i].GetUniqueId(); } catch (e3) { return { found: true, index: i, entries: arr.length, uid: { error: String(e3) }, uidOk: false }; }
+                return {
+                    found: true,
+                    index: i,
+                    entries: arr.length,
+                    uid: S.kernel.probe.snapshot(uid),
+                    uidOk: S.kernel.is.uniqueId(uid)
+                };
+            }
+            return { found: false, index: -1, entries: arr.length };
+        } catch (e) {
+            return { error: String(e) };
         }
     }
 

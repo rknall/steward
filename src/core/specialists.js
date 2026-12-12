@@ -720,12 +720,10 @@
     // read undefined on the JS side of the AIR bridge for a moment, also between a
     // typeof guard and the call. A caller whose guarded call threw asks this to tell
     // that passing fault (unknown, no warning) from a real throw inside the client.
+    // The check itself is the kernel's host-object rule, which already treats a
+    // missing object, a non-function member and a throwing read as gone.
     function memberGone(spec, name) {
-        try {
-            return !spec || typeof spec[name] !== 'function';
-        } catch (e) {
-            return true;
-        }
+        return !S.kernel.is.hostObject(spec, [name]);
     }
 
     // Returns null when the entry is usable, else the name of the member that
@@ -733,9 +731,8 @@
     // counts as unusable.
     function unusableMember(spec) {
         try {
-            for (var i = 0; i < REQUIRED_MEMBERS.length; i++) {
-                if (memberGone(spec, REQUIRED_MEMBERS[i])) return REQUIRED_MEMBERS[i];
-            }
+            var missing = S.kernel.is.hostMissing(spec, REQUIRED_MEMBERS);
+            if (missing !== null) return missing;
             if (!uniqueIdKey(spec)) return 'uid';
         } catch (e) {
             return 'threw';
@@ -756,7 +753,8 @@
             var rawType = '?';
             var cls = '?';
             try { rawType = String(sample.GetType()); } catch (e1) { /* keep ? */ }
-            try { cls = window.runtime.flash.utils.getQualifiedClassName(sample); } catch (e2) { /* keep ? */ }
+            var named = S.kernel.reflect.className(sample);
+            if (named !== null) cls = named;
             line += '; sample GetType ' + rawType + ' class ' + cls;
         }
         S.kernel.log('specialists', line);

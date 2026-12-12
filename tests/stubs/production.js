@@ -245,7 +245,7 @@ function install(H, w) {
             return {
                 GetType: function () { return s.type; },
                 GetResourceName_string: function () { return s.resource || ''; },
-                GetUniqueId: function () { return { id: s.type }; },
+                GetUniqueId: function () { return { toKeyString: function () { return s.type; } }; },
                 amount: s.amount
             };
         });

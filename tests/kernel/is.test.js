@@ -109,6 +109,45 @@ t.test('uniqueId accepts a toKeyString object and rejects string, number, null, 
     t.assert.strictEqual(is.uniqueId(thrower), false);
 });
 
+t.test('hostMissing gives null for an object with every member', function () {
+    var is = kernel().is;
+    var o = { a: function () {}, b: function () {} };
+    t.assert.strictEqual(is.hostMissing(o, ['a', 'b']), null);
+    t.assert.strictEqual(is.hostObject(o, ['a', 'b']), true);
+});
+
+t.test('hostMissing names the first failing member', function () {
+    var is = kernel().is;
+    t.assert.strictEqual(is.hostMissing({ b: function () {} }, ['a', 'b']), 'a');
+    t.assert.strictEqual(is.hostMissing({ a: 'x', b: function () {} }, ['a', 'b']), 'a');
+    t.assert.strictEqual(is.hostMissing({ a: function () {} }, ['a', 'b']), 'b');
+    t.assert.strictEqual(is.hostObject({ a: function () {} }, ['a', 'b']), false);
+});
+
+t.test('hostMissing gives members[0] for a value that is not an object', function () {
+    var is = kernel().is;
+    var vals = [null, undefined, 'str', 5, function () {}];
+    for (var i = 0; i < vals.length; i++) {
+        t.assert.strictEqual(is.hostMissing(vals[i], ['a', 'b']), 'a');
+        t.assert.strictEqual(is.hostObject(vals[i], ['a', 'b']), false);
+    }
+});
+
+t.test('hostMissing names a throwing member and reads each member once', function () {
+    var is = kernel().is;
+    var o = { a: function () {} };
+    Object.defineProperty(o, 'b', { get: function () { throw new Error('x'); } });
+    t.assert.strictEqual(is.hostMissing(o, ['a', 'b']), 'b');
+    t.assert.strictEqual(is.hostObject(o, ['a', 'b']), false);
+    var reads = { a: 0, b: 0 };
+    var p = {};
+    Object.defineProperty(p, 'a', { get: function () { reads.a++; return function () {}; } });
+    Object.defineProperty(p, 'b', { get: function () { reads.b++; return function () {}; } });
+    t.assert.strictEqual(is.hostMissing(p, ['a', 'b']), null);
+    t.assert.strictEqual(reads.a, 1);
+    t.assert.strictEqual(reads.b, 1);
+});
+
 t.test('enumKey finds the key of a value or gives null', function () {
     var K = kernel();
     var E = { A: 'a', B: 'b', N: 1 };

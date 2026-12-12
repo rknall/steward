@@ -179,10 +179,11 @@ Examples:
 | L9a | scheduler | log `scheduler` | `holding other modules for <owner>: <reason>; their queued work still runs; deadline <m> min` | a module hold is taken; a renewal logs nothing |
 | L9b | scheduler | log `scheduler` | `hold for <owner> released after <s> s: <why>` | a module hold ends. `<why>` is the owner's reason, or `not renewed by its owner`, `owner not registered`, `owner disabled` or `scheduler stopped` |
 | L9c | scheduler | warn `scheduler` | `hold for <owner> expired after <s> s: <reason>; other modules resume` | the hold's deadline passes; the owner must call `release()` before it can hold again |
+| L10 | probe | warn `<caller category>` (`buffs` for the star-menu site) | `<label>: odd host value <type>[ <class>][ (<n> more since the last dump)]; probe dump written: <dir>/<file>` (or `probe dump not written: <message>`, plus `; last probe dump this session` on the final one) | the first read that returns a uidBad entry, then at most one per `TIMEOUTS.PROBE_DUMP_MS` and `LIMITS.PROBE_DUMPS_MAX` per session. File `dumps/uidprobe-<zone>-<ms>.json` |
 
 `<s>` is whole seconds, `<m>` whole minutes. No line is written per 2 s poll.
 
-`tick threw` and `runOne threw` each use one `S.kernel.log.limited(ms)` limiter (kernel/20_logger.js), which writes at most one line per `LOG_REPEAT_MS` and adds `(<n> more since the last line)` when lines were held back. The deferral repeat keeps its own stamp, since it repeats a state line.
+`tick threw` and `runOne threw` each use one `S.kernel.log.limited(ms)` limiter (kernel/20_logger.js), which writes at most one line per `LOG_REPEAT_MS` and adds `(<n> more since the last line)` when lines were held back. `S.kernel.log.gate(ms)` is the shared stamp-and-held core of `limited`, for callers that must decide whether a line is due before building it: its pass returns -1 when held back, else the number held since the last pass. The deferral repeat keeps its own stamp, since it repeats a state line.
 
 Examples:
 
@@ -227,7 +228,7 @@ Sinks fail safely — if the file write throws, the console write still happens.
 - Reserve `kernel:*` prefixes for internal kernel logging (`scheduler`, `queue`, `lifecycle`).
 - Don't `try/catch` around `Steward.kernel.log` — the logger swallows its own failures.
 - Don't log at INFO level inside hot loops. The scheduler tick writes no INFO line per cycle; its only INFO line is the rate-limited heartbeat.
-- A condition that can repeat every tick logs through `S.kernel.log.limited`, never a hand-kept stamp and counter.
+- A condition that can repeat every tick logs through `S.kernel.log.limited`, or through `S.kernel.log.gate` when the caller must decide before building the line, never a hand-kept stamp and counter.
 - Errors caught from game APIs should be logged at ERROR with category context, then handled — never re-thrown into the kernel tick.
 
 ## What this replaces

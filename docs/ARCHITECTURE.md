@@ -138,7 +138,11 @@ The kernel UI is five files that rely on that order. `89_ui_style.js` loads firs
 
 `12_clock.js` holds `Steward.kernel.now()`, the one wall clock (milliseconds, `Date.now()` semantics) that kernel timers and every core or module clock seam default to. It needs only the namespace and sits after `05_reload.js` and before every file that reads time (`20_logger.js`, `37_read.js`, `50_scheduler.js`, `60_queue.js`). A seam reads it at call time, so a test that replaces the slot moves every default at once, while a seam override still wins.
 
-`14_is.js` holds `Steward.kernel.is` (`has`, `array`, `plainObject`, `str`, `trim`, `num`, `finite`, `uniqueId`), the one home of the small value checks that core and modules share. It needs only the namespace and loads before `15_enums.js`, whose `enumKey` and `enumHas` use it at call time. Those two take the enum as an argument, because domain enums are filled later by core and module files, so the kernel cannot read them at load time.
+`13_reflect.js` holds `Steward.kernel.reflect`, the one read-only reflection helper over the runtime's `flash.utils`. Diagnostics, the specialists class-name lookup and the probe use it. It needs only the namespace at load and sits after `12_clock.js` and before `14_is.js`.
+
+`21_probe.js` holds `Steward.kernel.probe` (`record`, `snapshot`), which writes a rate-limited dump of an odd host value a guard refused. The interval and the per-session cap come from `TIMEOUTS.PROBE_DUMP_MS` and `LIMITS.PROBE_DUMPS_MAX`. It sits after `20_logger.js` and before `30_settings.js`.
+
+`14_is.js` holds `Steward.kernel.is` (`has`, `array`, `plainObject`, `str`, `trim`, `num`, `finite`, `uniqueId`, `hostMissing`, `hostObject`), the one home of the small value checks that core and modules share. `hostMissing` and `hostObject` are the one rule for host identity and multi-member checks: whether a value is a real host object and which of the given members it lacks. It needs only the namespace and loads before `15_enums.js`, whose `enumKey` and `enumHas` use it at call time. Those two take the enum as an argument, because domain enums are filled later by core and module files, so the kernel cannot read them at load time.
 
 ## Lifecycle
 

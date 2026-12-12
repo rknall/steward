@@ -55,7 +55,7 @@
 
     // The matching member names of an object, through the reflection helper.
     function members(obj, label) {
-        var R = S.modules.diagnostics.reflect;
+        var R = S.kernel.reflect;
         var d = R ? R.describe(obj) : null;
         if (!d || d.error !== undefined) {
             line('  ' + label + ' reflect:', d ? d.error : 'n/a');

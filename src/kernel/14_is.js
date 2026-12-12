@@ -6,6 +6,8 @@
  * finite does not, str gives '' for anything that is not a string, and has
  * throws on a null or undefined object exactly like hasOwnProperty.call does,
  * and uniqueId accepts only the host unique-id object, never its text.
+ * hostObject is the one rule for "a real host object with these function
+ * members"; it never reports, so callers decide what a miss means.
  * The bodies keep the toString and regex forms used on AIR, where bridged
  * objects and old JavaScriptCore make Array.isArray and String.trim a
  * behaviour question. The functions are pure, so a reload just replaces the
@@ -45,15 +47,36 @@
         return typeof v === 'number' && isFinite(v);
     }
 
-    // The host unique id shape (dUniqueID) that server packets need: an object
-    // with a toKeyString function, never a string. The member is read once and
-    // inside a try, because a bridged member read can throw.
-    function uniqueId(v) {
+    // Whether v is a real host object with every named function member: null
+    // when it is, else the name of the first member that fails. A value that is
+    // not a non-null object (a string, a number, an AS3 class function) fails
+    // on members[0]. Each member is read once and inside one try, because a
+    // bridged member read can throw; the throwing member is the one named.
+    function hostMissing(v, members) {
+        var i = 0;
         try {
-            return v !== null && typeof v === 'object' && typeof v.toKeyString === 'function';
+            if (v === null || typeof v !== 'object') {
+                return members[0];
+            }
+            for (i = 0; i < members.length; i++) {
+                if (typeof v[members[i]] !== 'function') {
+                    return members[i];
+                }
+            }
+            return null;
         } catch (e) {
-            return false;
+            return members[i];
         }
+    }
+
+    function hostObject(v, members) {
+        return hostMissing(v, members) === null;
+    }
+
+    // The host unique id shape (dUniqueID) that server packets need: an object
+    // with a toKeyString function, never a string.
+    function uniqueId(v) {
+        return hostObject(v, ['toKeyString']);
     }
 
     S.kernel.is = {
@@ -64,6 +87,8 @@
         trim:        trim,
         num:         num,
         finite:      finite,
+        hostMissing: hostMissing,
+        hostObject:  hostObject,
         uniqueId:    uniqueId
     };
 

@@ -48,7 +48,8 @@
         READ_MAX_MS:             60000,    // default time a read wait lasts before it expires
         TIP_SHOW_MS:             400,      // hover time before a steward tooltip shows
         FOREIGN_RECHECK_MS:      10000,    // a foreign-script check younger than this is reused
-        FOREIGN_RUNNING_MS:      120000    // autoTSO runs while its last action is younger (idle 10 s + 45 s delay + margin)
+        FOREIGN_RUNNING_MS:      120000,   // autoTSO runs while its last action is younger (idle 10 s + 45 s delay + margin)
+        PROBE_DUMP_MS:           600000    // shortest gap between two dumps of one probe site
     };
 
     S.kernel.LIMITS = {
@@ -58,7 +59,8 @@
         LOG_ROTATE_DAILY_DEFAULT: true,    // rotate at the first write after midnight
         TICK_GAP_FACTOR:         3,        // a tick later than this many intervals is a gap
         READ_WAIT_TRIES:         3,        // default non-ready reads before a read wait may expire
-        READ_REDRAWS:            3         // most redraws of one view whose reads stay unsettled
+        READ_REDRAWS:            3,        // most redraws of one view whose reads stay unsettled
+        PROBE_DUMPS_MAX:         3         // dumps one probe site writes per session
     };
 
 }(Steward));

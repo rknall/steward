@@ -257,8 +257,8 @@
         var Res = S.RemoveResult;
         if (!S.core.zone.isHome()) return Res.Refused;
         var zone = currentZone(opts.zone);
-        if (!zone || typeof zone.GetBuildingFromGridPosition !== 'function' ||
-            typeof zone.SendDestructBuildingCommand !== 'function') return Res.Refused;
+        if (!S.kernel.is.hostObject(zone, ['GetBuildingFromGridPosition',
+            'SendDestructBuildingCommand'])) return Res.Refused;
         var g = S.core.buildings.grid(b);
         if (g === null || typeof g === 'undefined') return Res.Refused;
         var live = zone.GetBuildingFromGridPosition(g);

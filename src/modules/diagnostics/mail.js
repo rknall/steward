@@ -20,8 +20,8 @@
  * methods called are is/has methods that take no argument and return a
  * Boolean.
  *
- * Loads after inspect.js and before minebuffs.js; every helper, reflect.js
- * included, is read at call time.
+ * Loads after inspect.js and before minebuffs.js; every helper, the kernel
+ * reflection helper included, is read at call time.
  */
 
 (function (S) {
@@ -47,8 +47,11 @@
 
     // The reflection helper (describeType and class names).
     function R() {
-        return S.modules.diagnostics.reflect;
+        return S.kernel.reflect;
     }
+
+    // Declared types whose values are safe to read (plain numbers and flags).
+    var SCALAR_TYPES = ['Boolean', 'int', 'uint', 'Number'];
 
     // Declared types that are not a display or game class, so a member of
     // one is not followed as a child.
@@ -92,7 +95,7 @@
     }
 
     function isScalarType(t) {
-        return R().SCALAR_TYPES.indexOf(t) >= 0;
+        return SCALAR_TYPES.indexOf(t) >= 0;
     }
 
     function isObjectType(t) {

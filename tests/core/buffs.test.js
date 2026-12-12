@@ -1660,3 +1660,170 @@ t.test('a later read with an object uid sends normally', function () {
         assert.strictEqual(typeof m.s.sent.actions[0].data.toKeyString, 'function', d.kind);
     });
 });
+
+// ---- star-menu uid probe -----------------------------------------------------------
+
+var PROBE_T0 = new Date(2030, 0, 15, 12, 0, 0).getTime();
+
+// Army stub on a settable clock, writeDump replaced by a recorder (Node has no
+// dumps folder) and the star menu replaced by hand-made entries whose vector
+// reads are counted.
+function probeSetup(items) {
+    var clock = { nowMs: PROBE_T0 };
+    var H = harness.boot({ now: function () { return clock.nowMs; } });
+    A.install(H, { buffs: [] });
+    var S = H.Steward;
+    var p = { H: H, S: S, buffs: S.core.buffs, clock: clock, writes: [], vectorReads: 0, items: items };
+    S.kernel.files.writeDump = function (file, text) {
+        p.writes.push({ file: file, text: text });
+        return { path: 'C:/client/steward/dumps/' + file, ok: true, message: null };
+    };
+    H.host.game.gi.mCurrentPlayer.getAvailableBuffs_vector = function () {
+        p.vectorReads++;
+        return p.items;
+    };
+    H.clearLogs();
+    return p;
+}
+
+function probeWarns(p) {
+    return p.H.logs().filter(function (l) {
+        return l.level === 'warn' && JSON.stringify(l).indexOf('star-menu uid probe') !== -1;
+    });
+}
+
+function badEntry(type, uidFn) {
+    var e = rawEntry(type, 4);
+    e.GetResourceName_string = function () { return 'Res' + type; };
+    e.GetUniqueId = uidFn;
+    return e;
+}
+
+var BAD_UIDS = [
+    { kind: 'object without toKeyString', uid: function () { return { id: 1 }; }, type: 'object' },
+    { kind: 'string', uid: function () { return 'abc'; }, type: 'string' },
+    { kind: 'null', uid: function () { return null; }, type: 'object' },
+    { kind: 'throwing GetUniqueId', uid: function () { throw new Error('uid gone'); }, type: 'object', threw: true }
+];
+
+BAD_UIDS.forEach(function (c) {
+    t.test('star-uid probe: a ' + c.kind + ' uid gives one WARN and one dump with the entry context', function () {
+        var p = probeSetup([rawEntry('Good', 2), badEntry('B', c.uid)]);
+        var inv = p.buffs.inventory();
+        assert.strictEqual(inv.length, 2);
+        var w = probeWarns(p);
+        assert.strictEqual(w.length, 1, c.kind);
+        assert.strictEqual(w[0].category, 'buffs');
+        assert.ok(JSON.stringify(w[0]).indexOf('no unique id') === -1);
+        assert.strictEqual(p.writes.length, 1);
+        assert.ok(/^uidprobe-/.test(p.writes[0].file), p.writes[0].file);
+        var doc = JSON.parse(p.writes[0].text);
+        assert.strictEqual(doc.value.type, c.type);
+        var ctx = doc.context;
+        assert.ok(ctx && !ctx.error, JSON.stringify(ctx));
+        assert.ok('entryClass' in ctx);
+        assert.strictEqual(ctx.getUniqueIdType, 'function');
+        assert.strictEqual(ctx.type, 'B');
+        assert.strictEqual(ctx.resource, 'ResB');
+        assert.strictEqual(ctx.amount, 4);
+        if (c.threw) {
+            assert.ok(ctx.uidError.indexOf('uid gone') !== -1, ctx.uidError);
+            assert.ok(ctx.secondRead.error.indexOf('uid gone') !== -1);
+        } else {
+            assert.strictEqual(ctx.uidError, null);
+            assert.strictEqual(ctx.secondRead.type, c.type);
+        }
+        assert.strictEqual(ctx.reread.found, true);
+        assert.strictEqual(ctx.reread.index, 1);
+        assert.strictEqual(ctx.reread.uidOk, false);
+        assert.strictEqual(ctx.index, 1);
+        assert.strictEqual(ctx.badInRead, 1);
+        assert.strictEqual(ctx.entriesInRead, 2);
+        assert.deepStrictEqual(ctx.session, { reads: 1, badReads: 1 });
+        // The menu read plus the one reread of a due dump.
+        assert.strictEqual(p.vectorReads, 2);
+    });
+});
+
+t.test('star-uid probe: a second bad read within the interval writes nothing, the next dump reports it', function () {
+    var p = probeSetup([badEntry('B', function () { return 'abc'; })]);
+    p.buffs.inventory();
+    p.clock.nowMs += 60000;
+    p.buffs.inventory();
+    assert.strictEqual(p.writes.length, 1);
+    assert.strictEqual(probeWarns(p).length, 1);
+    // Not due: no reread either.
+    assert.strictEqual(p.vectorReads, 3);
+    p.clock.nowMs += p.S.kernel.TIMEOUTS.PROBE_DUMP_MS;
+    p.buffs.inventory();
+    assert.strictEqual(p.writes.length, 2);
+    var doc = JSON.parse(p.writes[1].text);
+    assert.strictEqual(doc.heldSinceLast, 1);
+    assert.deepStrictEqual(doc.context.session, { reads: 3, badReads: 3 });
+    var w = probeWarns(p);
+    assert.strictEqual(w.length, 2);
+    assert.ok(JSON.stringify(w[1]).indexOf('(1 more since the last dump)') !== -1);
+});
+
+t.test('star-uid probe: a good-only read writes nothing, reflects nothing and reads the menu once', function () {
+    var p = probeSetup([rawEntry('A', 2), rawEntry('C', 1)]);
+    var R = p.S.kernel.reflect;
+    var reflects = 0;
+    ['className', 'describe', 'summary'].forEach(function (k) {
+        var f = R[k];
+        R[k] = function () { reflects++; return f.apply(this, arguments); };
+    });
+    var inv = p.buffs.inventory();
+    assert.strictEqual(inv.length, 2);
+    assert.strictEqual(p.writes.length, 0);
+    assert.strictEqual(reflects, 0);
+    assert.strictEqual(p.vectorReads, 1);
+    assert.strictEqual(probeWarns(p).length, 0);
+});
+
+t.test('star-uid probe: inside a host-read pass the shared list is untouched and the menu read at most twice', function () {
+    var p = probeSetup([rawEntry('A', 2), badEntry('B', function () { return null; })]);
+    var HR = p.S.kernel.hostRead;
+    function noCompute() { throw new Error('the list was not memoized'); }
+    // Reference: the same menu read after the dump, when the probe is not due.
+    var expected;
+    var first, again, firstJson, inv1, inv2;
+    HR.pass(function () {
+        inv1 = p.buffs.inventory();
+        first = HR.cached('buffs.readEntries', noCompute);
+        firstJson = JSON.stringify(first);
+        inv2 = p.buffs.inventory();
+        again = HR.cached('buffs.readEntries', noCompute);
+    });
+    assert.strictEqual(p.writes.length, 1);
+    assert.ok(p.vectorReads <= 2, String(p.vectorReads));
+    assert.strictEqual(again, first);
+    assert.strictEqual(JSON.stringify(again), firstJson);
+    assert.deepStrictEqual(plain(inv2), plain(inv1));
+    HR.pass(function () {
+        p.buffs.inventory();
+        expected = JSON.stringify(HR.cached('buffs.readEntries', noCompute));
+    });
+    assert.strictEqual(firstJson, expected);
+    assert.strictEqual(first.length, 2);
+    assert.strictEqual(first[1].uidBad, true);
+    assert.strictEqual(first[0].amount, 2);
+});
+
+t.test('star-uid probe: a throwing probe.record or writeDump leaves the read intact', function () {
+    var p = probeSetup([rawEntry('A', 2), badEntry('B', function () { return 'abc'; })]);
+    p.S.kernel.probe.record = function () { throw new Error('probe broke'); };
+    var inv = p.buffs.inventory();
+    assert.strictEqual(inv.length, 2);
+    assert.strictEqual(inv[0].amount, 2);
+    assert.strictEqual(inv[1].amount, 4);
+
+    var q = probeSetup([rawEntry('A', 2), badEntry('B', function () { return 'abc'; })]);
+    q.S.kernel.files.writeDump = function () { throw new Error('disk gone'); };
+    var inv2 = q.buffs.inventory();
+    assert.strictEqual(inv2.length, 2);
+    assert.strictEqual(inv2[1].amount, 4);
+    var w = probeWarns(q);
+    assert.strictEqual(w.length, 1);
+    assert.ok(JSON.stringify(w[0]).indexOf('probe dump not written') !== -1);
+});

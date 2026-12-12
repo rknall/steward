@@ -1,27 +1,22 @@
 /*
- * Reflection helper for the diagnostics probes.
+ * The one reflection helper.
  *
- * Reads a host object's class name and declared members through the AIR
- * runtime's flash.utils (getQualifiedClassName, describeType). A for-in over
- * a sealed AS3 instance lists nothing, so this is the only way to see what a
- * game object declares. describeType answers as XML; it is parsed here from
- * its text with regular expressions, which works the same in the host and in
- * Node (no DOMParser in the host).
+ * Steward.kernel.reflect reads a host object's class name and declared
+ * members through the AIR runtime's flash.utils (getQualifiedClassName,
+ * describeType). A for-in over a sealed AS3 instance lists nothing, so this is
+ * the only way to see what a game object declares. describeType answers as
+ * XML; it is parsed here from its text with regular expressions, which works
+ * the same in the host and in Node (no DOMParser in the host).
  *
  * Read-only: nothing here calls a method of the described object or reads a
  * member value. Every host access sits in a try and a failure becomes null or
  * an { error } value, never a throw.
  *
- * Loads after production.js and before storehouse.js (files load by name);
- * the probes that use it read it at call time.
+ * Sits after 12_clock.js and before 14_is.js. It needs only the namespace at
+ * load; window is read at call time.
  */
 
 (function (S) {
-
-    if (!S.modules.diagnostics) S.modules.diagnostics = {};
-
-    // Declared types whose values are safe to read (plain numbers and flags).
-    var SCALAR_TYPES = ['Boolean', 'int', 'uint', 'Number'];
 
     // Declaring classes of the runtime and UI framework; their members are
     // summarised by count since they are the same for every window.
@@ -191,15 +186,14 @@
         };
     }
 
-    S.modules.diagnostics.reflect = {
+    S.kernel.reflect = {
         utils: utils,
         className: className,
         parse: parse,
         byName: byName,
         describe: describe,
         isFramework: isFramework,
-        summary: summary,
-        SCALAR_TYPES: SCALAR_TYPES
+        summary: summary
     };
 
 }(Steward));

@@ -745,6 +745,68 @@ t.test('limited: an unknown level writes at log, and a throwing sink returns fal
     assert.strictEqual(note('error', 'c', 'y'), false);
 });
 
+// ---- log.gate ---------------------------------------------------------------
+
+t.test('gate: the first pass returns 0', function () {
+    var s = setup();
+    var pass = s.K.log.gate(5000);
+    assert.strictEqual(pass(), 0);
+});
+
+t.test('gate: a pass inside the window returns -1, and the next due pass reports it', function () {
+    var s = setup();
+    var pass = s.K.log.gate(5000);
+    pass();
+    s.setNow(s.clock.nowMs + 1000);
+    assert.strictEqual(pass(), -1);
+    assert.strictEqual(pass(), -1);
+    s.setNow(s.clock.nowMs + 3999);
+    assert.strictEqual(pass(), -1);
+    s.setNow(s.clock.nowMs + 1);
+    assert.strictEqual(pass(), 3);
+    s.setNow(s.clock.nowMs + 5000);
+    assert.strictEqual(pass(), 0);
+});
+
+t.test('gate: ms as a function is read on every call', function () {
+    var s = setup();
+    var window = 5000;
+    var reads = 0;
+    var pass = s.K.log.gate(function () { reads++; return window; });
+    assert.strictEqual(pass(), 0);
+    s.setNow(s.clock.nowMs + 1000);
+    assert.strictEqual(pass(), -1);
+    window = 500;
+    assert.strictEqual(pass(), 1);
+    assert.strictEqual(reads, 3);
+});
+
+t.test('gate: a non-number or non-finite ms counts as 0', function () {
+    var s = setup();
+    [undefined, null, 'x', NaN, Infinity].forEach(function (ms) {
+        var pass = s.K.log.gate(ms);
+        assert.strictEqual(pass(), 0);
+        assert.strictEqual(pass(), 0);
+    });
+});
+
+t.test('gate: a throwing clock returns -1 and does not throw', function () {
+    var s = setup();
+    var pass = s.K.log.gate(0);
+    s.K.now = function () { throw new Error('clock'); };
+    assert.strictEqual(pass(), -1);
+});
+
+t.test('gate: two gates do not share state', function () {
+    var s = setup();
+    var a = s.K.log.gate(5000);
+    var b = s.K.log.gate(5000);
+    assert.strictEqual(a(), 0);
+    assert.strictEqual(b(), 0);
+    assert.strictEqual(a(), -1);
+    assert.strictEqual(b(), -1);
+});
+
 // ---- Line shape --------------------------------------------------------------
 
 t.test('a log line is [LEVEL] [YYYY-MM-DD HH:MM:SS] [category] text', function () {
