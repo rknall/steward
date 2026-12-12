@@ -83,6 +83,34 @@
   </dl>
 </div>
 
+<div class="ug-story">
+  <p class="ug-want">You want each explorer to do the task you set up in the game's own explorer template (F3).</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>In the game, save your explorer template (F3).</li>
+      <li>On the <strong>Explorers</strong> tab, set <strong>Mode</strong> to <strong>Template</strong>.</li>
+      <li>Next to <strong>Template</strong>, click <strong>Import…</strong> and pick the file. A preview lists every row of the file with its task and state, including the rows that are skipped and why (no task, not owned, cannot run).</li>
+      <li>Click <strong>Save</strong>.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Each listed explorer is sent the task the template gives it; explorers the template does not list stay on the automatic choice. The live table marks them with a <strong>template</strong> tag, the <strong>Template</strong> chip counts them, and the log line of a send ends with <code>(template)</code>. During a treasure event the template pauses and the usual event routing applies. Import needs the full explorer list and a readable player level, so it is refused before you are logged in. <strong>Auto</strong> mode ignores the imported file.</dd>
+  </dl>
+</div>
+
+<div class="ug-story">
+  <p class="ug-want">You want to save your per-explorer overrides as a template file the game can load.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>On the <strong>Explorers</strong> tab, under <strong>Per-explorer overrides</strong>, click <strong>Save as template</strong>.</li>
+      <li>Pick a file name in the save dialog.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>The overrides of the explorers you own are written in the game's template format and the log notes how many were written. Open the file in the game's explorer template dialog to use it there.</dd>
+  </dl>
+</div>
+
 <figure class="ug-shot" data-shot="explorers-tab.png">
   <div class="ug-shot-box">Screenshot to come</div>
   <figcaption>The Explorers tab with its settings card and the Live state table.</figcaption>
@@ -97,6 +125,7 @@
 <p>For each idle explorer steward decides in this order, and the first rule that applies wins:</p>
 <ol>
   <li>A fixed task you gave that explorer by name (see <code>overrides</code> below).</li>
+  <li>In mode <strong>Template</strong>, the task the imported template gives that explorer (see <code>template</code> below). It pauses during a treasure event, then the rules below apply.</li>
   <li>The allowed searches you set for that explorer's kind (see <code>kinds</code> below). Steward picks one of them; if none can be sent, the explorer stays idle and the later rules are not tried.</li>
   <li>The default the game itself holds for that explorer type, if you set one in the game and the explorer can run it.</li>
   <li>The explorer's trait. An explorer that leans toward adventures gets the longest adventure search. One that leans toward treasure gets, during a treasure event, the search with the best items per hour, otherwise a skill search it has learned, otherwise your <strong>Default task</strong> if it is a treasure search, otherwise the longest treasure search.</li>
@@ -147,6 +176,20 @@
   <p class="ug-def">Default: none</p>
   <p>A fixed search per explorer, by the explorer's name. This is the only rule that beats everything else, including a kind's allowed searches. The screen only counts them under <strong>Per-explorer overrides</strong> and says they are edited in settings.json; they cannot be set from the tab.</p>
   <p><em>Change it when</em> one named explorer must always do the same search.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>mode</code></h3>
+  <p class="ug-def">Default: Auto</p>
+  <p>The <strong>Mode</strong> list: <strong>Auto</strong> picks the search by the rules above; <strong>Template</strong> first looks for the explorer in the imported template. Anything else stored reads as Auto.</p>
+  <p><em>Change it when</em> you want the game's own F3 template to drive the explorers it lists.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>template</code></h3>
+  <p class="ug-def">Default: none</p>
+  <p>The <strong>Template</strong> field: the imported file's entries, shown as the file name, the entry count and the import date. It is stored on <strong>Save</strong> and used only in mode Template.</p>
+  <p><em>Change it when</em> you saved a new template in the game; import it again.</p>
 </div>
 
 <h2 id="notes">Notes</h2>

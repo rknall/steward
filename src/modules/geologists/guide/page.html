@@ -58,6 +58,21 @@
   </dl>
 </div>
 
+<div class="ug-story">
+  <p class="ug-want">You want each geologist to search the deposit you set up in the game's own geologist template (F4).</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>In the game, save your geologist template (F4).</li>
+      <li>On the <strong>Geologists</strong> tab, in the <strong>Template</strong> card, set <strong>Mode</strong> to <strong>Template</strong>.</li>
+      <li>Next to <strong>Template</strong>, click <strong>Import…</strong> and pick the file. A preview lists each geologist with its deposit and state, including skipped rows and why.</li>
+      <li>Optionally turn on <strong>Ignore max for template geologists</strong>, then click <strong>Save</strong>.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Each listed geologist leaves the automatic pool and is sent to the deposit its template entry names; geologists not in the file stay automatic. With <strong>Ignore max</strong> on, an idle template geologist is sent whatever the deposit row's <strong>Search</strong> switch or <strong>Max</strong> says. With it off, template geologists fill the wanted slots first, and one whose deposit has Search off or a max of 0 waits. A geologist you pinned by name in <code>overrides</code> follows that instead. The live table shows the template deposit and a <strong>template</strong> tag, and sends are logged with <code>(template)</code>. Import is refused if the specialist list or the player level cannot be read in full.</dd>
+  </dl>
+</div>
+
 <figure class="ug-shot" data-shot="geologists-tab.png">
   <div class="ug-shot-box">Screenshot to come</div>
   <figcaption>The Geologists tab with the deposits table and the Live state table.</figcaption>
@@ -115,11 +130,33 @@
   <p><em>Change it when</em> one named geologist should only ever search certain deposits.</p>
 </div>
 
+<div class="ug-set">
+  <h3><code>mode</code></h3>
+  <p class="ug-def">Default: Auto</p>
+  <p>The <strong>Mode</strong> list: <strong>Auto</strong> chooses geologists as before; <strong>Template</strong> sends the geologists listed in the imported template to their deposit. Anything else stored reads as Auto.</p>
+  <p><em>Change it when</em> the game's own F4 template should decide for the geologists it lists.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>ignoreMax</code></h3>
+  <p class="ug-def">Default: Off</p>
+  <p>The <strong>Ignore max for template geologists</strong> switch. When on, template geologists are sent to their deposit whenever idle, regardless of that deposit's Search switch, Max or how many are on the map.</p>
+  <p><em>Change it when</em> the template should be followed exactly.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>template</code></h3>
+  <p class="ug-def">Default: none</p>
+  <p>The <strong>Template</strong> field: the imported file's entries, shown as the file name, the entry count and the import date. It is stored on <strong>Save</strong> and used only in mode Template.</p>
+  <p><em>Change it when</em> you saved a new template in the game; import it again.</p>
+</div>
+
 <h2 id="notes">Notes</h2>
 <ul>
   <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting, and it resumes by itself after you are back home.</li>
   <li>A search that may have finished while you were away from home is not counted as a failed send.</li>
   <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, removing depleted deposits waits and is tried again on a later pass, unless <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
+  <li>The game's per-deposit default task (F4) is now read per deposit kind, including values such as <code>0,s</code>.</li>
   <li>The best geologist for a deposit is chosen by search amount first and speed second.</li>
   <li>If the list of geologists could not be read in full, steward sends nothing that pass; the tab then says the geologists could not be read.</li>
   <li>The Overview tab has a Geologists tile with the busy count and how many deposit types are below their max.</li>

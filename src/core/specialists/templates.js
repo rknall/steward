@@ -7,9 +7,10 @@
  * such a file into the entries a module keeps in its settings, and writes the
  * explorer overrides back in the same format.
  *
- * Filename sort puts this after `specialists.js` and `sendguard.js`, so the
- * parent `S.core.specialists.*` namespace is populated by the time we extend
- * it. S.core.deposits, S.kernel.files and S.kernel.host are only read at call
+ * The `specialists/` directory loads before `specialists.js`, after
+ * `sendguard.js` and before the parent file, so nothing here may read the
+ * parent namespace at load. Its top level reads only `S.TemplateSkip` (kernel).
+ * S.core.deposits, S.kernel.files and S.kernel.host are only read at call
  * time, as is `depositOfPair` from `geologists.js` (which sorts first).
  *
  * Every function here is total: a failure comes back as { ok: false, why }.
