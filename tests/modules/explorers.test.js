@@ -468,8 +468,8 @@ t.test('guard: verified explorers are not sent again and each logs one verified 
         return l.level === 'log' && l.category === 'explorers' && /^verified /.test(String(l.args[0]));
     });
     t.assert.strictEqual(verified.length, 2);
-    t.assert.ok(/uid e1\)/.test(verified.map(function (l) { return l.args[0]; }).join('|')));
-    t.assert.ok(/uid e2\)/.test(verified.map(function (l) { return l.args[0]; }).join('|')));
+    t.assert.ok(/\(e1\)/.test(verified.map(function (l) { return l.args[0]; }).join('|')));
+    t.assert.ok(/\(e2\)/.test(verified.map(function (l) { return l.args[0]; }).join('|')));
 });
 
 t.test('guard: explorers still Idle within VERIFY_MS stay pending and are not queued', function () {
@@ -543,7 +543,7 @@ t.test('guard: the sent line carries the uid', function () {
         return l.level === 'log' && l.category === 'explorers' && l.args[0] === 'sent';
     });
     t.assert.strictEqual(sent.length, 1);
-    t.assert.ok(/\(uid e1\)/.test(sent[0].args.join(' ')), sent[0].args.join(' '));
+    t.assert.ok(/x1 \(e1\)/.test(sent[0].args.join(' ')), sent[0].args.join(' '));
 });
 
 t.test('guard: a client that never applies a send is bounded to the batch plus probes', function () {

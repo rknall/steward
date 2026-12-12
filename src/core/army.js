@@ -395,7 +395,7 @@
             var travelling = tr === true;
             byKey[key] = {
                 key:        key,
-                name:       S.core.specialists.name(spec),
+                name:       S.core.specialists.learn(spec, key) || S.core.specialists.name(spec),
                 cls:        S.core.specialists.classify(spec),
                 army:       army,
                 armyOk:     armyOk,
@@ -667,7 +667,7 @@
         // sendStep runs precheck right before send in the same step.
         var found = null;
         return {
-            label:     'raise ' + key,
+            label:     function () { return 'raise ' + S.core.specialists.label(key); },
             category:  'army',
             timeoutMs: ACTION_TIMEOUT_MS,
             satisfied: function () {
@@ -705,6 +705,7 @@
                 var draw = RAISE_REUSES_OWN_TROOPS ? minus(want, have) : want;
                 if (!isEmpty(minus(draw, freeArmy()))) return 'free pool does not cover the raise';
                 found = spec;
+                S.core.specialists.learn(found, key);
                 return null;
             },
             send: function () {
@@ -730,7 +731,7 @@
         // The general precheck found, used by send as in raise.
         var found = null;
         return {
-            label:     'unload ' + key,
+            label:     function () { return 'unload ' + S.core.specialists.label(key); },
             category:  'army',
             timeoutMs: ACTION_TIMEOUT_MS,
             satisfied: function () {
@@ -744,6 +745,7 @@
                 if (why) return why;
                 if (!canUnload(f.spec)) return 'cannot unload';
                 found = f.spec;
+                S.core.specialists.learn(found, key);
                 return null;
             },
             baseline: function () {

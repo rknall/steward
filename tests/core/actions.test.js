@@ -700,3 +700,39 @@ t.test('map start, place and upgrade defs carry heldByForeign', function () {
     assert.strictEqual(b.S.core.construction.upgrade(5, 'Woodcutter', 2).heldByForeign, true);
     assert.strictEqual(b.S.core.buffs.map('AdvA').heldByForeign, true);
 });
+
+t.test('a function label is printed through the function in the result', function () {
+    var b = boot();
+    var world = { sends: 0, done: false };
+    var d = def(world, {
+        label: function () { return 'move Hans (1.1)'; },
+        send:  function () { world.sends++; world.done = true; return true; }
+    });
+    var r = run(b, d);
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(r.results[0].label, 'move Hans (1.1)');
+    assert.strictEqual(b.A.labelOf(d), 'move Hans (1.1)');
+});
+
+t.test('a throwing or empty label function gives the action fallback', function () {
+    var b = boot();
+    var world = { sends: 0, done: true };
+    assert.strictEqual(b.A.labelOf(def(world, { label: function () { throw new Error('boom'); } })), 'action');
+    assert.strictEqual(b.A.labelOf(def(world, { label: function () { return ''; } })), 'action');
+    assert.strictEqual(b.A.labelOf(def(world, { label: function () { return 5; } })), 'action');
+    var r = run(b, def(world, { label: function () { throw new Error('boom'); } }));
+    assert.strictEqual(r.results[0].label, 'action');
+});
+
+t.test('a function label is evaluated after the precheck, not at creation', function () {
+    var b = boot();
+    var world = { sends: 0, done: false, name: '1.1' };
+    var d = def(world, {
+        label:    function () { return 'send ' + world.name; },
+        precheck: function () { world.name = 'Hans (1.1)'; return null; },
+        send:     function () { world.sends++; world.done = true; return true; }
+    });
+    assert.strictEqual(b.A.labelOf(d), 'send 1.1');
+    var r = run(b, d);
+    assert.strictEqual(r.results[0].label, 'send Hans (1.1)');
+});

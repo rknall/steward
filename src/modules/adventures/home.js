@@ -572,7 +572,7 @@
             var text = [];
             for (i = 0; i < moves.length; i++) {
                 ld().attempt(nr, moves[i].key, orders.move(moves[i].key, moves[i].grid));
-                text.push(moves[i].key + ' -> ' + moves[i].grid);
+                text.push(ld().who(inv, moves[i].key) + ' -> ' + moves[i].grid);
             }
             log('placing ' + moves.length + ' general(s) from the star menu: ' + text.join(', '));
             return;
@@ -977,7 +977,7 @@
                     continue;
                 }
                 if (!ld().missingLong(r, k)) return;
-                st().pause(S.RunPause.GeneralMissing, k + ' left home without being sent', { general: k });
+                st().pause(S.RunPause.GeneralMissing, ld().who(inv, k) + ' left home without being sent', { general: k });
                 return;
             }
             if (ld().leaving(g, k)) {
@@ -998,10 +998,10 @@
         if (!toSend.length) return;
 
         for (i = 0; i < toSend.length; i++) {
-            var s = ld().staleMark(r, DEPART + toSend[i], 'departure of ' + toSend[i], { seen: true });
+            var s = ld().staleMark(r, DEPART + toSend[i], 'departure of ' + ld().who(inv, toSend[i]), { seen: true });
             if (s === 'wait') return;
             if (s === 'stale') {
-                st().pause(S.RunPause.NotObserved, 'departure of ' + toSend[i] +
+                st().pause(S.RunPause.NotObserved, 'departure of ' + ld().who(inv, toSend[i]) +
                     ' sent but not seen; check the general, then Resume', { general: toSend[i] });
                 return;
             }
@@ -1009,7 +1009,7 @@
         ld().dropShown(r, RS.Depart, open);
         var next = ld().settleRound(r, RS.Depart, function (f) {
             var key = f.key.indexOf(DEPART) === 0 ? f.key.substring(DEPART.length) : f.key;
-            st().pause(S.RunPause.DepartFailed, 'send ' + key + ' failed: ' + f.reason, { general: key });
+            st().pause(S.RunPause.DepartFailed, 'send ' + ld().who(null, key) + ' failed: ' + f.reason, { general: key });
         }, 'departure', open);
         if (next !== 'new') return;
         var round = ld().startRound(r, RS.Depart, []);
@@ -1018,7 +1018,8 @@
 
     function sendOne(r, round, key) {
         var name = DEPART + key;
-        ld().attempt(round, name, ld().wrapSend(r, name, S.core.specialists.orders.sendToZone(key, r.zoneId)),
+        var shown = function () { return 'depart ' + ld().who(null, key); };
+        ld().attempt(round, name, ld().wrapSend(r, name, S.core.specialists.orders.sendToZone(key, r.zoneId), shown),
             ld().seenOnVerified(name));
     }
 
@@ -1028,7 +1029,7 @@
     function departed(r, travelling, n) {
         var raw = [];
         for (var i = 0; i < travelling.length; i++) {
-            raw.push(travelling[i].key + '=' + S.core.specialists.orders.remaining(travelling[i].spec));
+            raw.push(ld().who(null, travelling[i].key) + '=' + S.core.specialists.orders.remaining(travelling[i].spec));
         }
         if (raw.length) log('remaining travel (raw): ' + raw.join(', '));
         st().go(S.RunStep.Jump, n + ' general(s) departed');
@@ -1135,7 +1136,7 @@
                 continue;
             }
             moves.push({ key: k, grid: grid });
-            sent.push(k + ' -> ' + grid);
+            sent.push(ld().who(inv, k) + ' -> ' + grid);
         }
 
         var parts = [];

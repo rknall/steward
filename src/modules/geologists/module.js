@@ -353,7 +353,7 @@
                 // best.uid is non-null: the ranking skips entries without one.
                 assigned[best.uid] = true;
 
-                var displayName = c.name(best.geo) || '?';
+                var displayName = c.learn(best.geo, best.uid);
                 picks.push([best.uid, displayName, info.name]);
             }
         }
@@ -424,14 +424,14 @@
 
         S.kernel.queue.action('geologists.dispatch', function (params) {
             var uidKey = params[0];
-            var displayName = params[1] || '?';
+            var displayName = params[1] || '';
             var depositName = params[2];
             var c = S.core.specialists;
 
             var depIdx = (S.core.deposits && S.core.deposits.indexOf)
                 ? S.core.deposits.indexOf(depositName) : -1;
             if (depIdx < 0) {
-                S.kernel.warn('geologists', 'unknown deposit', depositName, '— skipping dispatch for', displayName);
+                S.kernel.warn('geologists', 'unknown deposit', depositName, '— skipping dispatch for', c.label(uidKey, displayName));
                 return;
             }
 
@@ -446,17 +446,18 @@
                 if (!l.ok) return;
                 spec = l.spec;
             } catch (e) {
-                S.kernel.error('geologists', 'lookup for', displayName, 'threw:', e);
+                S.kernel.error('geologists', 'lookup for', c.label(uidKey, displayName), 'threw:', e);
                 return;
             }
 
             if (!spec) {
-                S.kernel.warn('geologists', 'could not re-find', displayName,
-                              '(uid', uidKey, ') — skipping');
+                S.kernel.warn('geologists', 'could not re-find', c.label(uidKey, displayName),
+                              '— skipping');
                 return;
             }
+            c.learn(spec, uidKey);
             if (c.status(spec) !== S.SpecialistStatus.Idle) {
-                S.kernel.log('geologists', displayName, 'no longer idle — skipping');
+                S.kernel.log('geologists', c.label(uidKey, displayName), 'no longer idle — skipping');
                 return;
             }
 
@@ -464,13 +465,13 @@
                 var ok = c.send(spec, S.GeologistTask.Search, depIdx);
                 if (ok) {
                     c.sendGuard.note('geologists', uidKey, displayName, depositName);
-                    S.kernel.log('geologists', 'sent', displayName, '(uid', uidKey + ')', '→', depositName,
+                    S.kernel.log('geologists', 'sent', c.label(uidKey, displayName), '→', depositName,
                                  '(subTaskId', depIdx + ')');
                 } else {
-                    S.kernel.warn('geologists', 'send returned false for', displayName);
+                    S.kernel.warn('geologists', 'send returned false for', c.label(uidKey, displayName));
                 }
             } catch (e) {
-                S.kernel.error('geologists', 'send threw for', displayName, ':', e);
+                S.kernel.error('geologists', 'send threw for', c.label(uidKey, displayName), ':', e);
             }
         });
     }

@@ -324,9 +324,31 @@
         return out;
     }
 
-    function who(inv, key) {
+    // The name a run file holds for a general, '' when there is no run or no
+    // such entry. Only a last resort: the live name wins.
+    function runName(key) {
+        try {
+            var e = st().generalOf(st().run(), key);
+            return e && typeof e.name === 'string' ? e.name : '';
+        } catch (e2) {
+            return '';
+        }
+    }
+
+    // The one printer for a general in adventures: Name (key) once a name is
+    // known (inventory entry, the caller's hint, the run file's name, in that
+    // order; the core resolver prefers a name it read live itself), the bare
+    // key until then. inv may be null.
+    function who(inv, key, hint) {
         var g = gen(inv, key);
-        return g && g.name ? g.name + ' (' + key + ')' : key;
+        return S.core.specialists.label(key, (g && g.name) || hint || runName(key));
+    }
+
+    // The keys of several generals, each through who, joined for a log line.
+    function whoAll(keys) {
+        var out = [];
+        for (var i = 0; i < keys.length; i++) out.push(who(null, keys[i]));
+        return out.join(', ');
     }
 
     // The onDone follow-up of a marked attempt: a verified result marks it
@@ -523,7 +545,7 @@
             if (rs.round !== round || !r || r.id !== round.runId) return;
             if (S.core.zone.id() !== round.zoneId) {
                 try {
-                    S.kernel.warn(CATEGORY, st().label() + ': result of ' + keys.join(', ') + ' (' + result.status +
+                    S.kernel.warn(CATEGORY, st().label() + ': result of ' + whoAll(keys) + ' (' + result.status +
                         (result.reason ? ': ' + result.reason : '') + ') dropped: viewed zone ' +
                         S.core.zone.id() + ', round zone ' + round.zoneId);
                 } catch (e) { /* logging never stops the result path */ }
@@ -905,7 +927,7 @@
         var p = planOf(lines, inv, opts);
         if (p.missing.length) {
             if (!missingLong(r, p.missing[0])) return;
-            st().pause(S.RunPause.GeneralMissing, p.missing[0] + ' is not on the island', { general: p.missing[0] });
+            st().pause(S.RunPause.GeneralMissing, who(inv, p.missing[0]) + ' is not on the island', { general: p.missing[0] });
             return;
         }
         var settling = now() - r.since < READ_LAG_MS;
@@ -949,7 +971,7 @@
                     S.core.army.text(p.shortBefore));
                 return;
             }
-            st().go(steps.unload, 'unload ' + keys.join(', '));
+            st().go(steps.unload, 'unload ' + whoAll(keys));
             return;
         }
         st().go(steps.load, 'troops covered');
@@ -962,7 +984,7 @@
             var g = gen(inv, donors[i]);
             if (!g) {
                 if (!missingLong(r, donors[i])) return;
-                st().pause(S.RunPause.GeneralMissing, 'donor ' + donors[i] + ' is not on the island', { general: donors[i] });
+                st().pause(S.RunPause.GeneralMissing, 'donor ' + who(inv, donors[i]) + ' is not on the island', { general: donors[i] });
                 return;
             }
             if (S.core.army.total(g.army) > 0) pending.push(donors[i]);
@@ -972,7 +994,7 @@
             return;
         }
         var next = settleRound(r, steps.unload, function (f) {
-            st().pause(S.RunPause.UnloadFailed, 'unload of ' + f.key + ' failed: ' + f.reason, { general: f.key });
+            st().pause(S.RunPause.UnloadFailed, 'unload of ' + who(inv, f.key) + ' failed: ' + f.reason, { general: f.key });
         }, 'unload', pending);
         if (next !== 'new') return;
         var round = startRound(r, steps.unload, []);
@@ -990,7 +1012,7 @@
             var g = gen(inv, s.key);
             if (!g) {
                 if (!missingLong(r, s.key)) return;
-                st().pause(S.RunPause.GeneralMissing, s.key + ' is not on the island', { general: s.key });
+                st().pause(S.RunPause.GeneralMissing, who(inv, s.key) + ' is not on the island', { general: s.key });
                 return;
             }
             if (S.core.army.matches(g.army, s.army)) continue;
@@ -1015,7 +1037,7 @@
         }
         if (m.missing) {
             if (!missingLong(r, m.key)) return;
-            st().pause(S.RunPause.GeneralMissing, m.key + ' is not on the island', { general: m.key });
+            st().pause(S.RunPause.GeneralMissing, who(inv, m.key) + ' is not on the island', { general: m.key });
             return;
         }
         var round = currentRound(r, steps.load);
@@ -1040,8 +1062,8 @@
         }
         var f = firstFailure(round);
         var g = gen(inv, m.key);
-        st().pause(S.RunPause.LoadMismatch, ((g && g.name) ? g.name + ' ' : '') + '(' + m.key +
-            ') army does not match the battle file' + (f ? ': ' + f.key + ' ' + f.reason : ''), { general: m.key });
+        st().pause(S.RunPause.LoadMismatch, who(inv, m.key) +
+            ' army does not match the battle file' + (f ? ': ' + f.key + ' ' + f.reason : ''), { general: m.key });
     }
 
     // ---- Send markers -------------------------------------------------------
@@ -1085,12 +1107,18 @@
     // burst passes all its grids' marks): every mark is written before the
     // first packet and saved once, and every mark is given back on NOT_SENT.
     // A string acts as before.
-    function wrapSend(r, name, def) {
+    function wrapSend(r, name, def, shown) {
         if (!def || typeof def.send !== 'function') return def;
         var send = def.send;
         var runId = r.id;
         var names = Array.isArray(name) ? name : [name];
         var label = names.join(', ');
+        // shown names what the log lines print when the marks are not what a
+        // reader would recognise (a general's key mark).
+        function text() {
+            var t = typeof shown === 'function' ? shown() : '';
+            return typeof t === 'string' && t ? t : label;
+        }
         def.send = function (b) {
             var cur = st().run();
             var was = null;
@@ -1104,7 +1132,7 @@
                     rec.sentOnce = true;
                 }
                 st().save();
-                S.kernel.log(CATEGORY, st().label() + ': ' + label + ' sent');
+                S.kernel.log(CATEGORY, st().label() + ': ' + text() + ' sent');
             }
             var res = send(b);
             // Only a mark written above is given back; with no mark written
@@ -1120,7 +1148,7 @@
                         m.notSentAt = now();
                     }
                     st().save();
-                    S.kernel.log(CATEGORY, st().label() + ': ' + label +
+                    S.kernel.log(CATEGORY, st().label() + ': ' + text() +
                         ' not sent (nothing went out); tried again in a later round');
                 }
             }

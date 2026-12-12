@@ -192,7 +192,7 @@
             // would queue an action that can never re-find its explorer.
             var uidKey = c.uniqueIdKey(spec);
             if (!uidKey) continue;
-            var name = c.name(spec) || '?';
+            var name = c.learn(spec, uidKey);
             S.kernel.queue.add('explorers.dispatch',
                 [uidKey, name, task],
                 i === 0 ? 0 : delay);
@@ -216,7 +216,7 @@
         // Register the dispatch action.
         S.kernel.queue.action('explorers.dispatch', function (params) {
             var uidKey = params[0];
-            var displayName = params[1] || '?';
+            var displayName = params[1] || '';
             var taskEnum = params[2];
             var c = S.core.specialists;
 
@@ -230,20 +230,21 @@
                 if (!l.ok) return;
                 spec = l.spec;
             } catch (e) {
-                S.kernel.error('explorers', 'lookup for', displayName, 'threw:', e);
+                S.kernel.error('explorers', 'lookup for', c.label(uidKey, displayName), 'threw:', e);
                 return;
             }
 
             if (!spec) {
-                S.kernel.warn('explorers', 'could not re-find', displayName,
-                              '(uid', uidKey, ') — skipping');
+                S.kernel.warn('explorers', 'could not re-find', c.label(uidKey, displayName),
+                              '— skipping');
                 return;
             }
+            c.learn(spec, uidKey);
             // An Unknown status is not "busy": its task could not be read, and
             // the log must not claim the explorer was seen working.
             var st = c.status(spec);
             if (st !== S.SpecialistStatus.Idle) {
-                S.kernel.log('explorers', displayName,
+                S.kernel.log('explorers', c.label(uidKey, displayName),
                     st === S.SpecialistStatus.Unknown
                         ? 'status unknown — skipping'
                         : 'no longer idle — skipping');
@@ -259,7 +260,7 @@
                 fromOverride = c.namedOverride(readSettings().overrides, c.name(spec)) === taskEnum;
             } catch (eOv) { fromOverride = false; }
             if (!fromOverride && !c.taskAllowed(spec, taskEnum)) {
-                S.kernel.log('explorers', displayName, 'task', taskEnum,
+                S.kernel.log('explorers', c.label(uidKey, displayName), 'task', taskEnum,
                     'no longer allowed — skipping');
                 return;
             }
@@ -268,12 +269,12 @@
                 var ok = c.send(spec, taskEnum);
                 if (ok) {
                     c.sendGuard.note('explorers', uidKey, displayName, taskEnum);
-                    S.kernel.log('explorers', 'sent', displayName, '(uid', uidKey + ')', '→', taskEnum);
+                    S.kernel.log('explorers', 'sent', c.label(uidKey, displayName), '→', taskEnum);
                 } else {
-                    S.kernel.warn('explorers', 'send returned false for', displayName);
+                    S.kernel.warn('explorers', 'send returned false for', c.label(uidKey, displayName));
                 }
             } catch (e) {
-                S.kernel.error('explorers', 'send threw for', displayName, ':', e);
+                S.kernel.error('explorers', 'send threw for', c.label(uidKey, displayName), ':', e);
             }
         });
 

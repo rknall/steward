@@ -298,7 +298,7 @@ t.test('an entry noted in epoch N is not judged on the first read after a bump',
     t.assert.strictEqual(g.snapshot().run, 0);
     var d = lines(env, 'debug', 'explorers', /carried over a map change/);
     t.assert.strictEqual(d.length, 1);
-    t.assert.ok(/uid a/.test(d[0].args[0]), d[0].args[0]);
+    t.assert.ok(/send to A \(a\)/.test(d[0].args[0]), d[0].args[0]);
     env.restore();
 });
 

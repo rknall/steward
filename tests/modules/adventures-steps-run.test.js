@@ -522,7 +522,7 @@ t.test('Send home: ArriveHome waits for him until he is listed home and idle, th
     w.st.go(w.S.RunStep.ArriveHome, 'test');
     tick(w);
     assertRunning(w, 'ArriveHome');
-    assert.ok(/^1\.2 not here yet/.test(w.st.current().busy.text), w.st.current().busy.text);
+    assert.ok(/^Bert \(1\.2\) not here yet/.test(w.st.current().busy.text), w.st.current().busy.text);
     w.lists[HOME].push(w.g2);
     w.t += 10000;
     tick(w);

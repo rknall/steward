@@ -100,12 +100,18 @@
         return Math.min(HOLD_BASE_MS * Math.pow(2, misses - 1), HOLD_MAX_MS);
     }
 
+    // The stored label is only the caller's hint; the name read live wins at
+    // print time, so a send noted before a good read still prints it later.
+    function who(key, entry) {
+        return S.core.specialists.label(key, entry.label);
+    }
+
     function note(owner, uid, label, tag) {
         if (!uid) return;
         var t = now();
         pending[uid] = {
             owner: owner,
-            label: label || '?',
+            label: label || '',
             tag: tag,
             sentAt: t,
             judgeFrom: t,
@@ -120,8 +126,8 @@
         entry.epoch = S.kernel.read.epoch();
         entry.judgeFrom = t;
         entry.carried = true;
-        S.kernel.debug(owner, 'send to ' + entry.label + ' (uid ' + key +
-            ') carried over a map change - judged afresh');
+        S.kernel.debug(owner, 'send to ' + who(key, entry) +
+            ' carried over a map change - judged afresh');
         return true;
     }
 
@@ -129,9 +135,9 @@
         var e = item.entry;
         delete pending[item.key];
         delete holds[item.key];
-        S.kernel.log(e.owner, 'verified ' + e.label + ' (uid ' + item.key + ') after ' +
+        S.kernel.log(e.owner, 'verified ' + who(item.key, e) + ' after ' +
             S.kernel.text.seconds(t - e.sentAt) + ' s');
-        breaker.verify(e.label);
+        breaker.verify(who(item.key, e));
     }
 
     function applyMiss(item, t) {
@@ -142,7 +148,7 @@
         var ms = holdMs(h.misses);
         h.until = t + ms;
         holds[item.key] = h;
-        S.kernel.log(e.owner, e.label + ' (uid ' + item.key + ') did not leave Idle after ' +
+        S.kernel.log(e.owner, who(item.key, e) + ' did not leave Idle after ' +
             S.kernel.text.seconds(t - e.sentAt) + ' s - held ' + S.kernel.text.minText(ms));
         breaker.miss();
     }
@@ -194,13 +200,13 @@
             if (carryOver(owner, k, p, t)) continue;
             if (t - p.sentAt <= STALE_MS) continue;
             delete pending[k];
-            S.kernel.debug(owner, 'send to ' + p.label + ' (uid ' + k + ') not judged after ' +
+            S.kernel.debug(owner, 'send to ' + who(k, p) + ' not judged after ' +
                 S.kernel.text.seconds(t - p.sentAt) + ' s - dropped');
         }
         for (i = 0; i < unjudged.length; i++) {
             delete pending[unjudged[i].key];
-            S.kernel.debug(owner, 'send to ' + unjudged[i].entry.label + ' (uid ' + unjudged[i].key +
-                ') reads Idle after a map change - dropped unjudged');
+            S.kernel.debug(owner, 'send to ' + who(unjudged[i].key, unjudged[i].entry) +
+                ' reads Idle after a map change - dropped unjudged');
         }
         judged.sort(function (a, b) { return a.entry.sentAt - b.entry.sentAt; });
         for (i = 0; i < judged.length; i++) {

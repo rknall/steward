@@ -277,8 +277,8 @@ var SITES = [
         resumeSends: false
     },
     {
-        name: 'Depart', mark: 'depart:1.1', step: 'Depart', next: 'Jump', wait: 'departure of 1.1',
-        reason: 'NotObserved', text: /departure of 1\.1 sent but not seen/, failure: 'DepartFailed', fail: /send 1\.1 failed/,
+        name: 'Depart', mark: 'depart:1.1', sentLog: 'depart Anna \\(1\\.1\\)', step: 'Depart', next: 'Jump', wait: 'departure of Anna (1.1)',
+        reason: 'NotObserved', text: /departure of Anna \(1\.1\) sent but not seen/, failure: 'DepartFailed', fail: /send Anna \(1\.1\) failed/,
         core: function (S) { return [S.core.specialists.orders, 'sendToZone']; },
         make: function () {
             var w = homeWorld({ mapOpen: true });
@@ -288,7 +288,7 @@ var SITES = [
         },
         sends: function (w) { return w.zoneSends.length; },
         effect: travel,
-        seen: { reason: 'NotObserved', text: /departure of 1\.1 sent but not seen/, resends: true }
+        seen: { reason: 'NotObserved', text: /departure of Anna \(1\.1\) sent but not seen/, resends: true }
     },
     {
         name: 'Claim', mark: 'lastQuest', step: 'LastQuest', next: 'Close', wait: 'last quest claim',
@@ -478,9 +478,9 @@ SITES.forEach(function (site) {
         assertPaused(w, site.failure, site.fail);
         assert.ok(/send failed/.test(w.st.run().pause.message), w.st.run().pause.message);
         assert.ok(w.t - from < orderWait(w), 'no wait before the pause');
-        assert.ok(logged(w, new RegExp(site.mark + ' sent')), 'the one try is logged');
+        assert.ok(logged(w, new RegExp((site.sentLog || site.mark) + ' sent')), 'the one try is logged');
         assert.strictEqual(w.H.logs().filter(function (l) {
-            return new RegExp(site.mark + ' sent').test(l.args.join(' '));
+            return new RegExp((site.sentLog || site.mark) + ' sent').test(l.args.join(' '));
         }).length, tries);
     });
 });
@@ -608,7 +608,7 @@ t.test('Pack: a raise never seen pauses PackFailed and does not go out again', f
     w.auto.raise = false;
     series(w, { step: w.S.RunStep.Pack, zoneId: ZONE, keys: PACK_KEYS });
     drive(w, { max: 40 });
-    assertPaused(w, 'PackFailed', /pack \S+ refused: not observed/);
+    assertPaused(w, 'PackFailed', /pack Cara \(1\.5\) refused: not observed/);
     var raises = w.raises.length;
     assert.ok(raises > 0, 'the raises went out');
     assert.ok(!logged(w, /Pack -> Pack/), 'an unseen raise is no packed round');

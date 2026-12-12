@@ -603,7 +603,7 @@ function assertNotPlaceable(w, re) {
         assertSupply(w);
         assert.deepStrictEqual(moveText(w), ['1.1->500', '1.2->501', '1.1->10', '1.2->20']);
         assert.ok(!settled(w), 'no Settle');
-        assert.ok(logged(w, /2 hop\(s\): 1\.1 -> 500, 1\.2 -> 501 \(landing fields 500, 501\)/), 'the hop names the fields');
+        assert.ok(logged(w, /2 hop\(s\): Anna \(1\.1\) -> 500, Bert \(1\.2\) -> 501 \(landing fields 500, 501\)/), 'the hop names the fields');
         assert.ok(logged(w, /Position -> Position \(on the landing field\)/));
     });
 });

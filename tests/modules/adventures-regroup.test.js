@@ -106,7 +106,7 @@ t.test('Regroup: generals off their grids get one move each before Account', fun
     assert.strictEqual(stepName(w), 'Regroup', 'the round is out, Account not entered');
     play(w);
     assert.strictEqual(movesOf(w).length, 2);
-    assert.ok(logged(w, /back to home grids: 1\.1 -> 10, 1\.2 -> 20$/), 'the log names both moves');
+    assert.ok(logged(w, /back to home grids: Anna \(1\.1\) -> 10, Bert \(1\.2\) -> 20$/), 'the log names both moves');
     until(w, 'Account');
     assert.strictEqual(stepName(w), 'Account');
     assert.strictEqual(movesOf(w).length, 2);
@@ -122,7 +122,7 @@ t.test('Regroup: a general already on his grid gets no move', function () {
     series(w, { step: w.S.RunStep.Regroup });
     until(w, 'Account');
     assert.strictEqual(movesOf(w).length, 1);
-    assert.ok(logged(w, /back to home grids: 1\.1 -> 10; in place: 1$/), 'the log counts him in place');
+    assert.ok(logged(w, /back to home grids: Anna \(1\.1\) -> 10; in place: 1$/), 'the log counts him in place');
 });
 
 t.test('Regroup: all in place sends nothing and goes on', function () {
@@ -140,7 +140,7 @@ t.test('Regroup: a grid held by another own fighter is skipped, the other genera
     series(w, { step: w.S.RunStep.Regroup });
     until(w, 'Account');
     assert.strictEqual(movesOf(w).length, 1, 'only Bert moves');
-    assert.ok(logged(w, /back to home grids: 1\.2 -> 20; skipped: Anna \(1\.1\) \(grid 10 held by Cora/), 'held by is logged');
+    assert.ok(logged(w, /back to home grids: Bert \(1\.2\) -> 20; skipped: Anna \(1\.1\) \(grid 10 held by Cora/), 'held by is logged');
     assert.ok(!logged(w, /run paused/));
 });
 
@@ -160,7 +160,7 @@ t.test('Regroup: targets are the recorded grids, not the loadout', function () {
     series(w, { step: w.S.RunStep.Regroup, grids: { '1.1': 30, '1.2': 40 } });
     until(w, 'Account');
     assert.strictEqual(movesOf(w).length, 2);
-    assert.ok(logged(w, /back to home grids: 1\.1 -> 30, 1\.2 -> 40$/));
+    assert.ok(logged(w, /back to home grids: Anna \(1\.1\) -> 30, Bert \(1\.2\) -> 40$/));
     assert.strictEqual(w.g1.state.grid, 30);
     assert.strictEqual(w.g2.state.grid, 40);
 });

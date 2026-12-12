@@ -280,9 +280,7 @@
     }
 
     function who(line, inv) {
-        var g = gen(inv, line.key);
-        var name = (g && g.name) || line.name || '';
-        return (name ? name + ' ' : '') + '(' + line.key + ')';
+        return ld().who(inv, line.key, line.name);
     }
 
     function targetText(line) {
@@ -509,7 +507,7 @@
     function hopText(p) {
         if (!p.hops.length) return '';
         var parts = [];
-        for (var i = 0; i < p.hops.length; i++) parts.push(p.hops[i].key + ' -> ' + p.hops[i].grid);
+        for (var i = 0; i < p.hops.length; i++) parts.push(ld().who(null, p.hops[i].key) + ' -> ' + p.hops[i].grid);
         return ', ' + p.hops.length + ' hop(s): ' + parts.join(', ') +
             ' (landing fields ' + p.landing.join(', ') + ')';
     }
@@ -570,7 +568,7 @@
             return;
         }
         var next = ld().settleRound(r, S.WaveStep.Position, function (f) {
-            st().pause(S.RunPause.PositionFailed, 'order for ' + f.key + ' failed: ' + f.reason, { general: f.key });
+            st().pause(S.RunPause.PositionFailed, 'order for ' + ld().who(null, f.key) + ' failed: ' + f.reason, { general: f.key });
         }, 'positioning');
         if (next !== 'new') return;
 
@@ -859,7 +857,7 @@
         for (var i = 0; i < w.seq.length; i++) {
             if (!isSeen(r, w.seq[i].key)) {
                 // Only an unsent line can be left here; Attack sends it.
-                st().go(S.WaveStep.Attack, w.seq[i].key + ' not sent');
+                st().go(S.WaveStep.Attack, ld().who(null, w.seq[i].key, w.seq[i].name) + ' not sent');
                 return;
             }
         }
@@ -1037,7 +1035,7 @@
                     rec.sentAt = now();
                     rec.sentOnce = true;
                     st().save();
-                    S.kernel.log(CATEGORY, 'attack line ' + key + ' sent ' +
+                    S.kernel.log(CATEGORY, 'attack line ' + ld().who(null, key, line.name) + ' sent ' +
                         (base === null ? 'first' : (rec.sentAt - base) + ' ms after the previous') +
                         ' (file: ' + line.timeMs + ')');
                 }
@@ -1051,7 +1049,7 @@
                     back.sentOnce = was.sentOnce;
                     back.notSent = (back.notSent || 0) + 1;
                     st().save();
-                    S.kernel.log(CATEGORY, 'attack line ' + key + ' not sent (nothing went out)');
+                    S.kernel.log(CATEGORY, 'attack line ' + ld().who(null, key, line.name) + ' not sent (nothing went out)');
                 }
             }
             return res;
