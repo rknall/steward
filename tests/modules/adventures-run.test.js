@@ -1532,7 +1532,7 @@ t.test('StarAll: a refused star pauses StarFailed naming the general through the
     var r = w.st.run();
     assert.strictEqual(r.status, w.S.RunStatus.Paused, 'status ' + r.status + ' at ' + stepName(w));
     assert.strictEqual(r.pause.reason, w.S.RunPause.StarFailed, r.pause.reason + ': ' + r.pause.message);
-    assert.ok(/^star (Anna|Bert) \((1\.1|1\.2)\) failed: /.test(r.pause.message), r.pause.message);
+    assert.ok(/^star Anna \(1\.1\) failed: /.test(r.pause.message), r.pause.message);
 });
 
 t.test('StarAll: an unlisted general with an unreadable inventory is not counted as starred and holds with no limit (M1)', function () {

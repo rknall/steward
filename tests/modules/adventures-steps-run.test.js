@@ -306,6 +306,21 @@ t.test('runStep: a marked order sent but not seen waits, then pauses NotObserved
     assert.strictEqual(w.st.run().pause.general, '1.1');
 });
 
+t.test('runStep: a marked order logs the general, not its mark, when it sends', function () {
+    var w = driverWorld();
+    var sending = { label: 'fake order', timeoutMs: 1000, retries: 0,
+        precheck: function () { return null; },
+        send: function () { return true; },
+        check: function () { return false; } };
+    var def = fakeDef(w, { orders: function () { return [{ key: '1.1', mark: 'fake:1.1', def: sending }]; } });
+    drive(w, def);
+    play(w);
+    drive(w, def);
+    var lines = w.H.logs().map(function (l) { return l.args.join(' '); });
+    assert.ok(lines.some(function (l) { return /unload of Anna \(1\.1\) sent/.test(l); }), lines.join('\n'));
+    assert.ok(!lines.some(function (l) { return /fake:1\.1 sent/.test(l); }), 'the mark is not printed');
+});
+
 t.test('runStep: a failed round pauses with fail.reason and the general', function () {
     var w = driverWorld();
     var def = fakeDef(w, { orders: function () { return [{ key: '1.1', mark: '', def: refusing() }]; } });
