@@ -32,7 +32,10 @@
  * the pacer re-enqueues itself and compares wall time instead. The sent
  * marker of a line is persisted before its packet goes out, so a gap is
  * always measured from a real send and a reload never sends a line twice: a
- * line sent but not seen pauses the run until the user has looked.
+ * line sent but not seen pauses the run until the user has looked. A line
+ * refused by a failed read sent nothing and goes again in a fresh round: a
+ * buff line pauses once the loader's read bound is spent, an attack line
+ * retries until its general reads.
  *
  * A wave is never skipped. Every failed check or timeout pauses with the
  * wave, general, target and reason; Resume re-enters Gate of the same wave.
@@ -804,6 +807,30 @@
         return !!rec && typeof rec.notSent === 'number' && rec.notSent >= max;
     }
 
+    // Whether a buff line refused by a failed read (nothing went out) has had
+    // its tries: the bound of a loader round, trips NOT_SENT_MAX tries and
+    // READ_MAX_MS, counted once per consumed round in the line record. The
+    // record belongs to one Resume (r.since); advance clears r.lines. Returns
+    // the pause reason once spent, else null. The count is held in memory
+    // only (a reload drops it and starts afresh, which only retries more of
+    // what never went out). An attack line keeps retrying an unreadable
+    // general as before.
+    function readOut(r, l, res) {
+        if (l.kind === S.BattleLine.Attack) return null;
+        if (res.reason === S.core.actions.NOT_SENT) return null;
+        var rec = lineRec(r, l.key);
+        var t = now();
+        if (!rec.unread || rec.unread.since !== r.since) {
+            rec.unread = { since: r.since, tries: 0, first: t };
+        }
+        rec.unread.tries++;
+        st().save();
+        var max = S.modules.adventures.trips ? S.modules.adventures.trips.NOT_SENT_MAX : 1;
+        var u = rec.unread;
+        if (u.tries < max || t - u.first < S.kernel.TIMEOUTS.READ_MAX_MS) return null;
+        return ld().refusedText(res.reason, u.tries, t - u.first);
+    }
+
     function attackStep(r, w, inv) {
         if (resolveSent(r, w, inv)) return;
         var round = ld().currentRound(r, S.WaveStep.Attack);
@@ -815,9 +842,14 @@
             all = false;
             var res = ld().resultOf(round, l.key);
             if (res) {
+                var why = res.reason;
                 if (ld().unreadable(res) && !notSentOut(r, l, res)) {
-                    retry = true;
-                    continue;
+                    var spent = readOut(r, l, res);
+                    if (spent === null) {
+                        retry = true;
+                        continue;
+                    }
+                    why = spent;
                 }
                 // The camp fell between Reach and the send; on an optional
                 // wave that line is skipped, and the next pass sees it sent.
@@ -827,7 +859,7 @@
                         ' refused: ' + res.reason, l, inv);
                 } else {
                     pause(S.RunPause.BuffFailed, 'buff ' + (l.name || l.key) + ' on ' + targetText(l) +
-                        ' failed: ' + res.reason, l, inv);
+                        ' failed: ' + why, l, inv);
                 }
                 return;
             }
@@ -842,11 +874,12 @@
         // for ever. A line that went out was already settled above from its
         // sent marker and is not sent again; a line that never went out is
         // sent by the pacer in a fresh round. Dropped only here, after the
-        // round's recorded refusals were read. A line refused because its
-        // general could not be read never went out, and the pacer stops at
-        // a line with a result, so that round goes the same way.
+        // round's recorded refusals were read. A line refused by a failed
+        // read (its general, camp or buff stock) never went out, and the
+        // pacer stops at a line with a result, so that round goes the same
+        // way.
         if (round && (retry || !ld().complete(round))) {
-            st().dropRound(retry ? 'general not readable' : 'attempt no longer queued');
+            st().dropRound(retry ? 'line not readable' : 'attempt no longer queued');
         }
         // Added inside plan(), so the entry carries the module tag.
         S.kernel.queue.add(PACE_ACTION, [r.id, r.waveIndex], PACE_MS);

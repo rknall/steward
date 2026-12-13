@@ -788,6 +788,56 @@ t.test('Apply: the stock gone before the burst\'s precheck pauses BuffFailed nam
     assert.strictEqual(w.buffActions.length, 0, 'no packet');
 });
 
+// The next bursts' prechecks refuse as the star menu does when it cannot be
+// read: `left` refusals (Infinity: every one), then the real precheck.
+function refuseBursts(w, left) {
+    var ctl = { left: left, first: null };
+    var base = w.S.core.buffs.adventureBurst;
+    w.S.core.buffs.adventureBurst = function () {
+        var def = base.apply(this, arguments);
+        var pre = def.precheck;
+        def.precheck = function () {
+            if (ctl.left > 0) {
+                ctl.left--;
+                if (ctl.first === null) ctl.first = w.t;
+                return w.S.core.buffs.STOCK_UNREADABLE;
+            }
+            return pre.apply(this, arguments);
+        };
+        return def;
+    };
+    return ctl;
+}
+
+t.test('Apply: one unreadable buff stock at the burst\'s precheck retries, no pause, one burst goes out', function () {
+    var w = storm();
+    var ctl = refuseBursts(w, 1);
+    drive(w, { until: at('Trip') });
+    assertStep(w, 'Trip');
+    assert.strictEqual(ctl.left, 0, 'the precheck refused once');
+    assert.ok(!logged(w, /run paused/), logLines(w).join('\n'));
+    assert.strictEqual(sendsTo(w, DYN).length, 4, 'one send per grid');
+    assert.strictEqual(w.buffActions.length, 4, 'no grid offered twice');
+});
+
+t.test('Apply: a buff stock unreadable at every precheck pauses BuffFailed after the read bound, no packet', function () {
+    var w = storm();
+    var ctl = refuseBursts(w, Infinity);
+    drive(w, { max: 400, dt: 2000 });
+    assertPaused(w, w.S.RunPause.BuffFailed,
+        /apply \S+SmallDynamite to 41,42,43,44 failed: buff stock unreadable; refused \d+ times in \d+ s/);
+    var msg = w.st.run().pause.message;
+    assert.ok(!/nothing sent after/.test(msg), msg);
+    assert.ok(Number(/refused (\d+) times/.exec(msg)[1]) >= w.S.modules.adventures.trips.NOT_SENT_MAX, msg);
+    assert.ok(w.t - ctl.first >= w.S.kernel.TIMEOUTS.READ_MAX_MS, 'paused ' + (w.t - ctl.first) + ' ms after the first refusal');
+    assert.strictEqual(w.buffActions.length, 0, 'no packet');
+    ctl.left = 0;
+    assert.strictEqual(w.S.modules.adventures.run.resume(), true);
+    drive(w, { until: at('Trip') });
+    assertStep(w, 'Trip');
+    assert.strictEqual(sendsTo(w, DYN).length, 4);
+});
+
 t.test('Apply: a burst that took more than the amount says so and closes every grid', function () {
     var w = storm({ stock: 20, need: { 41: 10 } });
     drive(w, { until: at('Trip') });

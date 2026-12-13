@@ -490,6 +490,13 @@
         return typeof round.doneAt === 'number' && now() - round.doneAt < READ_LAG_MS;
     }
 
+    // Whether res is a refusal by a failed read: the owner registered its
+    // reason (S.kernel.read), nothing went out, and a later look may read.
+    function readRefused(res) {
+        return !!res && res.status === S.ActionResult.Refused &&
+            S.kernel.read.isReadRefusal(res.reason);
+    }
+
     // Whether a result is a first-step refusal that sent nothing: a read the
     // precheck needed failed (a general, the viewed zone or the quest pool;
     // each owner registers its reason as a read refusal, so the list has one
@@ -500,9 +507,8 @@
     // refused: ...' went out once, and taking it for no effect would send a
     // marked order again.
     function unreadable(res) {
-        return !!res && res.status === S.ActionResult.Refused &&
-            (S.kernel.read.isReadRefusal(res.reason) || res.reason === ZONE_CHANGED ||
-             res.reason === S.core.actions.NOT_SENT);
+        return readRefused(res) || (!!res && res.status === S.ActionResult.Refused &&
+            (res.reason === ZONE_CHANGED || res.reason === S.core.actions.NOT_SENT));
     }
 
     // First Refused or Failed result: { key, status, reason } or null. A
@@ -639,6 +645,12 @@
         return any;
     }
 
+    // The one wording of a read retry bound that ran out: the refusal, how
+    // often it came and over how long. The executor's buff lines use it too.
+    function refusedText(reason, tries, ms) {
+        return reason + '; refused ' + tries + ' times in ' + Math.round(ms / 1000) + ' s';
+    }
+
     // Counts, once per consumed round, the refusals that sent nothing per round
     // key in runState.unread. A key whose result was anything else went out or
     // was decided, so its record goes. The slot belongs to one run and step
@@ -670,8 +682,7 @@
             var rec = keys[k];
             rec.tries++;
             if (!hit && rec.tries >= max && t - rec.first >= READ_MAX_MS) {
-                hit = { key: k, status: res.status, reason: res.reason + '; refused ' + rec.tries +
-                    ' times in ' + Math.round((t - rec.first) / 1000) + ' s' };
+                hit = { key: k, status: res.status, reason: refusedText(res.reason, rec.tries, t - rec.first) };
             }
         }
         return hit;
@@ -729,10 +740,18 @@
     // the settling time. open lists the mark names of the generals that still
     // read as here and not on their way. r.rounds and the step stay as they
     // are, so a count from a round that truly did not show is kept and the
-    // busy wait goes on.
+    // busy wait goes on. A key refused by a failed read took no effect, so
+    // its round is not shown either: it stays for settleRound, which counts
+    // it as a read round, and noteUnread bounds its retries. The item Apply
+    // step lists only sent marks in open, so without this such a refusal
+    // would be dropped and retried with no bound. A NOT_SENT or zone-changed
+    // round is still dropped: the step that sent it bounds that itself.
     function dropShown(r, step, open) {
         var round = currentRound(r, step);
         if (!round || !complete(round) || firstFailure(round)) return;
+        for (var k in round.expected) {
+            if (has(round.expected, k) && readRefused(resultOf(round, k))) return;
+        }
         for (var i = 0; i < open.length; i++) {
             if (has(round.expected, open[i])) return;
         }
@@ -1445,6 +1464,8 @@
         roundSettling:     roundSettling,
         firstFailure:      firstFailure,
         unreadable:        unreadable,
+        readRefused:       readRefused,
+        refusedText:       refusedText,
         resultOf:          resultOf,
         record:            record,
         attempt:           attempt,

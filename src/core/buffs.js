@@ -14,6 +14,8 @@
  * precheck read. A star-menu read that finds an entry whose unique id is not
  * the host object hands it to S.kernel.probe, which writes a rate-limited dump
  * of the value and its entry so the odd shape can be read instead of guessed.
+ * An unreadable stock at a precheck is the registered read refusal
+ * STOCK_UNREADABLE, so a caller retries instead of counting a failure.
  */
 
 (function (S) {
@@ -45,6 +47,10 @@
     // stack carries any resource, so this is not a population-only type. The
     // only copy of the literal; other files read it from S.core.buffs.
     var ADD_RESOURCE_TYPE = 'AddResource';
+    // A precheck refusal that only means the star menu could not be read: nothing
+    // went out, and a later look may read. Registered as a read refusal so a
+    // caller retries instead of counting a failure.
+    var STOCK_UNREADABLE = S.kernel.read.readRefusal('buff stock unreadable');
 
     // How long a buff action watches for its effect. Callers read it as
     // S.core.buffs.BUFF_TIMEOUT_MS so the window is never copied.
@@ -453,7 +459,7 @@
             precheck: function () {
                 if (!allowed(name)) return refusal;
                 var n = stock(name, '');
-                if (!isNum(n)) return 'buff stock unreadable';
+                if (!isNum(n)) return STOCK_UNREADABLE;
                 if (!(n > 0)) return 'no buff in stock';
                 if (isRunning(name) === true) return 'buff already running';
                 return null;
@@ -497,7 +503,7 @@
                 found = null;
                 var raw = readEntries();
                 var n = raw ? stockIn(raw, name, '') : null;
-                if (!isNum(n)) return 'buff stock unreadable';
+                if (!isNum(n)) return STOCK_UNREADABLE;
                 if (!(n > 0)) return 'no buff in stock';
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
@@ -727,7 +733,7 @@
                 if (!isNum(grid) || !(grid > 0)) return 'no target grid';
                 if (!buildingBuffMatch(name, buildingName, workyard)) return 'buff does not target ' + buildingName;
                 var n = stock(name, '');
-                if (!isNum(n)) return 'buff stock unreadable';
+                if (!isNum(n)) return STOCK_UNREADABLE;
                 if (!(n > 0)) return 'no buff in stock';
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
@@ -839,7 +845,7 @@
                 pre = null;
                 var raw = readEntries();
                 var n = raw ? stockIn(raw, name, '') : null;
-                if (!isNum(n)) return 'buff stock unreadable';
+                if (!isNum(n)) return STOCK_UNREADABLE;
                 if (!isNum(need) || need !== Math.floor(need) || need < amount) return 'invalid amount';
                 if (n < need) return 'not enough in stock';
                 found = pickIn(raw, name, '', need);
@@ -982,7 +988,7 @@
             precheck: function () {
                 if (!isNum(amount) || amount !== Math.floor(amount) || !(amount > 0)) return 'invalid amount';
                 var n = stock(ADD_RESOURCE_TYPE, populationResource());
-                if (!isNum(n)) return 'buff stock unreadable';
+                if (!isNum(n)) return STOCK_UNREADABLE;
                 if (n < amount) return 'not enough in stock';
                 if (!pick(ADD_RESOURCE_TYPE, populationResource(), amount)) return 'no single stack of ' + amount;
                 if (!isNum(S.core.resources.freePopulation())) return 'free population unreadable';
@@ -1103,6 +1109,7 @@
         PLAYER_GRID:   PLAYER_GRID,
         ZONE_GRID:     ZONE_GRID,
         ADD_RESOURCE_TYPE: ADD_RESOURCE_TYPE,
+        STOCK_UNREADABLE: STOCK_UNREADABLE,
         inventory:     inventory,
         entry:         entry,
         stock:         stock,

@@ -261,6 +261,83 @@ t.test('buff line: a def that allows a retry is still sent once (the executor fo
 
 // ---- one wave mixing Buff and Attack lines ------------------------------------
 
+// ---- buff line refused by a failed read -----------------------------------
+
+// The camp buff's precheck refuses with `reason` while w.refuseLeft > 0, then
+// is the stub's (which has none). w.firstRefusal holds the clock of the first refusal.
+function refusingBuffs(w, reason, n) {
+    var base = w.S.core.buffs.camp;
+    w.refuseLeft = n;
+    w.firstRefusal = null;
+    w.S.core.buffs.camp = function (name, grid) {
+        var def = base(name, grid);
+        var pre = def.precheck;
+        def.precheck = function () {
+            if (w.refuseLeft > 0) {
+                w.refuseLeft--;
+                if (w.firstRefusal === null) w.firstRefusal = w.t;
+                return reason;
+            }
+            return pre ? pre.apply(def, arguments) : null;
+        };
+        return def;
+    };
+}
+
+// Ticks and plays in 5 s steps until the run is paused or `max` rounds passed.
+function untilPaused(w, max) {
+    for (var i = 0; i < max; i++) {
+        if (w.st.run().status !== w.S.RunStatus.Running) return true;
+        tick(w);
+        play(w);
+        w.t += 5000;
+    }
+    return w.st.run().status !== w.S.RunStatus.Running;
+}
+
+function assertReadBoundPause(w, re) {
+    var r = w.st.run();
+    assert.strictEqual(r.status, w.S.RunStatus.Paused, 'status ' + r.status + ' at ' + stepName(w));
+    assert.strictEqual(r.pause.reason, w.S.RunPause.BuffFailed, r.pause.message);
+    assert.ok(re.test(r.pause.message), r.pause.message);
+    var tries = Number(/refused (\d+) times/.exec(r.pause.message)[1]);
+    assert.ok(tries >= w.S.modules.adventures.trips.NOT_SENT_MAX, 'tries ' + tries);
+    assert.ok(w.t - w.firstRefusal >= w.S.kernel.TIMEOUTS.READ_MAX_MS,
+        'paused ' + (w.t - w.firstRefusal) + ' ms after the first refusal');
+    assert.strictEqual(w.buffs.length, 0, 'no buff packet');
+}
+
+t.test('buff line: one unreadable buff stock at the precheck is sent on a later round, no pause', function () {
+    var w = buffWorld();
+    refusingBuffs(w, w.S.core.buffs.STOCK_UNREADABLE, 1);
+    startRun(w, ['C:/b/w1.txt', 'C:/b/w2.txt']);
+    trace(w);
+    assert.strictEqual(w.refuseLeft, 0, 'the precheck refused once');
+    assertHandedOver(w);
+    assert.strictEqual(w.buffs.length, 1);
+});
+
+t.test('buff line: a buff stock unreadable every time pauses BuffFailed after the read bound, no buff packet', function () {
+    var w = buffWorld();
+    refusingBuffs(w, w.S.core.buffs.STOCK_UNREADABLE, Infinity);
+    startRun(w, ['C:/b/w1.txt', 'C:/b/w2.txt']);
+    assert.ok(untilPaused(w, 400), 'the run pauses');
+    assertReadBoundPause(w, /failed: buff stock unreadable; refused \d+ times in \d+ s/);
+    w.refuseLeft = 0;
+    assert.strictEqual(w.S.modules.adventures.run.resume(), true);
+    trace(w);
+    assertHandedOver(w);
+    assert.strictEqual(w.buffs.length, 1, 'the line goes out exactly once');
+});
+
+t.test('buff line: a camp refused zone unreadable every time pauses BuffFailed after the read bound', function () {
+    var w = buffWorld();
+    refusingBuffs(w, w.S.core.zone.UNREADABLE, Infinity);
+    startRun(w, ['C:/b/w1.txt', 'C:/b/w2.txt']);
+    assert.ok(untilPaused(w, 400), 'the run pauses');
+    assertReadBoundPause(w, /failed: zone unreadable; refused \d+ times in \d+ s/);
+});
+
 t.test('mixed wave from Gate: buff first, then attacks on other camps, order and gaps hold', function () {
     var w = buffWorld();
     killingBuffs(w);

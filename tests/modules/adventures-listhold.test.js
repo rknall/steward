@@ -636,6 +636,57 @@ function verified(w) { return { status: w.S.ActionResult.Verified }; }
     });
 });
 
+t.test('dropShown: a round refused by a failed read is not taken as shown', function () {
+    var w = islandWorld();
+    var r = startRun(w, [WAVE], { step: w.S.WaveStep.Position });
+    finishedRound(w, r, { 'a.1': w.S.core.zone.UNREADABLE });
+    ld(w).dropShown(r, r.step, []);
+    assert.ok(ld(w).currentRound(r, r.step), 'the round is kept');
+});
+
+t.test('dropShown: a round with no packet (NOT_SENT) or all shown is still dropped', function () {
+    var w = islandWorld();
+    var r = startRun(w, [WAVE], { step: w.S.WaveStep.Position });
+    finishedRound(w, r, { 'a.1': w.S.core.actions.NOT_SENT });
+    ld(w).dropShown(r, r.step, []);
+    assert.strictEqual(ld(w).currentRound(r, r.step), null);
+    finishedRound(w, r, { 'a.1': verified(w) });
+    ld(w).dropShown(r, r.step, []);
+    assert.strictEqual(ld(w).currentRound(r, r.step), null);
+});
+
+// Apply and Depart drop what was shown before they settle; a read refusal
+// must still reach noteUnread and end in a bounded pause.
+[
+    { name: 'dropShown then settleRound without open bounds read refusals (item Apply)',
+        key: 'apply:x', open: [], label: 'item apply' },
+    { name: 'dropShown then settleRound with the key open bounds read refusals (Depart)',
+        key: 'depart:1.1', open: ['depart:1.1'], label: 'departure' }
+].forEach(function (c) {
+    t.test(c.name, function () {
+        var w = islandWorld();
+        var r = startRun(w, [WAVE], { step: w.S.WaveStep.Position });
+        var max = w.S.modules.adventures.trips.NOT_SENT_MAX;
+        var failed = [];
+        var res;
+        for (var i = 0; i < max; i++) {
+            var results = {};
+            results[c.key] = w.S.core.zone.UNREADABLE;
+            finishedRound(w, r, results);
+            if (i === max - 1) w.t += ld(w).READ_MAX_MS;
+            ld(w).dropShown(r, r.step, c.open);
+            res = c.open.length
+                ? ld(w).settleRound(r, r.step, function (f) { failed.push(f); }, c.label, c.open)
+                : ld(w).settleRound(r, r.step, function (f) { failed.push(f); }, c.label);
+            if (i < max - 1) assert.strictEqual(res, 'wait');
+        }
+        assert.strictEqual(res, 'paused');
+        assert.strictEqual(failed.length, 1);
+        assert.ok(/zone unreadable; refused \d+ times/.test(failed[0].reason), failed[0].reason);
+        assert.strictEqual(r.rounds, 0);
+    });
+});
+
 t.test('unreadable: a last-quest round refused with quests unreadable counts as unread', function () {
     var w = islandWorld();
     var Refused = w.S.ActionResult.Refused;

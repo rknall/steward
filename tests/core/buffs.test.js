@@ -1528,6 +1528,19 @@ t.test('building precheck refuses with zone unreadable', function () {
     assert.strictEqual(s.sent.actions.length, 0);
 });
 
+t.test('buff stock unreadable is a registered read refusal', function () {
+    var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 1 }] });
+    assert.strictEqual(s.buffs.STOCK_UNREADABLE, 'buff stock unreadable');
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(s.buffs.STOCK_UNREADABLE), true);
+    // A precheck that cannot read the stock returns the registered reason,
+    // so a caller that retries on a read refusal sees it as one.
+    breakStock(s);
+    var res = run(s, s.buffs.speed('GeneralSpeedBuff_A'));
+    assert.strictEqual(res.reason, s.buffs.STOCK_UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(res.reason), true);
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
 t.test('startBuffs: label is the host text when translated and the built-in label when the text equals the name', function () {
     var NAME = 'PropagationBuff_AdventureZoneTravelBoost_BlackTree';
     var s = setup({}, function (cat, key) { return key === NAME ? 'Translated Vortex' : key; });

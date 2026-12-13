@@ -2472,6 +2472,29 @@ t.test('Population: the top-up is exactly the shortfall', function () {
     assert.deepStrictEqual(w.productionOrders.map(function (o) { return o.unit + ' ' + o.amount; }), ['Rifle 10']);
 });
 
+t.test('Population: one unreadable buff stock at the precheck retries, no pause, one population buff goes out', function () {
+    var w = homeWorld({ free: { Rifle: 10 }, pop: 4 });
+    var refused = 0;
+    var base = w.S.core.buffs.population;
+    w.S.core.buffs.population = function () {
+        var def = base.apply(this, arguments);
+        var pre = def.precheck;
+        def.precheck = function () {
+            if (refused < 1) {
+                refused++;
+                return w.S.core.buffs.STOCK_UNREADABLE;
+            }
+            return pre.apply(this, arguments);
+        };
+        return def;
+    };
+    series(w, { step: w.S.RunStep.Population, run: { snapshot: { Rifle: 20 } } });
+    drive(w, { until: at('Next') });
+    assertStep(w, 'Next');
+    assert.strictEqual(refused, 1, 'the precheck refused once');
+    assert.deepStrictEqual(popBuffs(w), [6]);
+});
+
 t.test('Population: stacks of 20+20 for a shortfall of 30 send 20, then 10', function () {
     var w = homeWorld({ free: { Rifle: 10 }, pop: 0 });
     twoStacks(w);
