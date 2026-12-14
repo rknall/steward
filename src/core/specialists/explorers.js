@@ -16,7 +16,12 @@
  *   - estimateEventItems(nowMs) — approximate event items per hour, per
  *     day and until the item-drop phase ends, best variant per explorer
  *   - familyFromBias / pickAdventureSubtask / bestTaskForEvent /
- *     activeEventContext / forceTreasureOnEventsEnabled / userDefaultTask
+ *     activeEventContext / forceTreasureOnEventsEnabled /
+ *     eventBeatsHostDefaultEnabled / userDefaultTask
+ *   - isEventTreasureTask / eventTreasureAllowed / eventRoutingOn /
+ *     eventTreasurePick — the event routing: while a treasure event drops
+ *     items, an explorer without a user override is sent only on an event
+ *     treasure search it can run
  *   - pickTask — the trait-aware explorer routing (precedence chain
  *     described inline)
  *   - KIND_HINTS / kindHint / normalizeKindTasks / kindSettingFrom /
@@ -60,10 +65,11 @@
     // rate that adds bonus rolls wins.
     var EVENT_BONUS_BAND = 0.10;
 
-    // Build the live treasure-task table. taskId=1 family. Skips
-    // (4=Erudite, 5=BeanACollada) since the event-aware optimiser doesn't
-    // include them in the comparison — autoTSO matches this exclusion at
-    // user_auto.js:4439.
+    // Build the live treasure-task table. taskId=1 family. Keeps only the
+    // event treasure searches (isEventTreasureTask): the skill-locked
+    // searches (4=Erudite, 5=BeanACollada) have no event table, so the
+    // event-aware optimiser leaves them out — autoTSO matches this
+    // exclusion at user_auto.js:4439.
     function treasureTaskTable() {
         var out = [];
         // Own walk, not hostRead.list: a throw midway must keep the rows already pushed.
@@ -80,9 +86,8 @@
             for (var i = 0; i < len; i++) {
                 var t = subs[i];
                 if (!t) continue;
-                if (t.subTaskID === 4 || t.subTaskID === 5) continue;
                 var enumVal = S.core.specialists.rawToExplorerTask(1, t.subTaskID);
-                if (!enumVal) continue;
+                if (!enumVal || !isEventTreasureTask(enumVal)) continue;
                 out.push({
                     enumVal:          enumVal,
                     subTaskID:        t.subTaskID,
@@ -591,8 +596,10 @@
     // { code, name, resource, explorers, counted, perHour, perDay, endTime,
     // hoursLeft, untilEnd }; hoursLeft / untilEnd are null when the event's
     // stop date is unknown. nowMs defaults to the current epoch time.
-    // An explorer whose kind is restricted during the event is rated only on
-    // its allowed searches, and not counted when none of them is a treasure
+    // Every explorer is rated on the searches it can run at the player's
+    // level: an unrestricted one on eventTreasureAllowed (the list the pick
+    // rates), one whose kind is restricted during the event only on its
+    // allowed searches, and not counted when none of them is a treasure
     // search it can run.
     function estimateEventItems(nowMs) {
         var ctx = activeEventContext();
@@ -622,7 +629,8 @@
             var rates;
             try {
                 var r = restrictionFor(list[i], ctx);
-                rates = eventTaskRates(list[i], code, r.active ? r.tasks : null);
+                rates = eventTaskRates(list[i], code,
+                    r.active ? r.tasks : eventTreasureAllowed(list[i]));
             } catch (e) { rates = []; }
             var idx = pickEventRateIndex(rates);
             if (idx === -1) continue;
@@ -679,6 +687,19 @@
         } catch (e) { return true; }
     }
 
+    // Read the explorers.eventBeatsHostDefault setting. When true (the
+    // default) and the event routing is on (eventRoutingOn), the host's
+    // per-type default task (mainSettings.explDefTaskByType) no longer
+    // pulls an explorer off the event treasure searches; when false, a
+    // per-type default the explorer can run still wins, as off-event.
+    function eventBeatsHostDefaultEnabled() {
+        try {
+            var s = S.kernel.settings.read('explorers') || {};
+            // Default ON when the setting hasn't been written yet.
+            return s.eventBeatsHostDefault !== false;
+        } catch (e) { return true; }
+    }
+
     // Read the explorers.defaultTask setting — the user's
     // chosen fallback for vanilla explorers and inactive-trait cases
     // (off-event Fluffy Butte). Returns the ExplorerTask enum value or
@@ -714,14 +735,86 @@
         return null;
     }
 
-    function pickTask(explorer) {
+    // True for a treasure search that drops event items: a treasure-family
+    // task that needs no explorer skill (Short .. Prolonged). The
+    // skill-locked searches (Erudite, BeanACollada) have no event table and
+    // adventure-zone searches find no treasure. Derived from the core task
+    // requirements (unskilledTasks), so there is no second task list.
+    function isEventTreasureTask(task) {
+        if (taskFamilyOf(task) !== 'treasure') return false;
+        var c = S.core.specialists;
+        if (!c || typeof c.unskilledTasks !== 'function') return false;
+        return indexOfValue(c.unskilledTasks(), task) !== -1;
+    }
+
+    // The event treasure searches `spec` can run now, in the core task
+    // order (longest last). The player's level gates them (availableTasks);
+    // when that leaves none, as when the level is unreadable and reads 0,
+    // every event treasure search is listed and the host refuses a gated
+    // one, as it does without this list. The pick (eventTreasurePick) and
+    // the estimate (estimateEventItems) both rate this list, so they agree.
+    function eventTreasureAllowed(spec) {
+        var c = S.core.specialists;
+        var out = [];
+        var avail = [];
+        try { avail = c.availableTasks(spec) || []; }
+        catch (e) { avail = []; }
+        for (var i = 0; i < avail.length; i++) {
+            if (isEventTreasureTask(avail[i])) out.push(avail[i]);
+        }
+        if (out.length) return out;
+        var all = [];
+        try { all = c.unskilledTasks() || []; }
+        catch (e) { all = []; }
+        for (var j = 0; j < all.length; j++) {
+            if (isEventTreasureTask(all[j])) out.push(all[j]);
+        }
+        return out;
+    }
+
+    // Whether the event routing applies: a treasure event drops items and
+    // Treasure during events (forceTreasureOnEvents) is on. The one gate
+    // for pickTask and restrictionFor.
+    function eventRoutingOn(ctx) {
+        return !!(ctx && ctx.anyTreasureEvent) && forceTreasureOnEventsEnabled();
+    }
+
+    // The event treasure search to send `spec` on during a treasure event:
+    // bestTaskForEvent over eventTreasureAllowed, or the longest allowed
+    // search when no rate is computable (or the rating threw). Null only
+    // when no event treasure search is known; the caller then uses its own
+    // fallback. Never returns a skill-locked or adventure search.
+    function eventTreasurePick(spec, ctx) {
+        var allowed = eventTreasureAllowed(spec);
+        if (!allowed.length) return null;
+        var best = null;
+        try {
+            best = bestTaskForEvent(spec, ctx && ctx.treasureEventCode, allowed);
+        } catch (e) {
+            S.kernel.warn('specialists', 'eventTreasurePick: event eval threw:', e);
+            best = null;
+        }
+        if (best && indexOfValue(allowed, best) !== -1) return best;
+        return allowed[allowed.length - 1];
+    }
+
+    function pickTask(explorer, ctx) {
         // Callers go through chooseTask, which applies the kind's allowed
         // searches (settings `explorers.kinds`) on top of this result.
+        // `ctx` is an activeEventContext(), built here when omitted, so a
+        // caller's pass reads the event state once.
         //
         // Precedence — algorithm wins over host global default for any
         // trait-bearing explorer. Host global only applies to vanilla
         // explorers (no per-type trait, biasFromTrait returns null).
         //
+        //   0. During a treasure event with Treasure during events on
+        //      (eventRoutingOn): the host per-type default (step 1) only
+        //      when explorers.eventBeatsHostDefault is off, else the
+        //      event treasure search with the best rate
+        //      (eventTreasurePick); never a skill search or an adventure.
+        //      Trait family, Erudite/Bean, defaultTask and the host global
+        //      are not overrides during an event and are skipped.
         //   1. mainSettings.explDefTaskByType[<GetType>] — per-type host
         //      override (user explicitly chose, respected whenever the
         //      explorer can run it; a task it cannot run is skipped).
@@ -745,12 +838,16 @@
         var c = S.core.specialists;
         var baseline = S.ExplorerTask.Prolonged;
         if (!explorer) return baseline;
+        if (!ctx) ctx = activeEventContext();
+        var eventRouting = eventRoutingOn(ctx);
 
         // 1. Per-type host override. The host stores the full
         //    (taskId, subTaskId) pair, so it can name a treasure or an
         //    adventure-zone search. A task this explorer cannot run (skill
         //    or level gate) would be refused, so it falls through instead.
-        if (S.kernel.host) {
+        //    During the event routing it yields to step 0 unless the user
+        //    turned eventBeatsHostDefault off.
+        if (S.kernel.host && !(eventRouting && eventBeatsHostDefaultEnabled())) {
             var hostPair = S.kernel.host.explDefTaskByType(c.kind(explorer));
             var fromHostByType = hostPair ? c.rawToExplorerTask(hostPair[0], hostPair[1]) : null;
             if (fromHostByType && c.availableTasks(explorer).indexOf(fromHostByType) !== -1) {
@@ -758,10 +855,12 @@
             }
         }
 
-        // 2. Trait-aware selection. Build the active-event context once
-        //    so we can pass it both to biasFromTrait (for the boost) and
-        //    to bestTaskForEvent (for the items/hour pick).
-        var ctx = activeEventContext();
+        // 0. Event routing: an event treasure search only.
+        if (eventRouting) return eventTreasurePick(explorer, ctx);
+
+        // 2. Trait-aware selection. The active-event context goes both to
+        //    biasFromTrait (for the boost) and to bestTaskForEvent (for
+        //    the items/hour pick).
         var boost = (ctx.anyTreasureEvent && forceTreasureOnEventsEnabled())
             ? EVENT_TREASURE_BOOST : 0;
         var family = familyFromBias(explorer, {
@@ -937,8 +1036,13 @@
     // `tasks` the part of it this explorer can run (level and skills), in
     // set order. Inactive for an unknown kind, a kind without a row, or a
     // treasure event when the row does not ask to bind during events.
-    // `ctx` is an activeEventContext(), built here when omitted. Never
-    // throws.
+    // During a treasure event with Treasure during events on
+    // (eventRoutingOn), a suggested ('hint') row is not a user override:
+    // it keeps only its event treasure searches and is inactive when it
+    // has none, so the explorer takes the event pick. `set` still holds
+    // the full row for display; `tasks` only the runnable event searches.
+    // A user row is never filtered. `ctx` is an activeEventContext(),
+    // built here when omitted. Never throws.
     function restrictionFor(spec, ctx) {
         var out = { active: false, source: null, kind: null, set: [], events: false, tasks: [] };
         try {
@@ -953,12 +1057,20 @@
             out.events = row.events;
             if (!ctx) ctx = activeEventContext();
             if (ctx.anyTreasureEvent && row.events !== true) return out;
+            var set = out.set;
+            if (row.source === 'hint' && eventRoutingOn(ctx)) {
+                set = [];
+                for (var k = 0; k < out.set.length; k++) {
+                    if (isEventTreasureTask(out.set[k])) set.push(out.set[k]);
+                }
+                if (!set.length) return out;
+            }
             out.active = true;
             var avail = [];
             try { avail = c.availableTasks(spec) || []; }
             catch (e) { avail = []; }
-            for (var i = 0; i < out.set.length; i++) {
-                if (indexOfValue(avail, out.set[i]) !== -1) out.tasks.push(out.set[i]);
+            for (var i = 0; i < set.length; i++) {
+                if (indexOfValue(avail, set[i]) !== -1) out.tasks.push(set[i]);
             }
         } catch (e) {
             S.kernel.warn('specialists', 'restrictionFor threw:', e);
@@ -972,11 +1084,13 @@
     // (the caller supplies its own fallback). Restricted: the best allowed
     // task, or idle with task null when the explorer can run none of them
     // (`why` 'none') or the choice threw (`why` 'error'). Never throws.
-    // opts.ctx: one activeEventContext() shared by a caller's whole pass.
+    // opts.ctx: one activeEventContext() shared by a caller's whole pass;
+    // pickTask gets the same one. A suggested row's event filter lives in
+    // restrictionFor, so the send-time check and the estimate see it too.
     //
-    // Restricted order: during a treasure event, the allowed treasure task
-    // with the best items/hour, or one within EVENT_BONUS_BAND of it with
-    // more trait bonus rolls; else pickTask's choice when allowed (keeps
+    // Restricted order: during a treasure event, the allowed event treasure
+    // search with the best items/hour, or one within EVENT_BONUS_BAND of it
+    // with more trait bonus rolls; else pickTask's choice when allowed (keeps
     // the trait family, Erudite/Bean preference and the default task); else
     // the longest allowed task of pickTask's family; else the longest
     // allowed task.
@@ -988,7 +1102,7 @@
         var r = restrictionFor(spec, ctx);
         out.kind = r.kind;
         if (!r.active) {
-            try { out.task = pickTask(spec) || null; }
+            try { out.task = pickTask(spec, ctx) || null; }
             catch (e) {
                 S.kernel.warn('specialists', 'chooseTask: pickTask threw:', e);
                 out.task = null;
@@ -1010,7 +1124,7 @@
             if (ctx.anyTreasureEvent) {
                 var treasure = [];
                 for (var i = 0; i < tasks.length; i++) {
-                    if (taskFamilyOf(tasks[i]) === 'treasure') treasure.push(tasks[i]);
+                    if (isEventTreasureTask(tasks[i])) treasure.push(tasks[i]);
                 }
                 if (treasure.length) {
                     var best = bestTaskForEvent(spec, ctx.treasureEventCode, treasure);
@@ -1018,7 +1132,7 @@
                 }
             }
             var p = null;
-            try { p = pickTask(spec) || null; }
+            try { p = pickTask(spec, ctx) || null; }
             catch (e) { p = null; }
             if (p && indexOfValue(tasks, p) !== -1) { out.task = p; return out; }
             var fam = p ? taskFamilyOf(p) : null;
@@ -1053,6 +1167,10 @@
     S.core.specialists.eventTaskRates   = eventTaskRates;
     S.core.specialists.estimateEventItems = estimateEventItems;
     S.core.specialists.taskFamilyOf     = taskFamilyOf;
+    S.core.specialists.isEventTreasureTask  = isEventTreasureTask;
+    S.core.specialists.eventTreasureAllowed = eventTreasureAllowed;
+    S.core.specialists.eventTreasurePick    = eventTreasurePick;
+    S.core.specialists.activeEventContext   = activeEventContext;
     S.core.specialists.KIND_HINTS       = KIND_HINTS;
     S.core.specialists.kindHint         = kindHint;
     S.core.specialists.normalizeKindTasks = normalizeKindTasks;
@@ -1061,6 +1179,5 @@
     S.core.specialists.restrictionFor   = restrictionFor;
     S.core.specialists.chooseTask       = chooseTask;
     S.core.specialists.taskAllowed      = taskAllowed;
-    S.core.specialists.activeEventContext = activeEventContext;
 
 }(Steward));

@@ -592,6 +592,18 @@
             h.toggle({ ns: 'explorers', path: 'forceTreasureOnEvents',
                        checked: s.forceTreasureOnEvents !== false,
                        label: 'Treasure during events' })));
+        // eventBeatsHostDefault: while forcing treasure, the host's own
+        // per-type default task no longer pulls an explorer off event
+        // searches. It has no effect with the parent off, so it greys out
+        // by the saved parent value (it updates after Save).
+        var forceOff = s.forceTreasureOnEvents === false;
+        $card.append(h.field('Event searches over game defaults',
+            'During an event, the game\'s own per-type default task does not pull explorers off event searches.',
+            h.toggle({ ns: 'explorers', path: 'eventBeatsHostDefault',
+                       checked: s.eventBeatsHostDefault !== false,
+                       disabled: forceOff,
+                       label: 'Event searches over game defaults' }),
+            { sub: true, disabled: forceOff }));
         // Applies to vanilla explorers and to inactive-trait cases; pickTask
         // consults it before the host's own default task.
         $card.append(h.field('Default task', 'For explorers without a trait recommendation',

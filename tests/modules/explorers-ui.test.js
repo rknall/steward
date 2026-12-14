@@ -484,3 +484,36 @@ t.test('a stored entry absent from a complete explorer read shows "not owned"', 
     var r = absentEntryText(H, false);
     t.assert.strictEqual(r.text, 'not owned');
 });
+
+// The settings field of the given name: its switch and the field itself.
+function fieldByName(H, $el, name) {
+    var hit = null;
+    $el.find('.steward-field').each(function () {
+        var $f = H.ctx.$(this);
+        if ($f.find('.steward-field-name').eq(0).text() === name) hit = $f;
+    });
+    return hit;
+}
+
+t.test('Event searches over game defaults is a sub toggle, on by default, written to the buffer', function () {
+    var H = bootKinds();
+    var $el = drawSide(H);
+    var $f = fieldByName(H, $el, 'Event searches over game defaults');
+    t.assert.ok($f, 'the toggle is rendered');
+    t.assert.ok($f.hasClass('steward-sub'));
+    var $in = $f.find('input').eq(0);
+    t.assert.ok($in.attr('checked'), 'checked by default');
+    t.assert.ok(!$in.attr('disabled'), 'enabled with Treasure during events on');
+    $in.prop('checked', false);
+    $in.trigger('change');
+    t.assert.strictEqual(helpers(H).get('explorers', 'eventBeatsHostDefault'), false);
+});
+
+t.test('Event searches over game defaults is disabled while the saved Treasure during events is off', function () {
+    var H = bootKinds();
+    H.settings.write('explorers', { forceTreasureOnEvents: false });
+    var $f = fieldByName(H, drawSide(H), 'Event searches over game defaults');
+    t.assert.ok($f.hasClass('steward-dis'));
+    t.assert.ok($f.find('input').eq(0).attr('disabled'), 'switch disabled');
+    t.assert.ok($f.find('input').eq(0).attr('checked'), 'the saved value still shows');
+});

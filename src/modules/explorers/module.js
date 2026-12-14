@@ -12,6 +12,11 @@
  *   1b. kind allowed searches                       — settings.kinds[<GetType>]
  *      (core.specialists.chooseTask); an explorer that can run none of
  *      its kind's allowed searches is left idle and logged once
+ *   1c. treasure event                              — while a treasure event
+ *      drops items and "Treasure during events" is on: event treasure
+ *      searches only (never the artefact search, BeanACollada or an
+ *      adventure-zone search); step 2 is consulted during events only
+ *      with settings.eventBeatsHostDefault off
  *   2. mainSettings.explDefTaskByType[<GetType>]   — host's per-type override
  *      (consulted inside core.specialists.pickTask)
  *   3. event-aware optimisation                     — pickTask
@@ -139,6 +144,26 @@
             names.join(', ') + '; level/skill) - left idle');
     }
 
+    // Signature (`code|force`) of the event routing last logged; undefined
+    // so the first pass after boot logs it.
+    var lastRoutingSig;
+
+    // One log line per change of the treasure event or of the "Treasure
+    // during events" switch, so the routing in force is visible in the log
+    // without a line every pass.
+    function noteRouting(ctx, force) {
+        var code = (ctx && ctx.anyTreasureEvent) ? ctx.treasureEventCode : null;
+        var sig = code + '|' + force;
+        if (sig === lastRoutingSig) return;
+        lastRoutingSig = sig;
+        if (code === null) {
+            S.kernel.log('explorers', 'no treasure event: normal routing');
+        } else {
+            S.kernel.log('explorers', 'treasure event', code,
+                force ? 'live: event searches only' : 'live: Treasure during events is off');
+        }
+    }
+
     function isReady(ctx) {
         var s = readSettings();
         if (!s || !s.enabled) return false;
@@ -203,9 +228,14 @@
         // the same kind that can run the set (a skill the first lacks) must
         // not clear the note, or every pass would log the idle one again.
         var idleThisPass = {};
-        // One event read for the whole pass, so every explorer is judged
-        // against the same event state.
-        var evCtx = c.activeEventContext();
+        // One event context for the whole pass, so every explorer is routed
+        // against the same event state. Without it chooseTask builds its own,
+        // so a failed read only costs the shared copy and the log line.
+        var evCtx;
+        try {
+            evCtx = c.activeEventContext();
+            noteRouting(evCtx, s.forceTreasureOnEvents !== false);
+        } catch (eCtx) { evCtx = undefined; }
 
         for (var i = 0; i < idleExplorers.length && dispatched < room; i++) {
             var spec = idleExplorers[i];
@@ -249,6 +279,7 @@
 
     function boot() {
         idleNoted = {};
+        lastRoutingSig = undefined;
 
         // Seed defaults on first run.
         if (!S.kernel.settings.read('explorers')) {

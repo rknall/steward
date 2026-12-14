@@ -641,3 +641,62 @@ t.test('Show in log prints the stored dispatch delay, 0 included', function () {
     });
     t.assert.ok(/dispatchDelay: 1500 ms/.test(fallback[0].args.join(' ')), String(fallback[0].args.join(' ')));
 });
+
+// ---------------------------------------------------------------------------
+// Event routing: the log line per change of routing and the by-name override.
+// ---------------------------------------------------------------------------
+
+var TREASURE_END = 1794819600000;
+
+function liveXmas(H) {
+    var em = H.host.game.gi.mEventManager;
+    em.GetActiveEventNames = function () { return ['XMAS2026_Content', 'XMAS2026_Shop']; };
+    em.GetEventStopDate = function (n) { return n === 'XMAS2026_Content' ? TREASURE_END : null; };
+}
+
+function routingLines(H) {
+    return H.logs().filter(function (l) {
+        return l.category === 'explorers' && /treasure event/.test(l.args.join(' '));
+    }).map(function (l) { return l.args.join(' '); });
+}
+
+// A pass over a fresh idle explorer, so the previous pass's pending send
+// does not keep the loop from running.
+function planPass(H, uid) {
+    mount(H, [explorer(H, { name: 'N' + uid, uid: uid })]);
+    H.module('explorers').plan({ zone: { isHome: true } });
+}
+
+t.test('plan logs the event routing once and again when Treasure during events flips', function () {
+    var H = harness.boot();
+    liveXmas(H);
+    H.settings.write('explorers', { enabled: true, dispatchDelay: 0 });
+    H.module('explorers').boot();
+    planPass(H, 'e1');
+    planPass(H, 'e2');
+    t.assert.deepStrictEqual(routingLines(H), ['treasure event XMAS live: event searches only']);
+    H.settings.write('explorers', { forceTreasureOnEvents: false });
+    planPass(H, 'e3');
+    t.assert.deepStrictEqual(routingLines(H), [
+        'treasure event XMAS live: event searches only',
+        'treasure event XMAS live: Treasure during events is off'
+    ]);
+});
+
+t.test('plan logs normal routing once when no treasure event is live', function () {
+    var H = harness.boot();
+    H.settings.write('explorers', { enabled: true, dispatchDelay: 0 });
+    H.module('explorers').boot();
+    planPass(H, 'e1');
+    planPass(H, 'e2');
+    t.assert.deepStrictEqual(routingLines(H), ['no treasure event: normal routing']);
+});
+
+t.test('a by-name override is still sent during the event', function () {
+    var H = harness.boot();
+    liveXmas(H);
+    var ov = { Anna: H.Steward.ExplorerTask.AdventureZoneMedium };
+    var q = planNames(H, 'Anna', ov);
+    t.assert.strictEqual(q.length, 1);
+    t.assert.strictEqual(q[0].params[2], H.Steward.ExplorerTask.AdventureZoneMedium);
+});

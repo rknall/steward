@@ -35,8 +35,9 @@
  *   - The host's mainSettings.explDefTaskByType uses GetType keys, but
  *     names are friendlier for users editing settings.json by hand.
  *   - core/specialists.pickTask already consults the host's by-type map
- *     as the first precedence step. This module's by-name overrides are
- *     applied AFTER pickTask returns, before dispatch. So a user can
+ *     as the first precedence step (off-event always; during a treasure
+ *     event only with eventBeatsHostDefault off). This module's by-name
+ *     overrides are applied AFTER pickTask returns, before dispatch. So a user can
  *     either set defaults globally via the host's UI or override
  *     per-explorer here.
  */
@@ -65,6 +66,11 @@
         // host's trait/skill objects is mutated. Off → trait bias picks
         // the family even during events.
         forceTreasureOnEvents: true,
+        // While the force above is active, event treasure searches also win
+        // over the host's per-type default task (mainSettings.explDefTaskByType).
+        // On by default; off lets that host default win during events, as
+        // before. Has no effect while forceTreasureOnEvents is off.
+        eventBeatsHostDefault: true,
         // Default dispatch task for explorers that don't have a per-type
         // trait recommending something specific (vanilla Explorer,
         // Experienced Explorer, off-event Fluffy Butte). Stored as an
