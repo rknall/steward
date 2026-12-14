@@ -137,7 +137,7 @@
             { k: 'Until items stop', v: textOrDash(est.untilEnd),
               small: est.untilEnd === null ? '' : res },
             { k: 'How it is counted', $v: $('<span>', { 'class': 'steward-muted' }).text(
-                'Best allowed task per explorer: each explorer is counted at its best item rate among the searches it may run. A kind with a set during the event uses only that set; an explorer left with no treasure search is not counted. Traits that change the loot count are not included.') }
+                'Best allowed task per explorer: each explorer is counted on the search it would be sent on, the best item rate among the searches it may run, or a slightly slower one where its trait adds bonus rolls. A kind with a set during the event uses only that set; an explorer left with no treasure search is not counted. Extra event loot rolls from traits are included; traits that change the loot count are not.') }
         ]));
         return $card;
     }

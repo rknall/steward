@@ -5,8 +5,10 @@
  * the explorer family. Mirrors the layout of `core/specialists/geologists.js`.
  *
  * What lives here:
- *   - treasureTaskTable / applySkills / allSpecSkills — task durations +
- *     skill-aware items/hour scoring used by bestTaskForEvent
+ *   - treasureTaskTable / applySkills / allSpecSkills — task durations,
+ *     present rolls on the live event's tables and trait bonus rolls
+ *   - pickEventRateIndex — the event pick: best items/hour, or a task
+ *     within EVENT_BONUS_BAND of it with more trait bonus rolls
  *   - biasFromTrait + classifyEffect / classifyEntry / familyForEffect —
  *     trait-skill scoring documented in docs/traits/EXPLORER.md
  *   - timeBonusOf / eventTaskRates — per-variant event items/hour, shared
@@ -52,6 +54,12 @@
 
     var EVENT_TREASURE_BOOST = 1000;  // > any plausible adventure score (~4)
 
+    // Trait bonus rolls (buffs, books) cannot be priced in presents, and a
+    // plain explorer's presents/hour differs by under 2% between Medium and
+    // Prolonged, so during an event a task within this fraction of the best
+    // rate that adds bonus rolls wins.
+    var EVENT_BONUS_BAND = 0.10;
+
     // Build the live treasure-task table. taskId=1 family. Skips
     // (4=Erudite, 5=BeanACollada) since the event-aware optimiser doesn't
     // include them in the comparison — autoTSO matches this exclusion at
@@ -88,18 +96,30 @@
         return out;
     }
 
-    // Apply an explorer's skills to a task's (duration, lootMultiplier).
-    // Mirrors autoTSO calculateDailyItems (user_auto.js:4441-4461). A skill
-    // entry's level_vector[level-1] holds an array of skillDef effects;
-    // each effect targets either ALL tasks (empty type_string) or a
-    // specific 'FindTreasure<TaskType>' task. Modifiers we honour:
+    // Apply an explorer's skills to a task: { duration, rolls, bonusRolls }.
+    // Follows autoTSO calculateDailyItems (user_auto.js:4441-4461) for the
+    // duration. A skill entry's level_vector[level-1] holds an array of
+    // skillDef effects; each effect targets either ALL tasks (empty
+    // type_string) or a specific 'FindTreasure<TaskType>' task. Modifiers
+    // we honour:
     //   - 'searchtime' → either replaces duration (value !== 0) or applies
     //     duration = duration * multiplier + adder
-    //   - 'changeloottablerolls' → take MAX of multipliers
-    function applySkills(task, allSkills) {
+    //   - 'changeloottablerolls' (typed effects only; an empty type_string
+    //     adds no rolls) →
+    //       rolls: present rolls on `eventCode`'s tables. The largest
+    //       multiplier of the effects that reach the event's standard
+    //       table (default 1) plus their adders × chance, floored at 0,
+    //       plus the adders × chance on the event's Lovely table, floored
+    //       at 0. Lovely is kept apart because her standard event table
+    //       carries add=-1 while her Lovely event table carries +1/+2, and
+    //       each table rolls on its own. Without `eventCode` rolls is 1.
+    //       bonusRolls: adders × chance on trait-private tables (buffs,
+    //       books, not presents). They cannot be priced in presents and
+    //       only steer the event pick (pickEventRateIndex).
+    function applySkills(task, allSkills, eventCode) {
         var duration = task.duration;
-        var lootMultiplier = 1;
-        if (!allSkills) return { duration: duration, lootMultiplier: lootMultiplier };
+        var mult = 1, addStd = 0, addLovely = 0, bonus = 0;
+        if (!allSkills) return { duration: duration, rolls: 1, bonusRolls: 0 };
         for (var i = 0; i < allSkills.length; i++) {
             var skill = allSkills[i];
             try {
@@ -121,13 +141,25 @@
                     if (modStr === 'searchtime') {
                         if (eff.value !== 0) duration = eff.value;
                         else                 duration = (duration * (eff.multiplier || 1)) + (eff.adder || 0);
-                    } else if (modStr === 'changeloottablerolls') {
-                        if ((eff.multiplier || 0) > lootMultiplier) lootMultiplier = eff.multiplier;
+                    } else if (modStr === 'changeloottablerolls' && typeStr.length > 0) {
+                        var adder = S.kernel.is.finite(eff.adder) ? eff.adder : 0;
+                        var weighted = adder * effectChance(eff);
+                        if (eventCode) {
+                            var hit = eventTableHit(eff, eventCode);
+                            if (hit === 'standard') {
+                                if (S.kernel.is.finite(eff.multiplier) && eff.multiplier > mult) mult = eff.multiplier;
+                                addStd += weighted;
+                            } else if (hit === 'lovely') {
+                                addLovely += weighted;
+                            }
+                        }
+                        if (adder > 0 && isBonusRollEffect(eff)) bonus += weighted;
                     }
                 }
             } catch (err) { /* skip this skill */ }
         }
-        return { duration: duration, lootMultiplier: lootMultiplier };
+        var rolls = eventCode ? Math.max(0, mult + addStd) + Math.max(0, addLovely) : 1;
+        return { duration: duration, rolls: rolls, bonusRolls: bonus };
     }
 
     // Concat skill tree + dynamic (equipment / buff) skills into one list,
@@ -223,24 +255,78 @@
         return 'other';
     }
 
+    // An effect's name_string as a list of trimmed, non-empty entries, and
+    // whether the host cut the list short (it ends long lists with '…').
+    // The marker is stripped; callers decide what a hidden tail means.
+    function nameEntries(eff) {
+        var raw = (eff && eff.name_string) || '';
+        var truncated = raw.indexOf('…') > -1;
+        if (truncated) raw = raw.split('…').join('');
+        raw = raw.replace(/^\s+|\s+$/g, '').replace(/,$/, '');
+        var parts = raw.length ? raw.split(',') : [];
+        var entries = [];
+        for (var i = 0; i < parts.length; i++) {
+            var e = parts[i].replace(/^\s+|\s+$/g, '');
+            if (e) entries.push(e);
+        }
+        return { entries: entries, truncated: truncated };
+    }
+
+    // An effect's chance to fire: a missing or zero chance means always.
+    function effectChance(eff) {
+        return (typeof eff.chance === 'number' && eff.chance) ? eff.chance : 1;
+    }
+
+    // Which of `eventCode`'s loot tables a loot effect reaches: 'standard',
+    // 'lovely' or null. An empty name_string matches by type_string alone,
+    // so it reaches the standard table.
+    function eventTableHit(eff, eventCode) {
+        var n = nameEntries(eff);
+        if (!n.entries.length) return 'standard';
+        var i;
+        for (i = 0; i < n.entries.length; i++) {
+            if (S.core.events.suffixToCode(n.entries[i]) === eventCode) {
+                return n.entries[i].indexOf(LOVELY_TOKEN) > -1 ? 'lovely' : 'standard';
+            }
+        }
+        // The host lists every event once it lists several, and cuts long
+        // lists with '…': a cut list that names another event's table is
+        // taken to reach the live event's matching table too.
+        if (n.truncated) {
+            for (i = 0; i < n.entries.length; i++) {
+                if (S.core.events.suffixToCode(n.entries[i]) !== null) {
+                    return n.entries[i].indexOf(LOVELY_TOKEN) > -1 ? 'lovely' : 'standard';
+                }
+            }
+        }
+        return null;
+    }
+
+    // Whether a loot effect rolls only on trait-private tables (buff and
+    // book tables that never drop presents).
+    function isBonusRollEffect(eff) {
+        var entries = nameEntries(eff).entries;
+        if (!entries.length) return false;
+        var typeTag = eff.type_string || '';
+        for (var i = 0; i < entries.length; i++) {
+            if (classifyEntry(entries[i], typeTag) !== 'trait-private') return false;
+        }
+        return true;
+    }
+
     function classifyEffect(eff) {
         var typeTag = eff.type_string || '';
-        var raw = eff.name_string || '';
-        // Strip the host's truncation marker. We keep going on whatever
-        // is visible; a hidden plain entry would only shift our
-        // classification from event-gated to mixed (more permissive).
-        if (raw.indexOf('…') > -1) raw = raw.split('…').join('');
-        raw = raw.replace(/^\s+|\s+$/g, '').replace(/,$/, '');
-        var entries = raw.length ? raw.split(',') : [];
+        // A truncated list is classified on its visible entries; a hidden
+        // plain entry would only shift the result from event-gated to
+        // mixed (more permissive).
+        var entries = nameEntries(eff).entries;
         if (entries.length === 0) {
             return { mode: 'year-round', events: [] };
         }
         var hasPlain = false, hasLovely = false, hasPrivate = false;
         var events = {};
         for (var i = 0; i < entries.length; i++) {
-            var e = entries[i].replace(/^\s+|\s+$/g, '');
-            if (!e) continue;
-            var c = classifyEntry(e, typeTag);
+            var c = classifyEntry(entries[i], typeTag);
             if      (c === 'plain')         hasPlain = true;
             else if (c === 'lovely')        hasLovely = true;
             else if (c === 'trait-private') hasPrivate = true;
@@ -293,7 +379,7 @@
                 var eff = effs[e];
                 if (!eff) continue;
                 var mod = (eff.modifier_string || '').toLowerCase();
-                var chance = (typeof eff.chance === 'number' && eff.chance) ? eff.chance : 1;
+                var chance = effectChance(eff);
                 var weight = 0;
                 if (LOOT_MODIFIERS[mod]) {
                     var loot = Math.max(eff.adder || 0, (eff.multiplier || 1) - 1) * chance;
@@ -376,11 +462,13 @@
 
     // Event items per hour for each treasure-search variant this explorer
     // can run during `eventCode`. One entry per task that has a matching
-    // event treasure value: { enumVal, duration, timeBonus, hours, items,
-    // perHour }. `duration` is the skill-adjusted subtask duration in ms
-    // before the time bonus; `hours` divides by the percent time bonus
-    // (ms / (bonus / 100) / 3600000 = ms / bonus / 36000). Same arithmetic
-    // as autoTSO calculateDailyItems. bestTaskForEvent and the event-item
+    // event treasure value: { enumVal, duration, timeBonus, hours, rolls,
+    // bonusRolls, items, perHour }. `duration` is the skill-adjusted subtask
+    // duration in ms before the time bonus; `hours` divides by the percent
+    // time bonus (ms / (bonus / 100) / 3600000 = ms / bonus / 36000), as
+    // autoTSO calculateDailyItems does. `rolls` and `bonusRolls` come from
+    // applySkills; `items` is the task's event value × rolls × the event's
+    // level multiplier. bestTaskForEvent and the event-item
     // estimate both read this list so the dispatch choice and the displayed
     // estimate cannot diverge. Returns [] when host data isn't reachable or
     // the event has no treasure value table.
@@ -406,17 +494,19 @@
         for (var i = 0; i < tasks.length && i < values.length; i++) {
             var t = tasks[i];
             if (allowed && indexOfValue(allowed, t.enumVal) === -1) continue;
-            var applied = applySkills(t, skillList);
+            var applied = applySkills(t, skillList, eventCode);
             var hours = applied.duration / timeBonus / 36000;
             if (!(hours > 0)) continue;
-            var items = values[i] * applied.lootMultiplier * levelMult;
+            var items = values[i] * applied.rolls * levelMult;
             out.push({
-                enumVal:   t.enumVal,
-                duration:  applied.duration,
-                timeBonus: timeBonus,
-                hours:     hours,
-                items:     items,
-                perHour:   items / hours
+                enumVal:    t.enumVal,
+                duration:   applied.duration,
+                timeBonus:  timeBonus,
+                hours:      hours,
+                rolls:      applied.rolls,
+                bonusRolls: applied.bonusRolls,
+                items:      items,
+                perHour:    items / hours
             });
         }
         return out;
@@ -441,13 +531,33 @@
         return best;
     }
 
+    // Index of the task to send during an event: among the entries within
+    // EVENT_BONUS_BAND of the best perHour, the one with the most trait
+    // bonus rolls, then the higher perHour; on a full tie the earlier task
+    // stays. Without bonus rolls this is bestRateIndex's answer. -1 when
+    // empty.
+    function pickEventRateIndex(rates) {
+        var top = bestRateIndex(rates);
+        if (top === -1) return -1;
+        var floor = rates[top].perHour * (1 - EVENT_BONUS_BAND);
+        var best = top;
+        for (var i = 0; i < rates.length; i++) {
+            if (rates[i].perHour < floor) continue;
+            var b = rates[i].bonusRolls || 0;
+            var bb = rates[best].bonusRolls || 0;
+            if (b > bb || (b === bb && rates[i].perHour > rates[best].perHour)) best = i;
+        }
+        return best;
+    }
+
     // Best treasure-search variant for this explorer during a treasure-
-    // event-active context: the enumVal of the highest items/hour entry
-    // of eventTaskRates, limited to `allowed` when given. Returns null when
-    // no rate is computable.
+    // event-active context: the enumVal pickEventRateIndex chooses from
+    // eventTaskRates (best items/hour, or a task within EVENT_BONUS_BAND of
+    // it with more trait bonus rolls), limited to `allowed` when given.
+    // Returns null when no rate is computable.
     function bestTaskForEvent(spec, eventCode, allowed) {
         var rates = eventTaskRates(spec, eventCode, allowed);
-        var idx = bestRateIndex(rates);
+        var idx = pickEventRateIndex(rates);
         return idx === -1 ? null : rates[idx].enumVal;
     }
 
@@ -473,10 +583,11 @@
 
     // Approximate event items the player's explorers bring in while the
     // treasure event's item-drop phase (_Content) runs. Each explorer
-    // counts once, with its single best items/hour variant — summing every
-    // improving variant (as autoTSO's daily-items loop does) overstates the
-    // total. Loot-count adders are not modelled, so callers label the result
-    // as approximate. Returns null when no treasure event is live, else
+    // counts once, with the task the dispatcher would pick for it
+    // (pickEventRateIndex) — summing every improving variant (as autoTSO's
+    // daily-items loop does) overstates the total. Extra loot rolls on the
+    // event's tables are counted; loot-count multipliers are not, so callers
+    // label the result as approximate. Returns null when no treasure event is live, else
     // { code, name, resource, explorers, counted, perHour, perDay, endTime,
     // hoursLeft, untilEnd }; hoursLeft / untilEnd are null when the event's
     // stop date is unknown. nowMs defaults to the current epoch time.
@@ -513,14 +624,14 @@
                 var r = restrictionFor(list[i], ctx);
                 rates = eventTaskRates(list[i], code, r.active ? r.tasks : null);
             } catch (e) { rates = []; }
-            var idx = bestRateIndex(rates);
+            var idx = pickEventRateIndex(rates);
             if (idx === -1) continue;
             counted++;
             perHour += rates[idx].perHour;
             if (!logged) {
                 // Raw host values for a manual unit check (duration in ms,
                 // time bonus in percent).
-                S.kernel.debug('specialists', 'estimateEventItems: first explorer best task',
+                S.kernel.debug('specialists', 'estimateEventItems: first explorer picked task',
                     rates[idx].enumVal, 'duration', rates[idx].duration,
                     'timeBonus', rates[idx].timeBonus);
                 logged = true;
@@ -617,7 +728,8 @@
         //   2. Trait-aware family selection via biasFromTrait:
         //        - adventure family → AdventureZoneVeryLong (longest)
         //        - treasure family + treasure-event live → bestTaskForEvent
-        //          (skill-aware items/hour optimisation)
+        //          (best items/hour, or a task within EVENT_BONUS_BAND of
+        //          it with more trait bonus rolls)
         //        - treasure family off-event → Erudite/BeanACollada
         //          when learned, else Prolonged (longest treasure)
         //   3. Vanilla / null-family fallback chain:
@@ -662,9 +774,10 @@
         }
 
         if (family === 'treasure') {
-            // On-event: skill-aware items/hour optimisation picks
-            // Short/Medium most of the time (event treasure values
-            // don't scale linearly with duration).
+            // On-event: best items/hour, or a task within
+            // EVENT_BONUS_BAND of it with more trait bonus rolls. Plain
+            // explorers land on Short/Medium most of the time (event
+            // treasure values don't scale linearly with duration).
             if (ctx.anyTreasureEvent) {
                 try {
                     var bestForEvent = bestTaskForEvent(explorer, ctx.treasureEventCode);
@@ -862,7 +975,8 @@
     // opts.ctx: one activeEventContext() shared by a caller's whole pass.
     //
     // Restricted order: during a treasure event, the allowed treasure task
-    // with the best items/hour; else pickTask's choice when allowed (keeps
+    // with the best items/hour, or one within EVENT_BONUS_BAND of it with
+    // more trait bonus rolls; else pickTask's choice when allowed (keeps
     // the trait family, Erudite/Bean preference and the default task); else
     // the longest allowed task of pickTask's family; else the longest
     // allowed task.
