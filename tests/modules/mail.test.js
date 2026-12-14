@@ -133,6 +133,27 @@ t.test('one type on dismisses only that type', function () {
     assert.deepEqual(sentIds(b), ['1']);
 });
 
+t.test('adventure shipments have their own switch', function () {
+    var b = boot({ settings: on('MailKindAdventureLoot') });
+    var inbox = [b.M.mail(1, 46)];
+    b.M.prime(inbox);
+    b.H.clearQueued();
+    b.mod.plan();
+    b.M.drive();
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+
+    b = boot({ settings: on('MailKindAdventureShipment') });
+    inbox = [b.M.mail(1, 46)];
+    b.M.prime(inbox);
+    b.H.clearLogs();
+    b.H.clearQueued();
+    b.mod.plan();
+    b.M.drive({ inbox: without(inbox, [1]) });
+    assert.deepEqual(sentIds(b), ['1']);
+    var info = lines(b, 'log').join(' | ');
+    assert.ok(info.indexOf('collected mail 1: AdventureShipment (type 46)') >= 0, info);
+});
+
 t.test('a verified mail logs type, raw type and sender id only', function () {
     var b = boot({ settings: on('MailKindLoot') });
     var inbox = mixedInbox(b);

@@ -129,6 +129,7 @@
     S.MailKind.Loot             = 'MailKindLoot';
     S.MailKind.Geologist        = 'MailKindGeologist';
     S.MailKind.AdventureLoot    = 'MailKindAdventureLoot';
+    S.MailKind.AdventureShipment = 'MailKindAdventureShipment';
     S.MailKind.AdventureMessage = 'MailKindAdventureMessage';
     S.MailKind.Gift             = 'MailKindGift';
     S.MailKind.Trade            = 'MailKindTrade';
@@ -143,12 +144,16 @@
     // Unknown. Type 32 is the host's LocaLootMail; it was seen live only from
     // the own player id on the home island, matching occasional geologist
     // finds. Another userscript names it "Geologist / Smuggler", so a smuggler
-    // may share it (not seen).
+    // may share it (not seen). Type 46 is the host's CollectibleRewards, shown
+    // in game as the "Adventure shipment" mail (seen live); it has its own kind
+    // so it gets its own switch, apart from adventure loot. Type 19 is the
+    // host's AdventureWonLoot.
     var RAW_TYPES = [
         [S.MailKind.Player,           [0]],
         [S.MailKind.Loot,             [6, 25, 26, 27, 28, 41, 42, 43, 44, 45]],
         [S.MailKind.Geologist,        [32]],
-        [S.MailKind.AdventureLoot,    [7, 19, 24, 30, 33, 46]],
+        [S.MailKind.AdventureLoot,    [7, 19, 24, 30, 33]],
+        [S.MailKind.AdventureShipment, [46]],
         [S.MailKind.AdventureMessage, [8, 29, 63]],
         [S.MailKind.Gift,             [9]],
         [S.MailKind.Trade,            [1]],

@@ -2,9 +2,9 @@
  * Mail module.
  *
  * Opens the home-island mails whose type the user switched on: collect types
- * (loot, geologist finds, adventure loot, gifts) are collected and dismissed,
- * the delete-only type (battle reports) is deleted. Every type is off by
- * default. Only the kinds S.core.mail.openable() lists can ever be picked, so
+ * (loot, geologist finds, adventure loot, adventure shipments, gifts) are
+ * collected and dismissed, the delete-only type (battle reports) is deleted.
+ * Every type is off by default. Only the kinds S.core.mail.openable() lists can ever be picked, so
  * trades, invites, mails written by players and unknown types are never
  * touched. The module adds no host access of its own; everything goes
  * through S.core.mail.

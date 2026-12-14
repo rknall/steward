@@ -53,7 +53,7 @@ function rowOf($el, name) {
     return null;
 }
 
-// Type numbers: 6 loot, 32 geologist, 7 adventure loot, 9 gift, 8 battle,
+// Type numbers: 6 loot, 32 geologist, 7 adventure loot, 46 adventure shipment, 9 gift, 8 battle,
 // 1 trade, 23 invite, 0 player.
 t.test('every openable kind has a hand-written label', function () {
     var b = boot();
@@ -83,7 +83,8 @@ t.test('rows list the collect types first and battle reports last', function () 
     var b = boot();
     var order = b.S.modules.mail.rows().map(function (r) { return b.S.modules.mail.label(r.kind); });
     sameLines(order, [
-        'Loot and treasure finds', 'Geologist finds', 'Adventure loot', 'Gifts', 'Battle reports'
+        'Loot and treasure finds', 'Geologist finds', 'Adventure loot',
+        'Adventure shipments', 'Gifts', 'Battle reports'
     ]);
 });
 
@@ -103,7 +104,7 @@ t.test('every switch is off on a fresh install', function () {
     b.M.prime([b.M.mail(1, 6)]);
     var $el = render(b);
     var $boxes = $el.find('tbody input');
-    assert.strictEqual($boxes.length, 5);
+    assert.strictEqual($boxes.length, b.S.core.mail.openable().length);
     for (var i = 0; i < $boxes.length; i++) {
         assert.ok(!$boxes.eq(i).prop('checked'), 'switch ' + i + ' off');
     }
@@ -120,6 +121,14 @@ t.test('a stored choice shows as on and stays editable while the module is off',
     var $gift = rowOf($el, 'Gifts').eq(2).find('input');
     assert.ok($gift.prop('checked'));
     assert.ok(!$gift.prop('disabled'));
+});
+
+t.test('an adventure shipment counts on its own row', function () {
+    var b = boot();
+    b.M.prime([b.M.mail(1, 46), b.M.mail(2, 7)]);
+    var $el = render(b);
+    assert.strictEqual(rowOf($el, 'Adventure shipments').eq(1).text(), '1');
+    assert.strictEqual(rowOf($el, 'Adventure loot').eq(1).text(), '1');
 });
 
 t.test('battle reports carry the Delete badge', function () {

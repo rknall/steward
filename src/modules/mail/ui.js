@@ -28,11 +28,12 @@
     // Row label per S.MailKind value. A kind core adds later gets a row with
     // its enum key until a label is written here.
     var LABELS = {};
-    LABELS[S.MailKind.Loot]             = 'Loot and treasure finds';
-    LABELS[S.MailKind.Geologist]        = 'Geologist finds';
-    LABELS[S.MailKind.AdventureLoot]    = 'Adventure loot';
-    LABELS[S.MailKind.Gift]             = 'Gifts';
-    LABELS[S.MailKind.AdventureMessage] = 'Battle reports';
+    LABELS[S.MailKind.Loot]              = 'Loot and treasure finds';
+    LABELS[S.MailKind.Geologist]         = 'Geologist finds';
+    LABELS[S.MailKind.AdventureLoot]     = 'Adventure loot';
+    LABELS[S.MailKind.AdventureShipment] = 'Adventure shipments';
+    LABELS[S.MailKind.Gift]              = 'Gifts';
+    LABELS[S.MailKind.AdventureMessage]  = 'Battle reports';
 
     function label(kind) {
         if (Object.prototype.hasOwnProperty.call(LABELS, kind)) return LABELS[kind];

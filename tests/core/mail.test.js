@@ -534,8 +534,8 @@ t.test('openable lists the dismissable kinds in core order', function () {
     var K = b.S.MailKind;
     var l = b.api.openable();
     assert.strictEqual(l.map(function (e) { return e.kind; }).join(','),
-        [K.Loot, K.Geologist, K.AdventureLoot, K.AdventureMessage, K.Gift].join(','));
-    assert.strictEqual(l.map(function (e) { return e.deleteOnly; }).join(','), 'false,false,false,true,false');
+        [K.Loot, K.Geologist, K.AdventureLoot, K.AdventureShipment, K.AdventureMessage, K.Gift].join(','));
+    assert.strictEqual(l.map(function (e) { return e.deleteOnly; }).join(','), 'false,false,false,false,true,false');
 });
 
 t.test('openable returns a fresh array', function () {
@@ -543,7 +543,7 @@ t.test('openable returns a fresh array', function () {
     var l = b.api.openable();
     l.push({ kind: 'x' });
     l[0].kind = 'y';
-    assert.strictEqual(b.api.openable().length, 5);
+    assert.strictEqual(b.api.openable().length, 6);
     assert.strictEqual(b.api.openable()[0].kind, b.S.MailKind.Loot);
 });
 
@@ -797,6 +797,11 @@ t.test('kindOf maps known types, others are Unknown; typesOf is a copy', functio
     assert.strictEqual(b.api.kindOf(5), K.TradeResult);
     assert.strictEqual(b.api.kindOf(23), K.Invite);
     assert.strictEqual(b.api.kindOf(0), K.Player);
+    assert.strictEqual(b.api.kindOf(46), K.AdventureShipment);
+    assert.strictEqual(b.api.kindOf(19), K.AdventureLoot);
+    assert.strictEqual(b.api.kindOf(7), K.AdventureLoot);
+    assert.strictEqual(b.api.typesOf(K.AdventureShipment).join(','), '46');
+    assert.strictEqual(b.api.typesOf(K.AdventureLoot).join(','), '7,19,24,30,33');
     assert.strictEqual(b.api.typesOf(K.Player).join(','), '0');
     assert.strictEqual(b.api.kindOf(99), K.Unknown);
     assert.strictEqual(b.api.kindOf(null), K.Unknown);
