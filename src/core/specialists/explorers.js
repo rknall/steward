@@ -57,8 +57,6 @@
     // docs/traits/EXPLORER.md "Trait-private drop tables".
     var LOVELY_TOKEN = '_Lovely';
 
-    var EVENT_TREASURE_BOOST = 1000;  // > any plausible adventure score (~4)
-
     // Trait bonus rolls (buffs, books) cannot be priced in presents, and a
     // plain explorer's presents/hour differs by under 2% between Medium and
     // Prolonged, so during an event a task within this fraction of the best
@@ -221,7 +219,8 @@
     // opts.eventBoost: when > 0 AND any event is live, add this constant
     // to the treasure score. Implements the "no adventure during events"
     // rule purely additively — never mutates the host's trait/skill
-    // objects. Wired off `explorers.forceTreasureOnEvents`.
+    // objects. pickTask no longer passes it: its event routing sends
+    // every explorer on an event treasure search before scoring runs.
     // ---------------------------------------------------------------
 
     function familyForEffect(eff) {
@@ -414,8 +413,8 @@
         }
 
         // "No adventure during events" boost — purely additive to OUR
-        // scoring, no host mutation. Caller decides whether to enable
-        // it via the explorers.forceTreasureOnEvents setting.
+        // scoring, no host mutation. Only applied when a caller passes
+        // opts.eventBoost.
         var hasEvent = (activeEvents === 'ANY') ||
                        (!!activeEvents && objectHasAnyKey(activeEvents));
         if (eventBoost > 0 && hasEvent) {
@@ -674,11 +673,12 @@
         };
     }
 
-    // Read the explorers.forceTreasureOnEvents setting. When
-    // true (the default), an active treasure event tells biasFromTrait
-    // to bump the treasure score by EVENT_TREASURE_BOOST so adventure-
-    // biased explorers (Royal, Love Struck, Keener, Nora) join the
-    // treasure dispatch instead of staying on adventures.
+    // Read the explorers.forceTreasureOnEvents setting (Treasure during
+    // events). When true (the default), a treasure event that drops
+    // items turns on the event routing (eventRoutingOn): every explorer,
+    // adventure-biased ones included, goes on an event treasure search
+    // instead of its trait or default task. A host default still wins
+    // when eventBeatsHostDefault is off.
     function forceTreasureOnEventsEnabled() {
         try {
             var s = S.kernel.settings.read('explorers') || {};
@@ -833,8 +833,8 @@
         //
         // Cooldown ("_Shop only, no _Content") is treated as no event
         // by activeEventContext — anyTreasureEvent stays false, the
-        // forceTreasureOnEvents boost stays at 0, and bestTaskForEvent
-        // never runs. Adventure-biased traits stay on adventures.
+        // event routing stays off, and bestTaskForEvent never runs.
+        // Adventure-biased traits stay on adventures.
         var c = S.core.specialists;
         var baseline = S.ExplorerTask.Prolonged;
         if (!explorer) return baseline;
@@ -858,14 +858,12 @@
         // 0. Event routing: an event treasure search only.
         if (eventRouting) return eventTreasurePick(explorer, ctx);
 
-        // 2. Trait-aware selection. The active-event context goes both to
-        //    biasFromTrait (for the boost) and to bestTaskForEvent (for
-        //    the items/hour pick).
-        var boost = (ctx.anyTreasureEvent && forceTreasureOnEventsEnabled())
-            ? EVENT_TREASURE_BOOST : 0;
+        // 2. Trait-aware selection. The live events go to biasFromTrait
+        //    (event-gated effects) and to bestTaskForEvent (the items/hour
+        //    pick). No treasure boost: with the event routing on, step 0
+        //    has already returned.
         var family = familyFromBias(explorer, {
-            activeEvents: ctx.events,
-            eventBoost:   boost
+            activeEvents: ctx.events
         });
 
         if (family === 'adventure') {
