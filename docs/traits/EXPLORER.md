@@ -482,3 +482,12 @@ Implementation plan (when we tackle it):
 
 Not in scope for v0.5 (no Geologists module yet). Documented here so the
 groundwork carries forward.
+
+## Event dispatch and extra rolls
+
+During a treasure event the dispatcher counts a trait's extra loot rolls
+(`ChangeLoottableRolls`, with `chance`) only when the effect reaches the event's
+own present table. Rolls that go to private buff tables (Chummy, Ghost,
+Blacktree, Benevolent, Zoe, Pirate) add no presents; they only break ties: a
+task within 10% of the best presents per hour that adds more bonus rolls wins.
+Effects with an empty `type_string` never add rolls.
