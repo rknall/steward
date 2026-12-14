@@ -491,3 +491,14 @@ own present table. Rolls that go to private buff tables (Chummy, Ghost,
 Blacktree, Benevolent, Zoe, Pirate) add no presents; they only break ties: a
 task within 10% of the best presents per hour that adds more bonus rolls wins.
 Effects with an empty `type_string` never add rolls.
+
+While a treasure event drops items and `explorers.forceTreasureOnEvents` is on,
+only the event's treasure searches an explorer can run are used (level-gated,
+no skill search, no adventure). Explorers without a user override take the best
+one by presents per hour. Overrides during an event are the by-name
+`overrides` and a user-stored `kinds` row with `events` on; a suggested
+(`hint`) row keeps only its event treasure searches. The host per-type default
+(`mainSettings.explDefTaskByType`) is not an override then, unless
+`explorers.eventBeatsHostDefault` (default on, "Event searches over game
+defaults") is off. Trait family, Erudite/Bean, `defaultTask` and the host global
+default are skipped during an event. Off-event routing is unchanged.
