@@ -175,10 +175,6 @@
 
     // ---- drunkenMiner ------------------------------------------------------
 
-    function obj(x) {
-        return typeof x === 'object' && x !== null && !S.kernel.is.array(x);
-    }
-
     // A grid is a number or a non-empty numeric string; null, '' and true
     // coerce to 0 or 1 and would claim a mine nobody named.
     function gridOf(g) {
@@ -188,17 +184,13 @@
         return S.kernel.is.finite(n) ? n : null;
     }
 
-    function plural(n, one, many) {
-        return n + ' ' + (n === 1 ? one : many);
-    }
-
     function readDrunkenMiner() {
         var out = { state: S.ForeignState.Absent, signs: [], grids: [] };
         var rt = null;
         try {
             if (typeof window === 'undefined' || !window) return out;
             rt = window.TSO_DrunkenMiner;
-            if (!obj(rt) || rt.apiVersion !== DM_API_VERSION) return out;
+            if (!S.kernel.is.plainObject(rt) || rt.apiVersion !== DM_API_VERSION) return out;
         } catch (e) {
             return out;
         }
@@ -215,21 +207,14 @@
             if (!S.kernel.is.array(list)) return;
             for (var i = 0; i < list.length; i++) grid(list[i]);
         }
-        function ownKeys(o) {
-            var keys = [];
-            for (var k in o) {
-                if (S.kernel.is.has(o, k)) keys.push(k);
-            }
-            return keys;
-        }
 
         // Active build and upgrade runs; each names the grids it works on.
         function run(type, label) {
             try {
                 var runs = rt.runs;
-                if (!obj(runs)) return;
+                if (!S.kernel.is.plainObject(runs)) return;
                 var r = runs[type];
-                if (!obj(r) || r.active !== true) return;
+                if (!S.kernel.is.plainObject(r) || r.active !== true) return;
                 out.signs.push(label);
                 gridList(r.grids);
             } catch (e) { /* sign absent */ }
@@ -239,22 +224,22 @@
 
         try {
             var sender = rt.sender;
-            if (obj(sender) && S.kernel.is.array(sender.items) && sender.items.length > 0) {
-                out.signs.push(plural(sender.items.length, 'queued send', 'queued sends'));
+            if (S.kernel.is.plainObject(sender) && S.kernel.is.array(sender.items) && sender.items.length > 0) {
+                out.signs.push(S.kernel.text.plural(sender.items.length, 'queued send'));
                 for (var i = 0; i < sender.items.length; i++) {
-                    try { if (obj(sender.items[i])) grid(sender.items[i].grid); } catch (e) { /* item skipped */ }
+                    try { if (S.kernel.is.plainObject(sender.items[i])) grid(sender.items[i].grid); } catch (e) { /* item skipped */ }
                 }
             }
         } catch (e) { /* sign absent */ }
 
         try {
             var watch = rt.stopWatch;
-            if (obj(watch)) {
-                var wk = ownKeys(watch);
+            if (S.kernel.is.plainObject(watch)) {
+                var wk = Object.keys(watch);
                 if (wk.length > 0) {
-                    out.signs.push(plural(wk.length, 'stop watch', 'stop watches'));
+                    out.signs.push(S.kernel.text.plural(wk.length, 'stop watch', 'stop watches'));
                     for (var j = 0; j < wk.length; j++) {
-                        try { if (obj(watch[wk[j]])) grid(watch[wk[j]].grid); } catch (e) { /* entry skipped */ }
+                        try { if (S.kernel.is.plainObject(watch[wk[j]])) grid(watch[wk[j]].grid); } catch (e) { /* entry skipped */ }
                     }
                 }
             }
@@ -264,12 +249,12 @@
         function receipts(type, one, many) {
             try {
                 var rc = rt.receipts;
-                if (!obj(rc)) return;
+                if (!S.kernel.is.plainObject(rc)) return;
                 var r = rc[type];
-                if (!obj(r)) return;
-                var keys = ownKeys(r);
+                if (!S.kernel.is.plainObject(r)) return;
+                var keys = Object.keys(r);
                 if (keys.length === 0) return;
-                out.signs.push(plural(keys.length, one, many));
+                out.signs.push(S.kernel.text.plural(keys.length, one, many));
                 for (var k = 0; k < keys.length; k++) grid(keys[k]);
             } catch (e) { /* sign absent */ }
         }
