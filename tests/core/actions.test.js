@@ -698,7 +698,97 @@ t.test('map start, place and upgrade defs carry heldByForeign', function () {
     var b = boot();
     assert.strictEqual(b.S.core.construction.place(1, 5, 'Woodcutter').heldByForeign, true);
     assert.strictEqual(b.S.core.construction.upgrade(5, 'Woodcutter', 2).heldByForeign, true);
-    assert.strictEqual(b.S.core.buffs.map('AdvA').heldByForeign, true);
+    assert.strictEqual(b.S.core.buffs.map('AdvA').heldByForeign, b.S.ForeignHold.MapStart);
+});
+
+// A gate that records the scope it was asked about.
+function recordGate(b, answer) {
+    var rec = { scopes: [] };
+    b.S.kernel.foreign.held = function (scope) {
+        rec.scopes.push(scope);
+        return answer ? b.S.kernel.foreign.HELD : null;
+    };
+    return rec;
+}
+
+t.test('the gate is asked with the scope the def names', function () {
+    var b = boot();
+    var rec = recordGate(b, false);
+    var world = { sends: 0, done: false };
+    run(b, def(world, {
+        heldByForeign: b.S.ForeignHold.MapStart,
+        send: function () { world.sends++; world.done = true; return true; }
+    }));
+    assert.strictEqual(rec.scopes.length, 1);
+    assert.strictEqual(rec.scopes[0], b.S.ForeignHold.MapStart);
+    assert.strictEqual(world.sends, 1);
+});
+
+t.test('a def with heldByForeign true is gated with that value', function () {
+    var b = boot();
+    var rec = recordGate(b, true);
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, { heldByForeign: true }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Refused);
+    assert.strictEqual(r.results[0].reason, b.S.kernel.foreign.HELD);
+    assert.strictEqual(rec.scopes.length, 1);
+    assert.strictEqual(rec.scopes[0], true);
+    assert.strictEqual(world.sends, 0);
+});
+
+t.test('a def without the flag never asks the gate', function () {
+    var b = boot();
+    var rec = recordGate(b, true);
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, { send: function () { world.sends++; world.done = true; return true; } }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(rec.scopes.length, 0);
+});
+
+// The real detector with a drunkenMiner runtime that is busy.
+function dmBusy(b) {
+    b.H.ctx.window = { TSO_DrunkenMiner: {
+        apiVersion: 2,
+        runs: { build: { active: true, grids: [7] }, upgrade: { active: false } },
+        sender: { items: [] },
+        stopWatch: {},
+        receipts: { build: {}, upgrade: {} }
+    } };
+}
+
+t.test('drunkenMiner busy refuses a true def and a Production def, not a MapStart def', function () {
+    var b = boot();
+    dmBusy(b);
+    var scopes = [true, b.S.ForeignHold.Production, b.S.ForeignHold.Building, b.S.ForeignHold.MapStart];
+    var expect = ['refused', 'refused', 'refused', 'verified'];
+    for (var i = 0; i < scopes.length; i++) {
+        var world = { sends: 0, done: false };
+        var r = run(b, def(world, {
+            heldByForeign: scopes[i],
+            send: function () { world.sends++; world.done = true; return true; }
+        }));
+        if (expect[i] === 'refused') {
+            assert.strictEqual(r.results[0].status, b.S.ActionResult.Refused);
+            assert.strictEqual(r.results[0].reason, b.S.kernel.foreign.HELD);
+            assert.strictEqual(world.sends, 0);
+        } else {
+            assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+            assert.strictEqual(world.sends, 1);
+        }
+    }
+});
+
+t.test('allowDrunkenMiner opens a def drunkenMiner holds', function () {
+    var b = boot();
+    dmBusy(b);
+    b.H.settings.write(b.S.kernel.foreign.NS, { allowDrunkenMiner: true });
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, {
+        heldByForeign: b.S.ForeignHold.Production,
+        send: function () { world.sends++; world.done = true; return true; }
+    }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(world.sends, 1);
 });
 
 t.test('a function label is printed through the function in the result', function () {

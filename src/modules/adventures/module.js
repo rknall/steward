@@ -125,8 +125,10 @@
             else if (run.status !== S.RunStatus.Running) why = 'run done';
             else if (!inWindow(run)) {
                 why = st.position(run.step) >= st.position(S.RunStep.Arrive) ? 'map loaded' : 'left the map start';
-            } else if (run.step === S.RunStep.StartMap && S.kernel.foreign.held()) {
-                why = 'map start held: autoTSO running';
+            } else if (run.step === S.RunStep.StartMap && S.kernel.foreign.held(S.ForeignHold.MapStart)) {
+                // Only autoTSO holds map starts, so the fallback name is exact.
+                var by = S.kernel.foreign.heldBy(S.ForeignHold.MapStart) || 'autoTSO';
+                why = 'map start held: ' + by + ' running';
             }
             if (why !== null) {
                 sch.release('adventures', why);

@@ -1265,3 +1265,57 @@ t.test('every mining reader goes through the one export', function () {
     H.module('mining').plan({ zone: { isHome: true } });
     t.assert.strictEqual(H.queued().length, 0);
 });
+
+// --- another script holds the production switch -----------------------------
+
+// drunkenMiner publishes its runtime on window; `busy` turns one build run on.
+// The detector caches its answer, so it is told to look again.
+function dmRuntime(H, busy) {
+    H.ctx.window = { TSO_DrunkenMiner: {
+        apiVersion: 2,
+        runs: { build: { active: !!busy, grids: [] }, upgrade: { active: false } },
+        sender: { items: [] }, stopWatch: {}, receipts: { build: {}, upgrade: {}, stop: {} }
+    } };
+    H.Steward.kernel.foreign.check();
+}
+
+t.test('a confirmed pause waits while drunkenMiner is busy, then queues without a new confirmation', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    dmRuntime(H, true);
+    t.assert.strictEqual(planAt(H, 1, 0).length, 0);
+    var q = planAt(H, 2, C);
+    t.assert.strictEqual(q.length, 0, 'no setProduction, no buff');
+    planAt(H, 3, 1000);
+    t.assert.strictEqual(miningLogs(H, 'log', 'mine pauses wait: drunkenMiner is running').length, 1,
+        'one wait line over two passes');
+    dmRuntime(H, false);
+    q = planAt(H, 4, 1000);
+    t.assert.strictEqual(q.length, 1);
+    t.assert.strictEqual(q[0].name, 'mining.setProduction');
+    var p = JSON.parse(JSON.stringify(q[0].params));
+    t.assert.strictEqual(p[6], 4, 'the chain was kept: one count over all four passes');
+});
+
+t.test('the drunkenMiner override lets the confirmed pause queue', function () {
+    var H = lowFixture();
+    var C = H.Steward.modules.mining.lowDeposit.CONFIRM_MS;
+    dmRuntime(H, true);
+    H.settings.write('foreign', { allowDrunkenMiner: true });
+    planAt(H, 1, 0);
+    var q = planAt(H, 2, C);
+    t.assert.strictEqual(q.length, 1);
+    t.assert.strictEqual(q[0].name, 'mining.setProduction');
+});
+
+t.test('a queued mining.setProduction sends nothing while drunkenMiner is busy', function () {
+    var F = sendFixture(20);
+    dmRuntime(F.H, true);
+    F.fn([12, 'IronMine', false, 'IronOre', null, 20, 2, 120000]);
+    AC.drive(F.H);
+    t.assert.strictEqual(sentCount(F), 0, 'refused by the gate');
+    F.H.settings.write('foreign', { allowDrunkenMiner: true });
+    F.fn([12, 'IronMine', false, 'IronOre', null, 20, 2, 120000]);
+    AC.drive(F.H);
+    t.assert.strictEqual(sentCount(F), 1, 'the override lets it out');
+});

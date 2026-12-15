@@ -297,6 +297,41 @@ t.test('removeDepleted sends nothing and stamps nothing while the autoTSO gate h
     s.restore();
 });
 
+t.test('removeDepleted asks the gate about deposit removal', function () {
+    var s = removalSetup();
+    var S = s.H.Steward;
+    var asked = [];
+    S.kernel.foreign.held = function (scope) { asked.push(scope); return null; };
+    S.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7));
+    t.assert.strictEqual(asked.length, 1);
+    t.assert.strictEqual(asked[0], S.ForeignHold.DepositRemoval);
+    s.restore();
+});
+
+t.test('a busy drunkenMiner does not hold removal', function () {
+    var s = removalSetup();
+    var S = s.H.Steward;
+    s.H.ctx.window = { TSO_DrunkenMiner: {
+        apiVersion: 2,
+        runs: { build: { active: true, grids: [7] }, upgrade: { active: true, grids: [8] } },
+        sender: { items: [{ grid: 7 }] },
+        stopWatch: { a: { grid: 8 } },
+        receipts: { build: {}, upgrade: {} }
+    } };
+    t.assert.strictEqual(S.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), S.RemoveResult.Sent);
+    t.assert.strictEqual(s.zone.sent.length, 1);
+    s.restore();
+});
+
+t.test('a running autoTSO holds removal', function () {
+    var s = removalSetup();
+    var S = s.H.Steward;
+    s.H.ctx.aQueue = { queue: [], last: 5000 - 1000 };
+    t.assert.strictEqual(S.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), S.RemoveResult.Held);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    s.restore();
+});
+
 t.test('amountOf returns the host amount', function () {
     var Z = harness.boot().zone;
     var D = harness.boot().Steward.core.deposits;

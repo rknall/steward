@@ -12,6 +12,10 @@
  *     (tso_client scripts/7-building.js:125)
  *   - the state is read back with IsProductionActive() on the building
  *
+ * Another script that switches production itself (drunkenMiner pauses its
+ * mines) holds both directions through the actions gate: the def carries
+ * heldByForeign with the Production scope.
+ *
  * Failure contract: an unreadable building or state is never taken for
  * "already in that state"; satisfied and check answer true only on a
  * positive read. isActive gives the same read to other callers: true or
@@ -49,6 +53,7 @@
             label:     (want ? 'resume ' : 'pause ') + buildingName + ' ' + grid,
             category:  'production',
             timeoutMs: TOGGLE_TIMEOUT_MS,
+            heldByForeign: S.ForeignHold.Production,
             satisfied: function () {
                 return activeOf(S.core.buildings.byGrid(grid)) === want;
             },

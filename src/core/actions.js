@@ -32,12 +32,16 @@
  *                game has settled, so an early read cannot end it
  *   retries      how many more sends may follow the first (default RETRIES);
  *                0 for an action that must not go out twice
- *   heldByForeign  true for an action that must not start while another
- *                script (autoTSO) runs in this client: map starts, building,
- *                anything both would otherwise send twice. Before the first
- *                send (after satisfied) the attempt is Refused with reason
- *                S.kernel.foreign.HELD while that gate holds. A retry is not
- *                asked again: its first send is already out
+ *   heldByForeign  set for an action that must not start while another
+ *                known script (autoTSO, drunkenMiner) runs in this client:
+ *                map starts, building, production switches, anything both
+ *                would otherwise send twice. An S.ForeignHold value names the
+ *                scope, so only a script that covers it holds the action;
+ *                true (any other truthy value) means every scope. Before the
+ *                first send (after satisfied) the attempt is Refused with
+ *                reason S.kernel.foreign.HELD while the gate for that scope
+ *                holds. A retry is not asked again: its first send is
+ *                already out
  * Every callback is wrapped in try/catch. satisfied, precheck, check and
  * describe re-find host objects themselves; send may use what its precheck
  * found, since sendStep always runs precheck right before send in the same
@@ -154,15 +158,15 @@
         return S.kernel.queue.add(STEP, [state], pollGap()) === true;
     }
 
-    // The other-script gate's refusal reason when it holds, else null. A
-    // missing kernel piece or a throw reads as not held: the detector keeps a
-    // real detection until it ages out, so a throw here is a steward fault
-    // and must not stop steward's own sends.
-    function foreignHeld() {
+    // The other-script gate's refusal reason when it holds for scope, else
+    // null. A missing kernel piece or a throw reads as not held: the detector
+    // keeps a real detection until it ages out, so a throw here is a steward
+    // fault and must not stop steward's own sends.
+    function foreignHeld(scope) {
         try {
             var f = S.kernel.foreign;
             if (!f || typeof f.held !== 'function') return null;
-            return f.held() || null;
+            return f.held(scope) || null;
         } catch (e) {
             return null;
         }
@@ -189,8 +193,8 @@
         if (extra.ok && extra.value !== undefined && extra.value !== null && extra.value !== '') {
             text += '; ' + String(extra.value);
         }
-        // A gate refusal is expected and repeats while autoTSO runs; the gate
-        // already warned once when it saw autoTSO start.
+        // A gate refusal is expected and repeats while another script runs;
+        // the gate already warned once when it saw that script start.
         if (status === S.ActionResult.Verified) S.kernel.log(categoryOf(def), text);
         else if (isForeignHeld(status, result.reason)) S.kernel.debug(categoryOf(def), text);
         else S.kernel.warn(categoryOf(def), text);
@@ -214,8 +218,8 @@
                 finish(state, S.ActionResult.Verified, '');
                 return;
             }
-            if (state.def.heldByForeign === true) {
-                var why = foreignHeld();
+            if (state.def.heldByForeign) {
+                var why = foreignHeld(state.def.heldByForeign);
                 if (why) {
                     finish(state, S.ActionResult.Refused, why);
                     return;

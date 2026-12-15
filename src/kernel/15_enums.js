@@ -256,14 +256,28 @@
         Held:       'RemoveHeld'
     };
 
-    // Whether autoTSO (user_auto.js) is in this client. Absent: no sign of it.
-    // Loaded: its script is in the page but has not acted lately. Running: it
-    // acted within the running window, so the foreign gate holds.
+    // Whether another known script (autoTSO, drunkenMiner) is in this client.
+    // Absent: no sign of it. Loaded: its script is in the page but idle.
+    // Running: it is busy (autoTSO acted within its running window,
+    // drunkenMiner has work in flight), so the foreign gate holds what that
+    // script covers.
     // Users: kernel/38_foreign.js and its callers.
     S.ForeignState = {
         Absent:  'ForeignAbsent',
         Loaded:  'ForeignLoaded',
         Running: 'ForeignRunning'
+    };
+
+    // What a send asks the foreign gate about. Each known script holds only
+    // the scopes it does itself (autoTSO: map start, building, deposit
+    // removal; drunkenMiner: building, production switches). A value that is
+    // not one of these means every scope.
+    // Users: kernel/38_foreign.js, core/actions.js and the sends it gates.
+    S.ForeignHold = {
+        MapStart:       'HoldMapStart',
+        Building:       'HoldBuilding',
+        DepositRemoval: 'HoldDepositRemoval',
+        Production:     'HoldProduction'
     };
 
     // How the explorers and geologists modules pick tasks. Auto: the module's

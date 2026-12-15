@@ -468,14 +468,15 @@
             return res;
         };
 
-        // While another script runs in this client nothing is started: no
-        // attempt, no hold file entry. True, not false, so the caller does not
-        // log a failed start; the next plan asks again once the gate is open.
-        // The def stays flagged, so the actions gate still refuses a send
-        // that slips in between this check and the host call.
-        var why = S.kernel.foreign.held();
-        if (why) {
-            waitNote('log', 'mining', 'mine builds and upgrades wait: autoTSO is running');
+        // While another script that builds runs in this client (autoTSO, or
+        // drunkenMiner while busy) nothing is started: no attempt, no hold
+        // file entry. True, not false, so the caller does not log a failed
+        // start; the next plan asks again once the gate is open. The def
+        // stays flagged, so the actions gate still refuses a send that slips
+        // in between this check and the host call.
+        var by = S.kernel.foreign.heldBy(S.ForeignHold.Building);
+        if (by) {
+            waitNote('log', 'mining', 'mine builds and upgrades wait: ' + by + ' is running');
             return true;
         }
 

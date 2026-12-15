@@ -372,3 +372,38 @@ t.test('the Active count excludes foreign buildings', function () {
     var depos = env.H.host.game.gi.mCurrentPlayerZone.mStreetDataMap.getDeposits_vectorByType('IronOre');
     assert.deepStrictEqual(g(env.mining.buildingsOf(info, depos)), [3, 9]);
 });
+
+// --- grids drunkenMiner is working on ---------------------------------------
+
+// drunkenMiner publishes its runtime on window: a stop watch on grid 3 and a
+// queued send on grid 5. The detector caches its answer, so it is told to
+// look again.
+function dmRuntime(env, busy) {
+    env.H.ctx.window = { TSO_DrunkenMiner: {
+        apiVersion: 2,
+        runs: { build: { active: false }, upgrade: { active: false } },
+        sender: { items: busy ? [{ grid: 5 }] : [] },
+        stopWatch: busy ? { a: { grid: 3 } } : {},
+        receipts: { build: {}, upgrade: {}, stop: {} }
+    } };
+    env.H.Steward.kernel.foreign.check();
+}
+
+t.test('mines drunkenMiner works on are not buffed, another mine of the type is', function () {
+    var env = setup({ buildings: [mine(3), mine(5), mine(7)] });
+    dmRuntime(env, true);
+    assert.deepStrictEqual(grids(env.plan()), [7]);
+});
+
+t.test('the drunkenMiner override buffs its grids too', function () {
+    var env = setup({ buildings: [mine(3), mine(5), mine(7)] });
+    dmRuntime(env, true);
+    env.H.settings.write('foreign', { allowDrunkenMiner: true });
+    assert.deepStrictEqual(grids(env.plan()), [3, 5]);
+});
+
+t.test('an idle drunkenMiner leaves every mine to the buff', function () {
+    var env = setup({ buildings: [mine(3), mine(5), mine(7)] });
+    dmRuntime(env, false);
+    assert.deepStrictEqual(grids(env.plan()), [3, 5]);
+});

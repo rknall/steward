@@ -1088,14 +1088,15 @@
     // usable entry nothing goes out (NOT_SENT). The final log line names the
     // stock and open count before and after, so an unseen start shows what the
     // game did. heldByForeign: autoTSO starts maps on its own, so no start goes
-    // out while it runs in this client unless Settings allows it.
+    // out while it runs in this client unless Settings allows it; the MapStart
+    // scope leaves a script that never starts maps (drunkenMiner) out of it.
     function map(name) {
         var found = null;
         return {
             label:     'start map ' + name,
             category:  'buffs',
             timeoutMs: MAP_TIMEOUT_MS,
-            heldByForeign: true,
+            heldByForeign: S.ForeignHold.MapStart,
             precheck: function () {
                 found = null;
                 var off = homeRefusal();

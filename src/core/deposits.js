@@ -228,12 +228,14 @@
         return R.ok(out, r.zoneId);
     }
 
-    // The other-script gate's reason when it holds, else null; a missing
-    // kernel piece or a throw reads as not held (a steward fault, not autoTSO).
+    // The other-script gate's reason when it holds deposit removal, else null;
+    // a missing kernel piece or a throw reads as not held (a steward fault,
+    // not another script).
     function foreignHeld() {
         try {
             var f = S.kernel.foreign;
-            return (f && typeof f.held === 'function') ? (f.held() || null) : null;
+            return (f && typeof f.held === 'function') ?
+                (f.held(S.ForeignHold.DepositRemoval) || null) : null;
         } catch (e) {
             return null;
         }
@@ -248,10 +250,10 @@
     // than risk that, while a host without the method is removed as before. A
     // host throw from the send propagates. Whether the building went away is for
     // the caller to verify on a later read. Only a sent command is recorded in
-    // the packet stamps, since it bypasses the packets wrapper. While autoTSO
-    // runs in this client (and Settings does not allow running alongside it)
-    // nothing is sent and the result is Held, since autoTSO tears deposits
-    // down itself; it is not an actions def, so it asks the gate directly.
+    // the packet stamps, since it bypasses the packets wrapper. While a script
+    // that removes deposits itself (autoTSO) runs in this client and Settings
+    // does not allow running alongside it, nothing is sent and the result is
+    // Held; it is not an actions def, so it asks the gate for that scope.
     function removeDepleted(b, opts) {
         opts = opts || {};
         var Res = S.RemoveResult;

@@ -61,7 +61,7 @@ function homeWorld(o) {
         var def = map.apply(buffs, arguments);
         var pre = def.precheck;
         def.precheck = function () {
-            if (F.held()) return F.HELD;
+            if (F.held(w.S.ForeignHold.MapStart)) return F.HELD;
             return typeof pre === 'function' ? pre.apply(this, arguments) : null;
         };
         return def;
@@ -240,4 +240,22 @@ t.test('foreign: a running autoTSO queue (real detector) holds the start; the ov
     drive(w, { until: atDepart });
     assertStep(w, 'Depart');
     assert.strictEqual(mapStarts(w).length, 1);
+});
+
+// drunkenMiner holds mine building and production only, so a busy drunkenMiner
+// must not wait a map start: the start goes out and no autoTSO wait is logged.
+t.test('foreign: a busy drunkenMiner (real detector) does not hold the map start', function () {
+    var w = homeWorld({ stub: false });
+    w.H.ctx.window = { TSO_DrunkenMiner: {
+        apiVersion: 2,
+        runs: { build: { active: true, grids: [] }, upgrade: { active: false, grids: [] } },
+        sender: { items: [] },
+        stopWatch: {},
+        receipts: { build: {}, upgrade: {} }
+    } };
+    series(w);
+    drive(w, { until: atDepart });
+    assertStep(w, 'Depart');
+    assert.strictEqual(mapStarts(w).length, 1, 'the start is sent while drunkenMiner is busy');
+    assert.strictEqual(logCount(w, /map start waits/), 0, 'no wait line');
 });

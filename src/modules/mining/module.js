@@ -42,8 +42,10 @@
  *            agree, and a mine whose grid and deposit link name that
  *            grid. An amount or production state that cannot be read
  *            never pauses; the queued pause judges the grid again with
- *            the same rule before it sends.
- *   buff     applies the configured production buff (deposits.<Type>.buff)
+ *            the same rule before it sends. A confirmed pause waits while
+ *            another script that switches production (drunkenMiner while
+ *            busy) runs in this client, unless Settings allows it.
+ *   buff    applies the configured production buff (deposits.<Type>.buff)
  *            to every mine or mason that is producing, unbuffed and not
  *            upgrading, through S.core.buffs and S.core.actions, so each
  *            apply is verified on the building itself. Special mines on
@@ -80,6 +82,10 @@
     // and the busy contract re-plans only once the queue drains, so a
     // pass sends only a few and the next pass picks up the rest.
     var BUFFS_PER_PLAN = 2;
+
+    // One line per LOG_REPEAT_MS while another script holds the pauses: the
+    // plan confirms the same pause on every pass.
+    var pauseWait = S.kernel.log.limited(function () { return S.kernel.TIMEOUTS.LOG_REPEAT_MS; });
 
     var buffEngine = S.core.buffing.create({
         category:   'mining',
@@ -193,6 +199,23 @@
         return true;
     }
 
+    // The grids another script in this client is working on, as claims
+    // { <grid>: true }. drunkenMiner sends no buffs, but a mine it is about
+    // to stop or upgrade would waste a buff, so those grids start the pass
+    // claimed and no phase touches them. Only the grids are skipped, not
+    // the buff phase: drunkenMiner can stay busy for hours. Empty while
+    // Settings lets steward run alongside it, and on a failed read.
+    function foreignClaims() {
+        var claims = {};
+        try {
+            var grids = S.kernel.foreign.busyGrids();
+            for (var i = 0; i < grids.length; i++) claims[grids[i]] = true;
+        } catch (e) {
+            return {};
+        }
+        return claims;
+    }
+
     function readPlanContext(tick) {
         var s = readSettings();
         var cap = S.core.construction.capacity();
@@ -210,7 +233,7 @@
             ready:              null,   // buildReady answer, worked out once per pass
             depos:              {},     // deposit type -> on-map list, null while unreadable
             queued:             0,
-            assigned:           {},
+            assigned:           foreignClaims(),
             buffs:              0,      // buff applies queued this pass
             buffStock:          {},     // buff name -> stock left this pass
             buffsCurrent:       buffSettingsCurrent(),
@@ -671,6 +694,16 @@
             }
             if (!v.confirmed) continue;
 
+            // While another script that switches production runs, the
+            // confirmed pause waits: the grid stays claimed (not buffed) and
+            // the low-deposit chain is kept, so the pause queues on the first
+            // pass after the gate opens without a new confirmation.
+            var by = S.kernel.foreign.heldBy(S.ForeignHold.Production);
+            if (by) {
+                pauseWait('log', 'mining', 'mine pauses wait: ' + by + ' is running');
+                continue;
+            }
+
             // A later pause of this grid needs fresh evidence.
             lowDeposit.reset(grid);
             ctx.queued++;
@@ -857,7 +890,8 @@
             // are skipped. Pause runs before buff so a mine about to be
             // paused claims its grid and is not buffed in the same pass;
             // the next pass sees it stopped, which the buff eligibility
-            // check rejects.
+            // check rejects. The grids another script is working on start
+            // the pass claimed (foreignClaims), so every phase skips them.
             if (info.mineName) {
                 phase('tryBuild',   info, cfg, ctx);
                 phase('tryUpgrade', info, cfg, ctx);

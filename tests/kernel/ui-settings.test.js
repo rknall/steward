@@ -518,3 +518,55 @@ t.test('the autoTSO switch flipped twice counts no change', function () {
     assert.strictEqual(s.ui.screen.changes().count, 0);
     assert.strictEqual(s.ui.canSave(), false);
 });
+
+// ---- Other scripts (drunkenMiner) -------------------------------------------
+
+// drunkenMiner's runtime with a queued send makes the detector see it busy.
+function drunkenMinerBusy(s) {
+    s.H.ctx.window = {
+        TSO_DrunkenMiner: {
+            apiVersion: 2,
+            runs: { build: { active: false }, upgrade: { active: false } },
+            sender: { items: [{ grid: 5 }] },
+            stopWatch: {},
+            receipts: { build: {}, upgrade: {} }
+        }
+    };
+    s.S.kernel.foreign.check();
+}
+
+t.test('the card shows both switches, unchecked', function () {
+    var s = setupJq();
+    s.ui.openSettings();
+    assert.strictEqual(fieldControl(s, 'Run alongside autoTSO').prop('checked'), false);
+    assert.strictEqual(fieldControl(s, 'Run alongside drunkenMiner').prop('checked'), false);
+});
+
+t.test('the Detected field names a busy drunkenMiner', function () {
+    var s = setupJq();
+    drunkenMinerBusy(s);
+    s.ui.openSettings();
+    var text = null;
+    bodyOf(s).find('.steward-field').each(function (i, node) {
+        var $n = s.$(node);
+        if ($n.find('.steward-field-name').text() === 'Detected') text = $n.text();
+    });
+    assert.ok(text !== null, 'no Detected field');
+    assert.ok(/drunkenMiner busy \(1 queued send\)/.test(text), text);
+});
+
+t.test('allowing drunkenMiner counts one change under Other scripts and Save lifts its hold', function () {
+    var s = setupJq();
+    var F = s.S.kernel.foreign;
+    drunkenMinerBusy(s);
+    assert.strictEqual(F.held(s.S.ForeignHold.Building), F.HELD);
+    s.ui.openSettings();
+    flip(fieldControl(s, 'Run alongside drunkenMiner'));
+    var c = s.ui.screen.changes();
+    assert.strictEqual(c.count, 1);
+    assert.deepStrictEqual(plain(c.names), ['Other scripts']);
+    footerOf(s).find('button').first().trigger('click');
+    assert.deepStrictEqual(plain(s.H.settings.read('foreign')), { allowDrunkenMiner: true });
+    assert.strictEqual(F.held(s.S.ForeignHold.Building), null);
+    assert.deepStrictEqual(plain(F.busyGrids()), []);
+});

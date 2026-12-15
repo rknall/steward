@@ -5,8 +5,8 @@
  *
  *   - General: the kernel's own settings. Logging and Scheduler are cards
  *     of fields bound to the `logger` and `scheduler` namespaces, Other
- *     scripts shows whether autoTSO runs and holds the switch to run
- *     alongside it, and About shows the build and the data folder.
+ *     scripts shows which known scripts run and holds a switch per script
+ *     to run alongside it, and About shows the build and the data folder.
  *   - One group per `misc` module, nav text = its section heading. These
  *     modules have no game area of their own, so they live here instead of
  *     getting a dashboard tab. A module whose buttons act at once
@@ -99,21 +99,24 @@
         }
     }
 
-    // Steward and autoTSO both start maps, build and remove deposits, so
-    // by default steward holds those while autoTSO runs. The defaults are
-    // the baseline, so an unstored switch flipped back counts as no change.
-    // The gate reads the setting on every call, so Save needs no apply hook.
+    // Steward and each known script (F.list()) act on the same island, so
+    // by default steward holds the scopes a script claims while it runs.
+    // The defaults are the baseline, so an unstored switch flipped back
+    // counts as no change. The gate reads the setting on every call, so Save
+    // needs no apply hook.
     function renderForeign($main, h, sc) {
         var F = S.kernel.foreign;
         var cfg = S.kernel.settings.merged(F.NS, F.DEFAULTS);
         sc.baseline(F.NS, cfg);
         var shown = h.shown(F.NS, cfg);
-        var label = 'Run alongside autoTSO';
         var $card = h.card({ icon: '⚠', title: sc.nsName(F.NS) });
         $card.append(h.field('Detected', F.describe(), null));
-        $card.append(h.field(label,
-            'Off: while autoTSO runs in this client, steward holds map starts, building and deposit removal',
-            h.toggle({ ns: F.NS, path: 'allowAutoTSO', checked: !!shown.allowAutoTSO, label: label })));
+        var entries = F.list();
+        for (var i = 0; i < entries.length; i++) {
+            var label = 'Run alongside ' + entries[i].name;
+            $card.append(h.field(label, entries[i].hint,
+                h.toggle({ ns: F.NS, path: entries[i].key, checked: !!shown[entries[i].key], label: label })));
+        }
         $main.append($card);
     }
 

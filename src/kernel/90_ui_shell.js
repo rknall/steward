@@ -209,8 +209,9 @@
         }
     }
 
-    // While autoTSO runs in this client the status says what steward holds
-    // back (or that the user allowed both), so a stalled map start or build
+    // While a known script (autoTSO, drunkenMiner) runs in this client the
+    // status names whichever one holds and says what steward holds back (or
+    // that the user allowed both), so a stalled map start or build
     // has a visible reason. The status interval also keeps the detection
     // fresh, because statusText() rechecks when its last look is stale.
     function foreignSuffix() {

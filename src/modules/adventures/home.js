@@ -360,8 +360,11 @@
     // a failed start.
     // True when the step waits.
     function othersWait(r) {
-        if (S.kernel.foreign.held()) {
-            ld().waitBusy(r, null, 'map start waits: autoTSO is running in this client ' +
+        if (S.kernel.foreign.held(S.ForeignHold.MapStart)) {
+            // Only autoTSO holds map starts, so the fallback name is exact even
+            // when the detection changed between the gate and this text.
+            var by = S.kernel.foreign.heldBy(S.ForeignHold.MapStart) || 'autoTSO';
+            ld().waitBusy(r, null, 'map start waits: ' + by + ' is running in this client ' +
                 '(Settings > General can allow it)');
             return true;
         }
