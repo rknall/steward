@@ -38,6 +38,7 @@ Steward stands on the work of others, and a big thank you goes to them:
 | mail | Opens the mail types you choose (loot and treasure finds, geologist finds, adventure loot, adventure shipments, gifts, battle reports) on the home island, from a card on the Mail tab. |
 | mining | Builds, upgrades, pauses and buffs the mines and masons on the home island. |
 | production | Keeps the timed production queues of the home island busy with automatic orders and buffs, managed in its own Steward production window. |
+| rebuild | Rebuilds exhausted wells and fields with the chosen well and field type, one at a time, each verified on the grid and recorded so it is never sent twice. |
 | updater | Checks GitHub Releases, installs a chosen release and steps down to an older one. |
 
 ## Install

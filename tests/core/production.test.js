@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -12,6 +13,7 @@ function setup(opts) {
     opts = opts || {};
     var H = harness.boot({ sections: ['kernel', 'core'] });
     var sent = AC.wire(H);
+    ZG.ready(H.Steward);
     var world = {
         queues: {
             0: { entries: [], grid: 111, type: 1 },

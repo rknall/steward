@@ -136,7 +136,9 @@
             }
             if (sch.hold('adventures', 'map start pending', HOLD_MAX_MS)) return;
             if (typeof sch.holdExpired !== 'function' || !sch.holdExpired('adventures')) return;
-            var v = S.core.zone.view();
+            // Still on the loaded home map: the zone's home rule at the loaded
+            // level, so a stop never waits out the send settle.
+            var v = S.core.zone.homeRead({ settled: false });
             if (!(S.kernel.read.isOk(v) && v.value.home === true)) return;
             st.stop('the adventure map did not load within ' +
                 S.kernel.text.minText(HOLD_MAX_MS) + ' of the map start; other modules resume');
