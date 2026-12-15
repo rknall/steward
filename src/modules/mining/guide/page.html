@@ -27,7 +27,7 @@
       <li>Click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Mines below that level are upgraded. The game decides how high a mine can go, so a level above its real maximum just stops there.</dd>
+    <dd>Mines below that level are upgraded. The game decides how high a mine can go, so a level above its real maximum just stops there. A mine whose production is switched off, by the pause phase or by you, is not upgraded until it runs again; Steward logs this once per mine, as "upgrade to N waits — production is paused", and also waits when it cannot read whether the mine is producing. When only the resources are short, it logs "upgrade to N waits — not enough resources" once, and logs again only if the reason changes.</dd>
   </dl>
 </div>
 
@@ -126,7 +126,7 @@
 <div class="ug-set">
   <h3><code>deposits.upgrade</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Upgrade</strong> column: raise mines of the type up to the level below.</p>
+  <p>The <strong>Upgrade</strong> column: raise mines of the type up to the level below. Paused mines are skipped, and a mine the game will not upgrade for lack of resources waits.</p>
   <p><em>Change it when</em> you want steward to level your mines.</p>
 </div>
 
