@@ -21,7 +21,8 @@
  * opts.zone always reads that zone live. invalidate() drops the open pass's
  * building reads so a caller that just changed the map reads it fresh; outside
  * a pass it has nothing to drop. byName answers inside a pass from one name
- * index per zone.
+ * index per zone. Every byName result carries the asked-for name, whatever
+ * source it came from.
  *
  * Empty grids: occupantRead(grid) is the only proof that a grid is empty. It is
  * ok only on a readable non-empty list whose answer agrees with the host's grid
@@ -35,6 +36,7 @@
     var R = S.kernel.read;
     var lastGapLog = {};     // last logged name-index gap per building name
     var lastIndexErr = {};   // last logged name-index error text per building name
+    var lastForeignLog = {}; // last logged foreign name-index hits per building name
     var lastDisagree = {};   // last logged list/lookup disagreement per grid
 
     // GetProductionState() value of a building that is working. MISSING_INPUT_STATE,
@@ -370,20 +372,33 @@
         // masons that the name index holds. The result is the union, deduped
         // by grid. The list comes from the same zone as the index: read live
         // outside a pass, from the pass's name index of that zone inside one.
+        // The host index can also return buildings of other names, so each hit
+        // is kept only when its own name is the one asked for.
         if (!opts.zone) {
             var z = null;
             try { z = S.core.zone.current(); } catch (e0) { z = null; }
             if (z && z.mStreetDataMap &&
                 typeof z.mStreetDataMap.getBuildingsByName_vector === 'function') {
                 var hits = [];
+                var foreign = 0;
+                var foreignNames = [];
                 try {
                     var v = z.mStreetDataMap.getBuildingsByName_vector(targetName);
                     var arr = S.kernel.hostRead.list(v) || [];
                     for (var i = 0; i < arr.length; i++) {
-                        if (arr[i]) hits.push(arr[i]);
+                        if (!arr[i]) continue;
+                        var hn = name(arr[i]);
+                        if (hn === targetName) {
+                            hits.push(arr[i]);
+                        } else {
+                            foreign++;
+                            if (foreignNames.length < 3) foreignNames.push(hn || '?');
+                        }
                     }
                 } catch (e) {
                     hits = [];
+                    foreign = 0;
+                    foreignNames = [];
                     // Log a failing index only when its error text changes,
                     // so a render loop stays quiet.
                     try {
@@ -395,6 +410,23 @@
                         }
                     } catch (e3) { /* logging never breaks the read */ }
                 }
+
+                // Log dropped foreign hits only when they change so a render
+                // loop stays quiet.
+                try {
+                    if (foreign > 0) {
+                        var fsig = foreign + ':' + foreignNames.join(',');
+                        if (lastForeignLog[targetName] !== fsig) {
+                            lastForeignLog[targetName] = fsig;
+                            S.kernel.debug('buildings', 'byName ' + targetName +
+                                ': name index returned ' + foreign +
+                                ' building(s) of another name (' +
+                                foreignNames.join(', ') + '), dropped');
+                        }
+                    } else {
+                        delete lastForeignLog[targetName];
+                    }
+                } catch (e4) { /* logging never breaks the read */ }
 
                 var seen = {};
                 for (var h = 0; h < hits.length; h++) {

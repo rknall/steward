@@ -856,3 +856,95 @@ t.test('depositGrid is null for no ResourceCreation, missing method, throw, 0, n
         t.assert.strictEqual(B.depositGrid(b), null, String(v));
     });
 });
+
+// ---- name index hits of another name ----------------------------------------------
+
+// A zone whose host name index returns every building for any name, as the
+// live client does when its index misbehaves.
+function foreignIndexZone(H, specs) {
+    var z = H.zone.zone();
+    var all = [];
+    for (var i = 0; i < specs.length; i++) {
+        var b = H.zone.building(specs[i]);
+        all.push(b);
+        z.building(b);
+    }
+    H.installZone(z);
+    z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return all; };
+    return all;
+}
+
+t.test('byName drops name-index hits of another name', function () {
+    var H = harness.boot();
+    foreignIndexZone(H, [
+        { name: 'IronMine', grid: 1 },
+        { name: 'Forester', grid: 2 },
+        { name: 'StarfallSapling4', grid: 3 }
+    ]);
+    var B = H.Steward.core.buildings;
+    t.assert.deepEqual(gridsOf(B.byName('IronMine')), [1]);
+    t.assert.deepEqual(gridsOf(B.byName('Forester')), [2]);
+});
+
+t.test('byName drops foreign hits inside a read pass', function () {
+    var H = harness.boot();
+    foreignIndexZone(H, [
+        { name: 'IronMine', grid: 1 },
+        { name: 'Forester', grid: 2 },
+        { name: 'StarfallSapling4', grid: 3 }
+    ]);
+    var found;
+    H.Steward.kernel.hostRead.pass(function () {
+        found = H.Steward.core.buildings.byName('IronMine');
+    });
+    t.assert.deepEqual(gridsOf(found), [1]);
+});
+
+t.test('byName keeps a mason only the index holds and drops foreign index hits', function () {
+    var H = harness.boot();
+    var z = H.zone.zone();
+    H.installZone(z);
+    var mason = H.zone.building({ name: 'Mason', grid: 99 });
+    var cutter = H.zone.building({ name: 'WoodCutter', grid: 5 });
+    z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return [mason, cutter]; };
+    t.assert.deepEqual(gridsOf(H.Steward.core.buildings.byName('Mason')), [99]);
+});
+
+t.test('byName drops an index hit whose name cannot be read', function () {
+    var H = harness.boot();
+    var z = H.zone.zone();
+    H.installZone(z);
+    var bad = H.zone.building({ name: 'IronMine', grid: 7 });
+    bad.GetBuildingName_string = function () { throw new Error('boom'); };
+    var good = H.zone.building({ name: 'IronMine', grid: 8 });
+    z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return [bad, good]; };
+    t.assert.deepEqual(gridsOf(H.Steward.core.buildings.byName('IronMine')), [8]);
+});
+
+t.test('byName logs dropped foreign hits once per change', function () {
+    var H = harness.boot();
+    var z = H.zone.zone();
+    H.installZone(z);
+    var mine = H.zone.building({ name: 'IronMine', grid: 1 });
+    var f1 = H.zone.building({ name: 'Forester', grid: 2 });
+    var f2 = H.zone.building({ name: 'Sawmill', grid: 3 });
+    var vec = [mine, f1];
+    z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return vec; };
+    var B = H.Steward.core.buildings;
+    function count() {
+        var n = 0;
+        var logs = H.logs();
+        for (var i = 0; i < logs.length; i++) {
+            var s = JSON.stringify(logs[i]);
+            if (s.indexOf('buildings') !== -1 && s.indexOf('of another name') !== -1) n++;
+        }
+        return n;
+    }
+    H.clearLogs();
+    B.byName('IronMine');
+    B.byName('IronMine');
+    t.assert.strictEqual(count(), 1);
+    vec = [mine, f1, f2];
+    B.byName('IronMine');
+    t.assert.strictEqual(count(), 2);
+});

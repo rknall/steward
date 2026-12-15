@@ -297,3 +297,78 @@ t.test('a mine about to be paused is not buffed in the same pass', function () {
     assert.strictEqual(pauses[0].params[0], 10);
     assert.strictEqual(grids(q).indexOf(10), -1);
 });
+
+// --- foreign buildings from the host's name index ---------------------------
+
+// The host's name index has been seen returning buildings of other names
+// (Forester, Sawmill, event trees). Every name lookup of the installed zone
+// answers with all of its buildings, as that index does in the field.
+function foreignIndex(env) {
+    var sdm = env.H.host.game.gi.mCurrentPlayerZone.mStreetDataMap;
+    sdm.getBuildingsByName_vector = function () { return sdm.GetBuildings_vector(); };
+}
+
+function hostNames(list) {
+    return named(list, 'mining.buffBuilding').map(function (q) { return q.params[1]; });
+}
+
+t.test('a name index returning foreign buildings buffs only the type\'s mine', function () {
+    var env = setup({
+        buildings: [mine(3),
+                    Z.building({ name: 'Forester', grid: 4, productionState: 0 }),
+                    Z.building({ name: 'StarfallSapling4', grid: 6, productionState: 0 }),
+                    Z.building({ name: 'BalloonMarket', grid: 8, productionState: 0 })]
+    });
+    // MineBuff targets 'Workyard', which the mining pass matches for any
+    // building name, so the name match filters none of the foreign ones.
+    assert.strictEqual(!!env.H.Steward.core.buffs.buildingBuffMatch('MineBuff', 'Forester', true), true);
+    foreignIndex(env);
+    var q = env.plan();
+    assert.deepStrictEqual(grids(q), [3]);
+    assert.deepStrictEqual(hostNames(q), ['IronMine']);
+});
+
+t.test('a mason type never buffs foreign buildings from the Mason index', function () {
+    var env = setup({
+        buildings: [Z.building({ name: 'Mason', grid: 4, productionState: 0 }),
+                    Z.building({ name: 'WoodCutter', grid: 5, productionState: 0 }),
+                    Z.building({ name: 'Sawmill', grid: 7, productionState: 0 })],
+        on: { Stone: { buff: 'MineBuff' } }
+    });
+    foreignIndex(env);
+    var q = env.plan();
+    assert.deepStrictEqual(grids(q), [4]);
+    assert.deepStrictEqual(hostNames(q), ['Mason']);
+});
+
+t.test('special mines on the type\'s deposits are still buffed', function () {
+    var env = setup({
+        buildings: [mine(3),
+                    Z.building({ name: 'Forester', grid: 4, productionState: 0 }),
+                    Z.building({ name: 'EpicIronMine', grid: 9, productionState: 0, depositGrid: 9 })],
+        deposits:  { IronOre: [Z.deposit({ name: 'IronOre', grid: 9, amount: 500 })] }
+    });
+    foreignIndex(env);
+    var q = env.plan();
+    assert.deepStrictEqual(grids(q), [3, 9]);
+    assert.deepStrictEqual(hostNames(q), ['IronMine', 'EpicIronMine']);
+});
+
+t.test('the Active count excludes foreign buildings', function () {
+    var env = setup({
+        buildings: [mine(3),
+                    Z.building({ name: 'Forester', grid: 4, productionState: 0 }),
+                    Z.building({ name: 'EpicIronMine', grid: 9, productionState: 0, depositGrid: 9 })],
+        deposits:  { IronOre: [Z.deposit({ name: 'IronOre', grid: 9, amount: 500 })] }
+    });
+    foreignIndex(env);
+    var info = env.H.Steward.core.deposits.types().filter(function (r) {
+        return r.name === 'IronOre';
+    })[0];
+    var g = function (list) {
+        return plain(list.map(function (b) { return env.H.Steward.core.buildings.grid(b); }));
+    };
+    assert.deepStrictEqual(g(env.mining.buildingsOf(info, null)), [3]);
+    var depos = env.H.host.game.gi.mCurrentPlayerZone.mStreetDataMap.getDeposits_vectorByType('IronOre');
+    assert.deepStrictEqual(g(env.mining.buildingsOf(info, depos)), [3, 9]);
+});
