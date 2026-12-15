@@ -21,6 +21,7 @@
 'use strict';
 
 var specStubs = require('./specialists');
+var hostStubs = require('./host');
 
 // squad(type, amount, opts): opts.category (unit category, default 0),
 // opts.elite (GetIsElite result, default false).
@@ -125,7 +126,7 @@ function buffEntry(b) {
         GetType: function () { return b.type; },
         GetResourceName_string: function () { return b.resource || ''; },
         GetUniqueId: function () {
-            return { toKeyString: function () { return b.uid || b.type; } };
+            return hostStubs.uid(b.uid || b.type);
         }
     };
 }

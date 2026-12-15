@@ -42,9 +42,10 @@
     function uniqueId(spec) {
         if (!spec) return null;
         try {
-            // Specialists expose GetUniqueID() returning a dUniqueID — the
-            // server-action packet expects this object, not a string.
-            if (typeof spec.GetUniqueID === 'function') return spec.GetUniqueID();
+            // Specialists expose GetUniqueID() returning a dUniqueID, read
+            // once. Callers use it for identity; a send builds a fresh id
+            // from its parts.
+            return S.kernel.hostRead.call(spec, 'GetUniqueID', null, null);
         } catch (e) { /* fall through */ }
         return null;
     }
@@ -67,16 +68,20 @@
     // for searches; the VO carries the specialist's uniqueID in both cases.
     function sendPacket(spec, taskId, subTaskId, p2) {
         var uid = uniqueId(spec);
-        // A string or other non-object id would be sent as-is and the server
-        // drops the connection, so the shared packet rule refuses it here.
-        if (!S.core.packets.uidOk('specialists', 'dispatch task ' + taskId + ',' + (subTaskId || 0), 'uniqueID', uid)) return false;
+        // A string or other junk id would reach the server and drop the
+        // connection, so only an id freshly built from the read parts is sent.
+        var label = 'dispatch task ' + taskId + ',' + (subTaskId || 0);
+        var parts = S.core.packets.uidOk('specialists', label, 'uniqueID', uid);
+        if (!parts) return false;
+        var fresh = S.core.packets.freshUid('specialists', label, parts);
+        if (!fresh) return false;
         var taskVO = buildTaskVO(subTaskId);
         if (taskVO === null) {
             S.kernel.warn('specialists', 'cannot construct dStartSpecialistTaskVO');
             return false;
         }
         try {
-            taskVO.uniqueID = uid;
+            taskVO.uniqueID = fresh;
         } catch (e) {
             S.kernel.warn('specialists', 'failed to attach uniqueID:', e);
             return false;

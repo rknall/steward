@@ -628,32 +628,29 @@
     // specialist later" need — display names can collide across multiple
     // specimens of the same GetType. Returns null when the host doesn't
     // expose a uniqueID. core.specialists.dispatch.uniqueId returns the
-    // dUniqueID *object* (for the server packet); this helper returns
+    // dUniqueID *object* as read (a send builds a fresh one from its
+    // parts); this helper returns
     // the .toKeyString() form (for use as a JS map key).
     function uniqueIdKey(spec) {
         if (!spec) return null;
         try {
-            if (typeof spec.GetUniqueID === 'function') {
-                var uid = spec.GetUniqueID();
-                if (S.kernel.is.uniqueId(uid)) return uid.toKeyString();
-            }
+            var uid = S.kernel.hostRead.call(spec, 'GetUniqueID', null, null);
+            var k = S.core.packets.uidKey(uid);
+            return k || null;
         } catch (e) { /* fall through */ }
         return null;
     }
 
     // The key the client's per-specialist template files use:
     // "<uniqueID1>_<uniqueID2>" read off the live dUniqueID, the same way the
-    // host builds it. Null when either part is missing or not a finite number.
+    // host builds it. Null when either part is missing or not an integer.
+    // Each part is read once.
     function templateKey(spec) {
         if (!spec) return null;
         try {
-            if (typeof spec.GetUniqueID === 'function') {
-                var uid = spec.GetUniqueID();
-                if (S.kernel.is.uniqueId(uid) &&
-                    S.kernel.is.finite(uid.uniqueID1) && S.kernel.is.finite(uid.uniqueID2)) {
-                    return uid.uniqueID1 + '_' + uid.uniqueID2;
-                }
-            }
+            var uid = S.kernel.hostRead.call(spec, 'GetUniqueID', null, null);
+            var p = S.core.packets.uidParts(uid);
+            return p ? p.id1 + '_' + p.id2 : null;
         } catch (e) { /* fall through */ }
         return null;
     }

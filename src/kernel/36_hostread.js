@@ -8,6 +8,13 @@
  * the check and the call see the same value. call() never catches: callers
  * keep their own try, because only they know what an unreadable member means.
  *
+ * call(o, m, args, missing) also takes an optional argument array (passed with
+ * the owner as `this`) and the value to return when the member is not a
+ * function (undefined by default). fn(o, m) is the same single read without
+ * the call: it returns the member as a function or null. Use it where the check
+ * and the call are lines apart, where a send must not happen on a missing
+ * member, and for chains and loops that read one member many times.
+ *
  * list(vec) copies a host vector into a plain array, or returns null when it
  * is not array-like. It is the one read here that catches, and only a throwing
  * toArray, because the index walk is a complete fallback; an index read that
@@ -45,10 +52,20 @@
     // Whether a read of the open pass came back incomplete.
     var unsettledFlag = false;
 
-    function call(o, m) {
-        if (!o) return undefined;
+    // The member as a function, read once, or null when o is falsy or the
+    // member is not a function.
+    function fn(o, m) {
+        if (!o) return null;
         var f = o[m];
-        return typeof f === 'function' ? f.call(o) : undefined;
+        return typeof f === 'function' ? f : null;
+    }
+
+    // One read, then the call. args is an optional array; without it the call
+    // has no arguments. missing is returned when the member is not a function.
+    function call(o, m, args, missing) {
+        var f = fn(o, m);
+        if (f === null) return missing;
+        return args ? f.apply(o, args) : f.call(o);
     }
 
     // Plain array copy of a host vector, or null when it is not array-like.
@@ -123,6 +140,7 @@
 
     S.kernel.hostRead = {
         call: call,
+        fn: fn,
         list: list,
         pass: pass,
         cached: cached,

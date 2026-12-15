@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var A = require('../stubs/army');
+var hostStubs = require('../stubs/host');
 
 var assert = t.assert;
 
@@ -889,7 +890,7 @@ function rawEntry(type, amount) {
         amount: amount,
         GetType: function () { return type; },
         GetResourceName_string: function () { return ''; },
-        GetUniqueId: function () { return { toKeyString: function () { return 'u'; } }; }
+        GetUniqueId: function () { return hostStubs.uid('u'); }
     };
 }
 
@@ -1674,6 +1675,133 @@ t.test('a later read with an object uid sends normally', function () {
     });
 });
 
+// ---- fresh unique id for every buff send ------------------------------------------
+
+// Every star-menu entry's GetUniqueId returns the string 'object' on its first
+// call and then its own uid; ctl.calls counts the calls, ctl.read keeps the
+// last uid object it handed out.
+function junkFirst(s, always) {
+    var ctl = { calls: 0, read: null };
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        for (var i = 0; i < vec.length; i++) {
+            (function (el) {
+                var own = el.GetUniqueId;
+                var n = 0;
+                el.GetUniqueId = function () {
+                    ctl.calls++;
+                    n++;
+                    if (always || n === 1) return 'object';
+                    ctl.read = own();
+                    return ctl.read;
+                };
+            }(vec[i]));
+        }
+        return vec;
+    };
+    return ctl;
+}
+
+// Replaces the dUniqueID class; create(a, b) gives the value Create returns.
+function uidClassAs(s, create) {
+    var calls = [];
+    var def = s.H.host.game.def;
+    s.H.host.game.def = function (name) {
+        if (name === 'Communication.VO::dUniqueID') {
+            return { Create: function (a, b) { calls.push([a, b]); return create(a, b); } };
+        }
+        return def.apply(this, arguments);
+    };
+    return calls;
+}
+
+t.test('a junk first GetUniqueId value is called once more and the buff goes out with a fresh id', function () {
+    var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 2 }] });
+    var ctl = junkFirst(s, false);
+    s.env.onSend = function () { s.env.running = true; };
+    var res = run(s, s.buffs.speed('GeneralSpeedBuff_A'));
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(uidWarns(s).length, 0);
+    var data = s.sent.actions[0].data;
+    assert.notStrictEqual(data, ctl.read);
+    assert.strictEqual(data.uniqueID1, ctl.read.uniqueID1);
+    assert.strictEqual(data.uniqueID2, ctl.read.uniqueID2);
+    assert.strictEqual(data.toKeyString(), 'GeneralSpeedBuff_A');
+    // Each read of an entry made exactly two calls.
+    assert.strictEqual(ctl.calls % 2, 0);
+    assert.ok(ctl.calls >= 2);
+    var e = s.buffs.entry('GeneralSpeedBuff_A', '');
+    assert.ok(e && !e.uidBad);
+});
+
+t.test('the re-call is counted and a junk second value still leaves the entry uidBad and nothing sent', function () {
+    var p = probeSetup([badEntry('B', function () { return 'object'; })]);
+    var calls = 0;
+    p.items[0].GetUniqueId = function () { calls++; return 'object'; };
+    p.buffs.inventory();
+    // Two calls in the read (the re-call) plus the probe's own diagnostic call
+    // and its reread (which re-calls too).
+    assert.strictEqual(calls, 5);
+    assert.strictEqual(p.writes.length, 1);
+    var ctx = JSON.parse(p.writes[0].text).context;
+    assert.deepStrictEqual(ctx.session, { reads: 1, badReads: 1, recalls: 1 });
+
+    var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 2 }] });
+    junkFirst(s, true);
+    var res = run(s, s.buffs.speed('GeneralSpeedBuff_A'));
+    assert.strictEqual(res.reason, 'nothing sent');
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('a send whose fresh id cannot be built is not sent', function () {
+    var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 2 }] });
+    var created = uidClassAs(s, function () { return 'object'; });
+    s.H.clearLogs();
+    var res = run(s, s.buffs.speed('GeneralSpeedBuff_A'));
+    assert.strictEqual(res.status, s.S.ActionResult.Refused);
+    assert.strictEqual(res.reason, 'nothing sent');
+    assert.strictEqual(s.sent.actions.length, 0);
+    assert.ok(created.length >= 1);
+    var w = s.H.logs().filter(function (l) {
+        return l.level === 'warn' && l.category === 'buffs' &&
+            JSON.stringify(l).indexOf('could not build a fresh unique id') !== -1;
+    });
+    assert.ok(w.length >= 1);
+});
+
+t.test('a burst over three grids builds three fresh ids from one parts read', function () {
+    var s = burstWorld(9, [3, 3, 3]);
+    var oks = 0;
+    var uidOk = s.S.core.packets.uidOk;
+    var def = s.buffs.adventureBurst('ItemA', [7, 8, 9], 9, { need: 9 });
+    def.retries = 0;
+    var created = uidClassAs(s, function (a, b) { return hostStubs.uid('a', a, b); });
+    s.S.core.actions.attempt(def, function () {});
+    s.S.core.packets.uidOk = function () { oks++; return uidOk.apply(this, arguments); };
+    AC.drive(s.H);
+    assert.strictEqual(s.sent.actions.length, 3);
+    assert.strictEqual(oks, 1);
+    assert.strictEqual(created.length, 3);
+    assert.deepStrictEqual(plain(created), [created[0], created[0], created[0]].map(plain));
+    assert.notStrictEqual(s.sent.actions[0].data, s.sent.actions[1].data);
+    assert.notStrictEqual(s.sent.actions[1].data, s.sent.actions[2].data);
+});
+
+t.test('a burst stops with nothing sent when the first fresh id cannot be built', function () {
+    var s = burstWorld(9, [3, 3, 3]);
+    var created = uidClassAs(s, function () { return null; });
+    var def = s.buffs.adventureBurst('ItemA', [7, 8, 9], 9, { need: 9 });
+    def.retries = 0;
+    var res = run(s, def);
+    assert.strictEqual(res.status, s.S.ActionResult.Refused);
+    assert.strictEqual(res.reason, 'nothing sent');
+    assert.strictEqual(s.sent.actions.length, 0);
+    // One Create try per attempt: the burst breaks on the first grid.
+    assert.strictEqual(created.length, 1);
+});
+
 // ---- star-menu uid probe -----------------------------------------------------------
 
 var PROBE_T0 = new Date(2030, 0, 15, 12, 0, 0).getTime();
@@ -1753,7 +1881,9 @@ BAD_UIDS.forEach(function (c) {
         assert.strictEqual(ctx.index, 1);
         assert.strictEqual(ctx.badInRead, 1);
         assert.strictEqual(ctx.entriesInRead, 2);
-        assert.deepStrictEqual(ctx.session, { reads: 1, badReads: 1 });
+        // The bad first value got its one second call.
+        assert.deepStrictEqual(ctx.session, { reads: 1, badReads: 1, recalls: 1 });
+        assert.strictEqual(ctx.reread.recalled, true);
         // The menu read plus the one reread of a due dump.
         assert.strictEqual(p.vectorReads, 2);
     });
@@ -1781,7 +1911,7 @@ t.test('star-uid probe: a second bad read within the interval writes nothing, th
     assert.strictEqual(p.writes.length, 2);
     var doc = JSON.parse(p.writes[1].text);
     assert.strictEqual(doc.heldSinceLast, 1);
-    assert.deepStrictEqual(doc.context.session, { reads: 3, badReads: 3 });
+    assert.deepStrictEqual(doc.context.session, { reads: 3, badReads: 3, recalls: 3 });
     var w = probeWarns(p);
     assert.strictEqual(w.length, 2);
     assert.ok(JSON.stringify(w[1]).indexOf('(1 more since the last dump)') !== -1);

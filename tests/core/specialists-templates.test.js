@@ -250,7 +250,7 @@ t.test('exportExplorers writes owned runnable overrides in the client format', f
 
 t.test('exportExplorers skips an unknown task and an explorer without a template key', function () {
     var H = boot();
-    mount(H, [expl(H, 1402, 0, { name: 'One' }), H.specs.spec({ type: 1, name: 'NoKey', uid: 'nk' })]);
+    mount(H, [expl(H, 1402, 0, { name: 'One' }), H.specs.spec({ type: 1, name: 'NoKey', uid: 'nk', uidParts: false })]);
     var r = tpl(H).exportExplorers({ One: 'NotATask', NoKey: H.Steward.ExplorerTask.Short });
     assert.strictEqual(r.ok, true);
     assert.strictEqual(r.text, '{}');
@@ -266,13 +266,15 @@ t.test('templateKey joins both unique id parts and is null without them', functi
     var c = H.Steward.core.specialists;
     assert.strictEqual(c.templateKey(expl(H, 1402, 0)), '1402_0');
     assert.strictEqual(c.templateKey(expl(H, 7, 12)), '7_12');
-    assert.strictEqual(c.templateKey(H.specs.spec({ type: 1 })), null);
+    assert.strictEqual(c.templateKey(H.specs.spec({ type: 1, uidParts: false })), null);
     assert.strictEqual(c.templateKey(expl(H, 1402, undefined)), null);
     assert.strictEqual(c.templateKey(expl(H, 'a', 0)), null);
     assert.strictEqual(c.templateKey(expl(H, NaN, 0)), null);
     assert.strictEqual(c.templateKey(null), null);
     assert.strictEqual(c.templateKey({ GetUniqueID: function () { throw new Error('gone'); } }), null);
-    assert.strictEqual(c.templateKey({ GetUniqueID: function () { return { uniqueID1: 1, uniqueID2: 2 }; } }), null);
+    // The key comes from the integer parts alone; toKeyString is not needed.
+    assert.strictEqual(c.templateKey({ GetUniqueID: function () { return { uniqueID1: 1, uniqueID2: 2 }; } }), '1_2');
+    assert.strictEqual(c.templateKey({ GetUniqueID: function () { return { uniqueID1: 1.5, uniqueID2: 2 }; } }), null);
 });
 
 t.test('explorerTaskPair is the inverse of rawToExplorerTask', function () {

@@ -103,8 +103,8 @@ Host calls behind the core write actions (each is wrapped by `Steward.core.packe
 | `SendMessagetoServer(91, dTimedProductionVO)`, one per stack shape, with `type` the queue id and `buildingGrid` the producing building; see Timed production | `production.order`, `production.orderIn` |
 | `SendMessagetoServer(141, type)`, `data` = the production type. Finishes a queue whose head entry waits for completion (the Bookbinder). Verified by the entry leaving the queue or the item stock rising. What it does is not confirmed live | `production.complete` |
 | `SendServerAction(107, 1 or 0, grid, 0, null)`. Sets an absolute state (1 resume, 0 pause), so a retry is safe. Verified by `IsProductionActive()` on the building | `production.setActive` |
-| `quest.SetQuestMode(1)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 1`, `data = quest.GetUniqueId()` and `responder = game.createResponder(onResult, onFault)` (`ServerState::ResponderSimple`). The claim is verified by the server's result callback for the current send, or by the quest leaving the zone's pool (a claimed quest stays in the pool for a while). A fault, a stale callback or `isFinished` turning false is never a success | `quests.claim` |
-| `quest.SetQuestMode(3)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 0` (`SERVER_STACK_QUEST_BUTTON_OK`) and `data = quest.GetUniqueId()`. This is what the client's `QuestOkButtonPressedFromGui` sends when the player opens a quest in mode 2 ("New Quest", unread). The read is verified by the server's result callback for the current send, or by new quests entering the zone's pool. Mode 3 alone is never proof | `quests.read` |
+| `quest.SetQuestMode(1)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 1`, `data` a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below) and `responder = game.createResponder(onResult, onFault)` (`ServerState::ResponderSimple`). The claim is verified by the server's result callback for the current send, or by the quest leaving the zone's pool (a claimed quest stays in the pool for a while). A fault, a stale callback or `isFinished` turning false is never a success | `quests.claim` |
+| `quest.SetQuestMode(3)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 0` (`SERVER_STACK_QUEST_BUTTON_OK`) and `data` a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below). This is what the client's `QuestOkButtonPressedFromGui` sends when the player opens a quest in mode 2 ("New Quest", unread). The read is verified by the server's result callback for the current send, or by new quests entering the zone's pool. Mode 3 alone is never proof | `quests.read` |
 | `AdventureManager.removeAdventure(zoneId)` | `adventures.close` |
 | `game.getResources().GetResourceAmount(name)` and `.GetFree()` | `resources.amount`, `resources.freePopulation` |
 | `game.getResources().GetPlayerResources_vector('')`, entries with `name_string` and `amount` (not yet confirmed in steward logs beyond the April 2026 storehouse dump) | `resources.list`, `events.heldResources` |
@@ -178,6 +178,16 @@ zone.mStreetDataMap.getDeposits_vectorByType('IronOre');
 // typeof guard does not make the call safe; it can still throw "is not a function".
 // Read the member once into a local, as Steward.kernel.hostRead.call(o, 'Member') does.
 ```
+
+### Unique ids
+
+A `dUniqueID` read from the host (`GetUniqueId()` of a star-menu entry or a quest,
+`GetUniqueID()` of a specialist) is never forwarded into a packet. The read value
+can be junk, such as the string `'object'`, and a junk id reaching the server drops
+the connection; a second call of the same `GetUniqueId` has returned the real id.
+Steward reads `uniqueID1` and `uniqueID2` once, as integers, and sends
+`game.def('Communication.VO::dUniqueID').Create(id1, id2)`, as the client's own
+scripts build one (`Steward.core.packets.uidOk` and `freshUid`).
 
 ### Building accessors
 

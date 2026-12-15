@@ -556,3 +556,19 @@ t.test('lookup outside a pass is unchanged and reads live each time', function (
     c.lookup('k');
     t.assert.strictEqual(z.reads(), 2);
 });
+
+t.test('uniqueIdKey reads GetUniqueID and toKeyString once each', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var c = H.Steward.core.specialists;
+    var s = spec('k1');
+    var keyReads = 0;
+    s.GetUniqueID = function () { return { toKeyString: function () { keyReads++; return 'k1'; } }; };
+    var fa = specStubs.flipAfter(s, 'GetUniqueID', 1);
+    t.assert.strictEqual(c.uniqueIdKey(s), 'k1');
+    t.assert.strictEqual(fa.reads(), 1);
+    t.assert.strictEqual(keyReads, 1);
+    // A member gone on the first read gives no key and no throw.
+    var gone = spec('k2');
+    specStubs.flipAfter(gone, 'GetUniqueID', 0);
+    t.assert.strictEqual(c.uniqueIdKey(gone), null);
+});

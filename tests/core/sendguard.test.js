@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var zonegen = require('../stubs/zonegen');
+var AC = require('../stubs/actions');
 
 // A guard with a test clock. T is read at call time, so a test moves time by
 // assigning env.T.
@@ -453,4 +454,54 @@ t.test('a carried-over drop between two misses keeps the breaker run', function 
     missAll(env, 'explorers', ['m2']);
     t.assert.strictEqual(g.snapshot().run, 2);
     env.restore();
+});
+
+// ---- dispatch packet: only a fresh unique id is sent ---------------------------
+
+function dispatchBoot(uidValue) {
+    var H = harness.boot();
+    var sent = AC.wire(H);
+    var sp = H.specs.spec({ name: 'G', uid: 'g1' });
+    var read = null;
+    var own = sp.GetUniqueID;
+    sp.GetUniqueID = function () {
+        read = uidValue === undefined ? own() : uidValue;
+        return read;
+    };
+    return { H: H, sent: sent, spec: sp, D: H.Steward.core.specialists.dispatch, read: function () { return read; } };
+}
+
+t.test('dispatch with a junk unique id sends nothing and returns false', function () {
+    ['object', null, { toKeyString: function () { return 'g1'; } }].forEach(function (junk) {
+        var b = dispatchBoot(junk);
+        t.assert.strictEqual(b.D.send(b.spec, 1, 0), false);
+        t.assert.strictEqual(b.D.sendTask(b.spec, 2, 77), false);
+        t.assert.strictEqual(b.sent.actions.length, 0);
+    });
+});
+
+t.test('dispatch sends a fresh unique id with the parts of the read one', function () {
+    var b = dispatchBoot();
+    t.assert.strictEqual(b.D.sendTask(b.spec, 2, 77), true);
+    t.assert.strictEqual(b.sent.actions.length, 1);
+    var uid = b.sent.actions[0].data.uniqueID;
+    var read = b.read();
+    t.assert.notStrictEqual(uid, read);
+    t.assert.strictEqual(uid.uniqueID1, read.uniqueID1);
+    t.assert.strictEqual(uid.uniqueID2, read.uniqueID2);
+    t.assert.strictEqual(uid.toKeyString(), 'g1');
+    // The identity read still hands back the bridged object itself.
+    t.assert.strictEqual(b.D.uniqueId(b.spec), b.read());
+});
+
+t.test('dispatch sends nothing when no fresh id can be built', function () {
+    var b = dispatchBoot();
+    b.H.host.game.def = (function (def) {
+        return function (name) {
+            if (name === 'Communication.VO::dUniqueID') return null;
+            return def.apply(this, arguments);
+        };
+    }(b.H.host.game.def));
+    t.assert.strictEqual(b.D.sendTask(b.spec, 2, 77), false);
+    t.assert.strictEqual(b.sent.actions.length, 0);
 });

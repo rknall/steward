@@ -98,6 +98,7 @@ var harness = require('../harness');
 var airfs = require('./airfs');
 var A = require('./army');
 var AC = require('./actions');
+var hostStubs = require('./host');
 var SP = require('./specialists');
 
 var HOME = 1;
@@ -923,7 +924,7 @@ function installItems(w) {
             IsRunning: function () { return q.running !== false && mode === 3 && !finished; },
             IsActive: function () { return true; },
             IsQuestActive: function () { return true; },
-            GetUniqueId: function () { return { toKeyString: function () { return q.key; } }; },
+            GetUniqueId: function () { return hostStubs.uid(q.key); },
             GetQuestDefinition: function () { return { endConditions_vector: ends, questTriggers_vector: triggers }; },
             mQuestTriggersFinished_vector: statuses
         };

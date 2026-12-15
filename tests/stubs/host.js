@@ -15,6 +15,40 @@
 
 function noop() {}
 
+// Host unique ids. A uid carries the integer parts the client builds its keys
+// from, so the code under test can rebuild one through dUniqueID.Create. When a
+// test gives no parts, a deterministic pair is assigned per key and remembered,
+// so Create(id1, id2) maps back to the same key.
+var uidParts = {};
+var uidNext = 0;
+var uidAssigned = {};
+
+function uid(key, id1, id2) {
+    if (typeof id1 === 'undefined' || typeof id2 === 'undefined') {
+        if (!Object.prototype.hasOwnProperty.call(uidAssigned, key)) {
+            uidNext++;
+            uidAssigned[key] = [uidNext, 1];
+        }
+        id1 = uidAssigned[key][0];
+        id2 = uidAssigned[key][1];
+    }
+    uidParts[id1 + '_' + id2] = key;
+    return {
+        uniqueID1:   id1,
+        uniqueID2:   id2,
+        toKeyString: function () { return key; },
+        toString:    function () { return key; }
+    };
+}
+
+// Communication.VO::dUniqueID: Create(id1, id2) answers a fresh uid.
+var uidClass = {
+    Create: function (a, b) {
+        var k = a + '_' + b;
+        return uid(Object.prototype.hasOwnProperty.call(uidParts, k) ? uidParts[k] : k, a, b);
+    }
+};
+
 function makeSettingsHost() {
     var store = {};
     var host = {
@@ -85,7 +119,9 @@ function makeGame() {
                 SendMessagetoServer: noop
             }
         },
-        def:          function () { return null; },
+        def:          function (name) {
+            return name === 'Communication.VO::dUniqueID' ? uidClass : null;
+        },
         getResources: function () { return {}; },
         player:       { GetPlayerLevel: function () { return 60; } }
     };
@@ -413,5 +449,7 @@ module.exports = {
     makeSettingsHost:   makeSettingsHost,
     makeGame:           makeGame,
     installModal:       installModal,
-    ensureDocument:     ensureDocument
+    ensureDocument:     ensureDocument,
+    uid:                uid,
+    uidClass:           uidClass
 };

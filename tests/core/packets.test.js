@@ -4,6 +4,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
 var airfs = require('../stubs/airfs');
+var specStubs = require('../stubs/specialists');
 
 // opts.noResponder leaves the host without game.createResponder.
 function boot(opts) {
@@ -362,10 +363,11 @@ t.test('null, object and finite-number data still send', function () {
 t.test('uidOk warns with field, typeof and a capped string sample', function () {
     var b = journalBoot({ T: 9 });
     var long = 'abcdefghijklmnopqrstuvwxyz0123456789ABCD';
-    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', { toKeyString: function () { return 'k'; } }), true);
-    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', long), false);
-    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', null), false);
-    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', 7), false);
+    t.assert.deepStrictEqual(plainOf(b.P.uidOk('buffs', 'buff x', 'star-menu uid', { uniqueID1: 3, uniqueID2: 4 })),
+        { id1: 3, id2: 4 });
+    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', long), null);
+    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', null), null);
+    t.assert.strictEqual(b.P.uidOk('buffs', 'buff x', 'star-menu uid', 7), null);
     var w = b.H.logs().filter(function (l) { return l.level === 'warn' && l.category === 'buffs'; });
     t.assert.strictEqual(w.length, 3);
     var text = w[0].args.join(' ');
@@ -374,6 +376,142 @@ t.test('uidOk warns with field, typeof and a capped string sample', function () 
     t.assert.ok(text.indexOf('yz') === -1);
     t.assert.ok(w[1].args.join(' ').indexOf('(null)') !== -1);
     t.assert.ok(w[2].args.join(' ').indexOf('number 7') !== -1);
+});
+
+// ---- unique id parts and fresh ids -------------------------------------------
+
+// A copy made in this realm, so deepStrictEqual compares plain objects.
+function plainOf(v) {
+    return v === null ? null : JSON.parse(JSON.stringify(v));
+}
+
+// An object whose uniqueID1/uniqueID2 getters count their reads.
+function countedUid(id1, id2) {
+    var reads = { id1: 0, id2: 0 };
+    var o = {};
+    Object.defineProperty(o, 'uniqueID1', { get: function () { reads.id1++; return id1; } });
+    Object.defineProperty(o, 'uniqueID2', { get: function () { reads.id2++; return id2; } });
+    return { uid: o, reads: reads };
+}
+
+t.test('uidParts accepts integer parts and rejects junk, reading each part once', function () {
+    var b = journalBoot({ T: 9 });
+    var c = countedUid(1402, 0);
+    t.assert.deepStrictEqual(plainOf(b.P.uidParts(c.uid)), { id1: 1402, id2: 0 });
+    t.assert.strictEqual(c.reads.id1, 1);
+    t.assert.strictEqual(c.reads.id2, 1);
+    t.assert.strictEqual(b.P.uidParts('object'), null);
+    t.assert.strictEqual(b.P.uidParts(null), null);
+    t.assert.strictEqual(b.P.uidParts(undefined), null);
+    t.assert.strictEqual(b.P.uidParts({ toKeyString: function () { return 'k'; } }), null);
+    t.assert.strictEqual(b.P.uidParts({ uniqueID1: 1.5, uniqueID2: 0 }), null);
+    t.assert.strictEqual(b.P.uidParts({ uniqueID1: NaN, uniqueID2: 0 }), null);
+    t.assert.strictEqual(b.P.uidParts({ uniqueID1: '1', uniqueID2: 0 }), null);
+    t.assert.strictEqual(b.P.uidParts({ uniqueID1: 1, uniqueID2: Infinity }), null);
+    var thrower = {};
+    Object.defineProperty(thrower, 'uniqueID1', { get: function () { throw new Error('gone'); } });
+    thrower.uniqueID2 = 0;
+    t.assert.strictEqual(b.P.uidParts(thrower), null);
+    // Silent: callers decide what a miss means.
+    t.assert.strictEqual(b.H.logs().filter(function (l) { return l.level === 'warn'; }).length, 0);
+});
+
+t.test('uidKey reads toKeyString once and is null without a usable key', function () {
+    var b = journalBoot({ T: 9 });
+    var n = 0;
+    t.assert.strictEqual(b.P.uidKey({ toKeyString: function () { n++; return 'k1'; } }), 'k1');
+    t.assert.strictEqual(n, 1);
+    t.assert.strictEqual(b.P.uidKey({ toKeyString: function () { return 7; } }), '7');
+    t.assert.strictEqual(b.P.uidKey({ toKeyString: function () { return ''; } }), null);
+    t.assert.strictEqual(b.P.uidKey({ toKeyString: function () { return null; } }), null);
+    t.assert.strictEqual(b.P.uidKey({ toKeyString: function () { return undefined; } }), null);
+    t.assert.strictEqual(b.P.uidKey({}), null);
+    t.assert.strictEqual(b.P.uidKey('k1'), null);
+    t.assert.strictEqual(b.P.uidKey(null), null);
+    t.assert.throws(function () {
+        b.P.uidKey({ toKeyString: function () { throw new Error('boom'); } });
+    });
+});
+
+t.test('freshUid builds a new id with the same parts and logs the first build once', function () {
+    var b = journalBoot({ T: 9 });
+    var dbg = [];
+    b.K.debug = function () { dbg.push(Array.prototype.slice.call(arguments).join(' ')); };
+    var created = [];
+    var cls = {
+        Create: function (a, c) {
+            created.push([a, c]);
+            return { uniqueID1: a, uniqueID2: c };
+        }
+    };
+    b.H.host.game.def = function (name) { return name === 'Communication.VO::dUniqueID' ? cls : null; };
+    var read = { uniqueID1: 7, uniqueID2: 12 };
+    var u = b.P.freshUid('buffs', 'buff x', b.P.uidParts(read));
+    t.assert.ok(u && u !== read);
+    t.assert.strictEqual(u.uniqueID1, 7);
+    t.assert.strictEqual(u.uniqueID2, 12);
+    t.assert.deepStrictEqual(created, [[7, 12]]);
+    b.P.freshUid('buffs', 'buff x', { id1: 8, id2: 1 });
+    var lines = dbg.filter(function (l) { return l.indexOf('fresh unique id built via dUniqueID.Create') !== -1; });
+    t.assert.strictEqual(lines.length, 1);
+    t.assert.ok(lines[0].indexOf('7_12') !== -1);
+});
+
+t.test('freshUid is null with a warning when the id cannot be built', function () {
+    var cases = [
+        function () { return null; },
+        function () { return {}; },
+        function () { return { Create: function () { return 'object'; } }; },
+        function () { return { Create: function (a, c) { return { uniqueID1: a + 1, uniqueID2: c }; } }; },
+        function () { return { Create: function () { throw new Error('boom'); } }; },
+        function () { throw new Error('no def'); }
+    ];
+    cases.forEach(function (defOf, i) {
+        var b = journalBoot({ T: 9 });
+        b.H.host.game.def = function () { return defOf(); };
+        t.assert.strictEqual(b.P.freshUid('quests', 'claim q', { id1: 1, id2: 2 }), null, 'case ' + i);
+        var w = b.H.logs().filter(function (l) { return l.level === 'warn' && l.category === 'quests'; });
+        t.assert.strictEqual(w.length, 1, 'case ' + i);
+        t.assert.ok(w[0].args.join(' ').indexOf('claim q: not sent, could not build a fresh unique id') !== -1);
+    });
+});
+
+t.test('send data is journaled by its one typeof: object, number, none; a string is refused', function () {
+    var b = journalBoot({ T: 9 });
+    t.assert.strictEqual(b.P.sendAction(61, 0, 5, 1, { uniqueID1: 1, uniqueID2: 2 }), true);
+    t.assert.strictEqual(b.P.sendAction(61, 0, 5, 1, 42), true);
+    t.assert.strictEqual(b.P.sendAction(61, 0, 5, 1, null), true);
+    t.assert.strictEqual(b.P.sendAction(61, 0, 5, 1, 'object'), false);
+    t.assert.strictEqual(b.P.sendMessage(100, { type: 1 }), true);
+    t.assert.strictEqual(b.P.sendMessage(100, 'object'), false);
+    var j = b.P.journalEntries().map(function (e) { return e.args; });
+    t.assert.deepStrictEqual(plainOf(j), ['p=0,5,1 data=object', 'p=0,5,1 data=42', 'p=0,5,1 data=none', 'data=object']);
+    t.assert.strictEqual(b.sent.actions.length, 3);
+    t.assert.strictEqual(b.sent.messages.length, 1);
+});
+
+t.test('a missing send member warns, returns false and journals nothing', function () {
+    var b = journalBoot({ T: 9 });
+    specStubs.flipAfter(b.H.host.game.gi, 'SendServerAction', 0);
+    t.assert.strictEqual(b.P.sendAction(61, 0, 5, 1, null), false);
+    specStubs.flipAfter(b.H.host.game.gi.mClientMessages, 'SendMessagetoServer', 0);
+    t.assert.strictEqual(b.P.sendMessage(100, null), false);
+    t.assert.strictEqual(b.P.journalEntries().length, 0);
+    var w = packetWarns(b).map(function (l) { return l.args.join(' '); });
+    t.assert.ok(w[0].indexOf('SendServerAction unavailable') !== -1);
+    t.assert.ok(w[1].indexOf('SendMessagetoServer unavailable') !== -1);
+});
+
+t.test('each send guard reads its member once and still sends when it vanishes after', function () {
+    var b = journalBoot({ T: 9 });
+    var fa = specStubs.flipAfter(b.H.host.game.gi, 'SendServerAction', 1);
+    t.assert.strictEqual(b.P.sendAction(61, 0, 5, 1, null), true);
+    t.assert.strictEqual(fa.reads(), 1);
+    var fm = specStubs.flipAfter(b.H.host.game.gi.mClientMessages, 'SendMessagetoServer', 1);
+    t.assert.strictEqual(b.P.sendMessage(100, null), true);
+    t.assert.strictEqual(fm.reads(), 1);
+    t.assert.strictEqual(b.sent.actions.length, 1);
+    t.assert.strictEqual(b.sent.messages.length, 1);
 });
 
 t.test('a no-arg noteSend stamps and adds a kind-null entry', function () {

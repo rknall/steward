@@ -11,9 +11,11 @@
  * menu and the target table are read once; buildingBuffCandidates and
  * speedBuffs read them once per call even outside a pass, and the action defs
  * always read live, except that an adventure item sends the entry its
- * precheck read. A star-menu read that finds an entry whose unique id is not
- * the host object hands it to S.kernel.probe, which writes a rate-limited dump
- * of the value and its entry so the odd shape can be read instead of guessed.
+ * precheck read. A unique id with no integer parts gets one more call of
+ * GetUniqueId; an entry still bad after it goes to S.kernel.probe, which writes
+ * a rate-limited dump of the value and its entry so the odd shape can be read
+ * instead of guessed. A send never forwards the read id: it sends an id freshly
+ * built from its parts (S.core.packets.freshUid).
  * An unreadable stock at a precheck is the registered read refusal
  * STOCK_UNREADABLE, so a caller retries instead of counting a failure.
  */
@@ -73,24 +75,43 @@
     var MAP_TIMEOUT_MS = 30000;
 
     // Raw star-menu entries { type, resource, amount, uid } where uid is the
-    // host's unique-id object, which the buff action needs as it is. null means
+    // host's unique-id object as read; a send builds a fresh id from its
+    // parts. null means
     // the player or the menu could not be read, so callers can tell "no buffs"
     // from "unreadable". An item whose type or amount read failed carries
     // bad = true (typeBad when it was the type), so an entry caught mid-update
     // is not taken for an empty stock. uidBad marks an entry whose unique id
-    // is not the host object: it keeps its amount in the stock, but is never
+    // has no integer parts, even after its second call: it keeps its amount in the stock, but is never
     // chosen as a usable entry. Inside a host-read pass the menu is read once
     // and the list is shared, so no caller may change it or its items.
     function readEntries() {
         return S.kernel.hostRead.cached('buffs.readEntries', readEntriesNow);
     }
 
-    // Star-menu reads that returned a list, and how many of them held at least
-    // one uidBad entry; the probe dump carries both so a dump says how rare
-    // the odd value is. probing stops a probe from starting another one.
+    // Star-menu reads that returned a list, how many of them held at least
+    // one uidBad entry, and how many unique id reads needed a second call; the
+    // probe dump carries them so a dump says how rare the odd value is.
+    // probing stops a probe from starting another one.
     var uidReads = 0;
     var uidBadReads = 0;
+    var uidRecalls = 0;
     var probing = false;
+
+    // An entry's unique id as { uid, err, recalled }. GetUniqueId is read
+    // once; when its value has no integer parts the same function is called
+    // once more, because a junk first value has been seen to come back good
+    // on the next call. err is the throw of the call that gave uid, if any.
+    function readUid(b) {
+        var f = S.kernel.hostRead.fn(b, 'GetUniqueId');
+        if (!f) return { uid: null, err: 'GetUniqueId is not a function', recalled: false };
+        var uid = null;
+        var err = null;
+        try { uid = f.call(b); } catch (e1) { uid = null; err = e1; }
+        if (S.core.packets.uidParts(uid)) return { uid: uid, err: null, recalled: false };
+        err = null;
+        try { uid = f.call(b); } catch (e2) { uid = null; err = e2; }
+        return { uid: uid, err: err, recalled: true };
+    }
 
     function readEntriesNow() {
         try {
@@ -119,10 +140,13 @@
                     if (typeof am === 'number' && isFinite(am)) item.amount = am; else item.bad = true;
                 } catch (e3) { item.bad = true; }
                 if (item.typeBad) item.bad = true;
-                try { item.uid = b.GetUniqueId(); } catch (e4) { uidErr = e4; }
+                var ru = readUid(b);
+                item.uid = ru.uid;
+                uidErr = ru.err;
+                if (ru.recalled) uidRecalls++;
                 // Set even when the read threw: the uid then stays null. bad is
                 // left alone, so the stock readers still count this entry.
-                item.uidBad = !S.kernel.is.uniqueId(item.uid);
+                item.uidBad = !S.core.packets.uidParts(item.uid);
                 if (item.uidBad) {
                     badCount++;
                     if (!firstBad) firstBad = { b: b, item: item, err: uidErr, index: i };
@@ -141,8 +165,9 @@
         }
     }
 
-    // Hands the first uidBad entry of a read to the kernel probe. The context
-    // function runs only when a dump is due, so the second GetUniqueId call
+    // Hands the first entry of a read that stayed uidBad after its second
+    // call to the kernel probe. The context function runs only when a dump is
+    // due, so the extra GetUniqueId call
     // and the extra menu read happen at most once per probe interval. It
     // never touches the list the read returns, and nothing here may throw
     // into the read.
@@ -176,7 +201,7 @@
                             index: first.index,
                             badInRead: badCount,
                             entriesInRead: entries,
-                            session: { reads: uidReads, badReads: uidBadReads }
+                            session: { reads: uidReads, badReads: uidBadReads, recalls: uidRecalls }
                         };
                     }
                 });
@@ -188,8 +213,8 @@
 
     // One fresh read of the star menu, straight from the host: never through
     // readEntries (whose list a host-read pass shares) and never forgetting
-    // the pass memo. Tells whether a new read of the same entry gives the
-    // host object.
+    // the pass memo. Tells whether a new read of the same entry, with its
+    // second call when needed, gives a unique id with integer parts.
     function rereadUid(type, resource) {
         try {
             var vec = S.kernel.hostRead.call(game.gi.mCurrentPlayer, 'getAvailableBuffs_vector');
@@ -199,14 +224,14 @@
                 try { ty = arr[i].GetType(); } catch (e1) { /* not a match */ }
                 try { res = arr[i].GetResourceName_string(); } catch (e2) { /* not a match */ }
                 if (ty !== type || res !== resource) continue;
-                var uid;
-                try { uid = arr[i].GetUniqueId(); } catch (e3) { return { found: true, index: i, entries: arr.length, uid: { error: String(e3) }, uidOk: false }; }
+                var r = readUid(arr[i]);
                 return {
                     found: true,
                     index: i,
                     entries: arr.length,
-                    uid: S.kernel.probe.snapshot(uid),
-                    uidOk: S.kernel.is.uniqueId(uid)
+                    uid: r.err !== null ? { error: String(r.err) } : S.kernel.probe.snapshot(r.uid),
+                    uidOk: !!S.core.packets.uidParts(r.uid),
+                    recalled: r.recalled
                 };
             }
             return { found: false, index: -1, entries: arr.length };
@@ -312,24 +337,29 @@
         return raw ? pickIn(raw, type, resource, amount) : null;
     }
 
-    // Whether the entry's unique id may go into a packet; warns when not.
+    // The parts of the entry's unique id, or null with a warning when it has
+    // none, so nothing is sent.
     function uidUsable(e, label) {
         return S.core.packets.uidOk('buffs', label, 'star-menu uid', e.uid);
     }
 
     // The one place the buff packet is sent: true when sent, false when the
-    // host call failed, NOT_SENT when nothing went out (no entry, or its
-    // unique id is not the host object), so the caller tries again after a
-    // fresh read instead of counting a failed send.
-    function sendEntry(e, grid, amount) {
+    // host call failed, NOT_SENT when nothing went out (no entry, its unique
+    // id has no parts, or no fresh id could be built), so the caller tries
+    // again after a fresh read instead of counting a failed send. parts is
+    // optional: a burst passes the parts it read once for all its sends. The
+    // read uid is never sent; each send gets an id freshly built from parts.
+    function sendEntry(e, grid, amount, parts) {
         if (!e) {
             S.kernel.warn('buffs', 'buff -> ' + grid + ': not sent, no star-menu entry');
             return S.core.actions.NOT_SENT;
         }
-        if (!uidUsable(e, 'buff ' + e.type + (e.resource ? ' (' + e.resource + ')' : '') + ' -> ' + grid)) {
-            return S.core.actions.NOT_SENT;
-        }
-        return S.core.packets.sendAction(61, 0, grid, amount, e.uid) === true;
+        var label = 'buff ' + e.type + (e.resource ? ' (' + e.resource + ')' : '') + ' -> ' + grid;
+        var p = parts || uidUsable(e, label);
+        if (!p) return S.core.actions.NOT_SENT;
+        var uid = S.core.packets.freshUid('buffs', label, p);
+        if (!uid) return S.core.actions.NOT_SENT;
+        return S.core.packets.sendAction(61, 0, grid, amount, uid) === true;
     }
 
     // Sends one buff of this type and resource to a grid: true when sent,
@@ -882,14 +912,18 @@
                     S.kernel.warn('buffs', 'item ' + name + ' -> ' + gridsText(grids) + ': not sent, ' + why);
                     return S.core.actions.NOT_SENT;
                 }
-                // Checked once before the loop, so a bad uid writes one
-                // warning and no packet of the burst goes out.
-                if (!uidUsable(e, 'item ' + name + ' -> ' + gridsText(grids))) return S.core.actions.NOT_SENT;
+                // Parts read once before the loop, so a bad uid writes one
+                // warning and no packet of the burst goes out; each send still
+                // gets its own fresh id built from them.
+                var parts = uidUsable(e, 'item ' + name + ' -> ' + gridsText(grids));
+                if (!parts) return S.core.actions.NOT_SENT;
                 var t0 = new Date().getTime();
                 var went = [];
                 var failed = -1;
+                var last = true;
                 for (var i = 0; i < grids.length; i++) {
-                    if (sendEntry(e, grids[i], amount) === false) {
+                    last = sendEntry(e, grids[i], amount, parts);
+                    if (last !== true) {
                         failed = i;
                         break;
                     }
@@ -905,6 +939,9 @@
                 text += ' (stack ' + e.amount + '[' + uidText(e) + '], stock ' + fmtStock(pre) +
                     ', need ' + need + ', first at ' + clockMs(t0) + ')';
                 S.kernel.log('buffs', text);
+                // Nothing went out when the first send was not even tried, so
+                // the caller retries later instead of counting a failure.
+                if (failed === 0 && last === S.core.actions.NOT_SENT) return S.core.actions.NOT_SENT;
                 return failed < 0;
             },
             check: function (base) {

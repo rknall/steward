@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var hostStubs = require('../stubs/host');
 
 // A fake quest pool. Each quest: { key, name, finished, special, throwOn, half,
 // mode, active, noIsActive }. half: true yields an object that is not a quest
@@ -20,7 +21,7 @@ function world(H, quests) {
         if (q.half === true) {
             return {
                 GetUniqueId: function () {
-                    return { toKeyString: function () { return q.key; } };
+                    return hostStubs.uid(q.key);
                 }
             };
         }
@@ -31,7 +32,10 @@ function world(H, quests) {
                 q.reads = (q.reads || 0) + 1;
                 // badAfter: reads past this count return a string, not the object.
                 if (q.badAfter !== undefined && q.reads > q.badAfter) return q.key;
-                return { toKeyString: function () { return q.key; } };
+                // The last read uid is kept, so a test can tell it from the
+                // fresh id that is sent.
+                q.lastUid = hostStubs.uid(q.key);
+                return q.lastUid;
             },
             getQuestName_string: function () {
                 if (q.unnamed === true) throw new Error('name failed');
@@ -186,6 +190,37 @@ t.test('claim sends 100 with type 1 and the quest uid', function () {
     t.assert.strictEqual(m.data.type, 1);
     t.assert.strictEqual(m.data.data.toKeyString(), 'a');
     t.assert.deepStrictEqual(b.w.modes, [1]);
+});
+
+t.test('claim sends a fresh unique id with the parts of the read one', function () {
+    var b = boot([{ key: 'a', finished: true }]);
+    run(b, b.Q.claim('a'), function () { drop(b, 'a'); });
+    var read = b.w.quests.length ? b.w.quests[0].lastUid : null;
+    var sentUid = b.sent.messages[0].data.data;
+    var parts = hostStubs.uid('a');
+    t.assert.notStrictEqual(sentUid, read);
+    t.assert.strictEqual(sentUid.uniqueID1, parts.uniqueID1);
+    t.assert.strictEqual(sentUid.uniqueID2, parts.uniqueID2);
+    t.assert.strictEqual(sentUid.toKeyString(), 'a');
+});
+
+t.test('claim sends nothing and leaves the mode unset when no fresh id can be built', function () {
+    var b = boot([{ key: 'a', finished: true }]);
+    var def = b.H.host.game.def;
+    b.H.host.game.def = function (name) {
+        if (name === 'Communication.VO::dUniqueID') return { Create: function () { return 'object'; } };
+        return def.apply(this, arguments);
+    };
+    var r = run(b, b.Q.claim('a'));
+    t.assert.strictEqual(r.status, b.S.ActionResult.Refused);
+    t.assert.strictEqual(r.reason, 'nothing sent');
+    t.assert.strictEqual(b.sent.messages.length, 0);
+    t.assert.deepStrictEqual(b.w.modes, []);
+    var w = b.H.logs().filter(function (l) {
+        return l.level === 'warn' && l.category === 'quests' &&
+            l.args.join(' ').indexOf('could not build a fresh unique id') !== -1;
+    });
+    t.assert.ok(w.length >= 1);
 });
 
 t.test('claim with a string quest uid on the send read sends nothing and leaves the mode unset', function () {

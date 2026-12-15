@@ -18,6 +18,7 @@
 'use strict';
 
 var A = require('./army');
+var hostStubs = require('./host');
 
 // Wraps the function members of a fake so each call lands in sent.calls as
 // { target, method, args }; non-function members are kept as they are.
@@ -84,6 +85,7 @@ function wire(H) {
     // Communication.VO::<X> yields a fresh plain VO; registered fakes win over
     // the previous def; everything else falls through.
     game.def = function (name) {
+        if (name === 'Communication.VO::dUniqueID') return hostStubs.uidClass;
         var m = /^Communication\.VO::(.+)$/.exec(String(name));
         if (m) {
             return {

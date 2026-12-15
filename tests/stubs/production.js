@@ -58,6 +58,7 @@
 'use strict';
 
 var AC = require('./actions');
+var hostStubs = require('./host');
 
 function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
@@ -245,7 +246,7 @@ function install(H, w) {
             return {
                 GetType: function () { return s.type; },
                 GetResourceName_string: function () { return s.resource || ''; },
-                GetUniqueId: function () { return { toKeyString: function () { return s.type; } }; },
+                GetUniqueId: function () { return hostStubs.uid(s.type); },
                 amount: s.amount
             };
         });

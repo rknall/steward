@@ -645,8 +645,9 @@
     // Sets the quest's mode on the client and sends message 100 with the
     // given server-action type and the quest uid, as the client does. False
     // when the quest or the server action is missing or the send fails.
-    // NOT_SENT when the quest uid read is not the host object: the server
-    // needs that object, so neither the mode is set nor anything is sent.
+    // NOT_SENT when the quest uid read has no parts or no fresh id can be
+    // built from them: the read id is never sent, so neither the mode is set
+    // nor anything is sent.
     function sendTrigger(key, mode, type, label, ss) {
         var q = findQuest(key);
         if (!q) return false;
@@ -654,10 +655,13 @@
         if (!sa) return false;
         var uid = null;
         try { uid = q.GetUniqueId(); } catch (e) { uid = null; }
-        if (!S.core.packets.uidOk('quests', label, 'quest uid', uid)) return S.core.actions.NOT_SENT;
+        var parts = S.core.packets.uidOk('quests', label, 'quest uid', uid);
+        if (!parts) return S.core.actions.NOT_SENT;
+        var fresh = S.core.packets.freshUid('quests', label, parts);
+        if (!fresh) return S.core.actions.NOT_SENT;
         q.SetQuestMode(mode);
         sa.type = type;
-        sa.data = uid;
+        sa.data = fresh;
         // Sets ss.sent before the send; see packets.trackedResponder.
         var responder = S.core.packets.trackedResponder(ss, 'quests', label);
         return S.core.packets.sendMessage(TRIGGER_MESSAGE, sa, responder) === true;

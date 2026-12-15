@@ -12,6 +12,8 @@
 
 'use strict';
 
+var hostStubs = require('./host');
+
 var TYPE = {
     GENERAL:   0,
     CARRIER:   1,
@@ -48,14 +50,18 @@ function makeSpec(opts) {
     return {
         GetType:     function () { return getType; },
         GetUniqueID: function () {
-            var id = {
-                toKeyString: function () { return uid; },
-                toString:    function () { return uid; }
-            };
-            // The client's template key is built from these two parts; they
-            // are absent unless a test asks for them.
-            if (typeof opts.uid1 !== 'undefined') id.uniqueID1 = opts.uid1;
-            if (typeof opts.uid2 !== 'undefined') id.uniqueID2 = opts.uid2;
+            // The client's template key is built from the two parts; a test
+            // passes uidParts: false for an id that carries none.
+            var id = hostStubs.uid(uid, opts.uid1, opts.uid2);
+            if (opts.uidParts === false) {
+                delete id.uniqueID1;
+                delete id.uniqueID2;
+            } else if (Object.prototype.hasOwnProperty.call(opts, 'uid1') ||
+                       Object.prototype.hasOwnProperty.call(opts, 'uid2')) {
+                // Explicit parts are served as given, even a bad one.
+                id.uniqueID1 = opts.uid1;
+                id.uniqueID2 = opts.uid2;
+            }
             return id;
         },
         getPlayerID: function () { return typeof opts.playerId === 'number' ? opts.playerId : 1; },

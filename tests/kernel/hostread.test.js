@@ -45,6 +45,74 @@ t.test('hostRead.call does not catch a throwing member', function () {
     }, /bridge/);
 });
 
+function getterOnce(values) {
+    var c = { n: 0 };
+    var o = {};
+    Object.defineProperty(o, 'M', {
+        get: function () { var v = values[Math.min(c.n, values.length - 1)]; c.n++; return v; }
+    });
+    c.o = o;
+    return c;
+}
+
+t.test('hostRead.fn returns the function, or null for a falsy owner, non-function or absent member', function () {
+    var R = hostRead();
+    var f = function () {};
+    t.assert.strictEqual(R.fn({ M: f }, 'M'), f);
+    t.assert.strictEqual(R.fn(null, 'M'), null);
+    t.assert.strictEqual(R.fn(undefined, 'M'), null);
+    t.assert.strictEqual(R.fn({ M: 5 }, 'M'), null);
+    t.assert.strictEqual(R.fn({}, 'M'), null);
+});
+
+t.test('hostRead.fn reads the member once', function () {
+    var R = hostRead();
+    var c = getterOnce([function () { return 1; }]);
+    t.assert.strictEqual(typeof R.fn(c.o, 'M'), 'function');
+    t.assert.strictEqual(c.n, 1);
+});
+
+t.test('hostRead.call without args calls on the owner with no arguments', function () {
+    var R = hostRead();
+    var seen = null;
+    var o = { M: function () { seen = { self: this, n: arguments.length }; return 7; } };
+    t.assert.strictEqual(R.call(o, 'M'), 7);
+    t.assert.strictEqual(seen.self, o);
+    t.assert.strictEqual(seen.n, 0);
+});
+
+t.test('hostRead.call with args passes them and the owner', function () {
+    var R = hostRead();
+    var seen = null;
+    var o = { M: function (a, b) { seen = { self: this, a: a, b: b }; return a + b; } };
+    t.assert.strictEqual(R.call(o, 'M', [2, 3]), 5);
+    t.assert.strictEqual(seen.self, o);
+    t.assert.strictEqual(seen.a, 2);
+    t.assert.strictEqual(seen.b, 3);
+});
+
+t.test('hostRead.call returns missing when absent, undefined by default', function () {
+    var R = hostRead();
+    t.assert.strictEqual(R.call({}, 'M', [1], 'gone'), 'gone');
+    t.assert.strictEqual(R.call(null, 'M', null, null), null);
+    t.assert.strictEqual(R.call({ M: 5 }, 'M', null, 'x'), 'x');
+    t.assert.strictEqual(R.call({}, 'M', [1]), undefined);
+});
+
+t.test('hostRead.call on a member that flips after one read calls the first value', function () {
+    var R = hostRead();
+    var c = getterOnce([function () { return 'good'; }, undefined]);
+    t.assert.strictEqual(R.call(c.o, 'M', null, 'gone'), 'good');
+    t.assert.strictEqual(c.n, 1);
+});
+
+t.test('hostRead.call propagates a throwing member call with args', function () {
+    var R = hostRead();
+    t.assert.throws(function () {
+        R.call({ M: function () { throw new Error('bridge'); } }, 'M', [1]);
+    }, /bridge/);
+});
+
 t.test('hostRead.cached computes every time outside a pass', function () {
     var R = hostRead();
     var c = counter('v');

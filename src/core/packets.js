@@ -5,8 +5,15 @@
  * Failures are logged with category context and never propagate.
  *
  * Wrong-typed ids, params and data are refused before the host call: the send
- * returns false with a warning and leaves no journal entry. Unique id fields
- * are checked by the sites that send them, through uidOk.
+ * returns false with a warning and leaves no journal entry. The type of data
+ * is read once per send, because a bridged value can answer typeof
+ * differently on a second read, and the check and the journal must agree.
+ *
+ * A unique id read from the host is never forwarded as it is: the read value
+ * can be junk that passes a first look and reaches the server as text, which
+ * drops the connection. Sites read its integer parts once through uidOk and
+ * send only an id built from them by freshUid (dUniqueID.Create, as the
+ * client's own scripts build one). uidKey is the toKeyString text of a read id.
  *
  * The responder() helper builds a callback object the host server-message
  * machinery accepts. Modules pass it as the last arg of sendAction/sendMessage
@@ -65,12 +72,20 @@
         return null;
     }
 
-    // A value as the journal may hold it: the number when finite, 'none' when
-    // absent, else only its type name, so a VO or a text is never copied.
+    // Packet data judged and described from one typeof: ok when absent, a
+    // finite number (a quest completion sends one) or an object (a VO or unique
+    // id); text, booleans and NaN are never what the server reads here. summary
+    // is what the journal may hold: the number when finite, 'none' when absent,
+    // else only the type name, so a VO or a text is never copied.
+    function dataRead(v) {
+        if (v === null || v === undefined) return { ok: true, summary: 'none' };
+        var t = typeof v;
+        if (t === 'number') return isFinite(v) ? { ok: true, summary: v } : { ok: false, summary: t };
+        return { ok: t === 'object', summary: t };
+    }
+
     function dataSummary(d) {
-        if (d === null || d === undefined) return 'none';
-        if (S.kernel.is.finite(d)) return d;
-        return typeof d;
+        return dataRead(d).summary;
     }
 
     // An action parameter: the host gets 0 for a missing one, so the journal
@@ -247,13 +262,82 @@
         return false;
     }
 
-    // True when a unique id read is the host object. Otherwise warns in
-    // category with the site's label and returns false, so the caller sends
+    function isInt(x) {
+        return S.kernel.is.finite(x) && Math.floor(x) === x;
+    }
+
+    // The integer parts of a unique id read as { id1, id2 }, or null when v
+    // is not an object with two integer parts. Each part is read once, inside
+    // one try, because a bridged read can throw or change between reads.
+    // Silent: callers decide what a miss means.
+    function uidParts(v) {
+        if (v === null || typeof v !== 'object') return null;
+        var a, b;
+        try {
+            a = v.uniqueID1;
+            b = v.uniqueID2;
+        } catch (e) {
+            return null;
+        }
+        return isInt(a) && isInt(b) ? { id1: a, id2: b } : null;
+    }
+
+    // The parts of a unique id read, when it has them. Otherwise warns in
+    // category with the site's label and returns null, so the caller sends
     // nothing and tries again after a fresh read.
     function uidOk(category, label, field, v) {
-        if (S.kernel.is.uniqueId(v)) return true;
+        var p = uidParts(v);
+        if (p) return p;
         S.kernel.warn(category, label + ': not sent, ' + field + ' is no unique id object (' + valueText(v) + ')');
-        return false;
+        return null;
+    }
+
+    // The toKeyString text of a unique id read, or null when it has none or
+    // it answers null, undefined or ''. toKeyString is read once. Never
+    // catches: callers keep their own try.
+    function uidKey(v) {
+        if (v === null || typeof v !== 'object') return null;
+        var f = S.kernel.hostRead.fn(v, 'toKeyString');
+        if (!f) return null;
+        var k = f.call(v);
+        if (k === null || k === undefined) return null;
+        k = String(k);
+        return k === '' ? null : k;
+    }
+
+    // Whether a fresh id was built once in this script load; the first build
+    // is logged so a live run shows that the host's Create path works.
+    var freshLogged = false;
+
+    // A unique id built by the host from parts read through uidOk, or null.
+    // Only an id whose own parts match is accepted; anything else warns in
+    // category and the caller sends nothing.
+    function freshUid(category, label, parts) {
+        var uid = null;
+        var err = null;
+        try {
+            if (parts && typeof game !== 'undefined' && game) {
+                var cls = S.kernel.hostRead.call(game, 'def', ['Communication.VO::dUniqueID'], null);
+                uid = S.kernel.hostRead.call(cls, 'Create', [parts.id1, parts.id2], null);
+            }
+        } catch (e) {
+            uid = null;
+            err = e;
+        }
+        var got = uidParts(uid);
+        if (!got || !parts || got.id1 !== parts.id1 || got.id2 !== parts.id2) {
+            if (err !== null) {
+                S.kernel.warn(category, label + ': not sent, could not build a fresh unique id', err);
+            } else {
+                S.kernel.warn(category, label + ': not sent, could not build a fresh unique id');
+            }
+            return null;
+        }
+        if (!freshLogged) {
+            freshLogged = true;
+            S.kernel.debug('packets', 'fresh unique id built via dUniqueID.Create', got.id1 + '_' + got.id2);
+        }
+        return uid;
     }
 
     // An action parameter: absent (sent as 0) or a finite number.
@@ -261,17 +345,12 @@
         return v === undefined || v === null || S.kernel.is.finite(v);
     }
 
-    // Top-level packet data: absent, a finite number (a quest completion
-    // sends one) or an object (a VO or unique id). Text, booleans and NaN are
-    // never what the server reads here.
-    function dataOk(v) {
-        return v === undefined || v === null || S.kernel.is.finite(v) ||
-            (typeof v === 'object');
-    }
-
+    // The send member is read once, so the check and the call see the same
+    // function and a vanished member never throws past the warning.
     function sendAction(actionId, p1, p2, p3, data) {
         var gi = gameInterface();
-        if (!gi || typeof gi.SendServerAction !== 'function') {
+        var f = S.kernel.hostRead.fn(gi, 'SendServerAction');
+        if (!f) {
             S.kernel.warn('packets', 'sendAction: game.gi.SendServerAction unavailable');
             return false;
         }
@@ -279,14 +358,15 @@
         if (!paramOk(p1)) return refuse('sendAction', actionId, 'p1', p1);
         if (!paramOk(p2)) return refuse('sendAction', actionId, 'p2', p2);
         if (!paramOk(p3)) return refuse('sendAction', actionId, 'p3', p3);
-        if (!dataOk(data)) return refuse('sendAction', actionId, 'data', data);
+        var dr = dataRead(data);
+        if (!dr.ok) return refuse('sendAction', actionId, 'data', data);
         noteSend({
             kind: S.SendKind.Action, id: actionId, zone: viewedZoneId(),
             args: 'p=' + paramSummary(p1) + ',' + paramSummary(p2) + ',' + paramSummary(p3) +
-                ' data=' + dataSummary(data)
+                ' data=' + dr.summary
         });
         try {
-            gi.SendServerAction(actionId, p1 || 0, p2 || 0, p3 || 0, data || null);
+            f.call(gi, actionId, p1 || 0, p2 || 0, p3 || 0, data || null);
             return true;
         } catch (e) {
             S.kernel.error('packets', 'sendAction', actionId, 'threw:', e);
@@ -298,15 +378,18 @@
     // sendMessage keeps passing the viewed zone through exactly as before.
     function send(who, messageId, zoneId, data, responder) {
         var gi = gameInterface();
-        if (!gi || !gi.mClientMessages || typeof gi.mClientMessages.SendMessagetoServer !== 'function') {
+        var mc = gi ? gi.mClientMessages : null;
+        var f = S.kernel.hostRead.fn(mc, 'SendMessagetoServer');
+        if (!f) {
             S.kernel.warn('packets', who + ': mClientMessages.SendMessagetoServer unavailable');
             return false;
         }
         if (!S.kernel.is.finite(messageId)) return refuse(who, messageId, 'message id', messageId);
-        if (!dataOk(data)) return refuse(who, messageId, 'data', data);
-        noteSend({ kind: S.SendKind.Message, id: messageId, zone: zoneId, args: 'data=' + dataSummary(data) });
+        var dr = dataRead(data);
+        if (!dr.ok) return refuse(who, messageId, 'data', data);
+        noteSend({ kind: S.SendKind.Message, id: messageId, zone: zoneId, args: 'data=' + dr.summary });
         try {
-            gi.mClientMessages.SendMessagetoServer(messageId, zoneId, data || null, responder || null);
+            f.call(mc, messageId, zoneId, data || null, responder || null);
             return true;
         } catch (e) {
             S.kernel.error('packets', who, messageId, 'threw:', e);
@@ -413,6 +496,9 @@
         sendMessage: sendMessage,
         sendTo:      sendTo,
         uidOk:       uidOk,
+        uidParts:    uidParts,
+        uidKey:      uidKey,
+        freshUid:    freshUid,
         responder:   responder,
         hostResponder:    hostResponder,
         sendState:        sendState,

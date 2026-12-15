@@ -318,3 +318,22 @@ t.test('specialist unreadable is a registered read refusal', function () {
     t.assert.strictEqual(c.UNREADABLE, 'specialist unreadable');
     t.assert.strictEqual(H.Steward.kernel.read.isReadRefusal(c.UNREADABLE), true);
 });
+
+t.test('templateKey reads GetUniqueID once and each part once', function () {
+    var H = boot();
+    var c = H.Steward.core.specialists;
+    var reads = { id1: 0, id2: 0 };
+    var uid = {};
+    Object.defineProperty(uid, 'uniqueID1', { get: function () { reads.id1++; return 1402; } });
+    Object.defineProperty(uid, 'uniqueID2', { get: function () { reads.id2++; return 3; } });
+    var s = spec('k1');
+    s.GetUniqueID = function () { return uid; };
+    var fa = specStubs.flipAfter(s, 'GetUniqueID', 1);
+    t.assert.strictEqual(c.templateKey(s), '1402_3');
+    t.assert.strictEqual(fa.reads(), 1);
+    t.assert.strictEqual(reads.id1, 1);
+    t.assert.strictEqual(reads.id2, 1);
+    var gone = spec('k2');
+    specStubs.flipAfter(gone, 'GetUniqueID', 0);
+    t.assert.strictEqual(c.templateKey(gone), null);
+});
