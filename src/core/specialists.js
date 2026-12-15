@@ -224,6 +224,12 @@
     // getter that simply does not exist on this specialist type.
     var THREW = {};
 
+    // Description object for a type id from the static class; null when the
+    // class or member is missing; a throw reaches the caller.
+    function descForType(typeNum) {
+        return HR.call(getCSpecialist(), 'GetSpecialistDescriptionForType', [typeNum], null);
+    }
+
     // The specialist's description; null when there is none; THREW when the
     // instance getter threw and the static class had no description either.
     function descriptionRead(spec) {
@@ -235,13 +241,9 @@
         } catch (e) { threw = true; }
         // Fallback: look up via the static class given the type id.
         try {
-            var cls = getCSpecialist();
             var rt = rawType(spec);
-            var forType = rt !== null ? HR.fn(cls, 'GetSpecialistDescriptionForType') : null;
-            if (forType) {
-                var d = forType.call(cls, rt);
-                if (d || !threw) return d;
-            }
+            var d = rt !== null ? descForType(rt) : null;
+            if (d || !threw) return d;
         } catch (e2) { /* fall through */ }
         return threw ? THREW : null;
     }
@@ -254,9 +256,7 @@
         if (typeNum === BASE_GEOLOGIST) return BASE_GEOLOGIST;
         // Static lookup for everything else.
         try {
-            var cls = getCSpecialist();
-            var forType = HR.fn(cls, 'GetSpecialistDescriptionForType');
-            if (forType) return HR.call(forType.call(cls, typeNum), 'getBaseType', null, null);
+            return HR.call(descForType(typeNum), 'getBaseType', null, null);
         } catch (e) { /* fall through */ }
         return null;
     }
@@ -455,9 +455,7 @@
     function kindLabel(type) {
         if (typeof type !== 'number' || !isFinite(type)) return '';
         try {
-            var cls = getCSpecialist();
-            var forType = HR.fn(cls, 'GetSpecialistDescriptionForType');
-            if (forType) return descName(forType.call(cls, type));
+            return descName(descForType(type));
         } catch (e) { /* fall through */ }
         return '';
     }
@@ -655,12 +653,6 @@
         return null;
     }
 
-    function specTask(spec) {
-        if (!spec) return null;
-        try { return HR.call(spec, 'GetTask', null, null); }
-        catch (e) { return null; }
-    }
-
     // The task object, null when idle, or THREW when GetTask cannot be read
     // right now (gone on the bridge or throwing): an unread task is not idle.
     // The member is read once, so the check and the call see the same value.
@@ -672,6 +664,13 @@
         } catch (e) {
             return THREW;
         }
+    }
+
+    // The task, or null when idle, missing or unreadable.
+    function specTask(spec) {
+        if (!spec) return null;
+        var t = taskRead(spec);
+        return t === THREW ? null : t;
     }
 
     // true/false from IsInUse(); false when the type has no IsInUse, as
@@ -978,7 +977,7 @@
     // there proves nothing, so it still takes the live clean reads below.
     function lookup(key, opts) {
         opts = opts || {};
-        if (HR.inPass() &&!opts.zone && typeof key === 'string' && key) {
+        if (HR.inPass() && !opts.zone && typeof key === 'string' && key) {
             var memo = listRead();
             if (R.has(memo)) {
                 for (var m = 0; m < memo.value.length; m++) {
@@ -1087,19 +1086,25 @@
         return out;
     }
 
+    // The army, read once; null when there is none or it cannot be read.
+    function armyOf(spec) {
+        if (!spec) return null;
+        try { return HR.call(spec, 'GetArmy', null, null) || null; }
+        catch (e) { return null; }
+    }
+
     function hasArmy(spec) {
-        if (!spec) return false;
-        try {
-            var getArmy = HR.fn(spec, 'GetArmy');
-            if (getArmy) return !!HR.call(getArmy.call(spec), 'HasUnits');
-        } catch (e) { /* fall through */ }
-        return false;
+        var a = armyOf(spec);
+        if (!a) return false;
+        try { return !!HR.call(a, 'HasUnits'); }
+        catch (e) { return false; }
     }
 
     function hasExpertTroops(spec) {
-        if (!hasArmy(spec)) return false;
+        var a = armyOf(spec);
+        if (!a) return false;
         try {
-            var a = HR.call(spec, 'GetArmy', null, null);
+            if (!HR.call(a, 'HasUnits')) return false;
             var getUnits = HR.fn(a, 'GetUnits_vector');
             if (!getUnits) return false;
             // Own walk, not hostRead.list: returns on the first elite match, so
@@ -1345,6 +1350,7 @@
     S.core.specialists.dropped          = dropped;
     S.core.specialists.UNREADABLE       = UNREADABLE;
     S.core.specialists.memberGone       = memberGone;
+    S.core.specialists.specTask         = specTask;
     S.core.specialists.LOOKUP_CLEAN_MISSES = LOOKUP_CLEAN_MISSES;
     S.core.specialists.lookup           = lookup;
     S.core.specialists.refind           = refind;

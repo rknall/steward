@@ -111,7 +111,7 @@
     function recall(spec, responder) {
         if (!spec) return false;
         try {
-            var task = S.kernel.hostRead.call(spec, 'GetTask', null, null);
+            var task = S.core.specialists.specTask(spec);
             if (!task) {
                 S.kernel.warn('specialists', 'recall: specialist has no current task');
                 return false;

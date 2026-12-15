@@ -83,7 +83,7 @@
     // treats both as not observed.
 
     function task(spec) {
-        return S.kernel.hostRead.call(spec, 'GetTask', null, null) || null;
+        return S.core.specialists.specTask(spec);
     }
 
     function rawTaskType(spec) {

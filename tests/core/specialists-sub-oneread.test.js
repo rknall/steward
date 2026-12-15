@@ -145,3 +145,18 @@ t.test('recall with GetTask gone warns about no current task and returns false',
     assert.strictEqual(H.Steward.core.specialists.dispatch.recall(x.spec), false);
     assert.strictEqual(warnsSince(H, before).length, 1);
 });
+
+t.test('recall with a throwing GetTask warns about no current task and never retreats', function () {
+    var H = harness.boot();
+    var calls = 0;
+    var x = recallSpec(H, function () { calls++; });
+    x.spec.GetTask = function () { throw new Error('boom'); };
+    var before = H.logs().length;
+    assert.strictEqual(H.Steward.core.specialists.dispatch.recall(x.spec), false);
+    assert.strictEqual(calls, 0);
+    var errs = H.logs().slice(before).filter(function (l) { return l.level === 'error'; });
+    assert.strictEqual(errs.length, 0);
+    var w = warnsSince(H, before);
+    assert.strictEqual(w.length, 1);
+    assert.ok(/no current task/.test(JSON.stringify(w[0])));
+});

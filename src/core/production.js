@@ -401,9 +401,11 @@
         return Math.max(0, sum - free);
     }
 
+    // buildings.grid is the one reader of a building's GetGrid; the try covers
+    // the productionBuilding read, which can throw.
     function buildingGrid(q) {
         try {
-            var g = S.kernel.hostRead.call(q.productionBuilding, 'GetGrid', null, null);
+            var g = S.core.buildings.grid(q.productionBuilding);
             return typeof g === 'number' ? g : null;
         } catch (e) {
             return null;

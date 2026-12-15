@@ -130,6 +130,16 @@ t.test('levelMultiplier reads GetPlayerLevel once and falls back to level 0 when
     assert.strictEqual(warnings(s.H).length, 0);
 });
 
+t.test('levelMultiplier treats a throwing mHomePlayer read as level 0, the low-level case', function () {
+    var s = boot();
+    var ev = s.S.core.events.data.events.Anniversary;
+    Object.defineProperty(s.game.gi, 'mHomePlayer', {
+        configurable: true,
+        get: function () { throw new Error('bridge read failed'); }
+    });
+    assert.strictEqual(s.S.core.events.levelMultiplier('Anniversary'), ev.lowLevelMultiplier);
+});
+
 // ---- removeAdventure ---------------------------------------------------------
 
 function closeDef(mgr) {

@@ -198,3 +198,62 @@ t.test('skillTreeMap reads each skill getter once', function () {
     t.assert.strictEqual(fi.reads(), 1);
     t.assert.strictEqual(fl.reads(), 1);
 });
+
+// ---- single readers: GetTask, GetArmy, description for a type --------------------
+
+t.test('specTask returns the task, null when idle, missing or throwing, and reads GetTask once', function () {
+    var c = boot().Steward.core.specialists;
+    var task = { id: 1 };
+    var s = bareSpec({ GetTask: function () { return task; } });
+    var flip = specStubs.flipAfter(s, 'GetTask', 100);
+    t.assert.strictEqual(c.specTask(s), task);
+    t.assert.strictEqual(flip.reads(), 1);
+    t.assert.strictEqual(c.specTask(bareSpec()), null);
+    var gone = bareSpec();
+    specStubs.flipAfter(gone, 'GetTask', 0);
+    t.assert.strictEqual(c.specTask(gone), null);
+    t.assert.strictEqual(c.specTask(bareSpec({ GetTask: function () { throw new Error('x'); } })), null);
+    t.assert.strictEqual(c.specTask(null), null);
+});
+
+t.test('hasExpertTroops reads GetArmy once and tests the same army', function () {
+    var c = boot().Steward.core.specialists;
+    var reads = 0;
+    var elite = {
+        HasUnits: function () { return true; },
+        GetUnits_vector: function () { return [{ GetIsElite: function () { return true; } }]; }
+    };
+    var other = {
+        HasUnits: function () { return false; },
+        GetUnits_vector: function () { return []; }
+    };
+    var s = bareSpec({});
+    Object.defineProperty(s, 'GetArmy', {
+        get: function () {
+            reads++;
+            var a = reads === 1 ? elite : other;
+            return function () { return a; };
+        }
+    });
+    t.assert.strictEqual(c.hasExpertTroops(s), true);
+    t.assert.strictEqual(reads, 1);
+});
+
+t.test('kindLabel and baseTypeOf read the description once and give empty values when the class member is missing', function () {
+    var H = boot();
+    var calls = 0;
+    var cls = {
+        GetSpecialistDescriptionForType: function () {
+            calls++;
+            return { getName_string: function () { return 'Lbl'; } };
+        }
+    };
+    H.host.game.def = function (n) { return n === 'Specialists::cSpecialist' ? cls : null; };
+    t.assert.strictEqual(H.Steward.core.specialists.kindLabel(99), 'Lbl');
+    t.assert.strictEqual(calls, 1);
+
+    var H2 = boot();
+    H2.host.game.def = function (n) { return n === 'Specialists::cSpecialist' ? {} : null; };
+    t.assert.strictEqual(H2.Steward.core.specialists.kindLabel(99), '');
+    t.assert.strictEqual(warnings(H2).length, 0);
+});

@@ -139,3 +139,37 @@ t.test('queueOf keeps the queue when GetProductionQueue vanishes after the read'
     specStubs.flipAfter(s.zone, 'GetProductionQueue', 1);
     assert.strictEqual(s.P.queueOf(0), s.queue);
 });
+
+// ---- GetGrid (through buildings.grid) ----------------------------------------
+
+function gridSetup() {
+    var H = boot();
+    var building = { GetGrid: function () { return 42; } };
+    return { H: H, building: building, P: H.Steward.core.production };
+}
+
+t.test('buildingGrid reads GetGrid once through buildings.grid on the good path', function () {
+    var s = gridSetup();
+    var f = specStubs.flipAfter(s.building, 'GetGrid', 5);
+    assert.strictEqual(s.P.buildingGrid({ productionBuilding: s.building }), 42);
+    assert.strictEqual(f.reads(), 1);
+});
+
+t.test('buildingGrid is null without a warning when GetGrid is gone', function () {
+    var s = gridSetup();
+    specStubs.flipAfter(s.building, 'GetGrid', 0);
+    assert.strictEqual(s.P.buildingGrid({ productionBuilding: s.building }), null);
+    assert.strictEqual(warnings(s.H).length, 0);
+});
+
+t.test('buildingGrid is null for a building without GetGrid and for a queue without a building', function () {
+    var s = gridSetup();
+    assert.strictEqual(s.P.buildingGrid({ productionBuilding: {} }), null);
+    assert.strictEqual(s.P.buildingGrid({}), null);
+});
+
+t.test('buildingGrid keeps the grid when GetGrid vanishes after the read', function () {
+    var s = gridSetup();
+    specStubs.flipAfter(s.building, 'GetGrid', 1);
+    assert.strictEqual(s.P.buildingGrid({ productionBuilding: s.building }), 42);
+});
