@@ -77,6 +77,24 @@ main is protected: every change lands through a PR, squash-merged. Bring a
 branch up to date by rebasing on `origin/main` (then force-push), never by
 merging main into it.
 
+Issues: every `gh issue create` passes `--label` with one type label
+(`bug`, `enhancement`, `documentation` or `question`), at least one area
+label, and `critical` on an urgent bug: one that can crash the client or
+drop the connection, and most real kernel bugs that put errors in front of
+the user. The repository's label set is the only list: read it with
+`gh label list` and pick from it (fitting extras from the set, such as the
+AutoTSO ones, are fine). With no fitting area label, say so in the report;
+create one only when the scheme clearly calls for it, named after the
+`src/modules/<id>` directory or the kernel/core area, and report that.
+For each known affected steward version (`S.kernel.VERSION`, shown in
+the log or the PR build comment) add a version label named like the
+release tag it builds on: `0.16.4` or `0.16.4-3-gabc1234` gives `v0.16.4`;
+a bug that spans releases gets one per version. Reuse an existing
+`v<x.y.z>` label; only when it is missing create it with
+`gh label create`, and report that. Unknown version: no version label,
+never a guess.
+Never change labels on existing issues unless the user asks.
+
 Versioning: tasks never edit `package.json` `version` or `package-lock.json`.
 The build versions itself from `git describe` (`0.10.14-3-gabc1234[-dirty]`),
 and `STEWARD_VERSION` overrides it. A new module or a massive redesign puts a
