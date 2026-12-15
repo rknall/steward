@@ -14,7 +14,7 @@ var assert = t.assert;
 
 var WELL = 'MineDepletedDepositWater';
 var FIELD = 'MineDepletedDepositCorn';
-var KEY = 'rebuild|home|10';
+var KEY = 'rebuild|home:1|10';
 var T0 = 1700000000000;
 
 function plain(v) { return JSON.parse(JSON.stringify(v)); }

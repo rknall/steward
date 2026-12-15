@@ -88,8 +88,45 @@
         return m.wells.indexOf(entry) !== -1 ? m.depletedWell : m.depletedField;
     }
 
+    // The ledger key of a grid on the home player's island, 'rebuild|home:<player>|<grid>',
+    // so one steward folder shared by several players never lets one's entry
+    // guard or verify another's grid. Null while no home player id can be read.
     function key(grid) {
-        return S.core.ledger.key('rebuild', 'home', grid);
+        var L = S.core.ledger;
+        return L.key('rebuild', L.playerScope(S.kernel.home.homePlayerId()), grid);
+    }
+
+    // The entries of the home player; none while no player id can be read.
+    function ownEntries() {
+        var pid = S.kernel.home.homePlayerId();
+        var items = S.core.ledger.snapshot(OWNER);
+        var out = [];
+        for (var i = 0; i < items.length; i++) {
+            if (pid !== null && S.core.ledger.playerOf(items[i].key) === pid) out.push(items[i]);
+        }
+        return out;
+    }
+
+    // Entries a version of the module wrote with no player in their key
+    // ('rebuild|home|<grid>') move to the first readable home player, as one
+    // import that keeps the later expiry. The old key goes once the new one
+    // holds, so a failed write loses nothing.
+    function moveUnscoped() {
+        var L = S.core.ledger;
+        var snap = L.snapshot(OWNER);
+        var items = [];
+        var i;
+        for (i = 0; i < snap.length; i++) {
+            if (L.scopeOf(snap[i].key) !== L.UNSCOPED) continue;
+            var nk = key(L.targetOf(snap[i].key));
+            if (nk === null) return;
+            items.push({ key: nk, owner: OWNER, name: snap[i].name, label: snap[i].label,
+                sentAt: snap[i].sentAt, from: snap[i].key });
+        }
+        if (items.length === 0 || !L.adopt(items)) return;
+        for (i = 0; i < items.length; i++) {
+            L.resolve(items[i].from, 'rebuild scope move');
+        }
     }
 
     function defFor(entry, grid) {
@@ -99,6 +136,13 @@
     // True on a good read. A read that stays bad warns once per wait window.
     function awaited(what, r, text, opts) {
         return R.awaited('rebuild', what, r, text, opts);
+    }
+
+    // Why a grid may not be rebuilt by the ledger, or null. No home player id
+    // holds every grid, since a null key would fail open.
+    function blockedOf(grid) {
+        var k = key(grid);
+        return k === null ? 'player' : S.core.ledger.blocked(k);
     }
 
     // One row per well, field and depleted shell, in list order. The plan
@@ -121,7 +165,7 @@
                 entry:   shell ? null : entryOf(name),
                 target:  targetOf(kind, s),
                 why:     shell ? S.core.shells.ready(b, name) : null,
-                blocked: shell ? S.core.ledger.blocked(key(grid)) : null
+                blocked: shell ? blockedOf(grid) : null
             });
         }
         return rows;
@@ -135,7 +179,8 @@
     // Settles ledger entries from earlier sends: a grid that now shows the
     // rebuild clears its entry, and one that proves no effect frees its grid.
     function settle() {
-        var items = S.core.ledger.snapshot(OWNER);
+        moveUnscoped();
+        var items = ownEntries();
         for (var i = 0; i < items.length; i++) {
             var entry = entryOf(items[i].name);
             var grid = Number(S.core.ledger.targetOf(items[i].key));
@@ -198,8 +243,13 @@
             S.kernel.warn('rebuild', 'unknown rebuild target ' + name + ' for grid ' + grid);
             return;
         }
+        var k = key(grid);
+        if (k === null) {
+            S.kernel.debug('rebuild', 'no home player id, rebuild of grid ' + grid + ' not sent');
+            return;
+        }
         var ok = S.core.ledger.attempt(defFor(entry, grid), {
-            key:            key(grid),
+            key:            k,
             owner:          OWNER,
             name:           entry.name,
             resolveAfterMs: RESOLVE_AFTER_MS
@@ -236,6 +286,7 @@
     S.modules.rebuild.targetOf     = targetOf;
     S.modules.rebuild.entryOf      = entryOf;
     S.modules.rebuild.key          = key;
+    S.modules.rebuild.ownEntries   = ownEntries;
 
     S.kernel.register({
         id:       'rebuild',

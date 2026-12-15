@@ -90,6 +90,9 @@
 
     var CATEGORY = 'ledger';
 
+    // The scope of keys that named no player, and the prefix of those that do.
+    var HOME_SCOPE = 'home';
+
     var HOLD_TEXT = 'send ledger entry';
 
     var entries   = {};      // key -> entry, see the header
@@ -121,6 +124,28 @@
             out.push(s);
         }
         return out.join('|');
+    }
+
+    // The scope of the keys of home player pid: 'home:<pid>', so one steward
+    // folder shared by several players never lets one's entry guard another's
+    // grid. Null while no player id is known; key() then builds no key.
+    function playerScope(pid) {
+        return typeof pid === 'string' && pid !== '' ? HOME_SCOPE + ':' + pid : null;
+    }
+
+    // The scope part of a key built with key(); null for anything else.
+    function scopeOf(k) {
+        if (typeof k !== 'string') return null;
+        var parts = k.split('|');
+        return parts.length === 3 ? parts[1] : null;
+    }
+
+    // The player id of a key built with playerScope(); null for an unscoped
+    // or foreign key.
+    function playerOf(k) {
+        var s = scopeOf(k);
+        var pre = HOME_SCOPE + ':';
+        return (s !== null && s.indexOf(pre) === 0) ? s.substring(pre.length) : null;
     }
 
     // The target part of a key built with key(); null for anything else.
@@ -698,6 +723,10 @@
     api.FILE_VERSION = FILE_VERSION;
     api.key          = key;
     api.targetOf     = targetOf;
+    api.UNSCOPED     = HOME_SCOPE;
+    api.playerScope  = playerScope;
+    api.scopeOf      = scopeOf;
+    api.playerOf     = playerOf;
     api.register     = register;
     api.load         = load;
     api.usable       = usable;

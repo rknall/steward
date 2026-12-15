@@ -93,10 +93,6 @@
 
     var OWNER = 'mining';
 
-    // The key scope of a version 2 hold, which named no player.
-    var UNSCOPED = 'home';
-    var SCOPE_PREFIX = 'home:';
-
     var parts     = {};     // player id -> { built }, built: String(grid) -> { name, seen }
     var cur       = null;   // the home player id in use
     var legacy    = null;   // { version, holds, built } of a v1/v2 file not yet adopted
@@ -120,10 +116,6 @@
 
     function isObj(v) { return S.kernel.is.plainObject(v); }
 
-    function scopeOf(pid) {
-        return typeof pid === 'string' ? SCOPE_PREFIX + pid : null;
-    }
-
     // The player id given, or the home player's when it is left out.
     function pidOr(pid) {
         return pid === undefined ? S.kernel.home.homePlayerId() : pid;
@@ -131,24 +123,11 @@
 
     // Null while no player id is known: such a key holds everything.
     function buildKey(grid, pid) {
-        return S.core.ledger.key('build', scopeOf(pidOr(pid)), grid);
+        return S.core.ledger.key('build', S.core.ledger.playerScope(pidOr(pid)), grid);
     }
 
     function upgradeKey(grid, lvl, pid) {
-        return S.core.ledger.key('upgrade' + lvl, scopeOf(pidOr(pid)), grid);
-    }
-
-    // The scope part of a ledger key, or null.
-    function scopePart(key) {
-        if (typeof key !== 'string') return null;
-        var p = key.split('|');
-        return p.length === 3 ? p[1] : null;
-    }
-
-    // The player id of a ledger key, or null for an unscoped or foreign key.
-    function playerOf(key) {
-        var s = scopePart(key);
-        return (s !== null && s.indexOf(SCOPE_PREFIX) === 0) ? s.substring(SCOPE_PREFIX.length) : null;
+        return S.core.ledger.key('upgrade' + lvl, S.core.ledger.playerScope(pidOr(pid)), grid);
     }
 
     // The parts of a key of the older hold file ('build|<grid>',
@@ -344,7 +323,7 @@
         }
         var live = liveHolds(now);
         for (i = 0; i < live.length; i++) {
-            pid = playerOf(live[i].key);
+            pid = S.core.ledger.playerOf(live[i].key);
             old = toOld(live[i].key);
             if (pid === null || old === null) continue;
             bodyOf(players, pid).holds[old] = { until: live[i].until, sent: live[i].sent, name: live[i].name };
@@ -459,11 +438,12 @@
     // player pid, once per session.
     function moveUnscoped(pid) {
         unscopedDone = true;
-        var snap = S.core.ledger.snapshot(OWNER);
+        var L = S.core.ledger;
+        var snap = L.snapshot(OWNER);
         for (var i = 0; i < snap.length; i++) {
             var it = snap[i];
-            if (scopePart(it.key) !== UNSCOPED || typeof it.holdMs !== 'number') continue;
-            var nk = S.core.ledger.key(it.key.split('|')[0], scopeOf(pid), S.core.ledger.targetOf(it.key));
+            if (L.scopeOf(it.key) !== L.UNSCOPED || typeof it.holdMs !== 'number') continue;
+            var nk = L.key(it.key.split('|')[0], L.playerScope(pid), L.targetOf(it.key));
             if (nk === null) continue;
             pending.push({
                 key: nk, owner: OWNER, name: it.name, label: toOld(it.key) || it.key,
@@ -533,7 +513,7 @@
         if (!select()) return out;
         var live = liveHolds(api.clock());
         for (var i = 0; i < live.length; i++) {
-            if (playerOf(live[i].key) !== cur) continue;
+            if (S.core.ledger.playerOf(live[i].key) !== cur) continue;
             out[live[i].key] = { until: live[i].until, sent: live[i].sent, name: live[i].name };
         }
         return out;

@@ -33,7 +33,7 @@
             s:       m.readSettings(),
             home:    S.core.zone.isHome(),
             usable:  S.core.ledger.usable(),
-            entries: S.core.ledger.snapshot('rebuild'),
+            entries: m.ownEntries(),
             brk:     S.core.ledger.breaker('rebuild'),
             cap:     S.core.construction.capacity(),
             list:    S.core.buildings.listRead(),
