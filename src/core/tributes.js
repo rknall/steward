@@ -90,11 +90,13 @@
     // One row per kind, in kinds() order, for the viewed home island:
     // { building, timer, name, grid, zoneId, placed, state }. Null off home or
     // when the zone id or the building list cannot be read, so an unreadable
-    // map is never mistaken for one without tribute buildings.
+    // map is never mistaken for one without tribute buildings. Home is the
+    // loaded level of the zone's home rule: a read needs the map, not the
+    // settle a click waits for.
     function list() {
-        if (!S.core.zone.isHome()) return null;
-        var zoneId = S.core.zone.id();
-        if (typeof zoneId !== 'number') return null;
+        var v = S.core.zone.homeRead({ settled: false });
+        if (!S.kernel.read.isOk(v) || v.value.home !== true) return null;
+        var zoneId = v.value.id;
         if (!S.core.buildings.readable()) return null;
         var ks = kinds();
         var out = [];
@@ -134,7 +136,8 @@
         def.precheck = function () {
             var refused = pickupPrecheck();
             if (refused) return refused;
-            if (!S.core.zone.isHome()) return 'not home';
+            var home = S.core.zone.homeRefusal();
+            if (home) return home;
             var has = S.core.quests.named(timers, { live: true });
             if (has === true) return 'cooling';
             if (has === null) return S.core.quests.UNREADABLE;

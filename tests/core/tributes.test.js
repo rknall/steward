@@ -4,6 +4,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
 var specStubs = require('../stubs/specialists');
+var ZG = require('../stubs/zonegen');
 
 var ZONE = 7;
 
@@ -27,9 +28,11 @@ function lostQuest() {
 
 // opts.buildings: names placed on the home island (a rock always keeps the
 // list non-empty), opts.quests: the pool entries, opts.home (default true).
+// The home settle stand-in is ready, so the zone's home rule follows the host.
 function boot(opts) {
     opts = opts || {};
     var H = harness.boot({ sections: ['kernel', 'core'] });
+    ZG.ready(H.Steward);
     var gi = H.host.game.gi;
     var z = H.zone.zone();
     var made = [];
@@ -219,7 +222,7 @@ t.test('click refuses off the home island', function () {
     b.home.on = false;
     var r = run(b, d);
     t.assert.strictEqual(r.status, b.S.ActionResult.Refused);
-    t.assert.strictEqual(r.reason, 'not home');
+    t.assert.strictEqual(r.reason, b.S.core.zone.NOT_HOME);
     t.assert.strictEqual(b.selected.length, 0);
 });
 
