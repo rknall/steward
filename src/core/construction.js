@@ -19,7 +19,8 @@
  *     and .GetQueue_vector().length, and the licences GetMaxBuildingCount()
  *     and mCurrentBuildingsCountAll on the same player
  * The upgrade state, level and permission of a building are read through
- * S.core.buildings (upgrading, levelOf, isUpgradable). Whether an upgrade
+ * S.core.buildings (upgrading, levelOf, upgradeBlock, which gives the
+ * permission and its reason). Whether an upgrade
  * may start is read through S.core.buildings.upgradeBusy, which also honours
  * the optional host flags; whether the send took effect is read through
  * upgrading.
@@ -196,9 +197,9 @@
                 var busy = S.core.buildings.upgradeBusy(b);
                 if (busy === null) return UPGRADE_STATE_UNREADABLE;
                 if (busy) return busy;
-                var allowed = S.core.buildings.isUpgradable(b);
-                if (allowed === null) return PERMISSION_UNREADABLE;
-                if (allowed === false) return 'upgrade not allowed';
+                var block = S.core.buildings.upgradeBlock(b);
+                if (block === null) return PERMISSION_UNREADABLE;
+                if (block) return block;
                 return null;
             },
             send: function () {

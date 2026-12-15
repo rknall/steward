@@ -46,7 +46,14 @@ function building(opts) {
         GetArmy:                function () {
             return opts.hasArmy ? { HasUnits: function () { return true; } } : null;
         },
-        IsUpgradeAllowed:       function () { return !!opts.upgradable; },
+        // IsUpgradeAllowed(false) leaves the cost out; upgradableIgnoringCost tells it
+        // apart from IsUpgradeAllowed(true), and defaults to the same answer.
+        IsUpgradeAllowed:       function (checkCost) {
+            if (checkCost === false && typeof opts.upgradableIgnoringCost === 'boolean') {
+                return opts.upgradableIgnoringCost;
+            }
+            return !!opts.upgradable;
+        },
         IsProductionActive:     function () { return opts.producing !== false; }
     };
     // Production-buff reads exist only when a test asks for them, so a plain

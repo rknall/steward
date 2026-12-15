@@ -754,6 +754,83 @@ t.test('tryUpgrade skips a mine whose level, upgrade state or permission is unre
     }), [], 'permission throws');
 });
 
+function upgradeLines(H, text) {
+    return miningLogs(H, 'log', 'upgrade to 2 waits \u2014 ' + text);
+}
+
+function upgradeMentions(H) {
+    return H.logs().filter(function (l) {
+        return l.level === 'log' && l.category === 'mining' && /upgrade to /.test(l.args.join(' '));
+    });
+}
+
+function upgrades(H) {
+    return planNames(H).filter(function (n) { return n === 'mining.upgradeMine'; });
+}
+
+function shortOfResources(c) { return c === false; }
+
+t.test('tryUpgrade does not upgrade a paused mine and logs it once', function () {
+    var f = gateFixture();
+    f.mine.IsProductionActive = function () { return false; };
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'production is paused').length, 1);
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'production is paused').length, 1, 'not again');
+    f.mine.IsProductionActive = function () { return true; };
+    t.assert.deepStrictEqual(upgrades(f.H), ['mining.upgradeMine'], 'resumed');
+});
+
+t.test('tryUpgrade waits while production cannot be read', function () {
+    function waits(change) {
+        var f = gateFixture();
+        change(f.mine);
+        t.assert.deepStrictEqual(upgrades(f.H), []);
+        t.assert.strictEqual(upgradeMentions(f.H).length, 0, 'no log-level upgrade line');
+    }
+    waits(function (m) { delete m.IsProductionActive; });
+    waits(function (m) { m.IsProductionActive = function () { throw new Error('gone'); }; });
+    waits(function (m) { m.IsProductionActive = function () { return 'yes'; }; });
+});
+
+t.test('tryUpgrade waits for resources and logs it once per reason', function () {
+    var f = gateFixture();
+    f.mine.IsUpgradeAllowed = shortOfResources;
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'not enough resources').length, 1);
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'not enough resources').length, 1, 'not again');
+    f.mine.IsProductionActive = function () { return false; };
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'production is paused').length, 1, 'new reason');
+    t.assert.strictEqual(upgradeLines(f.H, 'not enough resources').length, 1);
+    f.mine.IsProductionActive = function () { return true; };
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'not enough resources').length, 2, 'reason changed back');
+    f.mine.IsUpgradeAllowed = function () { return true; };
+    t.assert.deepStrictEqual(upgrades(f.H), ['mining.upgradeMine'], 'affordable');
+    f.mine.IsUpgradeAllowed = shortOfResources;
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'not enough resources').length, 3, 'a queued upgrade clears the note');
+});
+
+t.test('tryUpgrade: a refused upgrade logs no resources line', function () {
+    var f = gateFixture();
+    f.mine.IsUpgradeAllowed = function () { return false; };
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'not enough resources').length, 0);
+    t.assert.strictEqual(upgradeMentions(f.H).length, 0, 'quiet at log level');
+});
+
+t.test('tryUpgrade: a paused mine that also lacks resources reports paused', function () {
+    var f = gateFixture();
+    f.mine.IsProductionActive = function () { return false; };
+    f.mine.IsUpgradeAllowed = shortOfResources;
+    t.assert.deepStrictEqual(upgrades(f.H), []);
+    t.assert.strictEqual(upgradeLines(f.H, 'production is paused').length, 1);
+    t.assert.strictEqual(upgradeLines(f.H, 'not enough resources').length, 0);
+});
+
 t.test('a deposit read waits once per pass and warns once on expiry', function () {
     var f = gateFixture();
     f.z.zone.mStreetDataMap.getDeposits_vectorByType = function () {
@@ -789,30 +866,37 @@ t.test('a deposit read waits once per pass and warns once on expiry', function (
     }
 });
 
-t.test('upgradeMine handler: an unreadable level or permission sends nothing', function () {
-    function run(change) {
-        var f = gateFixture({ fs: airfs.make() });
-        AC.wire(f.H);
-        var calls = 0;
-        f.H.host.game.zone.UpgradeBuildingOnGridPosition = function () { calls++; };
-        var q = f.H.Steward.kernel.queue;
-        var orig = q.action;
-        var fn = null;
-        q.action = function (name, h) {
-            if (name === 'mining.upgradeMine') fn = h;
-            return orig.apply(q, arguments);
-        };
-        f.H.module('mining').boot();
-        q.action = orig;
-        change(f.mine);
-        f.H.clearLogs();
-        fn([13, 'IronMine', 2, f.H.Steward.kernel.home.stamp()]);
-        AC.drive(f.H);
-        var refused = f.H.logs().filter(function (l) {
-            return l.category === 'mining' && / refused: /.test(l.args.join(' '));
+// Boots the gate fixture, registers the mining handlers, applies `change` to
+// the mine and runs a queued upgrade of grid 13 to level 2 through the handler.
+// `refused` holds the action's refusals, `skipped` the handler's own skip lines.
+function upgradeHandler(change) {
+    var f = gateFixture({ fs: airfs.make() });
+    AC.wire(f.H);
+    var calls = 0;
+    f.H.host.game.zone.UpgradeBuildingOnGridPosition = function () { calls++; };
+    var q = f.H.Steward.kernel.queue;
+    var orig = q.action;
+    var fn = null;
+    q.action = function (name, h) {
+        if (name === 'mining.upgradeMine') fn = h;
+        return orig.apply(q, arguments);
+    };
+    f.H.module('mining').boot();
+    q.action = orig;
+    change(f.mine);
+    f.H.clearLogs();
+    fn([13, 'IronMine', 2, f.H.Steward.kernel.home.stamp()]);
+    AC.drive(f.H);
+    function lines(re) {
+        return f.H.logs().filter(function (l) {
+            return l.category === 'mining' && re.test(l.args.join(' '));
         }).map(function (l) { return l.args.join(' '); });
-        return { calls: calls, refused: refused };
     }
+    return { calls: calls, refused: lines(/ refused: /), skipped: lines(/upgrade to 2 skipped \u2014/) };
+}
+
+t.test('upgradeMine handler: an unreadable level or permission sends nothing', function () {
+    var run = upgradeHandler;
     t.assert.strictEqual(run(function () {}).calls, 1, 'control: a readable mine is sent');
 
     var lvl = run(function (m) { m.GetUpgradeLevel = function () { throw new Error('gone'); }; });
@@ -824,6 +908,36 @@ t.test('upgradeMine handler: an unreadable level or permission sends nothing', f
     t.assert.strictEqual(perm.calls, 0, 'unreadable permission');
     t.assert.strictEqual(perm.refused.length, 1);
     t.assert.ok(/upgrade permission unreadable/.test(perm.refused[0]), perm.refused[0]);
+});
+
+t.test('upgradeMine handler: a mine paused, unreadable, short of resources or refused since the plan is not sent', function () {
+    t.assert.strictEqual(upgradeHandler(function () {}).calls, 1, 'control');
+    function blocked(label, change, reason) {
+        var r = upgradeHandler(change);
+        t.assert.strictEqual(r.calls, 0, label + ': nothing sent');
+        t.assert.strictEqual(r.skipped.length, 1, label + ': one skip line');
+        t.assert.ok(r.skipped[0].indexOf(reason) >= 0, label + ': ' + r.skipped[0]);
+        t.assert.strictEqual(r.refused.length, 0, label + ': decided before the action');
+    }
+    blocked('paused', function (m) { m.IsProductionActive = function () { return false; }; },
+        'production is paused');
+    blocked('missing production read', function (m) { delete m.IsProductionActive; },
+        'production state unreadable');
+    blocked('throwing production read', function (m) {
+        m.IsProductionActive = function () { throw new Error('gone'); };
+    }, 'production state unreadable');
+    blocked('non-boolean production read', function (m) {
+        m.IsProductionActive = function () { return 'yes'; };
+    }, 'production state unreadable');
+    blocked('short of resources', function (m) {
+        m.IsUpgradeAllowed = function (c) { return c === false; };
+    }, 'not enough resources');
+    blocked('refused', function (m) { m.IsUpgradeAllowed = function () { return false; }; },
+        'upgrade not allowed');
+    blocked('paused and short', function (m) {
+        m.IsProductionActive = function () { return false; };
+        m.IsUpgradeAllowed = function (c) { return c === false; };
+    }, 'production is paused');
 });
 
 // A queued upgrade carries the home stamp of its plan. Plans through the

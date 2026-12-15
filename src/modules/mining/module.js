@@ -8,7 +8,11 @@
  *            subject to build-queue slots, building licenses and
  *            per-mine affordability.
  *   upgrade  raises mines below the configured target level. Special
- *            mines (industrial, arctic, event) are never upgraded.
+ *            mines (industrial, arctic, event) are never upgraded, nor is
+ *            a mine whose production is switched off, by the pause phase
+ *            or by hand. An upgrade the game refuses for missing
+ *            resources waits and is logged once per mine, again only when
+ *            its reason changes.
  *
  *            Each build and upgrade of a grid goes out once, through
  *            S.core.construction and S.core.actions with no retry. A grid
@@ -30,8 +34,8 @@
  *            (player and home island) and is skipped once either changed.
  *            Build and upgrade wait, without spending a slot or the
  *            breaker probe, while the home map, build queue, building
- *            list, deposit list or a mine's level, upgrade state or
- *            permission cannot be read.
+ *            list, deposit list or a mine's level, upgrade state,
+ *            production state or permission cannot be read.
  *   pause    stops producing mines whose deposit fell below the global
  *            pause threshold, verified through S.core.production.setActive
  *            so the pause counts only once the mine reads paused.
@@ -182,6 +186,10 @@
     // Grids whose "special mine - not upgraded" line was already logged this
     // boot: the mine stays special, so repeating it every pass adds nothing.
     var specialUpgradeLogged = {};
+
+    // Why a mine whose production is off is not upgraded, in the plan and in
+    // the queued upgrade alike.
+    var PAUSED_REASON = 'production is paused';
 
     // A pass that does not run breaks every vacancy and low-deposit chain,
     // as a failed readiness check does: their sightings must be
@@ -440,6 +448,25 @@
         return !!cfg.build && !ctx.buildStop &&
             ctx.slotsRemaining > 0 && ctx.licensesRemaining > 0;
     }
+    // The last refusal logged per kind of work and grid, so a refusal that
+    // holds pass after pass is logged once and again only when it changes.
+    var skipNotes = {};
+
+    function skipNoted(kind, grid, mine, text, quiet) {
+        var key = kind + ':' + grid;
+        if (skipNotes[key] === text) return;
+        skipNotes[key] = text;
+        if (quiet) {
+            S.kernel.debug('mining', mine, 'on grid', grid + ':', text);
+        } else {
+            S.kernel.log('mining', mine, 'on grid', grid + ':', text);
+        }
+    }
+
+    function skipClear(kind, grid) {
+        delete skipNotes[kind + ':' + grid];
+    }
+
     function tryUpgrade(info, cfg, ctx) {
         if (!cfg.upgrade) return;
         if (!info.mineName) return;
@@ -485,7 +512,10 @@
             // The level read now proves any upgrade to it landed.
             builds.seen(builds.upgradeKey(grid, lvl),
                 info.mineName + ' grid ' + grid + ' level ' + lvl);
-            if (lvl >= target) continue;                                     // already at or above target
+            if (lvl >= target) {                                             // already at or above target
+                skipClear('upgrade', grid);
+                continue;
+            }
 
             var nextLevel = lvl + 1;
             var ukey = builds.upgradeKey(grid, nextLevel);
@@ -511,17 +541,39 @@
                 }
                 continue;
             }
-            var allowed = S.core.buildings.isUpgradable(bld);
-            if (allowed === null) {
+            // A mine whose production is switched off, by the pause phase or
+            // by hand, is not upgraded; an unreadable state waits for the
+            // next pass. Checked before the permission, so a paused mine
+            // reports paused even when it also lacks resources.
+            var active = S.core.production.isActive(bld);
+            if (active === null) {
+                S.kernel.debug('mining', info.mineName, 'grid', grid, 'production state unreadable — waiting');
+                continue;
+            }
+            if (active === false) {
+                skipNoted('upgrade', grid, info.mineName,
+                    'upgrade to ' + nextLevel + ' waits — ' + PAUSED_REASON, false);
+                continue;
+            }
+            var block = S.core.buildings.upgradeBlock(bld);
+            if (block === null) {
                 S.kernel.debug('mining', info.mineName, 'grid', grid, 'upgrade permission unreadable — waiting');
                 continue;
             }
-            if (allowed === false) continue;                                 // host says no
+            // Missing resources is logged; any other refusal (top level,
+            // event lock) stays a debug line, since a target above the top
+            // level is normal.
+            if (block) {
+                skipNoted('upgrade', grid, info.mineName, 'upgrade to ' + nextLevel + ' waits — ' + block,
+                    block !== S.core.buildings.UPGRADE_COST_REASON);
+                continue;
+            }
             if (!builds.admit()) {
                 ctx.buildStop = true;
                 return;
             }
 
+            skipClear('upgrade', grid);
             ctx.assigned[grid] = true;
             ctx.slotsRemaining--;
             ctx.queued++;
@@ -581,25 +633,6 @@
                      quiet: false };
         }
         return { low: true, amount: r.value.amount, max: r.value.max, threshold: threshold };
-    }
-
-    // The last refusal logged per grid, so a refusal that holds pass after
-    // pass is logged once and again only when its reason changes.
-    var pauseSkips = {};
-
-    function pauseSkipped(grid, mine, why, quiet) {
-        var key = String(grid);
-        if (pauseSkips[key] === why) return;
-        pauseSkips[key] = why;
-        if (quiet) {
-            S.kernel.debug('mining', mine, 'on grid', grid + ':', 'pause skipped —', why);
-        } else {
-            S.kernel.log('mining', mine, 'on grid', grid + ':', 'pause skipped —', why);
-        }
-    }
-
-    function pauseClear(grid) {
-        delete pauseSkips[String(grid)];
     }
 
     function tryPause(info, cfg, ctx) {
@@ -663,29 +696,29 @@
             if (!kind || (specialOnly && kind !== S.MineKind.Special)) {
                 // depleted shell, another building or a filtered mine
                 lowDeposit.reset(grid);
-                pauseClear(grid);
+                skipClear('pause', grid);
                 continue;
             }
 
             var isActive = S.core.production.isActive(bld);
             if (isActive === null) {
-                pauseSkipped(grid, hostName, 'production state unreadable', true);
+                skipNoted('pause', grid, hostName, 'pause skipped — production state unreadable', true);
                 lowDeposit.reset(grid);
                 continue;
             }
             if (!isActive) {                               // already paused
                 lowDeposit.reset(grid);
-                pauseClear(grid);
+                skipClear('pause', grid);
                 continue;
             }
 
             var ev = pauseEvidence(info.name, grid, depos, bld, hostName, threshold);
             if (ev.skip) {
-                pauseSkipped(grid, hostName, ev.skip, ev.quiet);
+                skipNoted('pause', grid, hostName, 'pause skipped — ' + ev.skip, ev.quiet);
                 lowDeposit.reset(grid);
                 continue;
             }
-            pauseClear(grid);
+            skipClear('pause', grid);
             if (ev.high) {                                 // still high-yield
                 lowDeposit.reset(grid);
                 continue;
@@ -1009,6 +1042,9 @@
             }
             // A level or permission that cannot be read falls through to the
             // upgrade def, whose precheck refuses it before anything is sent.
+            // An unreadable production state does not: the def has no
+            // production read, since not upgrading a paused mine is mining's
+            // rule.
             var lvl = S.core.buildings.levelOf(bld);
             if (lvl !== null && lvl >= nextLvl) {
                 S.kernel.log('mining', mineName, 'on grid', grid,
@@ -1016,9 +1052,18 @@
                              '— skipping upgrade');
                 return;
             }
-            if (S.core.buildings.isUpgradable(bld) === false) {
-                S.kernel.log('mining', mineName, 'on grid', grid,
-                             'no longer upgradable — skipping');
+            // A mine paused since the plan, or one whose state cannot be
+            // read, is not upgraded; the next plan judges it again.
+            var active = S.core.production.isActive(bld);
+            if (active !== true) {
+                S.kernel.log('mining', mineName, 'on grid', grid + ':', 'upgrade to ' + nextLvl + ' skipped —',
+                             active === false ? PAUSED_REASON : 'production state unreadable');
+                return;
+            }
+            var block = S.core.buildings.upgradeBlock(bld);
+            if (block) {
+                S.kernel.log('mining', mineName, 'on grid', grid + ':', 'upgrade to ' + nextLvl + ' skipped —',
+                             block);
                 return;
             }
             if (!S.modules.mining.builds.upgrade(grid, mineName, nextLvl)) {

@@ -185,6 +185,16 @@ t.test('upgrade: a building that may not be upgraded is refused', function () {
     assert.strictEqual(s.host.upgrades.length, 0);
 });
 
+t.test('upgrade: a building short of resources is refused with that reason', function () {
+    var s = setup({ mine: { name: 'IronMine', grid: 12, level: 1, upgradable: false,
+        upgradableIgnoringCost: true, upgrading: false } });
+    var r = run(s, s.S.core.construction.upgrade(12, 'IronMine', 2));
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, s.S.core.buildings.UPGRADE_COST_REASON);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(r.reason), false);
+    assert.strictEqual(s.host.upgrades.length, 0);
+});
+
 t.test('upgrade: a different building on the grid is refused', function () {
     var s = setup({ mine: { name: 'Quarry', grid: 12, level: 1, upgradable: true, upgrading: false } });
     var r = run(s, s.S.core.construction.upgrade(12, 'IronMine', 2));

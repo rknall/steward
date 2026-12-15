@@ -347,6 +347,43 @@ t.test('isUpgradable: true, false, absent method, throwing method, no building',
     t.assert.strictEqual(B.isUpgradable(null), null);
 });
 
+t.test('upgradeBlock: allowed, not enough resources, not allowed, unreadable', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    t.assert.strictEqual(B.upgradeBlock(H.zone.building({ upgradable: true })), false);
+    var short = H.zone.building({ upgradable: false, upgradableIgnoringCost: true });
+    t.assert.strictEqual(B.upgradeBlock(short), B.UPGRADE_COST_REASON);
+    t.assert.strictEqual(B.isUpgradable(short), false);
+    t.assert.strictEqual(B.upgradeBlock(H.zone.building({ upgradable: false })), B.UPGRADE_REFUSED_REASON);
+    var gone = H.zone.building({ upgradable: true });
+    delete gone.IsUpgradeAllowed;
+    t.assert.strictEqual(B.upgradeBlock(gone), null);
+    var boom = H.zone.building({ upgradable: true });
+    boom.IsUpgradeAllowed = function () { throw new Error('boom'); };
+    t.assert.strictEqual(B.upgradeBlock(boom), null);
+    var half = H.zone.building({ upgradable: true });
+    half.IsUpgradeAllowed = function (c) {
+        if (c === false) throw new Error('boom');
+        return false;
+    };
+    t.assert.strictEqual(B.upgradeBlock(half), B.UPGRADE_REFUSED_REASON);
+    t.assert.strictEqual(B.upgradeBlock(null), null);
+});
+
+t.test('upgradeBlock reads the host member once', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    var b = H.zone.building({ upgradable: false, upgradableIgnoringCost: true });
+    var fn = b.IsUpgradeAllowed;
+    var reads = 0;
+    Object.defineProperty(b, 'IsUpgradeAllowed', {
+        get: function () { reads++; return fn; },
+        configurable: true
+    });
+    t.assert.strictEqual(B.upgradeBlock(b), B.UPGRADE_COST_REASON);
+    t.assert.strictEqual(reads, 1);
+});
+
 t.test('buffState reports presence and mBuffs_vector length', function () {
     var H = harness.boot();
     var B = H.Steward.core.buildings;

@@ -7,8 +7,8 @@
  * Buff eligibility: buffState reads every raw fact, buffBlock turns it into
  * null (eligible) or the first reason a production buff must not be applied;
  * a queue building without ResourceCreation is producing when its queue says so.
- * The upgrade state (upgrading), level (levelOf) and permission (isUpgradable)
- * answer null when the read failed, never a guessed false.
+ * The upgrade state (upgrading), level (levelOf) and permission (isUpgradable,
+ * upgradeBlock with its reason) answer null when the read failed, never a guessed false.
  *
  * Cache: there is no snapshot across ticks. list, byPredicate, listMines,
  * collectiblesByName, readable and the byName/byGrid fallbacks read the
@@ -64,6 +64,9 @@
         { method: 'IsWaitForCommand', reason: 'waiting for command' }
     ];
     var UPGRADING_REASON = 'already upgrading';
+    // Reasons of the upgrade verdict: only the cost blocks, or the game refuses.
+    var UPGRADE_COST_REASON = 'not enough resources';
+    var UPGRADE_REFUSED_REASON = 'upgrade not allowed';
 
     // Whether a blocker method the build does not have blocks the building.
     // Off: production state 0 already excludes a building under construction.
@@ -299,15 +302,31 @@
         } catch (e) { return false; }
     }
 
+    // The upgrade verdict: false when the host allows the upgrade now, a reason
+    // string when it does not, null when that cannot be read. IsUpgradeAllowed(true)
+    // includes the upgrade's cost; only when it says no is IsUpgradeAllowed(false),
+    // which leaves the cost out, read to tell missing resources from a refusal
+    // (top level, event lock). A second read that fails still refuses, only
+    // without the resources reason.
+    function upgradeBlock(b) {
+        if (!b) return null;
+        var allowed;
+        try {
+            allowed = S.kernel.hostRead.fn(b, 'IsUpgradeAllowed');
+            if (!allowed) return null;
+            if (allowed.call(b, true)) return false;
+        } catch (e) { return null; }
+        try {
+            if (allowed.call(b, false)) return UPGRADE_COST_REASON;
+        } catch (e2) { /* refused either way; only the reason is lost */ }
+        return UPGRADE_REFUSED_REASON;
+    }
+
     // True/false as the host answers, null when that cannot be read (no building,
     // no such method, a throw). Callers test === true / === false, never truthiness.
     function isUpgradable(b) {
-        if (!b) return null;
-        try {
-            var allowed = S.kernel.hostRead.fn(b, 'IsUpgradeAllowed');
-            if (!allowed) return null;
-            return !!allowed.call(b, true);
-        } catch (e) { return null; }
+        var bl = upgradeBlock(b);
+        return bl === null ? null : bl === false;
     }
 
     function isCollectible(b) {
@@ -907,6 +926,9 @@
         BUFF_BLOCKERS:     BUFF_BLOCKERS,
         UPGRADE_BUSY_FLAGS: UPGRADE_BUSY_FLAGS,
         UPGRADING_REASON:  UPGRADING_REASON,
+        upgradeBlock:      upgradeBlock,
+        UPGRADE_COST_REASON: UPGRADE_COST_REASON,
+        UPGRADE_REFUSED_REASON: UPGRADE_REFUSED_REASON,
         PRODUCING_STATE:   PRODUCING_STATE,
         MISSING_INPUT_STATE: MISSING_INPUT_STATE,
         productionState:   productionState,

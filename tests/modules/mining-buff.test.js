@@ -446,3 +446,14 @@ t.test('mining-buff: queued buff still sent when nothing changed', function () {
     var env = staleBuff(function () {});
     assert.strictEqual(env.sent.actions.length, 1);
 });
+
+t.test('a paused mine (production off, state 5) is not buffed at plan or at apply', function () {
+    var env = setup({ buildings: [mine(5, { producing: false, productionState: 5 }), mine(6)] });
+    assert.deepStrictEqual(grids(env.plan()), [6]);
+    runBuff(env, [5, 'IronMine', 'MineBuff', 'IronOre']);
+    assert.strictEqual(env.sent.actions.length, 0);
+    var hits = env.H.logs().filter(function (l) {
+        return l.category === 'mining' && l.args.join(' ').indexOf('not producing (state 5)') >= 0;
+    });
+    assert.ok(hits.length >= 1, 'the refusal is logged');
+});
