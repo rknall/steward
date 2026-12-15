@@ -45,7 +45,7 @@
  *            the same rule before it sends. A confirmed pause waits while
  *            another script that switches production (drunkenMiner while
  *            busy) runs in this client, unless Settings allows it.
- *   buff    applies the configured production buff (deposits.<Type>.buff)
+ *   buff     applies the configured production buff (deposits.<Type>.buff)
  *            to every mine or mason that is producing, unbuffed and not
  *            upgrading, through S.core.buffs and S.core.actions, so each
  *            apply is verified on the building itself. Special mines on
