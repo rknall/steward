@@ -14,6 +14,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 
 var ZONE = 7;
 var HOME = { zone: { isHome: true, homeReady: true } };
@@ -503,6 +504,8 @@ function tribBoot(o) {
     w.pool = pool;
     w.home = o.home !== false;
     w.H.host.game.gi.isOnHomzone = function () { return w.home; };
+    // A settled home: the zone's home rule then follows the host alone.
+    ZG.ready(w.S);
     w.balloon = o.balloon === false ? null : w.made[1];
     w.S.core.buildings.invalidate();
     return w;
