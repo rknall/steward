@@ -147,7 +147,7 @@
             'isTravelling', 'isTravellingAway', 'IsInUse',
             'HasUnits', 'GetGarrisonGridIdx',
             'GetGrid', 'GetUpgradeLevel', 'GetBuildingName_string',
-            'GetSkills_vector'
+            'GetSkills_vector', 'GetTimeBonus'
         ];
         var getterLines = [];
         for (var j = 0; j < getters.length; j++) {

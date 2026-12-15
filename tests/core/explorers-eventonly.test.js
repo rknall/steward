@@ -67,7 +67,9 @@ function setLevel(H, level) {
 }
 
 function setExplorers(H, list) {
-    H.Steward.core.specialists.explorers = function () { return list; };
+    H.Steward.core.specialists.byTypeRead = function () {
+        return H.Steward.kernel.read.ok(list);
+    };
 }
 
 function setKinds(H, kinds) {
@@ -337,4 +339,18 @@ t.test('#208: with eventBeatsHostDefault off the host adventure default wins aga
     var T = H.Steward.ExplorerTask;
     H.settings.write('explorers', { kinds: adventureOnlyRow(H, false), eventBeatsHostDefault: false });
     t.assert.strictEqual(pickOf(H, vanilla(H, KIND)), T.AdventureZoneVeryLong);
+});
+
+t.test('without opts.pick the estimate uses chooseTask', function () {
+    var H = bootAdventureOnly();
+    var c = H.Steward.core.specialists;
+    // A row without "Also during event season" and the forcing switch off:
+    // the row binds, so the explorer is on an adventure and not on the event.
+    setKinds(H, adventureOnlyRow(H, false));
+    H.settings.write('explorers', { kinds: adventureOnlyRow(H, false), forceTreasureOnEvents: false });
+    var spec = vanilla(H, KIND);
+    setExplorers(H, [spec]);
+    var est = c.estimateEventItems();
+    t.assert.strictEqual(est.elsewhere, 1);
+    t.assert.strictEqual(est.counted, 0);
 });

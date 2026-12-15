@@ -39,7 +39,9 @@ function bootEstimate(eventNames) {
 }
 
 function setExplorers(H, list) {
-    H.Steward.core.specialists.explorers = function () { return list; };
+    H.Steward.core.specialists.byTypeRead = function () {
+        return H.Steward.kernel.read.ok(list);
+    };
 }
 
 function near(actual, expected) {
@@ -174,4 +176,162 @@ t.test('estimateEventItems ignores a set whose events switch is off', function (
     setExplorers(H, [H.specs.explorer({ kind: 77 })]);
     var est = H.Steward.core.specialists.estimateEventItems(TREASURE_END - 3600000);
     near(est.perHour, 1.95);
+});
+
+// --- incomplete reads: what the estimate says it could not read ---------------
+
+function setList(H, result) {
+    H.Steward.core.specialists.byTypeRead = function () { return result; };
+}
+
+function inPass(H, fn) {
+    var hr = H.Steward.kernel.hostRead;
+    var out = {};
+    hr.pass(function () {
+        out.est = fn();
+        out.unsettled = hr.unsettled();
+    });
+    return out;
+}
+
+function estimateOf(H) {
+    return H.Steward.core.specialists.estimateEventItems(TREASURE_END - 10 * 3600000);
+}
+
+t.test('a partial list gives read partial, lost, complete false', function () {
+    var H = bootEstimate();
+    var R = H.Steward.kernel.read;
+    setList(H, R.partial([H.specs.explorer({ timeBonus: 100 }), H.specs.explorer({ timeBonus: 100 })], 3, 'test'));
+    var est = estimateOf(H);
+    t.assert.strictEqual(est.read, 'partial');
+    t.assert.strictEqual(est.lost, 3);
+    t.assert.strictEqual(est.explorers, 2);
+    t.assert.strictEqual(est.counted, 2);
+    near(est.perHour, 1.95 * 2);
+    t.assert.strictEqual(est.complete, false);
+});
+
+t.test('an unreadable list gives read unreadable and no figures', function () {
+    var H = bootEstimate();
+    setList(H, H.Steward.kernel.read.unreadable('test'));
+    var est = estimateOf(H);
+    t.assert.strictEqual(est.read, 'unreadable');
+    t.assert.strictEqual(est.explorers, 0);
+    t.assert.strictEqual(est.counted, 0);
+    t.assert.strictEqual(est.perHour, 0);
+    t.assert.strictEqual(est.untilEnd, null);
+    t.assert.strictEqual(est.complete, false);
+});
+
+t.test('a rating fallback counts as unrated', function () {
+    var H = bootEstimate();
+    var spec = H.specs.explorer({ timeBonus: 100 });
+    spec.GetSpecialistDescription = function () { throw new Error('gone'); };
+    setExplorers(H, [spec]);
+    var res = inPass(H, function () { return estimateOf(H); });
+    t.assert.strictEqual(res.est.unrated, 1);
+    t.assert.strictEqual(res.est.complete, false);
+    // Still counted, at the default time bonus 100.
+    t.assert.strictEqual(res.est.counted, 1);
+    near(res.est.perHour, 1.95);
+    t.assert.strictEqual(res.unsettled, true);
+});
+
+t.test('a ghosted explorer counts as unrated', function () {
+    var H = bootEstimate();
+    var spec = H.specs.explorer({ timeBonus: 100 });
+    H.specs.ghost(spec);
+    setExplorers(H, [spec]);
+    var est = estimateOf(H);
+    t.assert.strictEqual(est.unrated, 1);
+    t.assert.strictEqual(est.complete, false);
+});
+
+t.test('a description without GetTimeBonus is counted at 100 and stays complete', function () {
+    var H = bootEstimate();
+    // No timeBonus on purpose: the structural speedDefault path.
+    setExplorers(H, [H.specs.explorer()]);
+    var res = inPass(H, function () { return estimateOf(H); });
+    t.assert.strictEqual(res.est.speedDefault, 1);
+    t.assert.strictEqual(res.est.unrated, 0);
+    t.assert.strictEqual(res.est.complete, true);
+    t.assert.strictEqual(res.est.counted, 1);
+    near(res.est.perHour, 1.95);
+    t.assert.strictEqual(res.unsettled, false);
+});
+
+t.test('a getLevel of 0 is not a fallback', function () {
+    var H = bootEstimate();
+    setExplorers(H, [H.specs.explorer({ timeBonus: 100, skills: [{ id: 'S', level: 0, levelVector: [[]] }] })]);
+    var est = estimateOf(H);
+    t.assert.strictEqual(est.unrated, 0);
+    t.assert.strictEqual(est.complete, true);
+});
+
+t.test('a skill whose getDefinition throws counts as unrated', function () {
+    var H = bootEstimate();
+    var spec = H.specs.explorer({ timeBonus: 100, skills: [{ id: 'S', level: 1, levelVector: [[]] }] });
+    spec.skills.getItems_vector()[0].getDefinition = function () { throw new Error('gone'); };
+    setExplorers(H, [spec]);
+    var est = estimateOf(H);
+    t.assert.strictEqual(est.unrated, 1);
+    t.assert.strictEqual(est.complete, false);
+});
+
+t.test('a kind read of null counts as unrated but is still counted', function () {
+    var H = bootEstimate();
+    var S = H.Steward.core.specialists;
+    var odd = H.specs.explorer({ timeBonus: 100 });
+    setExplorers(H, [odd, H.specs.explorer({ timeBonus: 100 })]);
+    var kind = S.kind;
+    S.kind = function (spec) { return spec === odd ? null : kind(spec); };
+    var est = estimateOf(H);
+    t.assert.strictEqual(est.unrated, 1);
+    t.assert.strictEqual(est.counted, 2);
+    t.assert.strictEqual(est.complete, false);
+});
+
+t.test('an unclassified partial list marks the pass', function () {
+    var H = bootEstimate();
+    var R = H.Steward.kernel.read;
+    setList(H, R.partial([H.specs.explorer({ timeBonus: 100 })], 1, 'unclassified 1'));
+    var res = inPass(H, function () { return estimateOf(H); });
+    t.assert.strictEqual(res.unsettled, true);
+    t.assert.strictEqual(res.est.complete, false);
+});
+
+t.test('opts.pick decides the task', function () {
+    var H = bootEstimate();
+    var T = H.Steward.ExplorerTask;
+    var S = H.Steward.core.specialists;
+    setExplorers(H, [H.specs.explorer({ timeBonus: 100 })]);
+    var now = TREASURE_END - 10 * 3600000;
+    function withPick(pick) { return S.estimateEventItems(now, { pick: pick }); }
+
+    var away = withPick(function () { return T.TravellingErudite; });
+    t.assert.strictEqual(away.elsewhere, 1);
+    t.assert.strictEqual(away.counted, 0);
+
+    var none = withPick(function () { return null; });
+    t.assert.strictEqual(none.idle, 1);
+    t.assert.strictEqual(none.counted, 0);
+
+    // Long is 6.5 / 4h = 1.625 although Medium rates higher.
+    var long = withPick(function () { return T.Long; });
+    t.assert.strictEqual(long.counted, 1);
+    near(long.perHour, 1.625);
+
+    var broken = withPick(function () { throw new Error('pick'); });
+    t.assert.strictEqual(broken.unrated, 1);
+    t.assert.strictEqual(broken.counted, 0);
+    t.assert.strictEqual(broken.complete, false);
+});
+
+t.test('dispatch callers are unchanged: eventTaskRates without diag', function () {
+    var H = bootEstimate();
+    var S = H.Steward.core.specialists;
+    var rs = S.eventTaskRates(H.specs.explorer({ timeBonus: 100 }), 'HW');
+    t.assert.strictEqual(rs.length, 5);
+    near(rs[1].perHour, 1.95);
+    near(rs[2].perHour, 1.625);
 });

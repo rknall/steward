@@ -99,7 +99,7 @@ These are the master on/off switches autoTSO surfaces in the menu (`aUI.menu.fea
 | Hard-coded treasure values for 6 events | mirrored in `core/events/data.js` | ✓ |
 | `getActiveEvent(type)` (substring match against host event names) | `core/events.active()` + `liveEventNames()` | ✓ |
 | `isEventWithDepos()` | `core/events/refill.js` `depositEvent()`: the live event whose `depositInfo` (in `core/events/data.js`) names workyard buildings | ✓ |
-| `calculateDailyItems` (per-explorer skill-aware items/hour estimate) | `core/specialists.estimateEventItems()`: best task per explorer, summed, shown in the Events tab. Loot-count traits are not modelled, as in autoTSO | ✓ |
+| `calculateDailyItems` (per-explorer skill-aware items/hour estimate) | `core/specialists.estimateEventItems()`: best task per explorer, summed, shown in the Events tab. Loot-count traits on the event tables are modelled (autoTSO does not); each explorer is counted on the task the dispatch chooser would send | ✓ |
 | `calculateDeposits` (Valentine flowers / HW pumpkins for the rest of event) | `core/events/refill.js` `rows()` / `compute()`: one row per placed field, shown in the Events tab by the `eventcalc` module with its deposit, production per 12 h and production until the shop closes (buffed value in parentheses while a production buff is active), and the refill with the current deposit subtracted | ✓ |
 
 ### aBuffs — Buffs System

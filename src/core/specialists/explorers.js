@@ -6,15 +6,20 @@
  *
  * What lives here:
  *   - treasureTaskTable / applySkills / allSpecSkills — task durations,
- *     present rolls on the live event's tables and trait bonus rolls
+ *     present rolls and loot counts on the live event's tables and trait
+ *     bonus rolls
  *   - pickEventRateIndex — the event pick: best items/hour, or a task
  *     within EVENT_BONUS_BAND of it with more trait bonus rolls
  *   - biasFromTrait + classifyEffect / classifyEntry / familyForEffect —
  *     trait-skill scoring documented in docs/traits/EXPLORER.md
  *   - timeBonusOf / eventTaskRates — per-variant event items/hour, shared
- *     by bestTaskForEvent and estimateEventItems
- *   - estimateEventItems(nowMs) — approximate event items per hour, per
- *     day and until the item-drop phase ends, best variant per explorer
+ *     by bestTaskForEvent and estimateEventItems; an optional diag object
+ *     records the reads that fell back
+ *   - estimateEventItems(nowMs, opts) — event items per hour, per day and
+ *     until the item-drop phase ends, each explorer counted on the task
+ *     the dispatch chooser gives it (opts.pick, default chooseTask), loot
+ *     count traits on the event's tables included; an incomplete explorer
+ *     read is reported, not hidden
  *   - familyFromBias / pickAdventureSubtask / bestTaskForEvent /
  *     activeEventContext / forceTreasureOnEventsEnabled /
  *     eventBeatsHostDefaultEnabled / userDefaultTask
@@ -119,17 +124,46 @@
     //       bonusRolls: adders × chance on trait-private tables (buffs,
     //       books, not presents). They cannot be priced in presents and
     //       only steer the event pick (pickEventRateIndex).
-    function applySkills(task, allSkills, eventCode) {
+    //   - 'changelootcount' → how many items each roll on the table
+    //     drops. An effect that reaches the event's standard or Lovely
+    //     table (eventTableHit) scales that table by
+    //     1 + (multiplier - 1) × chance, a non-finite or non-positive
+    //     multiplier counting as 1. Several hits on one table multiply
+    //     (×1.09 and ×2 give ×2.18). It is an expected value, with no
+    //     floor per roll. lootCount is the standard table's factor.
+    // itemFactor = rolls on each event table × that table's loot count,
+    // the multiplier of the task's event value; 1 without `eventCode`.
+    //
+    // Each skill's members are read once into a local, because the AIR
+    // bridge can report a member and then lose it on the next read. With
+    // `diag`, a read that failed this time sets diag.skill: getLevel
+    // missing or not a finite number, getDefinition missing or empty, or
+    // the skill threw. A learned skill whose definition has no entry for
+    // its level, and a level of 0 (not learned), are the host's real
+    // answer and set nothing. diag never changes the return value.
+    function applySkills(task, allSkills, eventCode, diag) {
         var duration = task.duration;
         var mult = 1, addStd = 0, addLovely = 0, bonus = 0;
-        if (!allSkills) return { duration: duration, rolls: 1, bonusRolls: 0 };
+        var countStd = 1, countLovely = 1;
+        if (!allSkills) return { duration: duration, rolls: 1, bonusRolls: 0, itemFactor: 1, lootCount: 1 };
         for (var i = 0; i < allSkills.length; i++) {
             var skill = allSkills[i];
             try {
-                var lvl = (typeof skill.getLevel === 'function') ? skill.getLevel() - 1 : -1;
+                var gl = S.kernel.hostRead.fn(skill, 'getLevel');
+                if (!gl) {
+                    if (diag) diag.skill = true;
+                    continue;
+                }
+                var raw = gl.call(skill);
+                if (diag && !S.kernel.is.finite(raw)) diag.skill = true;
+                var lvl = raw - 1;
                 if (lvl < 0) continue;
-                var def = (typeof skill.getDefinition === 'function') ? skill.getDefinition() : null;
-                if (!def || !def.level_vector || !def.level_vector[lvl]) continue;
+                var def = S.kernel.hostRead.call(skill, 'getDefinition', null, null);
+                if (!def) {
+                    if (diag) diag.skill = true;
+                    continue;
+                }
+                if (!def.level_vector || !def.level_vector[lvl]) continue;
                 var effects = def.level_vector[lvl];
                 // Own walk, not hostRead.list: a throw midway keeps the effects already applied.
                 var elen = (typeof effects.length === 'number') ? effects.length : 0;
@@ -157,36 +191,56 @@
                             }
                         }
                         if (adder > 0 && isBonusRollEffect(eff)) bonus += weighted;
+                    } else if (modStr === 'changelootcount' && eventCode) {
+                        var countHit = eventTableHit(eff, eventCode);
+                        if (countHit === 'standard' || countHit === 'lovely') {
+                            var cm = (S.kernel.is.finite(eff.multiplier) && eff.multiplier > 0) ? eff.multiplier : 1;
+                            var factor = 1 + (cm - 1) * effectChance(eff);
+                            if (countHit === 'standard') countStd *= factor;
+                            else                         countLovely *= factor;
+                        }
                     }
                 }
-            } catch (err) { /* skip this skill */ }
+            } catch (err) {
+                // Skip this skill; the read can succeed next time.
+                if (diag) diag.skill = true;
+            }
         }
-        var rolls = eventCode ? Math.max(0, mult + addStd) + Math.max(0, addLovely) : 1;
-        return { duration: duration, rolls: rolls, bonusRolls: bonus };
+        var stdRolls = Math.max(0, mult + addStd);
+        var lovelyRolls = Math.max(0, addLovely);
+        var rolls = eventCode ? stdRolls + lovelyRolls : 1;
+        var itemFactor = eventCode ? stdRolls * countStd + lovelyRolls * countLovely : 1;
+        return { duration: duration, rolls: rolls, bonusRolls: bonus,
+                 itemFactor: itemFactor, lootCount: countStd };
     }
 
     // Concat skill tree + dynamic (equipment / buff) skills into one list,
-    // matching autoTSO at user_auto.js:4443.
-    function allSpecSkills(spec) {
+    // matching autoTSO at user_auto.js:4443. Each member is read once into
+    // a local. With `diag`, a throw in the walk sets diag.skills (a read
+    // that can succeed next time); a spec without a skill tree, a tree or
+    // skill list without getItems_vector, or no items set nothing.
+    function allSpecSkills(spec, diag) {
         var out = [];
         if (!spec) return out;
         // Own walk, not hostRead.list: a null v1 must throw so the catch skips v2 too.
         try {
-            if (typeof spec.getSkillTree === 'function') {
-                var tree = spec.getSkillTree();
-                if (tree && typeof tree.getItems_vector === 'function') {
-                    var v1 = tree.getItems_vector();
-                    var l1 = (typeof v1.length === 'number') ? v1.length : 0;
-                    for (var i = 0; i < l1; i++) if (v1[i]) out.push(v1[i]);
-                }
+            var tree = S.kernel.hostRead.call(spec, 'getSkillTree', null, null);
+            var g1 = S.kernel.hostRead.fn(tree, 'getItems_vector');
+            if (g1) {
+                var v1 = g1.call(tree);
+                var l1 = (typeof v1.length === 'number') ? v1.length : 0;
+                for (var i = 0; i < l1; i++) if (v1[i]) out.push(v1[i]);
             }
             var dyn = spec.skills;
-            if (dyn && typeof dyn.getItems_vector === 'function') {
-                var v2 = dyn.getItems_vector();
+            var g2 = S.kernel.hostRead.fn(dyn, 'getItems_vector');
+            if (g2) {
+                var v2 = g2.call(dyn);
                 var l2 = (typeof v2.length === 'number') ? v2.length : 0;
                 for (var j = 0; j < l2; j++) if (v2[j]) out.push(v2[j]);
             }
-        } catch (e) { /* ignore */ }
+        } catch (e) {
+            if (diag) diag.skills = true;
+        }
         return out;
     }
 
@@ -352,30 +406,33 @@
         var activeEvents = opts.activeEvents;            // Set / object map / null
         var eventBoost   = opts.eventBoost || 0;
         var scores = { treasure: 0, adventure: 0, deposit: 0, other: 0 };
-        if (!spec || !spec.skills || typeof spec.skills.getItems_vector !== 'function') {
-            return scores;
-        }
+        // The skill collection and each trait's members are read once into
+        // a local: the AIR bridge can report a member and lose it on the
+        // next read.
+        var dyn = spec ? spec.skills : null;
+        var gi = S.kernel.hostRead.fn(dyn, 'getItems_vector');
+        if (!gi) return scores;
         // Walk the trait-skill collection (spec.skills); the universal
         // skill tree is excluded — biasFromTrait is about per-type traits,
         // not invested skill levels. Skip the universal premium buff.
         // Own walk, not hostRead.list: a null traits vector throws to the caller.
-        var traits = spec.skills.getItems_vector();
+        var traits = gi.call(dyn);
         var tlen = (typeof traits.length === 'number') ? traits.length : 0;
         for (var i = 0; i < tlen; i++) {
             var trait = traits[i];
             if (!trait) continue;
             var sid = -1;
-            try { if (typeof trait.getId === 'function') sid = trait.getId(); }
+            try { sid = S.kernel.hostRead.call(trait, 'getId', null, -1); }
             catch (e) { sid = -1; }
             if (sid === 301) continue;  // friendpremiumbuff1 — universal premium buff
 
             var lvl = -1;
-            try { if (typeof trait.getLevel === 'function') lvl = trait.getLevel(); }
+            try { lvl = S.kernel.hostRead.call(trait, 'getLevel', null, -1); }
             catch (e) { lvl = -1; }
             if (lvl <= 0) continue;
 
             var def = null;
-            try { if (typeof trait.getDefinition === 'function') def = trait.getDefinition(); }
+            try { def = S.kernel.hostRead.call(trait, 'getDefinition', null, null); }
             catch (e) { /* skip */ }
             if (!def || !def.level_vector || !def.level_vector[lvl - 1]) continue;
             var effs = S.kernel.hostRead.list(def.level_vector[lvl - 1]) || [];
@@ -452,15 +509,26 @@
     // (100 = normal speed, 200/250/300 for faster explorer types, see the
     // table in docs/traits/EXPLORER.md). Falls back to 100 when the host
     // object or the value is missing so a rate is still computable.
-    function timeBonusOf(spec) {
+    // Each member is read once into a local. With `diag`, the fallback is
+    // told apart: a description that is missing, null or throws, or a time
+    // bonus that throws or is not a positive number, is a read that can
+    // succeed next time (diag.timeBonus); a readable description without
+    // GetTimeBonus cannot change on a re-read (diag.speedDefault). diag
+    // never changes the return value.
+    function timeBonusOf(spec, diag) {
         try {
-            var desc = (spec && typeof spec.GetSpecialistDescription === 'function')
-                ? spec.GetSpecialistDescription() : null;
-            if (desc && typeof desc.GetTimeBonus === 'function') {
-                var b = desc.GetTimeBonus();
+            var desc = S.kernel.hostRead.call(spec, 'GetSpecialistDescription', null, null);
+            if (desc && typeof desc === 'object') {
+                var gt = S.kernel.hostRead.fn(desc, 'GetTimeBonus');
+                if (!gt) {
+                    if (diag) diag.speedDefault = true;
+                    return 100;
+                }
+                var b = gt.call(desc);
                 if (typeof b === 'number' && b > 0) return b;
             }
-        } catch (e) { /* ignore */ }
+        } catch (e) { /* fall back to 100 below */ }
+        if (diag) diag.timeBonus = true;
         return 100;
     }
 
@@ -470,9 +538,11 @@
     // bonusRolls, items, perHour }. `duration` is the skill-adjusted subtask
     // duration in ms before the time bonus; `hours` divides by the percent
     // time bonus (ms / (bonus / 100) / 3600000 = ms / bonus / 36000), as
-    // autoTSO calculateDailyItems does. `rolls` and `bonusRolls` come from
-    // applySkills; `items` is the task's event value × rolls × the event's
-    // level multiplier. bestTaskForEvent and the event-item
+    // autoTSO calculateDailyItems does. `rolls`, `bonusRolls` and
+    // `lootCount` (the standard table's loot count) come from applySkills;
+    // `items` is the task's event value × applySkills' itemFactor (rolls
+    // on each event table × its loot count) × the event's level
+    // multiplier. bestTaskForEvent and the event-item
     // estimate both read this list so the dispatch choice and the displayed
     // estimate cannot diverge. Returns [] when host data isn't reachable or
     // the event has no treasure value table.
@@ -480,7 +550,14 @@
     // `allowed` (optional array of ExplorerTask values) drops every variant
     // not in it, so a kind restricted to some searches is rated only on
     // those. Without it every variant is rated.
-    function eventTaskRates(spec, eventCode, allowed) {
+    //
+    // `diag` (optional object) collects the reads that fell back:
+    // diag.skills (allSpecSkills), diag.skill (applySkills), diag.timeBonus
+    // and diag.speedDefault (timeBonusOf). diag.fallback is set when any of
+    // the first three is: the rate stood on data that a re-read may change.
+    // speedDefault alone does not set it. The entries are the same with or
+    // without diag, so dispatch callers pass none.
+    function eventTaskRates(spec, eventCode, allowed, diag) {
         var out = [];
         if (!spec || !eventCode) return out;
         var values = (S.core.events && S.core.events.treasureValues)
@@ -492,16 +569,16 @@
         var tasks = treasureTaskTable();
         if (!tasks.length) return out;
 
-        var skillList = allSpecSkills(spec);
-        var timeBonus = timeBonusOf(spec);
+        var skillList = allSpecSkills(spec, diag);
+        var timeBonus = timeBonusOf(spec, diag);
 
         for (var i = 0; i < tasks.length && i < values.length; i++) {
             var t = tasks[i];
             if (allowed && indexOfValue(allowed, t.enumVal) === -1) continue;
-            var applied = applySkills(t, skillList, eventCode);
+            var applied = applySkills(t, skillList, eventCode, diag);
             var hours = applied.duration / timeBonus / 36000;
             if (!(hours > 0)) continue;
-            var items = values[i] * applied.rolls * levelMult;
+            var items = values[i] * applied.itemFactor * levelMult;
             out.push({
                 enumVal:    t.enumVal,
                 duration:   applied.duration,
@@ -509,10 +586,12 @@
                 hours:      hours,
                 rolls:      applied.rolls,
                 bonusRolls: applied.bonusRolls,
+                lootCount:  applied.lootCount,
                 items:      items,
                 perHour:    items / hours
             });
         }
+        if (diag && (diag.skills || diag.skill || diag.timeBonus)) diag.fallback = true;
         return out;
     }
 
@@ -585,26 +664,50 @@
         return ctx;
     }
 
-    // Approximate event items the player's explorers bring in while the
-    // treasure event's item-drop phase (_Content) runs. Each explorer
-    // counts once, with the task the dispatcher would pick for it
-    // (pickEventRateIndex) — summing every improving variant (as autoTSO's
-    // daily-items loop does) overstates the total. Extra loot rolls on the
-    // event's tables are counted; loot-count multipliers are not, so callers
-    // label the result as approximate. Returns null when no treasure event is live, else
-    // { code, name, resource, explorers, counted, perHour, perDay, endTime,
-    // hoursLeft, untilEnd }; hoursLeft / untilEnd are null when the event's
-    // stop date is unknown. nowMs defaults to the current epoch time.
-    // Every explorer is rated on the searches it can run at the player's
-    // level: an unrestricted one on eventTreasureAllowed (the list the pick
-    // rates), one whose kind is restricted during the event only on its
-    // allowed searches, and not counted when none of them is a treasure
-    // search it can run.
-    function estimateEventItems(nowMs) {
+    // The task the dispatcher would send `spec` on, for the estimate when
+    // the caller passes no chooser: chooseTask's task, or null when the
+    // explorer is idle or no task is known. No Short fallback here; that
+    // rule belongs to the explorers module, which passes its own chooser.
+    function defaultPick(spec, ctx) {
+        var p = chooseTask(spec, { ctx: ctx });
+        return (p && !p.idle && p.task) ? p.task : null;
+    }
+
+    // Event items the player's explorers bring in while the treasure
+    // event's item-drop phase (_Content) runs. Each explorer counts once,
+    // on the task the dispatcher would send it on: opts.pick(spec, ctx)
+    // when the caller passes one (the explorers module's full chooser with
+    // overrides and templates), else chooseTask. An explorer sent on a
+    // task that is not an event treasure search counts as `elsewhere`, one
+    // without a task as `idle`; neither adds items. The rate comes from
+    // eventTaskRates on that one task, so extra loot rolls and loot-count
+    // traits that reach the event's tables are included.
+    //
+    // The explorer list is read with readiness (byTypeRead). An incomplete
+    // read is reported, not hidden: `read` is the list's state and `lost`
+    // the entries it could not read; `unrated` counts explorers whose kind
+    // read null, whose chooser threw or whose rate stood on a fallback read
+    // (see eventTaskRates' diag). `complete` is true only for an ok list
+    // with nothing unrated; an incomplete estimate marks the open read pass
+    // unsettled so a view redraws once the game has caught up.
+    // `speedDefault` counts explorers rated at speed 100 because their
+    // description has no time bonus; a re-read cannot change that, so it
+    // does not make the estimate incomplete.
+    //
+    // Returns null when no treasure event is live, else { code, name,
+    // resource, explorers, counted, elsewhere, idle, perHour, perDay,
+    // endTime, hoursLeft, untilEnd, read, lost, unrated, speedDefault,
+    // complete }. hoursLeft / untilEnd are null when the event's stop date
+    // is unknown, and untilEnd also when the list was unreadable. nowMs
+    // defaults to the current epoch time.
+    function estimateEventItems(nowMs, opts) {
+        opts = opts || {};
         var ctx = activeEventContext();
         if (!ctx.anyTreasureEvent) return null;
         var code = ctx.treasureEventCode;
         var now = (typeof nowMs === 'number') ? nowMs : new Date().getTime();
+        var R = S.kernel.read;
+        var c = S.core.specialists;
 
         var ev = null;
         try {
@@ -617,31 +720,69 @@
         var end = ev ? ((ev.endTimes && ev.endTimes.treasure) || ev.endTime) : null;
         if (typeof end !== 'number') end = null;
 
-        var list = [];
-        try { list = S.core.specialists.explorers() || []; }
-        catch (e) { S.kernel.warn('specialists', 'estimateEventItems: listing explorers threw:', e); }
+        var r;
+        try { r = c.byTypeRead(S.SpecialistType.Explorer); }
+        catch (e) {
+            S.kernel.warn('specialists', 'estimateEventItems: listing explorers threw:', e);
+            r = R.unreadable(R.message(e));
+        }
+        var readable = R.has(r);
+        var list = (readable && r.value) ? r.value : [];
 
-        var counted = 0;
+        var counted = 0, elsewhere = 0, idle = 0, unrated = 0, speedDefault = 0;
         var perHour = 0;
+        var cause = null;
         var logged = false;
         for (var i = 0; i < list.length; i++) {
-            var rates;
+            var spec = list[i];
+            // A null kind on a listed explorer means its type read flipped
+            // since the list was read: still counted, as dispatch would
+            // send it this pass, but the figure is not settled.
+            var why = (c.kind(spec) === null) ? 'kind' : null;
+            var task = null;
+            var picked = true;
             try {
-                var r = restrictionFor(list[i], ctx);
-                rates = eventTaskRates(list[i], code,
-                    r.active ? r.tasks : eventTreasureAllowed(list[i]));
-            } catch (e) { rates = []; }
-            var idx = pickEventRateIndex(rates);
-            if (idx === -1) continue;
-            counted++;
-            perHour += rates[idx].perHour;
-            if (!logged) {
-                // Raw host values for a manual unit check (duration in ms,
-                // time bonus in percent).
-                S.kernel.debug('specialists', 'estimateEventItems: first explorer picked task',
-                    rates[idx].enumVal, 'duration', rates[idx].duration,
-                    'timeBonus', rates[idx].timeBonus);
-                logged = true;
+                task = opts.pick ? opts.pick(spec, ctx) : defaultPick(spec, ctx);
+            } catch (e) {
+                picked = false;
+                if (!why) why = 'pick';
+            }
+            if (picked) {
+                if (!task) {
+                    idle++;
+                } else if (!isEventTreasureTask(task)) {
+                    elsewhere++;
+                } else {
+                    var d = {};
+                    var rates;
+                    try { rates = eventTaskRates(spec, code, [task], d); }
+                    catch (e) {
+                        rates = [];
+                        if (!why) why = 'rates';
+                    }
+                    if (!rates.length) {
+                        elsewhere++;
+                    } else {
+                        counted++;
+                        perHour += rates[0].perHour;
+                        if (!logged) {
+                            // Raw host values for a manual unit check (duration
+                            // in ms, time bonus in percent).
+                            S.kernel.debug('specialists', 'estimateEventItems: first explorer picked task',
+                                rates[0].enumVal, 'duration', rates[0].duration,
+                                'timeBonus', rates[0].timeBonus, 'lootCount', rates[0].lootCount);
+                            logged = true;
+                        }
+                    }
+                    if (d.fallback && !why) {
+                        why = d.skills ? 'skills' : (d.skill ? 'skill' : 'timeBonus');
+                    }
+                    if (d.speedDefault) speedDefault++;
+                }
+            }
+            if (why) {
+                unrated++;
+                if (!cause) cause = why;
             }
         }
 
@@ -649,7 +790,7 @@
         var untilEnd = null;
         if (end !== null) {
             hoursLeft = Math.max(0, (end - now) / 3600000);
-            untilEnd = Math.floor(perHour * hoursLeft);
+            if (readable) untilEnd = Math.floor(perHour * hoursLeft);
         }
 
         var resource = null;
@@ -659,17 +800,37 @@
             }
         } catch (e) { /* resource stays null */ }
 
+        var complete = (r.state === R.OK && unrated === 0);
+        if (!complete) {
+            // byTypeRead's unclassified partial carries no mark of its own,
+            // so every incomplete estimate marks the pass here.
+            S.kernel.hostRead.markUnsettled();
+            S.kernel.debug('specialists', 'estimateEventItems: incomplete', 'read', r.state,
+                'lost', r.lost, 'unrated', unrated, 'cause', cause);
+        }
+        if (speedDefault > 0) {
+            S.kernel.debug('specialists', 'estimateEventItems: ' + speedDefault +
+                ' explorers at default speed 100, description has no GetTimeBonus');
+        }
+
         return {
-            code:      code,
-            name:      (ev && ev.name) || code,
-            resource:  resource,
-            explorers: list.length,
-            counted:   counted,
-            perHour:   perHour,
-            perDay:    perHour * 24,
-            endTime:   end,
-            hoursLeft: hoursLeft,
-            untilEnd:  untilEnd
+            code:         code,
+            name:         (ev && ev.name) || code,
+            resource:     resource,
+            explorers:    list.length,
+            counted:      counted,
+            elsewhere:    elsewhere,
+            idle:         idle,
+            perHour:      perHour,
+            perDay:       perHour * 24,
+            endTime:      end,
+            hoursLeft:    hoursLeft,
+            untilEnd:     untilEnd,
+            read:         r.state,
+            lost:         r.lost,
+            unrated:      unrated,
+            speedDefault: speedDefault,
+            complete:     complete
         };
     }
 

@@ -343,6 +343,12 @@ The third runs from production to collect: `production/window.js` reads
 count in its header line. Absence or a null answer shows no count. Renaming it
 or changing its null / empty-list meaning must update production/window.js.
 
+The fourth runs from eventcalc to explorers: `eventcalc/ui.js` calls
+`S.modules.explorers.pick(spec, ctx)` at call time, read-only, so the event
+estimate counts each explorer on the task that dispatch would send. Absence of
+the explorers module falls back to `chooseTask`. Renaming `pick` or changing its
+`{ task, idle }` result must update eventcalc.
+
 ## When to extend core
 
 Core grows as patterns become apparent. The flow:

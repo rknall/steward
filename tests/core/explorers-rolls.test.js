@@ -243,6 +243,14 @@ t.test('Zoe, Keener and Pirate add no rolls and stay on Medium', function () {
             t.assert.strictEqual(rs[i].rolls, 1);
             t.assert.strictEqual(rs[i].bonusRolls, 0);
         }
+        if (c === 2) {
+            // The loot count is not a roll: it doubles the items of the two
+            // listed sizes and leaves the others alone.
+            var base = rates(H, H.specs.explorer({ timeBonus: 100 }));
+            near(rateOf(rs, T.Medium).perHour, 2 * rateOf(base, T.Medium).perHour);
+            near(rateOf(rs, T.Long).perHour, 2 * rateOf(base, T.Long).perHour);
+            near(rateOf(rs, T.Short).perHour, rateOf(base, T.Short).perHour);
+        }
     }
 });
 
@@ -347,7 +355,7 @@ t.test('estimateEventItems counts the task each explorer is sent on', function (
     var S = H.Steward.core.specialists;
     var plain = H.specs.explorer({ timeBonus: 100 });
     var withChummy = explorerWith(H, chummy());
-    S.explorers = function () { return [plain, withChummy]; };
+    S.byTypeRead = function () { return H.Steward.kernel.read.ok([plain, withChummy]); };
     var est = S.estimateEventItems(TREASURE_END - 10 * HOUR);
     t.assert.strictEqual(est.code, 'XMAS');
     t.assert.strictEqual(est.counted, 2);
@@ -360,4 +368,93 @@ t.test('chooseTask sends Chummy on Prolonged during the event', function () {
     var T = H.Steward.ExplorerTask;
     var spec = explorerWith(H, chummy());
     t.assert.strictEqual(H.Steward.core.specialists.chooseTask(spec).task, T.Prolonged);
+});
+
+// --- loot count traits (ChangeLootCount) ---------------------------------------
+
+// A ChangeLootCount effect listing the event's standard table for one size.
+function countEff(task, mul, chance, suffixes) {
+    var type = 'FindTreasure' + task;
+    return {
+        type_string: type, modifier_string: 'ChangeLootCount',
+        multiplier: mul, adder: 0, chance: chance,
+        name_string: list(type, suffixes || ['', '_XMAS'], true)
+    };
+}
+
+function countOnAll(mul, chance) {
+    var out = [];
+    for (var i = 0; i < TASKS.length; i++) out.push(countEff(TASKS[i], mul, chance));
+    return out;
+}
+
+function plainRates(H) {
+    return rates(H, H.specs.explorer({ timeBonus: 100 }));
+}
+
+function assertScaled(H, spec, factor) {
+    var base = plainRates(H);
+    var rs = rates(H, spec);
+    t.assert.strictEqual(rs.length, base.length);
+    for (var i = 0; i < rs.length; i++) near(rs[i].perHour, base[i].perHour * factor);
+}
+
+t.test('sturdyShovel L3 raises every event rate by x1.09', function () {
+    var H = bootEvent();
+    var T = H.Steward.ExplorerTask;
+    var spec = explorerWith(H, countOnAll(1.09, 1));
+    assertScaled(H, spec, 1.09);
+    t.assert.strictEqual(H.Steward.core.specialists.bestTaskForEvent(spec, 'XMAS'), T.Medium);
+});
+
+t.test('Pirate, Adventurous, Bold and Scared multiply on all five sizes and keep the pick', function () {
+    var H = bootEvent();
+    var S = H.Steward.core.specialists;
+    var base = S.bestTaskForEvent(H.specs.explorer({ timeBonus: 100 }), 'XMAS');
+    var factors = [2, 1.5, 1.5, 4];
+    for (var f = 0; f < factors.length; f++) {
+        var spec = explorerWith(H, countOnAll(factors[f], 1));
+        assertScaled(H, spec, factors[f]);
+        t.assert.strictEqual(S.bestTaskForEvent(spec, 'XMAS'), base);
+    }
+});
+
+t.test('a loot count listing only Long moves the pick to Long', function () {
+    var H = bootEvent();
+    var T = H.Steward.ExplorerTask;
+    var S = H.Steward.core.specialists;
+    var spec = explorerWith(H, [countEff('Long', 2, 1)]);
+    t.assert.strictEqual(S.bestTaskForEvent(H.specs.explorer({ timeBonus: 100 }), 'XMAS'), T.Medium);
+    t.assert.strictEqual(S.bestTaskForEvent(spec, 'XMAS'), T.Long);
+});
+
+t.test('lootWagon, heroOre, powderSack and ChangeLootChance skills leave the event rate unchanged', function () {
+    var H = bootEvent();
+    var T = H.Steward.ExplorerTask;
+    var cases = [
+        [countEff('Medium', 3, 1, [''])],
+        [countEff('Medium', 3, 1, ['', '_Lovely'])],
+        [{ type_string: 'FindTreasureMedium', modifier_string: 'ChangeLootChance',
+           multiplier: 1, adder: 8, chance: 1,
+           name_string: list('FindTreasureMedium', ['', '_XMAS'], true) },
+         { type_string: 'FindTreasureMedium', modifier_string: 'ChangeLootChance',
+           multiplier: 1, adder: 5, chance: 1, name_string: 'FindTreasureMedium' },
+         { type_string: 'FindTreasureMedium', modifier_string: 'ChangeLootChance',
+           multiplier: 1, adder: 30, chance: 1, name_string: 'FindTreasureMedium' }]
+    ];
+    var base = rateOf(plainRates(H), T.Medium).perHour;
+    for (var c = 0; c < cases.length; c++) {
+        var rs = rates(H, explorerWith(H, cases[c]));
+        near(rateOf(rs, T.Medium).perHour, base);
+    }
+});
+
+t.test('loot count on two effects multiplies; chance 0.5 halves the gain', function () {
+    var H = bootEvent();
+    var T = H.Steward.ExplorerTask;
+    var base = rateOf(plainRates(H), T.Medium).perHour;
+    var two = explorerWith(H, [countEff('Medium', 2, 1), countEff('Medium', 1.09, 1)]);
+    near(rateOf(rates(H, two), T.Medium).perHour, base * 2.18);
+    var half = explorerWith(H, [countEff('Medium', 2, 0.5)]);
+    near(rateOf(rates(H, half), T.Medium).perHour, base * 1.5);
 });

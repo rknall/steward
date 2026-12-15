@@ -3,8 +3,15 @@
  *
  * Renders inside the Events tab, top to bottom:
  *   - Explorer event items (only while an event is live): the core estimate
- *     (best allowed task per explorer, summed) as items per day and until the
- *     item-drop phase ends.
+ *     as items per day and until the item-drop phase ends. Each explorer is
+ *     counted on the task the explorers module would send it on: the card
+ *     passes S.modules.explorers.pick to the estimate, a read-only call at
+ *     call time (without that module core's own chooser is used).
+ *     While the explorer list or an explorer's rating data is not fully
+ *     read, the card shows a reading state or lower-bound figures and reads
+ *     again by itself: a few quick tries, then a slower pace for as long as
+ *     the card stays in the document. Only the card's own slot is redrawn,
+ *     so an input in the refill card keeps its focus.
  *   - Refill calculator: one row per event field with the amount it holds,
  *     its production per 12 h, the buffed rate in its own column while some
  *     field is buffed, and the refills still needed until the event shop
@@ -94,15 +101,40 @@
         return h.shown('eventcalc', S.modules.eventcalc.defaultSettings);
     }
 
+    // The explorers module's pick as the estimate's chooser, so an explorer
+    // is counted on the task dispatch would really send it on (override,
+    // template, kind set, Short fallback). Read-only; null without the module.
+    function explorersPick() {
+        var mod = S.modules.explorers;
+        if (!mod || typeof mod.pick !== 'function') return null;
+        return function (spec, ctx) {
+            var p = mod.pick(spec, ctx);
+            return (p && !p.idle) ? p.task : null;
+        };
+    }
+
     function safeEstimate() {
         try {
             if (S.core.specialists && S.core.specialists.estimateEventItems) {
-                return S.core.specialists.estimateEventItems();
+                var pick = explorersPick();
+                return S.core.specialists.estimateEventItems(null, pick ? { pick: pick } : {});
             }
         } catch (e) {
             S.kernel.warn('eventcalc', 'estimateEventItems threw:', e);
         }
         return null;
+    }
+
+    // No explorer list to count from yet: there are no figures at all.
+    function estimateUnreadable(est) {
+        var R = S.kernel.read;
+        return est.read === R.UNREADABLE || est.read === R.NOT_READY;
+    }
+
+    // Figures from a list or a rating that is not fully read are lower
+    // bounds, not the settled total.
+    function estimateIncomplete(est) {
+        return est.complete === false || estimateUnreadable(est);
     }
 
     function refillApi() {
@@ -113,11 +145,20 @@
     // Estimate card
     // ---------------------------------------------------------------
 
-    function estimateCard(h) {
+    function noteLine(text) {
+        return $('<div>', { 'class': 'steward-muted steward-note' }).text(text);
+    }
+
+    // Draws the estimate card. `slow` marks a card past its quick re-reads.
+    // Returns the card and whether its figure is settled (no re-read needed).
+    function estimateCard(h, slow) {
         var est = safeEstimate();
         if (!est) {
-            return h.card({ title: 'Explorer event items' })
-                .append(h.empty('No event with explorer items is live.'));
+            return {
+                $card: h.card({ title: 'Explorer event items' })
+                    .append(h.empty('No event with explorer items is live.')),
+                settled: true
+            };
         }
         var res = S.core.locale.res(est.resource);
         var held = heldAmount(est.code);
@@ -125,21 +166,56 @@
                    'items stop ' + formatDate(est.endTime);
         var ev = liveEvent(est.code);
         var phase = ev ? eventPhase(ev) : null;
+        var unreadable = estimateUnreadable(est);
+        var incomplete = estimateIncomplete(est);
         // The meta floats right, so a badge placed after it in the markup is
         // still laid out next to the title.
-        var $badge = phase
+        var $tools = phase
             ? h.badge(phase.kind, phase.label).addClass('steward-card-badge')
             : null;
-        var $card = h.card({ icon: '⚑', title: est.name, meta: meta, $tools: $badge });
+        if (incomplete && !unreadable) {
+            var $busy = h.badge('busy', slow ? 'Still reading…' : 'Reading…')
+                .addClass('steward-card-badge');
+            $tools = $tools ? $('<span>').append($tools).append($busy) : $busy;
+        }
+        var $card = h.card({ icon: '⚑', title: est.name, meta: meta, $tools: $tools });
+        if (unreadable) {
+            $card.append(h.reading('Reading the explorer list…'));
+            return { $card: $card, settled: false };
+        }
+
+        // A partial read counts only the entries it got, so the totals are
+        // lower bounds and the count is out of the explorers read.
+        var lb = incomplete ? '≥ ' : '';
+        var until = textOrDash(est.untilEnd);
         $card.append(h.stats([
-            { k: 'Explorers counted', v: est.counted, small: 'of ' + est.explorers },
-            { k: 'Explorers bring per day', v: Math.round(est.perDay), small: res },
-            { k: 'Until items stop', v: textOrDash(est.untilEnd),
-              small: est.untilEnd === null ? '' : res },
-            { k: 'How it is counted', $v: $('<span>', { 'class': 'steward-muted' }).text(
-                'Best allowed task per explorer: each explorer is counted on the search it would be sent on, the best item rate among the searches it may run, or a slightly slower one where its trait adds bonus rolls. A kind with a set during the event uses only that set; an explorer left with no treasure search is not counted. Extra event loot rolls from traits are included; traits that change the loot count are not.') }
+            { k: 'Explorers counted', v: est.counted,
+              small: 'of ' + est.explorers + (incomplete ? ' read' : '') },
+            { k: 'Explorers bring per day', v: lb + Math.round(est.perDay), small: res },
+            { k: 'Until items stop', v: until === '—' ? until : lb + until,
+              small: est.untilEnd === null ? '' : res }
         ]));
-        return $card;
+
+        var notCounted = (est.elsewhere || 0) + (est.idle || 0);
+        if (notCounted > 0) {
+            $card.append(noteLine(S.kernel.text.plural(notCounted, 'explorer is', 'explorers are') +
+                ' not on a treasure search (override, host default or nothing to run).'));
+        }
+        $card.append(noteLine('Each explorer is counted on the search Steward would send it on: ' +
+            'overrides, templates outside events, kind sets and Treasure during events are applied. ' +
+            'Extra event loot rolls and loot-count traits that reach the event’s present table are ' +
+            'included. Explorers sent elsewhere are not counted.'));
+
+        if (incomplete) {
+            var parts = [];
+            if (est.lost > 0) parts.push(est.lost + ' specialist entries could not be read yet');
+            if (est.unrated > 0) {
+                parts.push(S.kernel.text.plural(est.unrated, 'explorer') + ' rated on fallback data');
+            }
+            $card.append(noteLine((parts.length ? parts.join(' and ') + '. ' : '') +
+                'Figures update by themselves.'));
+        }
+        return { $card: $card, settled: !incomplete };
     }
 
     // ---------------------------------------------------------------
@@ -290,10 +366,60 @@
             $panel.append($('<div>', { 'class': 'steward-fill' }).append($wrap));
         }
 
+        // The estimate card's own slot and re-read loop. They live here and
+        // not in `session`, which every dashboard draw resets: a dashboard
+        // redraw builds a new section and the old slot leaves the document,
+        // which ends the old loop.
+        var $est = null;
+        var estTimer = null;
+        var estTries = 0;
+
+        function drawEstimate() {
+            var out = estimateCard(h, estTries >= S.kernel.LIMITS.ESTIMATE_RETRIES);
+            $est.empty().append(out.$card);
+            return out.settled;
+        }
+
+        // An unsettled figure is read again: quickly at first, then at a
+        // slow pace for as long as the card is shown. One timer per slot.
+        function scheduleEstimate(settled) {
+            if (estTimer !== null) {
+                clearTimeout(estTimer);
+                estTimer = null;
+            }
+            if (settled) return;
+            var gap = estTries < S.kernel.LIMITS.ESTIMATE_RETRIES
+                ? S.kernel.TIMEOUTS.READ_RETRY_MS
+                : S.kernel.TIMEOUTS.ESTIMATE_SLOW_RETRY_MS;
+            var $slot = $est;
+            estTimer = setTimeout(function () {
+                estTimer = null;
+                try {
+                    if ($slot !== $est || $slot.closest('html').length === 0) return;
+                    estTries++;
+                    var again = true;
+                    // One pass per re-read, as a dashboard draw has, so the
+                    // estimate's reads share one memo.
+                    S.kernel.hostRead.pass(function () { again = !drawEstimate(); });
+                    h.fit();
+                    scheduleEstimate(!again);
+                } catch (e) {
+                    S.kernel.error('eventcalc', 'estimate re-read threw:', e);
+                }
+            }, gap);
+        }
+
         function draw() {
             // Without a live event there is nothing to estimate, so the tab
             // shows the calculator's empty state and the held resources.
-            if (liveEvents().length) $wrap.append(estimateCard(h));
+            if (liveEvents().length) {
+                $est = $('<div>');
+                $wrap.append($est);
+                scheduleEstimate(drawEstimate());
+            } else {
+                $est = null;
+                scheduleEstimate(true);
+            }
             $wrap.append(refillCard(h, redraw));
             if (S.modules.eventcalc.heldCard) {
                 try { $wrap.append(S.modules.eventcalc.heldCard(h, redraw)); }
@@ -321,8 +447,17 @@
             var lines = [eventPhase(ev).label +
                 (held === null ? '' : ' · ' + (res ? res + ' ' : '') + held + ' held')];
             if (est && est.code === ev.code) {
-                lines.push('Explorers bring about ' + Math.round(est.perDay) + ' a day until ' +
-                    formatDate(est.endTime));
+                // The dashboard's own bounded redraw refreshes an unsettled
+                // line, so the tile only says how settled it is.
+                if (estimateUnreadable(est)) {
+                    lines.push('Explorer list not readable yet');
+                } else if (estimateIncomplete(est)) {
+                    lines.push('Explorers bring at least ' + Math.round(est.perDay) +
+                        ' a day (still reading)');
+                } else {
+                    lines.push('Explorers bring about ' + Math.round(est.perDay) + ' a day until ' +
+                        formatDate(est.endTime));
+                }
             }
             out.push({
                 title: ev.name,
@@ -345,10 +480,23 @@
     // Native-menu alert
     // ---------------------------------------------------------------
 
+    // Shown at once with whatever the read gives; an unsettled read says so
+    // and points to the card, which keeps reading.
     function estimateText() {
         var est = safeEstimate();
         if (!est) return 'no event with explorer items is live';
         var res = S.core.locale.res(est.resource);
+        if (estimateUnreadable(est)) {
+            return est.name + ': explorer list not readable yet, try again in a moment';
+        }
+        if (estimateIncomplete(est)) {
+            var why = est.counted + ' counted';
+            if (est.lost > 0) why += ', ' + est.lost + ' entries unreadable';
+            if (est.unrated > 0) why += ', ' + est.unrated + ' rated on fallback data';
+            return est.name + ': ≈ at least ' + Math.round(est.perDay) + ' ' + res +
+                '/day (explorer list incomplete: ' + why +
+                '; open the calculator for the settled figure)';
+        }
         var text = est.name + ': ≈ ' + Math.round(est.perDay) + ' ' + res + '/day';
         if (est.untilEnd !== null && typeof est.untilEnd !== 'undefined') {
             text += ', ≈ ' + est.untilEnd + ' until ' + formatDate(est.endTime);

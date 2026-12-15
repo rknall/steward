@@ -268,9 +268,250 @@ t.test('the Events cards use the spacing classes and set no inline spacing', fun
     });
 });
 
-t.test('the estimate card says the best allowed task is counted', function () {
-    var spy = liveWithRows([field('f1', 5)]);
-    var text = spy.$p.text();
-    t.assert.ok(text.indexOf('Best allowed task per explorer') >= 0, 'card wording');
-    t.assert.ok(text.indexOf('an explorer left with no treasure search is not counted') >= 0);
+// --- estimate card states ---------------------------------------------------
+
+var NOT_ON_SEARCH = ' not on a treasure search (override, host default or nothing to run).';
+
+// A complete estimate as the core returns it; `over` changes fields.
+function estimateOf(H, over) {
+    var est = {
+        code: 'HW', name: 'Halloween', resource: 'HalloweenResource',
+        endTime: new Date().getTime() + 3 * 86400000, hoursLeft: 72,
+        explorers: 10, counted: 8, elsewhere: 1, idle: 1, unrated: 0, lost: 0,
+        perHour: 10, perDay: 240, untilEnd: 720,
+        read: H.Steward.kernel.read.OK, complete: true
+    };
+    Object.keys(over || {}).forEach(function (k) { est[k] = over[k]; });
+    return est;
+}
+
+// Live Halloween with the estimate stubbed to `holder.est`, the panel mounted
+// under an html node so the card counts as attached, and setTimeout captured
+// in `timers` so a test runs the re-reads itself.
+function liveCard(over) {
+    var timers = { queue: [], gaps: [] };
+    var H = withJq(harness.boot({ timers: {
+        setTimeout: function (fn, ms) { timers.queue.push(fn); timers.gaps.push(ms); return timers.queue.length; },
+        clearTimeout: function () {}
+    } }));
+    liveHalloween(H);
+    var refill = H.Steward.core.events.refill;
+    refill.depositEvent = function () {
+        return { code: 'HW', name: 'Halloween', resource: 'HalloweenResource',
+                 endTime: new Date().getTime() + 3 * 86400000, remainingSec: 3 * 86400 };
+    };
+    refill.rows = function () { return { source: 'game', rows: [field('f1', 5)] }; };
+    var env = { H: H, timers: timers, calls: 0, est: estimateOf(H, over) };
+    H.Steward.core.specialists.estimateEventItems = function () {
+        env.calls++;
+        return env.est;
+    };
+    H.Steward.modules.eventcalc.resetSession();
+    // The kernel's own boot wake is not the card's: count from here.
+    timers.queue.length = 0;
+    timers.gaps.length = 0;
+    env.$root = H.$('<html>');
+    env.$p = H.$('<div>');
+    env.$root.append(env.$p);
+    H.Steward.modules.eventcalc.renderSection(env.$p, H.Steward.kernel.ui.helpers);
+    return env;
+}
+
+// The estimate card is the first card of the section.
+function estimateCardOf(env) {
+    return env.$p.find('.steward-card').eq(0);
+}
+
+function notesOf(env, $card) {
+    var out = [];
+    $card.find('.steward-note').each(function () { out.push(env.H.$(this).text()); });
+    return out;
+}
+
+// Runs the oldest captured timer callback.
+function fire(env) {
+    env.timers.queue.shift()();
+    env.timers.gaps.shift();
+}
+
+t.test('a complete estimate shows three stats, the breakdown note and the counting note', function () {
+    var env = liveCard();
+    var $card = estimateCardOf(env);
+    t.assert.strictEqual($card.find('.steward-stat').length, 3, 'three stats');
+    var notes = notesOf(env, $card);
+    t.assert.strictEqual(notes.length, 2, 'breakdown and counting note');
+    t.assert.strictEqual(notes[0], '2 explorers are' + NOT_ON_SEARCH);
+    t.assert.ok(notes[1].indexOf('Each explorer is counted on the search Steward would send it on') === 0,
+        'counting note');
+    t.assert.strictEqual($card.text().indexOf('How it is counted'), -1, 'old stat is gone');
+    t.assert.strictEqual($card.text().indexOf('≥'), -1, 'no lower-bound marks');
+    t.assert.strictEqual(env.timers.queue.length, 0, 'a complete estimate schedules no re-read');
+});
+
+t.test('the breakdown note is absent when every explorer is on a treasure search', function () {
+    var env = liveCard({ elsewhere: 0, idle: 0 });
+    var notes = notesOf(env, estimateCardOf(env));
+    t.assert.strictEqual(notes.length, 1, 'only the counting note');
+    t.assert.strictEqual(notes[0].indexOf('not on a treasure search'), -1);
+});
+
+t.test('one explorer elsewhere reads in the singular', function () {
+    var env = liveCard({ elsewhere: 1, idle: 0 });
+    t.assert.strictEqual(notesOf(env, estimateCardOf(env))[0], '1 explorer is' + NOT_ON_SEARCH);
+});
+
+t.test('a partial estimate shows the reading badge, lower bounds, "of N read" and the note', function () {
+    var env = liveCard();
+    env.est = estimateOf(env.H, { read: env.H.Steward.kernel.read.PARTIAL, complete: false,
+                                  lost: 3, unrated: 1, explorers: 10, counted: 7,
+                                  perDay: 240, untilEnd: 720 });
+    env.H.Steward.modules.eventcalc.resetSession();
+    env.$p.empty();
+    env.H.Steward.modules.eventcalc.renderSection(env.$p, env.H.Steward.kernel.ui.helpers);
+    var $card = estimateCardOf(env);
+    var text = $card.text();
+    t.assert.ok(text.indexOf('Reading…') >= 0, 'busy badge');
+    t.assert.ok($card.find('.steward-b-busy').length >= 1, 'busy badge class');
+    t.assert.ok(text.indexOf('of 10 read') >= 0, 'denominator is the explorers read');
+    t.assert.ok(text.indexOf('≥ 240') >= 0, 'per day is a lower bound');
+    t.assert.ok(text.indexOf('≥ 720') >= 0, 'until end is a lower bound');
+    var notes = notesOf(env, $card);
+    var last = notes[notes.length - 1];
+    t.assert.ok(last.indexOf('3 specialist entries could not be read yet') >= 0, last);
+    t.assert.ok(last.indexOf('1 explorer rated on fallback data') >= 0, last);
+    t.assert.ok(last.indexOf('Figures update by themselves.') >= 0, last);
+});
+
+t.test('an unreadable estimate shows the reading state and no figures', function () {
+    var env = liveCard();
+    var R = env.H.Steward.kernel.read;
+    env.est = estimateOf(env.H, { read: R.UNREADABLE, complete: false, explorers: 0, counted: 0,
+                                  perDay: 0, untilEnd: null });
+    env.H.Steward.modules.eventcalc.resetSession();
+    env.$p.empty();
+    env.H.Steward.modules.eventcalc.renderSection(env.$p, env.H.Steward.kernel.ui.helpers);
+    var $card = estimateCardOf(env);
+    t.assert.ok($card.text().indexOf('Reading the explorer list…') >= 0, 'reading text');
+    t.assert.strictEqual($card.find('.steward-stat').length, 0, 'no stats');
+    t.assert.strictEqual($card.find('.steward-note').length, 0, 'no notes');
+});
+
+// An incomplete estimate in a live card; resolves to the env.
+function partialCard() {
+    var env = liveCard();
+    env.est = estimateOf(env.H, { read: env.H.Steward.kernel.read.PARTIAL, complete: false,
+                                  lost: 2, perDay: 100, untilEnd: 300 });
+    env.timers.queue.length = 0;
+    env.timers.gaps.length = 0;
+    env.H.Steward.modules.eventcalc.resetSession();
+    env.$p.empty();
+    env.H.Steward.modules.eventcalc.renderSection(env.$p, env.H.Steward.kernel.ui.helpers);
+    return env;
+}
+
+t.test('an incomplete estimate schedules a re-read; a complete one does not', function () {
+    var env = partialCard();
+    var K = env.H.Steward.kernel;
+    t.assert.strictEqual(env.timers.queue.length, 1, 'a re-read is scheduled');
+    t.assert.strictEqual(env.timers.gaps[0], K.TIMEOUTS.READ_RETRY_MS);
+    var before = env.calls;
+    fire(env);
+    t.assert.ok(env.calls > before, 'the estimate was read again');
+    t.assert.strictEqual(env.timers.queue.length, 1, 'still incomplete: another re-read');
+    // The list settles: the next re-read ends the loop and the badge goes.
+    env.est = estimateOf(env.H);
+    fire(env);
+    t.assert.strictEqual(env.timers.queue.length, 0, 'settled: no further timer');
+    var $card = estimateCardOf(env);
+    t.assert.strictEqual($card.find('.steward-b-busy').length, 0, 'no busy badge');
+    t.assert.strictEqual($card.text().indexOf('≥'), -1, 'figures are exact');
+});
+
+t.test('after the quick re-reads the gap is slow and the badge says Still reading…', function () {
+    var env = partialCard();
+    var K = env.H.Steward.kernel;
+    var tries = K.LIMITS.ESTIMATE_RETRIES;
+    for (var i = 0; i < tries; i++) {
+        t.assert.strictEqual(env.timers.gaps[0], K.TIMEOUTS.READ_RETRY_MS, 'quick gap ' + i);
+        fire(env);
+    }
+    t.assert.strictEqual(env.timers.gaps[0], K.TIMEOUTS.ESTIMATE_SLOW_RETRY_MS, 'slow gap');
+    t.assert.ok(estimateCardOf(env).text().indexOf('Still reading…') >= 0, 'slow badge');
+});
+
+t.test('the re-read stops once the card is detached', function () {
+    var env = partialCard();
+    env.$p.empty();
+    var before = env.calls;
+    fire(env);
+    t.assert.strictEqual(env.calls, before, 'no estimate call after the card left');
+    t.assert.strictEqual(env.timers.queue.length, 0, 'no further timer');
+});
+
+t.test('a re-read leaves the refill card input in place', function () {
+    var env = partialCard();
+    var R = env.H.Steward.core.events.refill;
+    R.rows = function () { return { source: 'manual', rows: [field('f1', 0, 'manual')] }; };
+    env.H.Steward.modules.eventcalc.resetSession();
+    env.$p.empty();
+    env.H.Steward.modules.eventcalc.renderSection(env.$p, env.H.Steward.kernel.ui.helpers);
+    var $input = refillCardOf(env.H, env.$p).find('input').eq(0);
+    t.assert.strictEqual($input.length, 1, 'refill input drawn');
+    var node = $input[0];
+    fire(env);
+    t.assert.strictEqual(refillCardOf(env.H, env.$p).find('input')[0], node, 'same node');
+});
+
+// --- tile and alert states ---------------------------------------------------
+
+function tileLines(env) {
+    var tiles = env.H.Steward.modules.eventcalc.tiles(env.H.Steward.kernel.ui.helpers);
+    return tiles[0].lines;
+}
+
+t.test('the tile line is exact for a complete estimate', function () {
+    var env = liveCard();
+    var lines = tileLines(env);
+    t.assert.ok(/^Explorers bring about 240 a day until /.test(lines[1]), lines[1]);
+});
+
+t.test('the tile says at least and still reading for a partial estimate', function () {
+    var env = liveCard();
+    env.est = estimateOf(env.H, { read: env.H.Steward.kernel.read.PARTIAL, complete: false, perDay: 99.6 });
+    t.assert.strictEqual(tileLines(env)[1], 'Explorers bring at least 100 a day (still reading)');
+});
+
+t.test('the tile says the list is not readable yet for an unreadable estimate', function () {
+    var env = liveCard();
+    env.est = estimateOf(env.H, { read: env.H.Steward.kernel.read.NOT_READY, complete: false, perDay: 0 });
+    t.assert.strictEqual(tileLines(env)[1], 'Explorer list not readable yet');
+});
+
+// Runs the alert with the estimate stubbed and returns what it notified.
+function alertText(over) {
+    var env = liveCard();
+    env.est = estimateOf(env.H, over);
+    var seen = [];
+    env.H.Steward.kernel.ui.notify = function (msg) { seen.push(msg); };
+    env.H.Steward.modules.eventcalc.showEstimateAlert();
+    t.assert.strictEqual(seen.length, 1, 'one alert');
+    return seen[0];
+}
+
+t.test('showEstimateAlert gives the figure for a complete estimate', function () {
+    var msg = alertText();
+    t.assert.ok(msg.indexOf('Halloween: ≈ 240 ') === 0, msg);
+    t.assert.strictEqual(msg.indexOf('incomplete'), -1);
+});
+
+t.test('showEstimateAlert says at least and what is missing for a partial estimate', function () {
+    var msg = alertText({ read: 'partial', complete: false, lost: 2, unrated: 1, counted: 7, perDay: 240 });
+    t.assert.ok(msg.indexOf('Halloween: ≈ at least 240 ') === 0, msg);
+    t.assert.ok(msg.indexOf('7 counted, 2 entries unreadable, 1 rated on fallback data') >= 0, msg);
+    t.assert.ok(msg.indexOf('open the calculator for the settled figure') >= 0, msg);
+});
+
+t.test('showEstimateAlert says the list is not readable for an unreadable estimate', function () {
+    var msg = alertText({ read: 'unreadable', complete: false, perDay: 0 });
+    t.assert.strictEqual(msg, 'Halloween: explorer list not readable yet, try again in a moment');
 });

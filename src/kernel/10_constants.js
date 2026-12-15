@@ -45,6 +45,7 @@
         PORTRAIT_RETRY_MS:       1000,     // one redraw of a table whose portraits were not decoded yet
         HOME_SETTLE_MS:          20000,    // home stays loaded this long after arrival before home-only modules act
         READ_RETRY_MS:           2000,     // wake of a module waiting on a read; gap between redraws of an unsettled view
+        ESTIMATE_SLOW_RETRY_MS:  15000,    // gap between re-reads of an incomplete estimate card after its fast tries
         READ_MAX_MS:             60000,    // default time a read wait lasts before it expires
         TIP_SHOW_MS:             400,      // hover time before a steward tooltip shows
         FOREIGN_RECHECK_MS:      10000,    // a foreign-script check younger than this is reused
@@ -60,6 +61,7 @@
         TICK_GAP_FACTOR:         3,        // a tick later than this many intervals is a gap
         READ_WAIT_TRIES:         3,        // default non-ready reads before a read wait may expire
         READ_REDRAWS:            3,        // most redraws of one view whose reads stay unsettled
+        ESTIMATE_RETRIES:        10,       // fast re-reads of an incomplete estimate card, one READ_RETRY_MS apart
         PROBE_DUMPS_MAX:         3         // dumps one probe site writes per session
     };
 
