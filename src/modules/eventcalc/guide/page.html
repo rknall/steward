@@ -21,7 +21,18 @@
       <li>Read the "Explorer event items" card (only while such an event is live): explorers counted, items per day and items until they stop.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The estimate takes the best allowed task per explorer: the search with the best item rate among those that explorer may be sent, so an explorer kind held to a set of searches (Explorers tab) is counted on that set, and an explorer left with no allowed treasure search is not counted. The card shows how many were counted. Extra event loot rolls that a trait adds (with their chance) are included; traits that change the loot count are not.</dd>
+    <dd>Each explorer is counted on the search Steward would send it on (overrides, kind sets and <strong>Treasure during events</strong> applied; the card says how many explorers are not on a treasure search and so are not counted). The estimate uses that explorer's own speed skills, time bonus and loot traits: extra event loot rolls (with their chance), loot-count traits such as a sturdy shovel, and the Pirate, Adventurous, Bold and Scared bonuses, as far as they reach the event's present table. A trait that changes the loot count for only some search sizes can move the pick to one of those sizes, and the explorers module then sends the explorer there too. The card shows how many explorers were counted.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want to know whether the numbers are final.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Events tab right after reloading the scripts, while the explorer list may still be loading.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>While an explorer cannot be read yet the card shows a <strong>Reading…</strong> badge and the figures read so far as lower bounds (marked <code>≥</code>), with "of N read" under the explorer count and a note naming what could not be read. After about ten quick tries it reads more slowly and the badge says <strong>Still reading…</strong>. The figures turn exact by themselves, with no need to reopen the card; closing the dashboard stops the re-reading. If no explorer can be read at all the card only says it is reading the list. The tile and the estimate alert say the same: "still reading" with an "at least" figure, or that the list is not readable yet.</dd>
   </dl>
 </div>
 <div class="ug-story">
