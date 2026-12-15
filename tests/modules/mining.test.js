@@ -734,6 +734,19 @@ t.test('tryUpgrade skips a mine whose level, upgrade state or permission is unre
         delete m.IsUpgradeInProgress;
     }), [], 'upgrade state unreadable');
     t.assert.deepStrictEqual(upgradesWith(function (m) {
+        m.IsUpgradeInitiated = function () { return true; };
+    }), [], 'upgrade initiated');
+    t.assert.deepStrictEqual(upgradesWith(function (m) {
+        m.IsWaitForCommand = function () { return true; };
+    }), [], 'waiting for command');
+    t.assert.deepStrictEqual(upgradesWith(function (m) {
+        m.IsWaitForCommand = function () { throw new Error('gone'); };
+    }), [], 'wait-for-command unreadable');
+    t.assert.deepStrictEqual(upgradesWith(function (m) {
+        m.IsUpgradeInitiated = function () { return false; };
+        m.IsWaitForCommand = function () { return false; };
+    }), ['mining.upgradeMine'], 'both flags false');
+    t.assert.deepStrictEqual(upgradesWith(function (m) {
         delete m.IsUpgradeAllowed;
     }), [], 'permission missing');
     t.assert.deepStrictEqual(upgradesWith(function (m) {

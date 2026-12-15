@@ -56,6 +56,15 @@
         { method: DESTRUCTION_METHOD, reason: 'being destroyed' }
     ];
 
+    // Optional host flags that also mean an upgrade cannot be started now. They
+    // are not buff blockers, so they stay out of BUFF_BLOCKERS. Feature-detected:
+    // a missing one is skipped, a throwing one is unreadable.
+    var UPGRADE_BUSY_FLAGS = [
+        { method: 'IsUpgradeInitiated', reason: 'upgrade initiated' },
+        { method: 'IsWaitForCommand', reason: 'waiting for command' }
+    ];
+    var UPGRADING_REASON = 'already upgrading';
+
     // Whether a blocker method the build does not have blocks the building.
     // Off: production state 0 already excludes a building under construction.
     var MISSING_BLOCKER_BLOCKS = false;
@@ -712,6 +721,17 @@
         } catch (e) { return null; }
     }
 
+    // One optional host flag: present tells a missing method from one that
+    // threw (value null), so every caller reads such flags the same way.
+    function flagRead(b, m) {
+        var f = S.kernel.hostRead.fn(b, m);
+        var value = null;
+        if (f) {
+            try { value = !!f.call(b); } catch (e) { value = null; }
+        }
+        return { method: m, present: f !== null, value: value };
+    }
+
     // Every raw read that decides whether a production buff may be applied.
     // Unknown facts are null; presence flags tell a missing optional method
     // from one that threw. queueBuilding is a shape fact only: no production
@@ -734,13 +754,7 @@
             st.queueBuilding = hasQueue && noResourceCreation(b);
         }
         for (var i = 0; i < BUFF_BLOCKERS.length; i++) {
-            var m = BUFF_BLOCKERS[i].method;
-            var present = typeof b[m] === 'function';
-            var value = null;
-            if (present) {
-                try { value = !!b[m](); } catch (e4) { value = null; }
-            }
-            st.blockers.push({ method: m, present: present, value: value });
+            st.blockers.push(flagRead(b, BUFF_BLOCKERS[i].method));
         }
         return st;
     }
@@ -811,6 +825,24 @@
         return bl.value ? true : false;
     }
 
+    // The gate before an upgrade is sent: false when an upgrade may start, a
+    // reason string when the building is busy, null when it cannot be told.
+    // A missing or throwing IsUpgradeInProgress stays unreadable (never a
+    // positive "idle"); the optional flags are skipped when absent, and a
+    // throwing one reads as unreadable so the caller waits.
+    function upgradeBusy(b) {
+        var up = upgrading(b);
+        if (up === null) return null;
+        if (up) return UPGRADING_REASON;
+        for (var i = 0; i < UPGRADE_BUSY_FLAGS.length; i++) {
+            var fr = flagRead(b, UPGRADE_BUSY_FLAGS[i].method);
+            if (!fr.present) continue;
+            if (fr.value === null) return null;
+            if (fr.value) return UPGRADE_BUSY_FLAGS[i].reason;
+        }
+        return false;
+    }
+
     // True/false when the building shows a running production buff, null when
     // the host cannot answer.
     function hasProductionBuff(b) {
@@ -869,9 +901,12 @@
         buffBlock:         buffBlock,
         inDestruction:     inDestruction,
         upgrading:         upgrading,
+        upgradeBusy:       upgradeBusy,
         hasProductionBuff: hasProductionBuff,
         productionBuffInfo: productionBuffInfo,
         BUFF_BLOCKERS:     BUFF_BLOCKERS,
+        UPGRADE_BUSY_FLAGS: UPGRADE_BUSY_FLAGS,
+        UPGRADING_REASON:  UPGRADING_REASON,
         PRODUCING_STATE:   PRODUCING_STATE,
         MISSING_INPUT_STATE: MISSING_INPUT_STATE,
         productionState:   productionState,

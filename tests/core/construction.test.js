@@ -34,6 +34,7 @@ function setup(o) {
     H.host.game.zone.UpgradeBuildingOnGridPosition = function (grid) {
         host.upgrades.push(grid);
         if (o.throwUpgrade) throw new Error('host refused');
+        return o.upgradeReturns;
     };
     if (o.noUpgradeMethod) delete H.host.game.zone.UpgradeBuildingOnGridPosition;
     return { H: H, S: H.Steward, sent: sent, z: z, host: host, mineOpts: mineOpts, mine: mine, gi: gi, restoreMode: restoreMode };
@@ -462,4 +463,81 @@ t.test('an upgrade refused as not sent stamps neither the order nor the packet r
     assert.strictEqual(r.reason, s.S.core.actions.NOT_SENT);
     assert.strictEqual(s.S.core.construction.lastOrderAt(), null);
     assert.strictEqual(s.S.core.packets.lastSent(null), null);
+});
+
+t.test('an upgrade the host returned false for is refused as not sent and stamps nothing', function () {
+    var s = setup({ upgradeReturns: false, mine: upMine() });
+    var r = run(s, s.S.core.construction.upgrade(12, 'IronMine', 2));
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, s.S.core.actions.NOT_SENT);
+    assert.strictEqual(s.host.upgrades.length, 1);
+    assert.strictEqual(s.S.core.construction.lastOrderAt(), null);
+    assert.strictEqual(s.S.core.packets.lastSent(null), null);
+});
+
+[true, 1].forEach(function (ret) {
+    t.test('an upgrade the host returned ' + ret + ' for counts as sent, stamps and verifies', function () {
+        var o = upMine();
+        var s = setup({ upgradeReturns: ret, mine: o });
+        s.S.kernel.now = function () { return 888; };
+        var r = run(s, s.S.core.construction.upgrade(12, 'IronMine', 2), {
+            max: 300,
+            onStep: function () { if (s.host.upgrades.length === 1) o.upgrading = true; }
+        });
+        assert.strictEqual(r.status, s.S.ActionResult.Verified);
+        assert.strictEqual(r.sends, 1);
+        assert.strictEqual(s.S.core.construction.lastOrderAt(), 888);
+        assert.strictEqual(s.S.core.packets.lastSent(null).at, 888);
+    });
+});
+
+t.test('a throwing upgrade call still stamps the order, since the packet may have left', function () {
+    var s = setup({ throwUpgrade: true, mine: upMine() });
+    s.S.kernel.now = function () { return 999; };
+    var r = run(s, s.S.core.construction.upgrade(12, 'IronMine', 2));
+    assert.strictEqual(r.status, s.S.ActionResult.Failed);
+    assert.strictEqual(s.S.core.construction.lastOrderAt(), 999);
+});
+
+t.test('upgrade: an initiated upgrade is refused as a decision, with no host call', function () {
+    var o = upMine();
+    o.upgradeInitiated = true;
+    var s = setup({ mine: o });
+    var def = s.S.core.construction.upgrade(12, 'IronMine', 2);
+    assert.strictEqual(def.precheck(), 'upgrade initiated');
+    assert.strictEqual(s.S.kernel.read.isReadRefusal('upgrade initiated'), false);
+    var r = run(s, def);
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(s.host.upgrades.length, 0);
+});
+
+t.test('upgrade: a mine waiting for a command is refused as a decision, with no host call', function () {
+    var o = upMine();
+    o.waitForCommand = true;
+    var s = setup({ mine: o });
+    var def = s.S.core.construction.upgrade(12, 'IronMine', 2);
+    assert.strictEqual(def.precheck(), 'waiting for command');
+    assert.strictEqual(s.S.kernel.read.isReadRefusal('waiting for command'), false);
+    var r = run(s, def);
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(s.host.upgrades.length, 0);
+});
+
+t.test('upgrade: a throwing IsWaitForCommand is an unreadable state', function () {
+    var o = upMine();
+    o.waitForCommand = false;
+    var s = setup({ mine: o });
+    s.mine.IsWaitForCommand = function () { throw new Error('boom'); };
+    var def = s.S.core.construction.upgrade(12, 'IronMine', 2);
+    var got = def.precheck();
+    assert.strictEqual(got, 'upgrade state unreadable');
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(got), true);
+});
+
+t.test('upgrade: both flags false pass the precheck', function () {
+    var o = upMine();
+    o.upgradeInitiated = false;
+    o.waitForCommand = false;
+    var s = setup({ mine: o });
+    assert.strictEqual(s.S.core.construction.upgrade(12, 'IronMine', 2).precheck(), null);
 });

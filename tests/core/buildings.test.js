@@ -284,6 +284,55 @@ t.test('upgrading: true, false, absent method, throwing method, no building', fu
     t.assert.strictEqual(B.upgrading(null), null);
 });
 
+t.test('upgradeBusy: false when idle, with or without the optional flags', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    t.assert.strictEqual(B.upgradeBusy(H.zone.building({ productionState: 0, upgrading: false })), false);
+    t.assert.strictEqual(B.upgradeBusy(H.zone.building({ productionState: 0, upgrading: false,
+        upgradeInitiated: false, waitForCommand: false })), false);
+});
+
+t.test('upgradeBusy: names the flag that reads true', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    t.assert.strictEqual(B.upgradeBusy(H.zone.building({ productionState: 0, upgrading: false,
+        upgradeInitiated: true })), 'upgrade initiated');
+    t.assert.strictEqual(B.upgradeBusy(H.zone.building({ productionState: 0, upgrading: false,
+        waitForCommand: true })), 'waiting for command');
+});
+
+t.test('upgradeBusy: a running upgrade wins, even over a throwing flag', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    t.assert.strictEqual(B.upgradeBusy(H.zone.building({ productionState: 0, upgrading: true })),
+        B.UPGRADING_REASON);
+    var b = H.zone.building({ productionState: 0, upgrading: true });
+    b.IsWaitForCommand = function () { throw new Error('boom'); };
+    t.assert.strictEqual(B.upgradeBusy(b), B.UPGRADING_REASON);
+});
+
+t.test('upgradeBusy: null when a present flag throws, or InProgress is unreadable', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    var b = H.zone.building({ productionState: 0, upgrading: false });
+    b.IsWaitForCommand = function () { throw new Error('boom'); };
+    t.assert.strictEqual(B.upgradeBusy(b), null);
+    // A missing InProgress never counts as idle, whatever the flags read.
+    t.assert.strictEqual(B.upgradeBusy(H.zone.building({ productionState: 0,
+        upgradeInitiated: false, waitForCommand: false })), null);
+    t.assert.strictEqual(B.upgradeBusy(null), null);
+});
+
+t.test('upgrading and buffBlock ignore the upgrade-busy flags', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    var b = H.zone.building({ productionState: 0, upgrading: false,
+        upgradeInitiated: true, waitForCommand: true });
+    t.assert.strictEqual(B.upgrading(b), false);
+    t.assert.strictEqual(B.buffBlock(b), null);
+    t.assert.strictEqual(B.buffState(b).blockers.length, B.BUFF_BLOCKERS.length);
+});
+
 t.test('isUpgradable: true, false, absent method, throwing method, no building', function () {
     var H = harness.boot();
     var B = H.Steward.core.buildings;

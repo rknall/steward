@@ -157,7 +157,9 @@ zone.mStreetDataMap.GetBuildings_vector();                   // all buildings on
 zone.mStreetDataMap.getBuildingsByName_vector('ProvisionHouse');
 zone.mStreetDataMap.getBuildingByName('FlyingHouse');
 zone.GetBuildingFromGridPosition(grid);
-zone.UpgradeBuildingOnGridPosition(grid);
+zone.UpgradeBuildingOnGridPosition(grid);   // steward reads a return of false as "returned without sending"
+// (not sent). Any other return, including undefined from a host that returns
+// nothing, counts as sent. The return type has not been seen live.
 zone.SendDestructBuildingCommand(building, source);
 
 // Specialists
@@ -201,6 +203,8 @@ b.GetArmy();                  // null or army; .HasUnits()
 b.mIsSelectable;              // true while the object can still be clicked
 b.IsUpgradeAllowed(true);
 b.IsUpgradeInProgress();
+b.IsUpgradeInitiated();       // optional, not seen live
+b.IsWaitForCommand();         // optional, not seen live
 b.productionQueue;            // .mTimedProductions_vector, .mProductionType
 ```
 
@@ -405,6 +409,10 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
   `IsInConstructionMode()` and `IsInDestruction()`. All three are present live on every
   building, and all read false. A value of true was not seen. An absent method is skipped; a
   throwing one blocks the building.
+- Before an upgrade, steward also treats `IsUpgradeInitiated()` and `IsWaitForCommand()`
+  reading true as busy (`S.core.buildings.upgradeBusy`). Both are optional: an absent method
+  is skipped, and a throwing one makes steward wait rather than send. Neither is a buff
+  blocker. Their values have not been seen live.
 - Depleted-deposit removal (`removeDepleted`) reads `IsInDestruction()` before sending the
   destruct command: true is reported as `S.RemoveResult.Destroying` and a throwing read as
   `Unreadable`, and nothing is sent in either case.

@@ -77,6 +77,10 @@ function building(opts) {
         };
     }
     if (typeof opts.upgrading === 'boolean') b.IsUpgradeInProgress = function () { return opts.upgrading; };
+    // The two upgrade-busy flags are optional host methods: only an explicit
+    // opt adds one, so a test can model a build that lacks it.
+    if (typeof opts.upgradeInitiated === 'boolean') b.IsUpgradeInitiated = function () { return opts.upgradeInitiated; };
+    if (typeof opts.waitForCommand === 'boolean') b.IsWaitForCommand = function () { return opts.waitForCommand; };
     if (typeof opts.constructing === 'boolean') b.IsInConstructionMode = function () { return opts.constructing; };
     if (typeof opts.destroying === 'boolean') b.IsInDestruction = function () { return opts.destroying; };
     return b;

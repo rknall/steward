@@ -455,6 +455,36 @@ t.test('upgrade: a held grid that reads upgrading drops its hold', function () {
     assert.strictEqual(s.builds.breaker.snapshot().run, 0);
 });
 
+t.test('upgrade: a host that returns false sends nothing, drops the hold and counts no miss', function () {
+    var s = upgradeSetup();
+    s.H.host.game.zone.UpgradeBuildingOnGridPosition = function (g) {
+        s.calls.push({ grid: g });
+        return false;
+    };
+    upgradeOnce(s);
+    assert.strictEqual(s.calls.length, 1);
+    assert.ok(!fileHolds(s)['upgrade|12|2'], 'a refused send holds nothing');
+    assert.strictEqual(s.builds.breaker.snapshot().run, 0, 'no miss for a send that never left');
+    assert.strictEqual(logged(s, 'warn', /holding the grid for 30 min|was not seen/).length, 0);
+    assert.strictEqual(named(plan(s), 'mining.upgradeMine').length, 1, 'queued again, no hold');
+});
+
+t.test('upgrade: a held grid that waits for a command keeps its hold', function () {
+    var s = upgradeSetup();
+    s.mine.waitForCommand = false;
+    s.z.zone.GetBuildingFromGridPosition(12).IsWaitForCommand = function () {
+        return s.mine.waitForCommand;
+    };
+    upgradeOnce(s);
+    assert.ok(fileHolds(s)['upgrade|12|2'], 'unseen send holds the grid');
+    var run = s.builds.breaker.snapshot().run;
+    s.mine.waitForCommand = true;
+    s.clock.now += 60000;
+    assert.strictEqual(plan(s).length, 0);
+    assert.ok(fileHolds(s)['upgrade|12|2'], 'a waiting flag is no proof the upgrade runs');
+    assert.strictEqual(s.builds.breaker.snapshot().run, run);
+});
+
 t.test('build: a throwing send fails, keeps the hold, counts no miss and is not resent', function () {
     var s = setup({ build: true });
     var tries = 0;

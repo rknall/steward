@@ -12,11 +12,17 @@
  *     grid, 0, null) places a building of that id on that grid
  *   - an upgrade is started with zone.UpgradeBuildingOnGridPosition(grid)
  *     (docs/TSO_API.md, "Zones and buildings")
+ *   - that call returns false when the client returned without sending
+ *     (missing building, waiting for a command); any other return value,
+ *     undefined included, counts as issued
  *   - the build queue: game.gi.mCurrentPlayer.mBuildQueue.GetTotalAvailableSlots()
  *     and .GetQueue_vector().length, and the licences GetMaxBuildingCount()
  *     and mCurrentBuildingsCountAll on the same player
  * The upgrade state, level and permission of a building are read through
- * S.core.buildings (upgrading, levelOf, isUpgradable).
+ * S.core.buildings (upgrading, levelOf, isUpgradable). Whether an upgrade
+ * may start is read through S.core.buildings.upgradeBusy, which also honours
+ * the optional host flags; whether the send took effect is read through
+ * upgrading.
  * The time of the last place or upgrade order is kept in memory only
  * (lastOrderAt), so a caller can let the server settle after a build.
  *
@@ -177,9 +183,11 @@
                 var b = S.core.buildings.byGrid(grid);
                 if (S.core.buildings.name(b) !== buildingName) return 'building changed';
                 if (S.core.buildings.levelOf(b) === null) return LEVEL_UNREADABLE;
-                var busy = S.core.buildings.upgrading(b);
+                // Initiated or waiting for a command are decisions, not read
+                // failures: the client would return without sending.
+                var busy = S.core.buildings.upgradeBusy(b);
                 if (busy === null) return UPGRADE_STATE_UNREADABLE;
-                if (busy === true) return 'already upgrading';
+                if (busy) return busy;
                 var allowed = S.core.buildings.isUpgradable(b);
                 if (allowed === null) return PERMISSION_UNREADABLE;
                 if (allowed === false) return 'upgrade not allowed';
@@ -191,24 +199,41 @@
                 if (!upgrade) {
                     return S.core.actions.NOT_SENT;
                 }
-                noteOrder();
-                // This host call bypasses packets.js, so the packet record is
-                // told here; a plain place goes through sendAction, which
-                // records itself.
-                if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
-                    S.core.packets.noteSend({
-                        kind: S.SendKind.Upgrade, zone: S.core.zone.id(), args: 'grid=' + grid
-                    });
+                // Stamped only when a packet may have left: after any return
+                // but false, and after a throw, since the packet can go out
+                // before the host throws.
+                function stamp() {
+                    noteOrder();
+                    // This host call bypasses packets.js, so the packet record
+                    // is told here; a plain place goes through sendAction,
+                    // which records itself.
+                    if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
+                        S.core.packets.noteSend({
+                            kind: S.SendKind.Upgrade, zone: S.core.zone.id(), args: 'grid=' + grid
+                        });
+                    }
                 }
+                var r;
                 try {
-                    upgrade.call(z, grid);
+                    r = upgrade.call(z, grid);
                 } catch (e) {
+                    stamp();
                     S.kernel.warn('construction', 'UpgradeBuildingOnGridPosition threw for',
                                   buildingName, 'on grid', grid, ':', e);
                     S.core.buildings.invalidate();
                     return false;
                 }
                 S.core.buildings.invalidate();
+                // A host that returns nothing (undefined) is treated as sent, so
+                // a void host keeps working; only an explicit false means the
+                // client returned before sending (missing building, waiting for
+                // a command).
+                if (r === false) {
+                    S.kernel.debug('construction', 'UpgradeBuildingOnGridPosition returned false for',
+                                   buildingName, 'on grid', grid, '— not sent');
+                    return S.core.actions.NOT_SENT;
+                }
+                stamp();
                 return true;
             },
             check: function () {

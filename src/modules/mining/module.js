@@ -465,18 +465,28 @@
 
             var nextLevel = lvl + 1;
             var ukey = builds.upgradeKey(grid, nextLevel);
-            var busy = S.core.buildings.upgrading(bld);
             if (builds.held(ukey)) {
-                if (busy === true) builds.seen(ukey, info.mineName + ' grid ' + grid + ' level ' + nextLevel);
+                // Only a running upgrade proves the send landed; a waiting or
+                // initiated flag does not, so it never drops the hold.
+                if (S.core.buildings.upgrading(bld) === true) {
+                    builds.seen(ukey, info.mineName + ' grid ' + grid + ' level ' + nextLevel);
+                }
                 continue;
             }
+            var busy = S.core.buildings.upgradeBusy(bld);
             if (busy === null) {
                 S.kernel.debug('mining', info.mineName, 'grid', grid, 'upgrade state unreadable — waiting');
                 continue;
             }
-            // Already upgrading: a new attempt would only end satisfied
-            // and hold a slot every pass.
-            if (busy === true) continue;
+            // Already upgrading: a new attempt would only end satisfied and
+            // hold a slot every pass. Initiated or waiting for a command: the
+            // client would return without sending.
+            if (busy) {
+                if (busy !== S.core.buildings.UPGRADING_REASON) {
+                    S.kernel.debug('mining', info.mineName, 'grid', grid, busy, '— waiting');
+                }
+                continue;
+            }
             var allowed = S.core.buildings.isUpgradable(bld);
             if (allowed === null) {
                 S.kernel.debug('mining', info.mineName, 'grid', grid, 'upgrade permission unreadable — waiting');
