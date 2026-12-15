@@ -45,7 +45,7 @@
             // Specialists expose GetUniqueID() returning a dUniqueID, read
             // once. Callers use it for identity; a send builds a fresh id
             // from its parts.
-            return S.kernel.hostRead.call(spec, 'GetUniqueID', null, null);
+            return S.core.specialists.specUid(spec);
         } catch (e) { /* fall through */ }
         return null;
     }

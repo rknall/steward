@@ -160,3 +160,37 @@ t.test('recall with a throwing GetTask warns about no current task and never ret
     assert.strictEqual(w.length, 1);
     assert.ok(/no current task/.test(JSON.stringify(w[0])));
 });
+
+// ---- one GetUniqueID reader -------------------------------------------------------
+
+t.test('uniqueIdKey, templateKey and dispatch.uniqueId read GetUniqueID once each', function () {
+    var H = harness.boot();
+    var S = H.Steward.core.specialists;
+    var uid = { uniqueID1: 3, uniqueID2: 4, toKeyString: function () { return 'u1'; } };
+    function fresh() {
+        var spec = H.specs.spec({ name: 'U', uid: 'u1' });
+        spec.GetUniqueID = function () { return uid; };
+        return { spec: spec, flip: H.specs.flipAfter(spec, 'GetUniqueID', 1) };
+    }
+    var a = fresh();
+    assert.strictEqual(S.uniqueIdKey(a.spec), 'u1');
+    assert.strictEqual(a.flip.reads(), 1);
+    var b = fresh();
+    assert.strictEqual(S.templateKey(b.spec), '3_4');
+    assert.strictEqual(b.flip.reads(), 1);
+    var c = fresh();
+    assert.strictEqual(S.dispatch.uniqueId(c.spec), uid);
+    assert.strictEqual(c.flip.reads(), 1);
+});
+
+t.test('the GetUniqueID readers keep their fallback when the member is gone', function () {
+    var H = harness.boot();
+    var spec = H.specs.spec({ name: 'U', uid: 'u1' });
+    H.specs.flipAfter(spec, 'GetUniqueID', 0);
+    var S = H.Steward.core.specialists;
+    var before = H.logs().length;
+    assert.strictEqual(S.uniqueIdKey(spec), null);
+    assert.strictEqual(S.templateKey(spec), null);
+    assert.strictEqual(S.dispatch.uniqueId(spec), null);
+    assert.strictEqual(warnsSince(H, before).length, 0);
+});

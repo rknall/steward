@@ -621,6 +621,12 @@
         return undefined;
     }
 
+    // The dUniqueID object of a specialist, GetUniqueID read once. Throws
+    // when the member is gone or throws; callers keep their own fallback.
+    function specUid(spec) {
+        return HR.call(spec, 'GetUniqueID', null, null);
+    }
+
     // Stable per-instance string key derived from the dUniqueID. Use this
     // for queue payloads, exclude maps, and any "re-find this exact
     // specialist later" need — display names can collide across multiple
@@ -632,7 +638,7 @@
     function uniqueIdKey(spec) {
         if (!spec) return null;
         try {
-            var uid = HR.call(spec, 'GetUniqueID', null, null);
+            var uid = specUid(spec);
             var k = S.core.packets.uidKey(uid);
             return k || null;
         } catch (e) { /* fall through */ }
@@ -646,7 +652,7 @@
     function templateKey(spec) {
         if (!spec) return null;
         try {
-            var uid = HR.call(spec, 'GetUniqueID', null, null);
+            var uid = specUid(spec);
             var p = S.core.packets.uidParts(uid);
             return p ? p.id1 + '_' + p.id2 : null;
         } catch (e) { /* fall through */ }
@@ -1351,6 +1357,7 @@
     S.core.specialists.UNREADABLE       = UNREADABLE;
     S.core.specialists.memberGone       = memberGone;
     S.core.specialists.specTask         = specTask;
+    S.core.specialists.specUid          = specUid;
     S.core.specialists.LOOKUP_CLEAN_MISSES = LOOKUP_CLEAN_MISSES;
     S.core.specialists.lookup           = lookup;
     S.core.specialists.refind           = refind;
