@@ -268,13 +268,13 @@
         if (d === true) return Res.Destroying;
         if (d === null) return Res.Unreadable;
         if (foreignHeld()) return Res.Held;
+        var destruct = S.kernel.hostRead.fn(zone, 'SendDestructBuildingCommand');
+        if (!destruct) return Res.Refused;
         if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
             S.core.packets.noteSend({
                 kind: S.SendKind.Destruct, zone: S.core.zone.id(), args: 'grid=' + g
             });
         }
-        var destruct = S.kernel.hostRead.fn(zone, 'SendDestructBuildingCommand');
-        if (!destruct) return Res.Refused;
         destruct.call(zone, live, 'minimalInfoPanel');
         return Res.Sent;
     }

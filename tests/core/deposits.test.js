@@ -388,3 +388,15 @@ t.test('snapshotMismatch is null for the expected deposit', function () {
     var noMax = D.snapshot(H.zone.deposit({ name: 'GoldOre', grid: 8668, amount: 43 })).value;
     t.assert.strictEqual(D.snapshotMismatch(noMax, 'GoldOre', 8668), null);
 });
+
+t.test('removeDepleted refuses and stamps nothing when the send member is gone after the guard', function () {
+    var s = removalSetup();
+    var live = s.zone.GetBuildingFromGridPosition(7);
+    var probe = require('../stubs/specialists').flipAfter(s.zone, 'SendDestructBuildingCommand', 1);
+    var res = s.H.Steward.core.deposits.removeDepleted(live, { zone: s.zone });
+    t.assert.strictEqual(res, s.H.Steward.RemoveResult.Refused);
+    t.assert.strictEqual(probe.reads(), 2);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
+    s.restore();
+});

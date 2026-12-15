@@ -621,8 +621,9 @@
         return undefined;
     }
 
-    // The dUniqueID object of a specialist, GetUniqueID read once. Throws
-    // when the member is gone or throws; callers keep their own fallback.
+    // The dUniqueID object of a specialist, GetUniqueID read once. Returns
+    // null when the member is missing; only a throw propagates, and the
+    // caller keeps its own fallback.
     function specUid(spec) {
         return HR.call(spec, 'GetUniqueID', null, null);
     }
