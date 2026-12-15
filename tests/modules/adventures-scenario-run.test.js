@@ -2553,17 +2553,17 @@ t.test('Apply: a stock split 6 + 4 for an amount of 10 pauses BuffFailed, no pac
     assert.deepStrictEqual(plain(left), [6, 4], 'both stacks untouched');
 });
 
-t.test('Apply: a short burst take warns, closes every grid of the burst, and sends nothing more', function () {
+t.test('Apply: a short burst take logs, closes every grid of the burst, and sends nothing more', function () {
     var w = storm({ stock: 10, need: { 41: 2, 42: 2, 43: 1, 44: 1 } });
     drive(w, { until: at('Trip') });
     assertStep(w, 'Trip');
     assert.deepStrictEqual(dynSends(w), [[41, 10, 2], [42, 10, 2], [43, 10, 1], [44, 10, 1]], JSON.stringify(dynSends(w)));
-    var warn = w.H.logs().filter(function (l) {
-        return l.category === 'adventures' && l.level === 'warn' &&
+    var line = w.H.logs().filter(function (l) {
+        return l.category === 'adventures' && l.level === 'log' &&
             /SmallDynamite burst x10 -> 41,42,43,44: took 6 of 10; 4 grid\(s\) done; the grids took what they needed, nothing more is sent/
                 .test(l.args.join(' '));
     });
-    assert.strictEqual(warn.length, 1, logLines(w).join('\n'));
+    assert.strictEqual(line.length, 1, logLines(w).join('\n'));
     passesFor(w, 60000);
     assert.strictEqual(sendsTo(w, DYN).length, 4, 'no top-up');
     assert.strictEqual(w.stockOf(DYN), 4);

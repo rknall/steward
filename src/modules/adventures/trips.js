@@ -810,8 +810,7 @@
                 (took > goal ? ' (more than the ' + goal + ' needed)' : '') +
                 '; ' + grids.length + ' grid(s) done';
             if (took < goal) {
-                S.kernel.warn(CATEGORY, st().label() + ': ' + text +
-                    '; the grids took what they needed, nothing more is sent');
+                log(text + '; the grids took what they needed, nothing more is sent');
                 return;
             }
             log(text);

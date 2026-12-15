@@ -38,10 +38,12 @@
 
     // The UI status updater reads resource amounts on every refresh, so a
     // persistent host throw would flood the log. The first throw per load is
-    // logged; a reload re-runs this file and resets the flag.
+    // logged; a reload re-runs this file and resets the flag. A quiet read (an
+    // expected throw, e.g. a name that is not a resource) logs at debug and
+    // leaves the flag alone, so a real throw later still warns once.
     var warnedThrow = false;
 
-    function read(method, arg) {
+    function read(method, arg, quiet) {
         try {
             if (typeof game === 'undefined' || !game || typeof game.getResources !== 'function') return null;
             var resources = game.getResources();
@@ -51,6 +53,10 @@
             var n = arguments.length > 1 ? resources[method](arg) : resources[method]();
             return (typeof n === 'number' && !isNaN(n)) ? n : null;
         } catch (e) {
+            if (quiet) {
+                S.kernel.debug('resources', method + '(' + arg + ') threw:', e);
+                return null;
+            }
             if (!warnedThrow) {
                 warnedThrow = true;
                 S.kernel.warn('resources', method + ' threw:', e);
@@ -59,10 +65,12 @@
         }
     }
 
-    // Amount of one resource by its host name, e.g. 'StripedEggs'.
-    function amount(resName) {
+    // Amount of one resource by its host name, e.g. 'StripedEggs'. With
+    // opts.quiet a host throw is expected (the name may not be a resource) and
+    // is logged at debug only.
+    function amount(resName, opts) {
         if (typeof resName !== 'string' || !resName) return null;
-        return read('GetResourceAmount', resName);
+        return read('GetResourceAmount', resName, !!(opts && opts.quiet));
     }
 
     // Free population: the host's GetFree() value. The host method takes no

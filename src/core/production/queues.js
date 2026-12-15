@@ -854,13 +854,16 @@
     }
 
     // Items of this kind in stock: star buffs for a buff, the resource
-    // amount for anything else, null for units (not shown).
+    // amount for anything else, null for units (not shown). A timed item can
+    // be a def type key that is not a resource name, which makes the host
+    // throw on every read, so that read is quiet.
     function stockOf(type, item) {
         var pr = profile(type);
         if (!pr) return null;
         var K = S.ProductionKind;
         if (pr.kind === K.Units) return null;
         if (pr.kind === K.Buffs) return S.core.buffs.stock(item, '');
+        if (pr.kind === K.Timed) return S.core.resources.amount(item, { quiet: true });
         return S.core.resources.amount(item);
     }
 

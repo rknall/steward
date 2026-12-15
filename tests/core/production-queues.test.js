@@ -246,6 +246,20 @@ t.test('profile per kind', function () {
     assert.strictEqual(b.P.QUEUE_TIER3, 7);
 });
 
+t.test('stockOf reads a timed item quietly when the host throws', function () {
+    var b = setup();
+    b.H.host.game.getResources = function () {
+        return {
+            GetResourceAmount: function () { throw new Error('not a resource'); }
+        };
+    };
+    assert.strictEqual(b.P.stockOf(30, 'AddResource_AdventureCodex'), null);
+    var warns = b.H.logs().filter(function (l) {
+        return l.level === 'warn' && l.category === 'resources';
+    });
+    assert.strictEqual(warns.length, 0);
+});
+
 t.test('an unreadable enum name falls back on the cooldown, and a later name wins', function () {
     var b = setup();
     var K = b.S.ProductionKind;

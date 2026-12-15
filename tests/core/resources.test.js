@@ -106,6 +106,21 @@ t.test('a throwing getter returns null and warns once', function () {
     t.assert.strictEqual(warnsFor(H, 'resources').length, 1);
 });
 
+t.test('a quiet read that throws returns null, logs at debug and keeps the warning for a real throw', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    withResources(H, { GetResourceAmount: function () { throw new Error('boom'); } });
+
+    var R = H.Steward.core.resources;
+    t.assert.strictEqual(R.amount('AddResource_X', { quiet: true }), null);
+    t.assert.strictEqual(warnsFor(H, 'resources').length, 0);
+    var debugs = H.logs().filter(function (l) {
+        return l.level === 'debug' && l.category === 'resources' && /AddResource_X/.test(l.args.join(' '));
+    });
+    t.assert.strictEqual(debugs.length, 1);
+    t.assert.strictEqual(R.amount('Gold'), null);
+    t.assert.strictEqual(warnsFor(H, 'resources').length, 1);
+});
+
 t.test('a reload resets the throw warning', function () {
     var H = harness.boot({ sections: ['kernel', 'core'] });
     withResources(H, { GetResourceAmount: function () { throw new Error('boom'); } });
