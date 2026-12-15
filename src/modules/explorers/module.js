@@ -56,6 +56,11 @@
     // once, which is wanted after a script update.
     var idleNoted = {};
 
+    // Unrecognised override values already warned about, keyed by name and
+    // value. pick is also called by UI cards that re-read every few seconds,
+    // so an unchanged bad override would otherwise repeat the line forever.
+    var badOverrideNoted = {};
+
     // Per-explorer overrides accept ANY known ExplorerTask — both treasure
     // searches and adventure-zone searches. Dispatch packet selection
     // (taskId=1 vs taskId=2) is handled inside core.specialists.send via
@@ -99,8 +104,12 @@
                     return { task: enumVal, source: S.TaskSource.Override, idle: false,
                              kindKey: null, sig: null, choice: null };
                 }
-                S.kernel.warn('explorers',
-                    'override for', name, 'is not a recognised ExplorerTask value:', enumVal);
+                var badKey = name + '|' + enumVal;
+                if (!badOverrideNoted[badKey]) {
+                    badOverrideNoted[badKey] = true;
+                    S.kernel.warn('explorers',
+                        'override for', name, 'is not a recognised ExplorerTask value:', enumVal);
+                }
             }
         }
 

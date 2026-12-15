@@ -700,3 +700,21 @@ t.test('a by-name override is still sent during the event', function () {
     t.assert.strictEqual(q.length, 1);
     t.assert.strictEqual(q[0].params[2], H.Steward.ExplorerTask.AdventureZoneMedium);
 });
+
+t.test('an unrecognised override warns once per name and value, and still falls through', function () {
+    var H = harness.boot();
+    var ov = { Anna: 'NotATask' };
+    planNames(H, 'Anna', ov);
+    H.module('explorers').plan({ zone: { isHome: true } });
+    var bad = explorerWarns(H).filter(function (l) {
+        return /not a recognised/.test(l.args.join(' '));
+    });
+    t.assert.strictEqual(bad.length, 1);
+    ov.Anna = 'OtherBad';
+    H.settings.write('explorers', { enabled: true, dispatchDelay: 0, overrides: ov });
+    H.module('explorers').plan({ zone: { isHome: true } });
+    bad = explorerWarns(H).filter(function (l) {
+        return /not a recognised/.test(l.args.join(' '));
+    });
+    t.assert.strictEqual(bad.length, 2, 'a changed value warns again');
+});

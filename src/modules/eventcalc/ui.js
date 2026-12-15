@@ -208,7 +208,8 @@
 
         if (incomplete) {
             var parts = [];
-            if (est.lost > 0) parts.push(est.lost + ' specialist entries could not be read yet');
+            if (est.lost > 0) parts.push(S.kernel.text.plural(est.lost, 'specialist entry', 'specialist entries') +
+                    ' could not be read yet');
             if (est.unrated > 0) {
                 parts.push(S.kernel.text.plural(est.unrated, 'explorer') + ' rated on fallback data');
             }
@@ -491,7 +492,7 @@
         }
         if (estimateIncomplete(est)) {
             var why = est.counted + ' counted';
-            if (est.lost > 0) why += ', ' + est.lost + ' entries unreadable';
+            if (est.lost > 0) why += ', ' + S.kernel.text.plural(est.lost, 'entry', 'entries') + ' unreadable';
             if (est.unrated > 0) why += ', ' + est.unrated + ' rated on fallback data';
             return est.name + ': ≈ at least ' + Math.round(est.perDay) + ' ' + res +
                 '/day (explorer list incomplete: ' + why +
