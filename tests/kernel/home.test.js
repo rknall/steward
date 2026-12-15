@@ -275,6 +275,20 @@ t.test('home: homePlayerId reads the home player wherever the player looks', fun
     assert.strictEqual(g.K.homePlayerId(), null);
 });
 
+t.test('home: homePlayer is the one mHomePlayer read, null when missing or throwing', function () {
+    var e = setup({ on: false });
+    assert.strictEqual(e.K.homePlayer(), e.gi.mHomePlayer);
+    var z = setup({ homePlayer: 0 });
+    assert.strictEqual(z.K.homePlayer(), null);
+    var t2 = setup();
+    Object.defineProperty(t2.gi, 'mHomePlayer', { get: function () { throw new Error('bridge'); } });
+    assert.strictEqual(t2.K.homePlayer(), null);
+    assert.strictEqual(t2.K.homePlayerId(), null);
+    var g = setup();
+    g.H.host.game.gi = null;
+    assert.strictEqual(g.K.homePlayer(), null);
+});
+
 t.test('home: stamp and sameStamp', function () {
     var e = setup();
     var s = e.K.stamp();

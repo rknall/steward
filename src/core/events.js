@@ -26,8 +26,9 @@
     }
 
     // The home player's level, or 0 when the player is missing or unreadable, or
-    // the getter is missing. The player comes from zone.homePlayer(), the one
-    // reader of mHomePlayer, so a throwing read maps to level 0 there.
+    // the getter is missing. The player comes from zone.homePlayer(), which
+    // delegates to S.kernel.home.homePlayer(), the one reader of mHomePlayer,
+    // so a throwing read maps to level 0 there.
     function homeLevel() {
         return S.kernel.hostRead.call(S.core.zone.homePlayer(), 'GetPlayerLevel', null, 0);
     }

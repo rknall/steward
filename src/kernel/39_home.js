@@ -29,14 +29,15 @@
  * missing game.gi, which is normal while the client boots.
  *
  * homeZoneId() is the one reader of the home zone id (game.player first, then
- * the viewed player). homePlayerId() reads the home player's id wherever the
- * player is looking, so it is readable on an adventure too. stamp() names the
- * home (player and zone) for work queued now and run later; sameStamp() tells
- * the queued work whether it still runs for the same home.
+ * the viewed player), and homePlayer() the one reader of gi.mHomePlayer.
+ * homePlayerId() reads the home player's id wherever the player is looking,
+ * so it is readable on an adventure too. stamp() names the home (player and
+ * zone) for work queued now and run later; sameStamp() tells the queued work
+ * whether it still runs for the same home.
  *
  * Bundle slot: kernel, after 38_foreign.js and before 40_registry.js. It needs
- * the namespace, hostRead and read at load; game and the logger are looked up
- * when a check runs. The warned reasons are memory only, so a script reload
+ * the namespace, is, hostRead and read at load; game and the logger are
+ * looked up when a check runs. The warned reasons are memory only, so a script reload
  * warns again.
  */
 
@@ -61,13 +62,13 @@
     // A player id as text, or null when it is not a finite number or a
     // non-empty string.
     function normId(v) {
-        if (typeof v === 'number') return isFinite(v) ? String(v) : null;
+        if (typeof v === 'number') return S.kernel.is.finite(v) ? String(v) : null;
         if (typeof v === 'string') return v.length ? v : null;
         return null;
     }
 
     function zoneNum(v) {
-        return (typeof v === 'number' && isFinite(v)) ? v : null;
+        return S.kernel.is.finite(v) ? v : null;
     }
 
     // The id of a player object already read, or null; a throwing call is
@@ -108,6 +109,17 @@
         try { return o[name]; } catch (e) { return undefined; }
     }
 
+    // The home player object, or null when gi is missing or the member is
+    // empty or throws. The one reader of mHomePlayer: core and modules reach
+    // it through here, so every caller shares the same guard.
+    function homePlayerOf(gi) {
+        return gi ? (member(gi, 'mHomePlayer') || null) : null;
+    }
+
+    function homePlayer() {
+        return homePlayerOf(readGi(gameObj()));
+    }
+
     function value(home, why, playerId, homePlayerId, zoneId, homeZoneId) {
         return {
             home: home,
@@ -137,7 +149,7 @@
         var cur = member(gi, 'mCurrentPlayer');
         var playerId = idOf(cur);
         if (playerId === null) return R.unreadable('current player id unreadable');
-        var homePlayerId = idOf(member(gi, 'mHomePlayer'));
+        var homePlayerId = idOf(homePlayerOf(gi));
         if (homePlayerId === null) return R.unreadable('home player id unreadable');
         var zoneId = zoneNum(member(gi, 'mCurrentViewedZoneID'));
         if (zoneId === null) return R.unreadable('viewed zone id is not a number');
@@ -156,7 +168,7 @@
     // The logger is looked up per call: it is replaced after load in tests and
     // may be missing very early in boot.
     function warnOnce(why) {
-        if (why === NO_GI || Object.prototype.hasOwnProperty.call(warned, why)) return;
+        if (why === NO_GI || S.kernel.is.has(warned, why)) return;
         warned[why] = true;
         try {
             if (typeof S.kernel.warn === 'function') S.kernel.warn('home', 'home check unreadable: ' + why);
@@ -191,8 +203,7 @@
     }
 
     function homePlayerId() {
-        var gi = readGi(gameObj());
-        return gi ? idOf(member(gi, 'mHomePlayer')) : null;
+        return idOf(homePlayer());
     }
 
     function stamp() {
@@ -213,6 +224,7 @@
         isHome: isHome,
         homeZoneId: homeZoneId,
         homePlayerId: homePlayerId,
+        homePlayer: homePlayer,
         stamp: stamp,
         sameStamp: sameStamp
     };

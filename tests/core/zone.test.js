@@ -382,6 +382,16 @@ t.test('zone: homeHold home check unreadable on an unreadable player id', functi
     assert.strictEqual(s.Z.isHomeReady(), false);
 });
 
+t.test('zone: homePlayer delegates to the kernel home reader', function () {
+    var s = setup();
+    var hp = player(3);
+    s.game.gi.mHomePlayer = hp;
+    assert.strictEqual(s.S.core.zone.homePlayer(), s.S.kernel.home.homePlayer());
+    assert.strictEqual(s.S.core.zone.homePlayer(), s.game.gi.mHomePlayer);
+    s.game.gi = null;
+    assert.strictEqual(s.S.core.zone.homePlayer(), null);
+});
+
 t.test('zone: unreadable player id does not bump the epoch', function () {
     var s = homeSetup();
     var e = s.Z.epoch();

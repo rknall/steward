@@ -184,10 +184,9 @@
         return R.get('zone.view', undefined, opts);
     }
 
+    // The home player object, or null; the kernel home check owns the read.
     function homePlayer() {
-        var g = gi();
-        if (!g) return null;
-        try { return g.mHomePlayer || null; } catch (e) { return null; }
+        return S.kernel.home.homePlayer();
     }
 
     // Id of the player whose army and specialists are "own" in the current zone.
