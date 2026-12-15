@@ -132,11 +132,11 @@
         try {
             var defs = game.def('MilitarySystem::cMilitaryUnitBase');
             if (!defs) return null;
-            if (typeof defs.GetUnitBaseForType === 'function') {
-                return defs.GetUnitBaseForType(name) || null;
-            }
-            if (typeof defs.GetAllUnit === 'function') {
-                var all = defs.GetAllUnit(1);
+            var byType = S.kernel.hostRead.fn(defs, 'GetUnitBaseForType');
+            if (byType) return byType.call(defs, name) || null;
+            var allUnits = S.kernel.hostRead.fn(defs, 'GetAllUnit');
+            if (allUnits) {
+                var all = allUnits.call(defs, 1);
                 var n = all ? all.length : 0;
                 // Own walk, not hostRead.list: returns on the first match before later indexes are read.
                 for (var i = 0; i < n; i++) {
@@ -156,7 +156,8 @@
         var ub = unitBase(name);
         if (!ub) return null;
         try {
-            if (typeof ub.GetIsElite === 'function') return !!ub.GetIsElite();
+            var elite = S.kernel.hostRead.fn(ub, 'GetIsElite');
+            if (elite) return !!elite.call(ub);
         } catch (e) {
             S.kernel.warn('army', 'isElite(' + name + ') threw:', e);
         }
@@ -166,7 +167,8 @@
     // --- Readers.
 
     function squadAmount(sq) {
-        if (typeof sq.GetAmount === 'function') return sq.GetAmount();
+        var amount = S.kernel.hostRead.fn(sq, 'GetAmount');
+        if (amount) return amount.call(sq);
         return sq.amount;
     }
 
@@ -180,8 +182,12 @@
         var cat = (opts && typeof opts.category === 'number') ? opts.category : null;
         try {
             var vec = null;
-            if (typeof army.GetSquadsCollection_vector === 'function') vec = army.GetSquadsCollection_vector();
-            else if (typeof army.GetSquads_vector === 'function') vec = army.GetSquads_vector();
+            var collection = S.kernel.hostRead.fn(army, 'GetSquadsCollection_vector');
+            if (collection) vec = collection.call(army);
+            else {
+                var squadsVec = S.kernel.hostRead.fn(army, 'GetSquads_vector');
+                if (squadsVec) vec = squadsVec.call(army);
+            }
             var n = vec ? vec.length : 0;
             // Own walk, not hostRead.list: keeps the partial map when a later index read throws.
             for (var i = 0; i < n; i++) {
@@ -213,7 +219,8 @@
     function readGeneralArmy(spec) {
         if (!spec) return null;
         try {
-            if (typeof spec.GetArmy === 'function') return squads(spec.GetArmy());
+            var getArmy = S.kernel.hostRead.fn(spec, 'GetArmy');
+            if (getArmy) return squads(getArmy.call(spec));
         } catch (e) {
             if (!S.core.specialists.memberGone(spec, 'GetArmy')) S.kernel.warn('army', 'generalArmy() threw:', e);
         }
@@ -229,9 +236,10 @@
     // "unreadable"; freeArmy flattens it.
     function readFreeArmy() {
         try {
-            if (typeof game !== 'undefined' && game && game.zone &&
-                typeof game.zone.GetArmy === 'function') {
-                var army = game.zone.GetArmy(S.core.zone.playerId());
+            var zone = (typeof game !== 'undefined' && game) ? game.zone : null;
+            var zoneArmy = S.kernel.hostRead.fn(zone, 'GetArmy');
+            if (zoneArmy) {
+                var army = zoneArmy.call(zone, S.core.zone.playerId());
                 if (army) return squads(army, { category: FREE_POOL_CATEGORY });
             }
         } catch (e) {
@@ -252,9 +260,10 @@
     // that is missing, throws or answers with anything but a number is the
     // same passing bridge fault, so null means unknown, never foreign.
     function ownerOf(spec) {
-        if (!spec || typeof spec.getPlayerID !== 'function') return null;
+        var getPlayer = S.kernel.hostRead.fn(spec, 'getPlayerID');
+        if (!getPlayer) return null;
         try {
-            var owner = spec.getPlayerID();
+            var owner = getPlayer.call(spec);
             return typeof owner === 'number' ? owner : null;
         } catch (e) {
             return null;
@@ -307,7 +316,8 @@
     // between the check and the call is the passing bridge fault, no warning.
     function garrisonGrid(spec) {
         try {
-            if (spec && typeof spec.GetGarrisonGridIdx === 'function') return spec.GetGarrisonGridIdx();
+            var gridIdx = S.kernel.hostRead.fn(spec, 'GetGarrisonGridIdx');
+            if (gridIdx) return gridIdx.call(spec);
         } catch (e) {
             if (!S.core.specialists.memberGone(spec, 'GetGarrisonGridIdx')) S.kernel.warn('army', 'garrisonGrid() threw:', e);
         }
@@ -319,7 +329,8 @@
     // A type without the getter is not travelling, as before.
     function travellingRead(spec) {
         try {
-            if (spec && typeof spec.isTravellingAway === 'function') return !!spec.isTravellingAway();
+            var away = S.kernel.hostRead.fn(spec, 'isTravellingAway');
+            if (away) return !!away.call(spec);
         } catch (e) {
             if (!S.core.specialists.memberGone(spec, 'isTravellingAway')) S.kernel.warn('army', 'isTravelling() threw:', e);
             return null;
@@ -640,9 +651,10 @@
     // Whether the general has a garrison, or null when that cannot be read,
     // so a passing bridge fault never reads as "no garrison".
     function hasGarrison(spec) {
-        if (S.core.specialists.memberGone(spec, 'GetGarrison')) return null;
+        var getGarrison = S.kernel.hostRead.fn(spec, 'GetGarrison');
+        if (!getGarrison) return null;
         try {
-            return !!spec.GetGarrison();
+            return !!getGarrison.call(spec);
         } catch (e) {
             if (!S.core.specialists.memberGone(spec, 'GetGarrison')) S.kernel.warn('army', 'GetGarrison() threw:', e);
             return null;
@@ -758,13 +770,14 @@
                 }
                 try {
                     var util = game.def('MilitarySystem::cMilitaryUtil');
-                    if (!util || typeof util.SendRaiseArmyToServer !== 'function') return false;
+                    var sendRaise = S.kernel.hostRead.fn(util, 'SendRaiseArmyToServer');
+                    if (!sendRaise) return false;
                     // The host call bypasses packets.js, so the packet record and
                     // the journal are told here, once the call is certain.
                     if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
                         S.core.packets.noteSend({ kind: S.SendKind.RaiseArmy, zone: S.core.zone.id() });
                     }
-                    util.SendRaiseArmyToServer(game.gi, found, null);
+                    sendRaise.call(util, game.gi, found, null);
                     return true;
                 } catch (e) {
                     S.kernel.warn('army', 'unload send threw:', e);

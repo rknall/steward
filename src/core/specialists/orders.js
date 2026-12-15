@@ -83,15 +83,13 @@
     // treats both as not observed.
 
     function task(spec) {
-        if (!spec || typeof spec.GetTask !== 'function') return null;
-        return spec.GetTask() || null;
+        return S.kernel.hostRead.call(spec, 'GetTask', null, null) || null;
     }
 
     function rawTaskType(spec) {
         try {
             var t = task(spec);
-            if (!t || typeof t.GetOriginalType !== 'function') return null;
-            var raw = t.GetOriginalType();
+            var raw = S.kernel.hostRead.call(t, 'GetOriginalType', null, null);
             return typeof raw === 'number' ? raw : null;
         } catch (e) {
             return null;
@@ -112,8 +110,7 @@
     function rawRemainingTime(spec) {
         try {
             var t = task(spec);
-            if (!t || typeof t.GetRemainingTime !== 'function') return null;
-            var v = t.GetRemainingTime();
+            var v = S.kernel.hostRead.call(t, 'GetRemainingTime', null, null);
             return (typeof v === 'number' && isFinite(v)) ? v : null;
         } catch (e) {
             return null;
@@ -134,8 +131,7 @@
     // general the game keeps showing busy after his battle is over.
     function rawGeneralState(spec) {
         try {
-            if (!spec || typeof spec.GetGeneralState !== 'function') return null;
-            var v = spec.GetGeneralState();
+            var v = S.kernel.hostRead.call(spec, 'GetGeneralState', null, null);
             if (typeof v === 'number') return isFinite(v) ? v : null;
             return (typeof v === 'string' && v !== '') ? v : null;
         } catch (e) {
@@ -146,8 +142,7 @@
     function newGrid(spec) {
         try {
             var t = task(spec);
-            if (!t || typeof t.GetNewGarrisonGridIdx !== 'function') return null;
-            var g = t.GetNewGarrisonGridIdx();
+            var g = S.kernel.hostRead.call(t, 'GetNewGarrisonGridIdx', null, null);
             return typeof g === 'number' ? g : null;
         } catch (e) {
             return null;
@@ -190,13 +185,16 @@
     // to the general's garrison grid with a length above zero.
     function hasPath(spec, target) {
         var g = gi();
-        if (!spec || !g || !g.mPathFinder || typeof g.mPathFinder.CalculatePath !== 'function') return false;
+        var pathFinder = (spec && g) ? g.mPathFinder : null;
+        var calcPath = S.kernel.hostRead.fn(pathFinder, 'CalculatePath');
+        if (!calcPath) return false;
         try {
             var b = S.core.buildings.byGrid(target);
-            if (!b || typeof b.GetStreetGridEntry !== 'function') return false;
+            var streetEntry = S.kernel.hostRead.fn(b, 'GetStreetGridEntry');
+            if (!streetEntry) return false;
             var from = S.core.army.garrisonGrid(spec);
             if (typeof from !== 'number') return false;
-            var p = g.mPathFinder.CalculatePath(b.GetStreetGridEntry(), from, null, true);
+            var p = calcPath.call(pathFinder, streetEntry.call(b), from, null, true);
             return !!p && typeof p.pathLenX10000 === 'number' && p.pathLenX10000 > 0;
         } catch (e) {
             S.kernel.warn(CATEGORY, 'hasPath threw:', e);
@@ -253,8 +251,9 @@
     // (before or after the typeof check) must not read as "no units", and only
     // a throw while the member is still there is worth a warning.
     function hasUnits(spec) {
-        if (S.core.specialists.memberGone(spec, 'HasUnits')) return null;
-        try { return spec.HasUnits() === true; }
+        var hasUnitsFn = S.kernel.hostRead.fn(spec, 'HasUnits');
+        if (!hasUnitsFn) return null;
+        try { return hasUnitsFn.call(spec) === true; }
         catch (e) {
             if (!S.core.specialists.memberGone(spec, 'HasUnits')) S.kernel.warn(CATEGORY, 'HasUnits threw:', e);
             return null;
@@ -432,7 +431,7 @@
                 var pos = 0;
                 try {
                     var c = gi() ? gi().mCurrentCursor : null;
-                    if (c && typeof c.GetGridPosition === 'function') pos = c.GetGridPosition();
+                    pos = S.kernel.hostRead.call(c, 'GetGridPosition', null, pos);
                 } catch (e) {
                     S.kernel.warn(CATEGORY, 'star: GetGridPosition threw:', e);
                 }
@@ -481,8 +480,10 @@
                 }
                 try {
                     var sm = game.def('com.bluebyte.tso.service::ServiceManager');
-                    var inst = sm && typeof sm.getInstance === 'function' ? sm.getInstance() : null;
-                    if (!inst || !inst.specialist || typeof inst.specialist.sendToZone !== 'function') {
+                    var inst = S.kernel.hostRead.call(sm, 'getInstance', null, null);
+                    var specService = inst ? inst.specialist : null;
+                    var sendToZone = S.kernel.hostRead.fn(specService, 'sendToZone');
+                    if (!sendToZone) {
                         S.kernel.warn(CATEGORY, 'sendToZone: ServiceManager.specialist unavailable');
                         return false;
                     }
@@ -491,7 +492,7 @@
                     if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
                         S.core.packets.noteSend({ kind: S.SendKind.ToZone, zone: zoneId });
                     }
-                    inst.specialist.sendToZone(found, zoneId);
+                    sendToZone.call(specService, found, zoneId);
                     return true;
                 } catch (e) {
                     S.kernel.warn(CATEGORY, 'sendToZone threw:', e);

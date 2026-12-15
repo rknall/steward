@@ -18,11 +18,25 @@
         return (S.core.events.data && S.core.events.data.events) || {};
     }
 
+    // The host's event manager, read once per caller, or null when game.gi is
+    // not there yet.
+    function eventManager() {
+        var g = (typeof game !== 'undefined' && game) ? game.gi : null;
+        return g ? g.mEventManager : null;
+    }
+
+    // The home player's level, or 0 when the player or the getter is missing.
+    function homeLevel() {
+        var g = (typeof game !== 'undefined' && game) ? game.gi : null;
+        return S.kernel.hostRead.call(g ? g.mHomePlayer : null, 'GetPlayerLevel', null, 0);
+    }
+
     function liveEventNames() {
         try {
-            if (typeof game !== 'undefined' && game && game.gi && game.gi.mEventManager &&
-                typeof game.gi.mEventManager.GetActiveEventNames === 'function') {
-                var names = game.gi.mEventManager.GetActiveEventNames();
+            var mgr = eventManager();
+            var getNames = S.kernel.hostRead.fn(mgr, 'GetActiveEventNames');
+            if (getNames) {
+                var names = getNames.call(mgr);
                 if (!names) return [];
                 var arr = S.kernel.hostRead.list(names) || [];
                 var out = [];
@@ -39,10 +53,9 @@
 
     function eventEndTime(rawName) {
         try {
-            if (typeof game !== 'undefined' && game && game.gi && game.gi.mEventManager &&
-                typeof game.gi.mEventManager.GetEventStopDate === 'function') {
-                return game.gi.mEventManager.GetEventStopDate(rawName);
-            }
+            var mgr = eventManager();
+            var getStop = S.kernel.hostRead.fn(mgr, 'GetEventStopDate');
+            if (getStop) return getStop.call(mgr, rawName);
         } catch (e) { /* fall through */ }
         return null;
     }
@@ -271,9 +284,7 @@
         if (ev.resource) return ev.resource;
         if (ev.resourceLowLevel && ev.resourceHighLevel) {
             try {
-                var lvl = (typeof game !== 'undefined' && game.gi && game.gi.mHomePlayer &&
-                           typeof game.gi.mHomePlayer.GetPlayerLevel === 'function')
-                            ? game.gi.mHomePlayer.GetPlayerLevel() : 0;
+                var lvl = homeLevel();
                 return lvl >= (ev.resourceLevelThreshold || 0) ? ev.resourceHighLevel : ev.resourceLowLevel;
             } catch (e) {
                 return ev.resourceLowLevel;
@@ -288,9 +299,7 @@
         var ev = table()[code];
         if (!ev || typeof ev.lowLevelMultiplier !== 'number') return 1;
         try {
-            var lvl = (typeof game !== 'undefined' && game.gi && game.gi.mHomePlayer &&
-                       typeof game.gi.mHomePlayer.GetPlayerLevel === 'function')
-                        ? game.gi.mHomePlayer.GetPlayerLevel() : 0;
+            var lvl = homeLevel();
             return lvl < (ev.lowLevelThreshold || 0) ? ev.lowLevelMultiplier : 1;
         } catch (e) {
             return 1;

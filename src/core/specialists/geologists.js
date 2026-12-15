@@ -117,7 +117,9 @@
 
     function geologistScoreFor(geo, depositName) {
         var out = { capacityFactor: 1, timeFactor: 1 };
-        if (!geo || !geo.skills || typeof geo.skills.getItems_vector !== 'function') return out;
+        var skillColl = geo ? geo.skills : null;
+        var skillItems = S.kernel.hostRead.fn(skillColl, 'getItems_vector');
+        if (!skillItems) return out;
         var typeString = (S.core.deposits && S.core.deposits.depositTypeStringFor)
             ? S.core.deposits.depositTypeStringFor(depositName)
             : ('FindDeposit' + depositName);
@@ -125,7 +127,7 @@
 
         // Own walk, not hostRead.list: the throw below escapes to the caller.
         var traits;
-        try { traits = geo.skills.getItems_vector(); }
+        try { traits = skillItems.call(skillColl); }
         catch (e) { return out; }
         var tlen = (typeof traits.length === 'number') ? traits.length : 0;
 
@@ -133,17 +135,17 @@
             var trait = traits[i];
             if (!trait) continue;
             var sid = -1;
-            try { if (typeof trait.getId === 'function') sid = trait.getId(); }
+            try { sid = S.kernel.hostRead.call(trait, 'getId', null, sid); }
             catch (e) { sid = -1; }
             if (sid === FRIEND_PREMIUM_TRAIT_ID) continue;
 
             var lvl = -1;
-            try { if (typeof trait.getLevel === 'function') lvl = trait.getLevel(); }
+            try { lvl = S.kernel.hostRead.call(trait, 'getLevel', null, lvl); }
             catch (e) { lvl = -1; }
             if (lvl <= 0) continue;
 
             var def = null;
-            try { if (typeof trait.getDefinition === 'function') def = trait.getDefinition(); }
+            try { def = S.kernel.hostRead.call(trait, 'getDefinition', null, def); }
             catch (e) { /* skip */ }
             if (!def || !def.level_vector || !def.level_vector[lvl - 1]) continue;
             var effs = S.kernel.hostRead.list(def.level_vector[lvl - 1]) || [];

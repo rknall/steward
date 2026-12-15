@@ -57,11 +57,19 @@
         catch (e) { return null; }
     }
 
+    // The one reader of the host's home flag: true or false, or null when the
+    // client does not expose the member. A throwing member propagates.
+    function homeFlag(g) {
+        var fn = S.kernel.hostRead.fn(g, 'isOnHomzone');
+        if (!fn) return null;
+        return !!fn.call(g);
+    }
+
     function isHome() {
         var g = gi();
         if (!g) return false;
         try {
-            if (typeof g.isOnHomzone === 'function') return !!g.isOnHomzone();
+            return homeFlag(g) === true;
         } catch (e) { /* swallow */ }
         return false;
     }
@@ -145,11 +153,11 @@
                 note(false);
                 return R.unreadable('viewed zone id is not a number');
             }
-            if (typeof g.isOnHomzone !== 'function') {
+            var home = homeFlag(g);
+            if (home === null) {
                 note(false);
                 return R.unreadable('isOnHomzone missing');
             }
-            var home = !!g.isOnHomzone();
             var adventure = isAdventure();
             note(true, zid, obj);
             return R.ok({ id: zid, home: home, adventure: adventure }, zid);
@@ -175,14 +183,14 @@
     // Falls back to the home player when the zone call is unavailable.
     function playerId() {
         try {
-            if (typeof game !== 'undefined' && game && game.player &&
-                typeof game.player.GetPlayerId === 'function') {
-                return game.player.GetPlayerId();
-            }
+            var pl = (typeof game !== 'undefined' && game) ? game.player : null;
+            var getId = S.kernel.hostRead.fn(pl, 'GetPlayerId');
+            if (getId) return getId.call(pl);
         } catch (e) { /* fall through to the home player */ }
         try {
             var hp = homePlayer();
-            if (hp && typeof hp.GetPlayerId === 'function') return hp.GetPlayerId();
+            var hpId = S.kernel.hostRead.fn(hp, 'GetPlayerId');
+            if (hpId) return hpId.call(hp);
         } catch (e2) { /* swallow */ }
         return null;
     }
@@ -192,16 +200,18 @@
     // while the home island is shown.
     function homeId() {
         try {
-            if (typeof game !== 'undefined' && game && game.player &&
-                typeof game.player.GetHomeZoneId === 'function') {
-                var a = game.player.GetHomeZoneId();
+            var pl = (typeof game !== 'undefined' && game) ? game.player : null;
+            var getHome = S.kernel.hostRead.fn(pl, 'GetHomeZoneId');
+            if (getHome) {
+                var a = getHome.call(pl);
                 if (typeof a === 'number') return a;
             }
         } catch (e) { /* fall through to the viewed player */ }
         try {
             var p = gi() ? gi().mCurrentPlayer : null;
-            if (p && typeof p.GetHomeZoneId === 'function') {
-                var b = p.GetHomeZoneId();
+            var getViewedHome = S.kernel.hostRead.fn(p, 'GetHomeZoneId');
+            if (getViewedHome) {
+                var b = getViewedHome.call(p);
                 if (typeof b === 'number') return b;
             }
         } catch (e2) { /* swallow */ }
@@ -276,7 +286,8 @@
             return false;
         }
         var g = gi();
-        if (!g || typeof g.visitZone !== 'function') {
+        var visitFn = S.kernel.hostRead.fn(g, 'visitZone');
+        if (!visitFn) {
             S.kernel.warn('zone', 'visit: game.gi.visitZone unavailable');
             return false;
         }
@@ -286,14 +297,16 @@
         if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
             S.core.packets.noteSend({ kind: S.SendKind.Visit, zone: zoneId, journalOnly: true });
         }
-        try { g.visitZone(zoneId); return true; }
+        try { visitFn.call(g, zoneId); return true; }
         catch (e) { S.kernel.error('zone', 'visit', zoneId, 'threw:', e); return false; }
     }
 
     function scrollTo(grid) {
         try {
-            if (typeof game !== 'undefined' && game && game.zone && typeof game.zone.ScrollToGrid === 'function') {
-                game.zone.ScrollToGrid(grid);
+            var zn = (typeof game !== 'undefined' && game) ? game.zone : null;
+            var scroll = S.kernel.hostRead.fn(zn, 'ScrollToGrid');
+            if (scroll) {
+                scroll.call(zn, grid);
                 return true;
             }
         } catch (e) {
@@ -316,8 +329,9 @@
             if (!vec) return out;
             for (var i = 0; i < vec.length; i++) {
                 var f = vec[i];
-                if (!f || typeof f.GetGrid !== 'function') continue;
-                var g = f.GetGrid();
+                var getGrid = S.kernel.hostRead.fn(f, 'GetGrid');
+                if (!getGrid) continue;
+                var g = getGrid.call(f);
                 if (typeof g === 'number' && g > 0 && out.indexOf(g) < 0) out.push(g);
             }
         } catch (e) {

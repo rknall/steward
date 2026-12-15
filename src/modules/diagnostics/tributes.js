@@ -151,7 +151,7 @@
     function dump() {
         line('--- tributes ---');
         try {
-            line('home=' + val(function () { return game.gi.isOnHomzone(); }),
+            line('home=' + val(function () { return S.core.zone.isHome(); }),
                 'zoneId=' + val(function () { return S.core.zone.id(); }),
                 'clientTime=' + val(function () { return S.core.buildings.clientTime(); }));
             var ks = S.core.tributes.kinds();

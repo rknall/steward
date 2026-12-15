@@ -398,3 +398,19 @@ t.test('visit journals one entry and leaves lastSent untouched', function () {
     assert.strictEqual(e[0].zone, 9);
     assert.strictEqual(s.S.core.packets.lastSent(null), null);
 });
+
+t.test('isHome and view each read isOnHomzone once; missing gives false / unreadable', function () {
+    var s = setup();
+    readable(s, 3);
+    var calls = 0;
+    s.game.gi.isOnHomzone = function () { calls++; return true; };
+    assert.strictEqual(s.S.core.zone.isHome(), true);
+    assert.strictEqual(calls, 1);
+    s.S.kernel.hostRead.pass(function () { s.S.core.zone.view(); });
+    assert.strictEqual(calls, 2);
+    delete s.game.gi.isOnHomzone;
+    assert.strictEqual(s.S.core.zone.isHome(), false);
+    var r = s.S.core.zone.view({ live: true });
+    assert.strictEqual(r.state, 'unreadable');
+    assert.ok(/missing/.test(r.why));
+});

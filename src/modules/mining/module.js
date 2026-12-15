@@ -224,8 +224,7 @@
         if (!mineName) return false;
         try {
             var res = game.zone.GetResources(game.player);
-            return !!(res && typeof res.CanPlayerAffordBuilding === 'function' &&
-                      res.CanPlayerAffordBuilding(mineName));
+            return !!(res && S.kernel.hostRead.call(res, 'CanPlayerAffordBuilding', [mineName], false));
         } catch (e) {
             S.kernel.warn('mining', 'canAffordMine threw for', mineName, ':', e);
             return false;

@@ -120,8 +120,7 @@
         try {
             if (typeof swmmo === 'undefined' || !swmmo || typeof swmmo.getDefinitionByName !== 'function') return null;
             var en = swmmo.getDefinitionByName(ENUM_TYPES);
-            if (!en || typeof en.toString !== 'function') return null;
-            var name = en.toString(type);
+            var name = S.kernel.hostRead.call(en, 'toString', [type], null);
             if (typeof name !== 'string' || !name) return null;
             typeNames[type] = name;
             return name;
@@ -133,8 +132,7 @@
     function readQueue(type) {
         try {
             var zone = S.core.zone.current();
-            if (!zone || typeof zone.GetProductionQueue !== 'function') return null;
-            return zone.GetProductionQueue(type) || null;
+            return S.kernel.hostRead.call(zone, 'GetProductionQueue', [type], null) || null;
         } catch (e) {
             S.kernel.warn('production', 'GetProductionQueue threw:', e);
             return null;

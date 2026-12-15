@@ -980,37 +980,66 @@ function threwOf(s, from) {
 t.test('readGeneralArmy is null with no warning when GetArmy vanishes before the call', function () {
     var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
     var s = setup({ fighters: [g] });
-    var flip = specStubs.flipAfter(g, 'GetArmy', 1);
+    var flip = specStubs.flipAfter(g, 'GetArmy', 0);
     var before = s.H.logs().length;
     assert.strictEqual(s.army.readGeneralArmy(g), null);
     assert.strictEqual(threwOf(s, before).length, 0);
-    assert.ok(flip.reads() >= 2);
+    assert.strictEqual(flip.reads(), 1);
     flip.restore();
 
     var g2 = AC.general({ uid: 'g1', army: { Rifle: 5 } });
     var s2 = setup({ free: { Rifle: 1 }, fighters: [g2] });
-    specStubs.flipAfter(g2, 'GetArmy', 1);
+    specStubs.flipAfter(g2, 'GetArmy', 0);
     var before2 = s2.H.logs().length;
     assert.strictEqual(s2.army.inventory().byKey.g1.armyOk, false);
     assert.strictEqual(threwOf(s2, before2).length, 0);
 });
 
+t.test('readGeneralArmy reads GetArmy once and keeps the good value when it is gone after', function () {
+    var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
+    var s = setup({ fighters: [g] });
+    var flip = specStubs.flipAfter(g, 'GetArmy', 1);
+    var before = s.H.logs().length;
+    assert.deepStrictEqual(plain(s.army.readGeneralArmy(g)), { Rifle: 5 });
+    assert.strictEqual(threwOf(s, before).length, 0);
+    assert.strictEqual(flip.reads(), 1);
+});
+
 t.test('garrisonGrid is null with no warning when GetGarrisonGridIdx vanishes before the call', function () {
     var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
     var s = setup({ fighters: [g] });
-    specStubs.flipAfter(g, 'GetGarrisonGridIdx', 1);
+    var flip = specStubs.flipAfter(g, 'GetGarrisonGridIdx', 0);
     var before = s.H.logs().length;
     assert.strictEqual(s.army.garrisonGrid(g), null);
     assert.strictEqual(threwOf(s, before).length, 0);
+    assert.strictEqual(flip.reads(), 1);
+});
+
+t.test('garrisonGrid reads GetGarrisonGridIdx once and keeps the good value when it is gone after', function () {
+    var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
+    var s = setup({ fighters: [g] });
+    var want = g.GetGarrisonGridIdx();
+    var flip = specStubs.flipAfter(g, 'GetGarrisonGridIdx', 1);
+    assert.strictEqual(s.army.garrisonGrid(g), want);
+    assert.strictEqual(flip.reads(), 1);
 });
 
 t.test('isTravelling is false with no warning when isTravellingAway vanishes before the call', function () {
     var g = AC.general({ uid: 'g1', travelling: true, army: { Rifle: 5 } });
     var s = setup({ fighters: [g] });
-    specStubs.flipAfter(g, 'isTravellingAway', 1);
+    var flip = specStubs.flipAfter(g, 'isTravellingAway', 0);
     var before = s.H.logs().length;
     assert.strictEqual(s.army.isTravelling(g), false);
     assert.strictEqual(threwOf(s, before).length, 0);
+    assert.strictEqual(flip.reads(), 1);
+});
+
+t.test('isTravelling reads isTravellingAway once and keeps the good value when it is gone after', function () {
+    var g = AC.general({ uid: 'g1', travelling: true, army: { Rifle: 5 } });
+    var s = setup({ fighters: [g] });
+    var flip = specStubs.flipAfter(g, 'isTravellingAway', 1);
+    assert.strictEqual(s.army.isTravelling(g), true);
+    assert.strictEqual(flip.reads(), 1);
 });
 
 t.test('a real throw in GetArmy still warns', function () {
@@ -1024,7 +1053,7 @@ t.test('a real throw in GetArmy still warns', function () {
 
 t.test('raise refuses unreadable, not no garrison, when GetGarrison vanishes', function () {
     var cases = {
-        flip: function (g) { specStubs.flipAfter(g, 'GetGarrison', 1); },
+        flip: function (g) { specStubs.flipAfter(g, 'GetGarrison', 0); },
         ghost: function (g) { delete g.GetGarrison; },
         throws: function (g) { g.state.throwOn = 'GetGarrison'; }
     };
@@ -1040,6 +1069,15 @@ t.test('raise refuses unreadable, not no garrison, when GetGarrison vanishes', f
         assert.strictEqual(s.sent.messages.length, 0, name);
         assert.strictEqual(threwOf(s, before).length, name === 'throws' ? 1 : 0, name);
     });
+});
+
+t.test('hasGarrison reads GetGarrison once and keeps the good value when it is gone after', function () {
+    var g = AC.general({ uid: 'g1', army: { Rifle: 5 } });
+    var s = actionSetup({ free: { Rifle: 10 }, generals: [g] });
+    var flip = specStubs.flipAfter(g, 'GetGarrison', 1);
+    var why = s.army.raise('g1', { Rifle: 8 }).precheck();
+    assert.strictEqual(why, null);
+    assert.strictEqual(flip.reads(), 1);
 });
 
 t.test('raise refuses unreadable, not army unreadable, when GetArmy vanishes in the precheck', function () {

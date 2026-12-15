@@ -248,7 +248,7 @@
         var out = [];
         for (var i = 0; i < raw.length; i++) {
             var key = '';
-            try { key = S.kernel.is.uniqueId(raw[i].uid) ? String(raw[i].uid.toKeyString()) : ''; } catch (e) { /* leave default */ }
+            try { key = S.core.packets.uidKey(raw[i].uid) || ''; } catch (e) { /* leave default */ }
             // bad is passed on, so a consumer never takes an entry caught
             // mid-update for a real amount.
             out.push({ type: raw[i].type, resource: raw[i].resource, amount: raw[i].amount, uid: key, bad: raw[i].bad });
@@ -294,8 +294,11 @@
     function isRunning(name) {
         try {
             var mgr = game.gi.mZoneBuffManager;
-            if (!mgr || typeof mgr.isBuffRunning !== 'function') return null;
-            return !!mgr.isBuffRunning(name);
+            // One read: a member gone after a separate check would answer
+            // false instead of unknown.
+            var f = S.kernel.hostRead.fn(mgr, 'isBuffRunning');
+            if (!f) return null;
+            return !!f.call(mgr, name);
         } catch (e) {
             return null;
         }
@@ -604,9 +607,7 @@
     // definition or the method is missing or throws. The only reader of it.
     function buffTypeOf(name) {
         try {
-            var d = defOf(name);
-            if (!d || typeof d.GetBuffType !== 'function') return null;
-            var v = d.GetBuffType();
+            var v = S.kernel.hostRead.call(defOf(name), 'GetBuffType', null, null);
             return isNum(v) ? v : null;
         } catch (e) { return null; }
     }
@@ -800,7 +801,8 @@
 
     function uidText(e) {
         try {
-            if (e && S.kernel.is.uniqueId(e.uid)) return String(e.uid.toKeyString());
+            var k = e ? S.core.packets.uidKey(e.uid) : null;
+            if (k) return k;
         } catch (err) { /* left as unknown */ }
         return '?';
     }

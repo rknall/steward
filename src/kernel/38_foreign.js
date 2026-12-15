@@ -87,8 +87,7 @@
         try {
             if (typeof window === 'undefined' || !window || !window.nativeWindow) return null;
             var menu = window.nativeWindow.menu;
-            if (!menu || typeof menu.getItemByName !== 'function') return null;
-            return menu.getItemByName('aStatus') || null;
+            return S.kernel.hostRead.call(menu, 'getItemByName', ['aStatus'], null) || null;
         } catch (e) {
             return null;
         }

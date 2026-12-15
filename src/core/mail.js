@@ -757,8 +757,10 @@
         try {
             var w = gui.mMailWindow;
             if (w === null || w === undefined) return R.ok(false);
-            if (typeof w.IsVisible === 'function') return R.ok(!!w.IsVisible());
-            if (typeof w.IsOpen === 'function') return R.ok(!!w.IsOpen());
+            var isVisible = S.kernel.hostRead.fn(w, 'IsVisible');
+            if (isVisible) return R.ok(!!isVisible.call(w));
+            var isOpen = S.kernel.hostRead.fn(w, 'IsOpen');
+            if (isOpen) return R.ok(!!isOpen.call(w));
             if (typeof w.isOpen === 'boolean') return R.ok(w.isOpen);
             if (typeof w.visible === 'boolean') {
                 // A display object off the stage is not shown, whatever its
@@ -903,10 +905,11 @@
     // The host's collect check for a raw header: null when it may be
     // collected, else the refusal.
     function collectRefusal(raw) {
-        if (!collectCheckAvailable()) return COLLECT_CHECK_MISSING;
         var mu = mailUtils();
         try {
-            return mu.CanCollectMail(raw) === true ? null : NOT_COLLECTABLE;
+            var can = S.kernel.hostRead.call(mu, 'CanCollectMail', [raw], COLLECT_CHECK_MISSING);
+            if (can === COLLECT_CHECK_MISSING) return COLLECT_CHECK_MISSING;
+            return can === true ? null : NOT_COLLECTABLE;
         } catch (e2) {
             S.kernel.warn(CATEGORY, 'CanCollectMail threw:', e2);
             return COLLECT_CHECK_MISSING;

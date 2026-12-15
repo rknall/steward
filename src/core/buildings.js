@@ -75,8 +75,9 @@
             if (!sdm) return null;
 
             var src = null;
-            if (typeof sdm.GetBuildings_vector === 'function') {
-                src = sdm.GetBuildings_vector();
+            var getBuildings = S.kernel.hostRead.fn(sdm, 'GetBuildings_vector');
+            if (getBuildings) {
+                src = getBuildings.call(sdm);
             } else if (sdm.mBuildingContainer) {
                 src = sdm.mBuildingContainer;
             }
@@ -156,8 +157,10 @@
     // host offers no lookup; a throw from the host propagates to the caller.
     function gridLookup(targetGrid) {
         var g = typeof game !== 'undefined' ? game : null;
-        if (g && g.zone && typeof g.zone.GetBuildingFromGridPosition === 'function') {
-            return { has: true, value: g.zone.GetBuildingFromGridPosition(targetGrid) || null };
+        var zone = g ? g.zone : null;
+        var lookup = S.kernel.hostRead.fn(zone, 'GetBuildingFromGridPosition');
+        if (lookup) {
+            return { has: true, value: lookup.call(zone, targetGrid) || null };
         }
         return { has: false, value: null };
     }
@@ -292,8 +295,9 @@
     function isUpgradable(b) {
         if (!b) return null;
         try {
-            if (typeof b.IsUpgradeAllowed !== 'function') return null;
-            return !!b.IsUpgradeAllowed(true);
+            var allowed = S.kernel.hostRead.fn(b, 'IsUpgradeAllowed');
+            if (!allowed) return null;
+            return !!allowed.call(b, true);
         } catch (e) { return null; }
     }
 
@@ -303,9 +307,11 @@
             if (typeof game === 'undefined' || !game.def) return false;
             var cm = game.def('Collections::CollectionsManager');
             if (!cm) return false;
-            var inst = typeof cm.getInstance === 'function' ? cm.getInstance() : cm;
-            if (inst && typeof inst.getBuildingIsCollectible === 'function') {
-                return !!inst.getBuildingIsCollectible(name(b));
+            var getInstance = S.kernel.hostRead.fn(cm, 'getInstance');
+            var inst = getInstance ? getInstance.call(cm) : cm;
+            var collectible = S.kernel.hostRead.fn(inst, 'getBuildingIsCollectible');
+            if (collectible) {
+                return !!collectible.call(inst, name(b));
             }
         } catch (e) { /* swallow */ }
         return false;
@@ -377,13 +383,14 @@
         if (!opts.zone) {
             var z = null;
             try { z = S.core.zone.current(); } catch (e0) { z = null; }
-            if (z && z.mStreetDataMap &&
-                typeof z.mStreetDataMap.getBuildingsByName_vector === 'function') {
+            var sdm = z ? z.mStreetDataMap : null;
+            var byNameFn = S.kernel.hostRead.fn(sdm, 'getBuildingsByName_vector');
+            if (byNameFn) {
                 var hits = [];
                 var foreign = 0;
                 var foreignNames = [];
                 try {
-                    var v = z.mStreetDataMap.getBuildingsByName_vector(targetName);
+                    var v = byNameFn.call(sdm, targetName);
                     var arr = S.kernel.hostRead.list(v) || [];
                     for (var i = 0; i < arr.length; i++) {
                         if (!arr[i]) continue;
@@ -541,8 +548,9 @@
         try {
             if (typeof game === 'undefined' || !game.def) return null;
             var econ = game.def('ServerState::gEconomics');
-            if (!econ || typeof econ.GetResourcesCreationDefinitionForBuilding !== 'function') return null;
-            return econ.GetResourcesCreationDefinitionForBuilding(buildingName) || null;
+            var creation = S.kernel.hostRead.fn(econ, 'GetResourcesCreationDefinitionForBuilding');
+            if (!creation) return null;
+            return creation.call(econ, buildingName) || null;
         } catch (e) {
             return null;
         }
@@ -572,8 +580,9 @@
     function outputFactor(b) {
         if (!b) return null;
         try {
-            if (typeof b.GetResourceOutputFactor !== 'function') return null;
-            var f = b.GetResourceOutputFactor();
+            var getFactor = S.kernel.hostRead.fn(b, 'GetResourceOutputFactor');
+            if (!getFactor) return null;
+            var f = getFactor.call(b);
             return (typeof f === 'number' && f > 0) ? f : null;
         } catch (e) { return null; }
     }
@@ -583,8 +592,9 @@
     function baseOutputFactor(b) {
         if (!b) return null;
         try {
-            if (typeof b.GetExactOutputFactor !== 'function') return null;
-            var f = Math.floor(b.GetExactOutputFactor());
+            var getExact = S.kernel.hostRead.fn(b, 'GetExactOutputFactor');
+            if (!getExact) return null;
+            var f = Math.floor(getExact.call(b));
             return (typeof f === 'number' && f > 0) ? f : null;
         } catch (e) { return null; }
     }
@@ -595,8 +605,9 @@
         try {
             if (typeof swmmo === 'undefined' || !swmmo) return null;
             var gi = swmmo.application && swmmo.application.mGameInterface;
-            if (!gi || typeof gi.GetClientTime !== 'function') return null;
-            var t = gi.GetClientTime();
+            var getTime = S.kernel.hostRead.fn(gi, 'GetClientTime');
+            if (!getTime) return null;
+            var t = getTime.call(gi);
             return typeof t === 'number' ? t : null;
         } catch (e) { return null; }
     }
@@ -611,7 +622,11 @@
             var def = knownDef || S.kernel.hostRead.call(a, 'GetBuffDefinition');
             if (!S.kernel.is.hostObject(def, ['getDuration']) ||
                 !S.kernel.is.hostObject(a, ['GetApplicanceMode', 'GetStartTime'])) return null;
-            var left = def.getDuration(a.GetApplicanceMode()) - (now - a.GetStartTime());
+            // The guard only picks the fallback; each member is read once more
+            // for its call, and one that vanished since fails the number check.
+            var H = S.kernel.hostRead;
+            var left = H.call(def, 'getDuration', [H.call(a, 'GetApplicanceMode')]) -
+                (now - H.call(a, 'GetStartTime'));
             return (typeof left === 'number' && left > 0) ? left : null;
         } catch (e) { return null; }
     }
@@ -619,10 +634,12 @@
     // Milliseconds left on one buff appliance if it raises output, else null.
     function applianceOutputRemainingMs(a, now) {
         try {
-            if (!a || typeof a.GetBuffDefinition !== 'function') return null;
-            var def = a.GetBuffDefinition();
-            if (!def || typeof def.getProductivityOutputPercent !== 'function') return null;
-            if (!(def.getProductivityOutputPercent() > 100)) return null;
+            var getDef = S.kernel.hostRead.fn(a, 'GetBuffDefinition');
+            if (!getDef) return null;
+            var def = getDef.call(a);
+            var percent = S.kernel.hostRead.fn(def, 'getProductivityOutputPercent');
+            if (!percent) return null;
+            if (!(percent.call(def) > 100)) return null;
         } catch (e) { return null; }
         return applianceRemainingMs(a, now);
     }

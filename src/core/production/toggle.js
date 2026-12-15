@@ -32,9 +32,10 @@
     // The building's reported production state, or null when it cannot be
     // read.
     function activeOf(b) {
-        if (!b || typeof b.IsProductionActive !== 'function') return null;
+        var f = S.kernel.hostRead.fn(b, 'IsProductionActive');
+        if (!f) return null;
         try {
-            var v = b.IsProductionActive();
+            var v = f.call(b);
             return typeof v === 'boolean' ? v : null;
         } catch (e) {
             return null;

@@ -187,7 +187,8 @@
             },
             send: function () {
                 var z = (typeof game !== 'undefined' && game) ? game.zone : null;
-                if (!z || typeof z.UpgradeBuildingOnGridPosition !== 'function') {
+                var upgrade = S.kernel.hostRead.fn(z, 'UpgradeBuildingOnGridPosition');
+                if (!upgrade) {
                     return S.core.actions.NOT_SENT;
                 }
                 noteOrder();
@@ -200,7 +201,7 @@
                     });
                 }
                 try {
-                    z.UpgradeBuildingOnGridPosition(grid);
+                    upgrade.call(z, grid);
                 } catch (e) {
                     S.kernel.warn('construction', 'UpgradeBuildingOnGridPosition threw for',
                                   buildingName, 'on grid', grid, ':', e);
@@ -236,11 +237,14 @@
             !S.kernel.is.hostObject(p, ['GetMaxBuildingCount'])) {
             return R.unreadable('build queue unreadable', ctx.zoneId);
         }
-        var vec = q.GetQueue_vector();
+        // The shape guard picks the reason; a member gone after it reads as
+        // undefined and fails the count check below.
+        var H = S.kernel.hostRead;
+        var vec = H.call(q, 'GetQueue_vector');
         var c = {
-            slotsTotal: q.GetTotalAvailableSlots(),
+            slotsTotal: H.call(q, 'GetTotalAvailableSlots'),
             slotsUsed:  vec ? vec.length : null,
-            licMax:     p.GetMaxBuildingCount(),
+            licMax:     H.call(p, 'GetMaxBuildingCount'),
             licUsed:    p.mCurrentBuildingsCountAll
         };
         if (!isCount(c.slotsTotal) || !isCount(c.slotsUsed) ||

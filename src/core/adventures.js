@@ -126,8 +126,9 @@
             var map = game.def('AdventureSystem::cAdventureDefinition').map_AdventureName_AdventureDefinition;
             var raw = [];
             var i;
-            if (map && typeof map.valueSet === 'function') {
-                var vs = map.valueSet();
+            var valueSet = S.kernel.hostRead.fn(map, 'valueSet');
+            if (valueSet) {
+                var vs = valueSet.call(map);
                 var vsList = S.kernel.hostRead.list(vs);
                 if (vsList) {
                     raw = vsList;
@@ -278,7 +279,7 @@
                 if (!entryOf(list, name)) return 'adventure not open';
                 if (zoneIdOf(name) === null) return 'adventure zone id unreadable';
                 var mgr = manager();
-                if (!mgr || typeof mgr.removeAdventure !== 'function') return 'removeAdventure missing';
+                if (!S.kernel.hostRead.fn(mgr, 'removeAdventure')) return 'removeAdventure missing';
                 return null;
             },
             baseline: function () {
@@ -286,8 +287,9 @@
             },
             send: function (base) {
                 var mgr = manager();
-                if (!mgr || !base || typeof base.zoneId !== 'number') return false;
-                mgr.removeAdventure(base.zoneId);
+                var remove = S.kernel.hostRead.fn(mgr, 'removeAdventure');
+                if (!remove || !base || typeof base.zoneId !== 'number') return false;
+                remove.call(mgr, base.zoneId);
                 return true;
             },
             check: function (base) {

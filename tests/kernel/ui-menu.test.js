@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var hostStubs = require('../stubs/host');
+var specStubs = require('../stubs/specialists');
 
 // Native menu stubs with construction counters, so a test can tell an
 // in-place label update from a rebuild (which constructs new menus/items),
@@ -1090,4 +1091,19 @@ t.test('the status names the autoTSO hold while it runs', function () {
     K.foreign.check();
     K.ui.status.refresh();
     t.assert.strictEqual(K.ui.status.get(), 'Active — 1 module');
+});
+
+t.test('a rebuild replaces the root once when the host flips getItemByName after one read', function () {
+    var s = setup();
+    var K = s.H.Steward.kernel;
+    var oldRoot = s.rootMenu.getItemByName('StewardRoot');
+    var flip = specStubs.flipAfter(s.rootMenu, 'getItemByName', 1);
+    try {
+        K.ui.init();
+    } finally {
+        flip.restore();
+    }
+    var roots = s.rootMenu.items.filter(function (it) { return it.name === 'StewardRoot'; });
+    t.assert.strictEqual(roots.length, 1);
+    t.assert.notStrictEqual(roots[0], oldRoot);
 });

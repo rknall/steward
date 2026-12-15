@@ -28,6 +28,9 @@
 (function (S) {
 
     var R = S.kernel.read;
+    // Host members are read once into a local before the call: the AIR bridge
+    // can show a member as a function and then as undefined on the next read.
+    var HR = S.kernel.hostRead;
 
     // --- Enums populated here so they're available the moment this file runs.
     S.SpecialistType.General        = 'SpecialistGeneral';
@@ -212,7 +215,7 @@
     function rawType(spec) {
         if (!spec) return null;
         try {
-            if (typeof spec.GetType === 'function') return spec.GetType();
+            return HR.call(spec, 'GetType', null, null);
         } catch (e) { /* fall through */ }
         return null;
     }
@@ -227,16 +230,16 @@
         if (!spec) return null;
         var threw = false;
         try {
-            if (typeof spec.GetSpecialistDescription === 'function') {
-                return spec.GetSpecialistDescription();
-            }
+            var getDesc = HR.fn(spec, 'GetSpecialistDescription');
+            if (getDesc) return getDesc.call(spec);
         } catch (e) { threw = true; }
         // Fallback: look up via the static class given the type id.
         try {
             var cls = getCSpecialist();
             var rt = rawType(spec);
-            if (cls && rt !== null && typeof cls.GetSpecialistDescriptionForType === 'function') {
-                var d = cls.GetSpecialistDescriptionForType(rt);
+            var forType = rt !== null ? HR.fn(cls, 'GetSpecialistDescriptionForType') : null;
+            if (forType) {
+                var d = forType.call(cls, rt);
                 if (d || !threw) return d;
             }
         } catch (e2) { /* fall through */ }
@@ -252,10 +255,8 @@
         // Static lookup for everything else.
         try {
             var cls = getCSpecialist();
-            if (cls && typeof cls.GetSpecialistDescriptionForType === 'function') {
-                var def = cls.GetSpecialistDescriptionForType(typeNum);
-                if (def && typeof def.getBaseType === 'function') return def.getBaseType();
-            }
+            var forType = HR.fn(cls, 'GetSpecialistDescriptionForType');
+            if (forType) return HR.call(forType.call(cls, typeNum), 'getBaseType', null, null);
         } catch (e) { /* fall through */ }
         return null;
     }
@@ -268,8 +269,9 @@
         if (desc === THREW) return null;
         if (!desc) return false;
         try {
-            if (typeof desc.isTransportGeneral !== 'function') return false;
-            return !!desc.isTransportGeneral();
+            var isTransport = HR.fn(desc, 'isTransportGeneral');
+            if (!isTransport) return false;
+            return !!isTransport.call(desc);
         } catch (e) {
             return null;
         }
@@ -297,8 +299,9 @@
         var rt = rawType(spec);
         if (rt === null) return false;
         var enum_ = getArmySpecTypeEnum();
-        if (enum_ && typeof enum_.IsGeneral === 'function') {
-            try { return !!enum_.IsGeneral(rt); }
+        var isGeneralFn = HR.fn(enum_, 'IsGeneral');
+        if (isGeneralFn) {
+            try { return !!isGeneralFn.call(enum_, rt); }
             catch (e) { /* fall through to base-type heuristic */ }
         }
         return baseTypeOf(rt) === BASE_GENERAL;
@@ -311,8 +314,9 @@
         // without a dedicated IsAdmiral predicate (which the host doesn't
         // expose under that name).
         var enum_ = getArmySpecTypeEnum();
-        if (enum_ && typeof enum_.IsGeneralOrAdmiral === 'function') {
-            try { if (!enum_.IsGeneralOrAdmiral(rt)) return false; }
+        var isGoA = HR.fn(enum_, 'IsGeneralOrAdmiral');
+        if (isGoA) {
+            try { if (!isGoA.call(enum_, rt)) return false; }
             catch (e) { return false; }
         } else {
             return false;
@@ -345,17 +349,18 @@
         if (!spec) return 0;
         var threw = false;
         try {
-            if (typeof spec.GetMaxMilitaryUnits === 'function') {
-                var max = spec.GetMaxMilitaryUnits();
-                if (typeof max === 'number' && max > 0) return max;
-            }
+            var max = HR.call(spec, 'GetMaxMilitaryUnits');
+            if (typeof max === 'number' && max > 0) return max;
         } catch (e0) { threw = true; }
         var desc = descriptionRead(spec);
         if (desc === THREW) return null;
         if (desc) {
             try {
-                if (typeof desc.getMaxTroopCount === 'function') return capacityValue(desc.getMaxTroopCount());
-                if (typeof desc.GetMaxTroopCount === 'function') return capacityValue(desc.GetMaxTroopCount());
+                // The first getter that exists answers, even with a non-number.
+                var getMax = HR.fn(desc, 'getMaxTroopCount');
+                if (getMax) return capacityValue(getMax.call(desc));
+                getMax = HR.fn(desc, 'GetMaxTroopCount');
+                if (getMax) return capacityValue(getMax.call(desc));
                 if (typeof desc.maxTroops_int    === 'number')   return capacityValue(desc.maxTroops_int);
             } catch (e) {
                 return null;
@@ -426,15 +431,13 @@
     // back the raw key, which is no name and must not be remembered as one.
     function descName(desc, strict) {
         try {
-            if (desc && typeof desc.getName_string === 'function') {
-                var key = desc.getName_string();
-                if (key) {
-                    if (strict) {
-                        var t = (S.core.locale && S.core.locale.known) ? S.core.locale.known('SPE', key) : null;
-                        return t ? cleanName(t) : '';
-                    }
-                    return cleanName((S.core.locale && S.core.locale.spe) ? S.core.locale.spe(key) : key);
+            var key = HR.call(desc, 'getName_string');
+            if (key) {
+                if (strict) {
+                    var t = (S.core.locale && S.core.locale.known) ? S.core.locale.known('SPE', key) : null;
+                    return t ? cleanName(t) : '';
                 }
+                return cleanName((S.core.locale && S.core.locale.spe) ? S.core.locale.spe(key) : key);
             }
         } catch (e) { /* fall through */ }
         return '';
@@ -453,15 +456,28 @@
         if (typeof type !== 'number' || !isFinite(type)) return '';
         try {
             var cls = getCSpecialist();
-            if (cls && typeof cls.GetSpecialistDescriptionForType === 'function') {
-                return descName(cls.GetSpecialistDescriptionForType(type));
-            }
+            var forType = HR.fn(cls, 'GetSpecialistDescriptionForType');
+            if (forType) return descName(forType.call(cls, type));
         } catch (e) { /* fall through */ }
         return '';
     }
 
     function specName(spec) {
         return readName(spec, false);
+    }
+
+    // The cleaned name from spec's getter m, read once and called with no
+    // arguments, then with false; '' when the getter is missing, throws or
+    // gives nothing in both shapes.
+    function nameBy(spec, m) {
+        var f;
+        try { f = HR.fn(spec, m); } catch (e) { return ''; }
+        if (!f) return '';
+        var n = '';
+        try { n = cleanName(f.call(spec)); } catch (e1) { n = ''; }
+        if (n) return n;
+        try { n = cleanName(f.call(spec, false)); } catch (e2) { n = ''; }
+        return n || '';
     }
 
     // The name read from the host right now; strict as in descName.
@@ -471,31 +487,16 @@
         // specialist subtype: some take getName(), others getName(false).
         // Try both, in order of "no args" first since that's the more common
         // shape per the live spike output.
-        try { if (typeof spec.getName === 'function') {
-            var n = cleanName(spec.getName());
-            if (n) return n;
-        } } catch (e) { /* try next */ }
-        try { if (typeof spec.getName === 'function') {
-            var n2 = cleanName(spec.getName(false));
-            if (n2) return n2;
-        } } catch (e) { /* try next */ }
-        try { if (typeof spec.GetName === 'function') {
-            var n3 = cleanName(spec.GetName());
-            if (n3) return n3;
-        } } catch (e) { /* try next */ }
-        try { if (typeof spec.GetName === 'function') {
-            var n4 = cleanName(spec.GetName(false));
-            if (n4) return n4;
-        } } catch (e) { /* try next */ }
+        var n = nameBy(spec, 'getName') || nameBy(spec, 'GetName');
+        if (n) return n;
 
         // Geologists return '' from getName()/GetName(). Fall back to the
         // description's getName_string() loca key — autoTSO uses the same
         // path at user_auto.js:3498. Loca lookup gives a localized display
         // name; raw key returned if loca isn't ready.
         try {
-            if (typeof spec.GetSpecialistDescription === 'function') {
-                return descName(spec.GetSpecialistDescription(), strict);
-            }
+            var getDesc = HR.fn(spec, 'GetSpecialistDescription');
+            if (getDesc) return descName(getDesc.call(spec), strict);
         } catch (e) { /* fall through */ }
         return '';
     }
@@ -552,8 +553,7 @@
     function portraitTag(spec, size, pass) {
         try {
             if (typeof getImageTag !== 'function') return '';
-            if (!spec || typeof spec.getIconID !== 'function') return '';
-            var icon = spec.getIconID();
+            var icon = HR.call(spec, 'getIconID');
             if (!icon) return '';
             var key = icon + '|' + (size || '20px');
             if (portraitCache[key]) return portraitCache[key];
@@ -634,7 +634,7 @@
     function uniqueIdKey(spec) {
         if (!spec) return null;
         try {
-            var uid = S.kernel.hostRead.call(spec, 'GetUniqueID', null, null);
+            var uid = HR.call(spec, 'GetUniqueID', null, null);
             var k = S.core.packets.uidKey(uid);
             return k || null;
         } catch (e) { /* fall through */ }
@@ -648,7 +648,7 @@
     function templateKey(spec) {
         if (!spec) return null;
         try {
-            var uid = S.kernel.hostRead.call(spec, 'GetUniqueID', null, null);
+            var uid = HR.call(spec, 'GetUniqueID', null, null);
             var p = S.core.packets.uidParts(uid);
             return p ? p.id1 + '_' + p.id2 : null;
         } catch (e) { /* fall through */ }
@@ -657,24 +657,30 @@
 
     function specTask(spec) {
         if (!spec) return null;
-        try { return typeof spec.GetTask === 'function' ? spec.GetTask() : null; }
+        try { return HR.call(spec, 'GetTask', null, null); }
         catch (e) { return null; }
     }
 
     // The task object, null when idle, or THREW when GetTask cannot be read
     // right now (gone on the bridge or throwing): an unread task is not idle.
+    // The member is read once, so the check and the call see the same value.
     function taskRead(spec) {
-        if (memberGone(spec, 'GetTask')) return THREW;
-        try { return spec.GetTask() || null; }
-        catch (e) { return THREW; }
+        try {
+            var getTask = HR.fn(spec, 'GetTask');
+            if (!getTask) return THREW;
+            return getTask.call(spec) || null;
+        } catch (e) {
+            return THREW;
+        }
     }
 
     // true/false from IsInUse(); false when the type has no IsInUse, as
     // before; THREW when reading it throws.
     function inUseRead(spec) {
         try {
-            if (typeof spec.IsInUse !== 'function') return false;
-            return !!spec.IsInUse();
+            var isInUse = HR.fn(spec, 'IsInUse');
+            if (!isInUse) return false;
+            return !!isInUse.call(spec);
         } catch (e) {
             return THREW;
         }
@@ -731,8 +737,8 @@
         var task = specTask(spec);
         if (!task) return null;
         try {
-            var type = (typeof task.GetType === 'function') ? task.GetType() : null;
-            var sub  = (typeof task.GetSubType === 'function') ? task.GetSubType() : null;
+            var type = HR.call(task, 'GetType', null, null);
+            var sub  = HR.call(task, 'GetSubType', null, null);
             if (typeof type !== 'number' || typeof sub !== 'number') return null;
             return rawToExplorerTask(type, sub);
         } catch (e) { /* ignore */ }
@@ -745,7 +751,7 @@
         var task = specTask(spec);
         if (!task) return null;
         try {
-            var sub = (typeof task.GetSubType === 'function') ? task.GetSubType() : null;
+            var sub = HR.call(task, 'GetSubType', null, null);
             return typeof sub === 'number' ? sub : null;
         } catch (e) { return null; }
     }
@@ -839,11 +845,10 @@
     function readCounted(zone) {
         if (!zone) return null;
         try {
-            if (typeof zone.GetSpecialists_vector !== 'function') return null;
-            var v = zone.GetSpecialists_vector();
+            var v = HR.call(zone, 'GetSpecialists_vector', null, null);
             if (!v) return null;
             var out = [];
-            var arr = S.kernel.hostRead.list(v) || [];
+            var arr = HR.list(v) || [];
             var len = arr.length;
             var lost = 0;
             var counts = {};
@@ -973,7 +978,7 @@
     // there proves nothing, so it still takes the live clean reads below.
     function lookup(key, opts) {
         opts = opts || {};
-        if (S.kernel.hostRead.inPass() && !opts.zone && typeof key === 'string' && key) {
+        if (HR.inPass() &&!opts.zone && typeof key === 'string' && key) {
             var memo = listRead();
             if (R.has(memo)) {
                 for (var m = 0; m < memo.value.length; m++) {
@@ -1085,10 +1090,8 @@
     function hasArmy(spec) {
         if (!spec) return false;
         try {
-            if (typeof spec.GetArmy === 'function') {
-                var a = spec.GetArmy();
-                return !!(a && typeof a.HasUnits === 'function' && a.HasUnits());
-            }
+            var getArmy = HR.fn(spec, 'GetArmy');
+            if (getArmy) return !!HR.call(getArmy.call(spec), 'HasUnits');
         } catch (e) { /* fall through */ }
         return false;
     }
@@ -1096,15 +1099,15 @@
     function hasExpertTroops(spec) {
         if (!hasArmy(spec)) return false;
         try {
-            var a = spec.GetArmy();
-            if (!a || typeof a.GetUnits_vector !== 'function') return false;
+            var a = HR.call(spec, 'GetArmy', null, null);
+            var getUnits = HR.fn(a, 'GetUnits_vector');
+            if (!getUnits) return false;
             // Own walk, not hostRead.list: returns on the first elite match, so
             // a later entry that fails to read is never touched.
-            var units = a.GetUnits_vector();
+            var units = getUnits.call(a);
             var len = (typeof units.length === 'number') ? units.length : 0;
             for (var i = 0; i < len; i++) {
-                var u = units[i];
-                if (u && typeof u.GetIsElite === 'function' && u.GetIsElite()) return true;
+                if (HR.call(units[i], 'GetIsElite')) return true;
             }
         } catch (e) { /* fall through */ }
         return false;
@@ -1125,8 +1128,8 @@
         var out = [];
         if (!spec) return out;
         try {
-            var v = (typeof spec.GetSkills_vector === 'function') ? spec.GetSkills_vector()
-                  : spec.mSkills_vector || null;
+            var getSkills = HR.fn(spec, 'GetSkills_vector');
+            var v = getSkills ? getSkills.call(spec) : (spec.mSkills_vector || null);
             if (!v) return out;
             // Own walk, not hostRead.list: an entry that throws on read keeps
             // the skills already collected instead of dropping the whole list.
@@ -1134,7 +1137,8 @@
             for (var i = 0; i < len; i++) {
                 var sk = v[i];
                 if (!sk) continue;
-                var def = (typeof sk.GetDefinition === 'function') ? sk.GetDefinition() : sk;
+                var getDef = HR.fn(sk, 'GetDefinition');
+                var def = getDef ? getDef.call(sk) : sk;
                 if (!def) continue;
                 out.push({
                     modifier:   modifierEnum(def.modifier_string || ''),
@@ -1194,18 +1198,18 @@
         var out = {};
         if (!spec) return out;
         try {
-            if (typeof spec.getSkillTree !== 'function') return out;
-            var tree = spec.getSkillTree();
-            if (!tree || typeof tree.getItems_vector !== 'function') return out;
-            var v = tree.getItems_vector();
+            var tree = HR.call(spec, 'getSkillTree', null, null);
+            var getItems = HR.fn(tree, 'getItems_vector');
+            if (!getItems) return out;
+            var v = getItems.call(tree);
             // Own walk, not hostRead.list: an entry that throws on read keeps
             // the map built so far instead of returning {}.
             var len = (typeof v.length === 'number') ? v.length : 0;
             for (var i = 0; i < len; i++) {
                 var sk = v[i];
                 if (!sk) continue;
-                var id = (typeof sk.getId === 'function') ? sk.getId() : null;
-                var lvl = (typeof sk.getLevel === 'function') ? sk.getLevel() : 0;
+                var id = HR.call(sk, 'getId', null, null);
+                var lvl = HR.call(sk, 'getLevel', null, 0);
                 if (typeof id === 'number') out[id] = lvl || 0;
             }
         } catch (e) { /* ignore */ }
@@ -1221,9 +1225,8 @@
     // host isn't ready.
     function playerLevel() {
         try {
-            if (typeof game !== 'undefined' && game && game.player &&
-                typeof game.player.GetPlayerLevel === 'function') {
-                return game.player.GetPlayerLevel() || 0;
+            if (typeof game !== 'undefined' && game) {
+                return HR.call(game.player, 'GetPlayerLevel', null, 0) || 0;
             }
         } catch (e) { /* ignore */ }
         return 0;

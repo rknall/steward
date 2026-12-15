@@ -163,7 +163,7 @@
 
     function removeIfPresent(menu, name) {
         try {
-            var existing = menu.getItemByName ? menu.getItemByName(name) : null;
+            var existing = S.kernel.hostRead.call(menu, 'getItemByName', [name], null);
             if (existing) menu.removeItem(existing);
         } catch (e) { /* ignore */ }
     }
@@ -239,7 +239,7 @@
         var style = (S.kernel.host && S.kernel.host.menuStyle) ? S.kernel.host.menuStyle() : 'grouped';
         if (style === 'grouped') return { container: rootMenu, mode: 'top-level' };
         try {
-            var toolsItem = rootMenu.getItemByName ? rootMenu.getItemByName('Tools') : null;
+            var toolsItem = S.kernel.hostRead.call(rootMenu, 'getItemByName', ['Tools'], null);
             if (toolsItem && toolsItem.submenu) {
                 return { container: toolsItem.submenu, mode: 'tools' };
             }
@@ -464,7 +464,7 @@
     // however often it is hidden and shown. Falls back to the end of the bar
     // when this host lacks the positional calls.
     function placeBarEntry(entry) {
-        var root = barContainer.getItemByName ? barContainer.getItemByName('StewardRoot') : null;
+        var root = S.kernel.hostRead.call(barContainer, 'getItemByName', ['StewardRoot'], null);
         if (root && barContainer.addItemAt && barContainer.getItemIndex) {
             try {
                 barContainer.addItemAt(entry, barContainer.getItemIndex(root) + 1);

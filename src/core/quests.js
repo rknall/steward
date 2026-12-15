@@ -145,14 +145,15 @@
 
     function keyOf(q) {
         try {
-            var uid = q.GetUniqueId();
-            if (S.kernel.is.uniqueId(uid)) return uid.toKeyString();
+            return S.core.packets.uidKey(q.GetUniqueId());
         } catch (e) { /* the entry is skipped by the caller */ }
         return null;
     }
 
     // The pool can hold entries that are not quest objects; they have no
-    // isFinished and must neither be listed nor claimed.
+    // isFinished and must neither be listed nor claimed. A site that also
+    // calls isFinished reads it once through hostRead instead, so a member
+    // that vanishes between the test and the call reads as "not a quest".
     function isQuest(q) {
         return !!q && typeof q.isFinished === 'function';
     }
@@ -162,10 +163,8 @@
     // so a dump can show where a definition came from.
     function definition(q) {
         try {
-            if (typeof q.GetQuestDefinition === 'function') {
-                var d = q.GetQuestDefinition();
-                if (d) return { def: d, source: 'getter' };
-            }
+            var d = S.kernel.hostRead.call(q, 'GetQuestDefinition');
+            if (d) return { def: d, source: 'getter' };
         } catch (e) { /* try the field */ }
         try {
             if (q.mQuestDefinition) return { def: q.mQuestDefinition, source: 'field' };
@@ -198,8 +197,10 @@
     // client's own gate for the read; IsQuestActive stands in where it is
     // absent. A missing method means the quest does not count.
     function isActive(q) {
-        if (typeof q.IsActive === 'function') return q.IsActive() === true;
-        if (typeof q.IsQuestActive === 'function') return q.IsQuestActive() === true;
+        var f = S.kernel.hostRead.fn(q, 'IsActive');
+        if (f) return f.call(q) === true;
+        f = S.kernel.hostRead.fn(q, 'IsQuestActive');
+        if (f) return f.call(q) === true;
         return false;
     }
 
@@ -230,7 +231,10 @@
                     lost++;
                     continue;
                 }
-                if (!isQuest(q)) {
+                // isFinished is read once: undefined means it is missing,
+                // so the entry is not a quest.
+                var fin = S.kernel.hostRead.call(q, 'isFinished');
+                if (fin === undefined) {
                     S.kernel.debug('quests', 'quest entry ' + i + ' is not a quest, skipped');
                     continue;
                 }
@@ -242,7 +246,7 @@
                 var name = '';
                 try { name = String(q.getQuestName_string()); } catch (e1) { /* leave default */ }
                 out.push({
-                    key: key, name: name, finished: q.isFinished() === true,
+                    key: key, name: name, finished: fin === true,
                     last: isLast(q), unread: isUnread(q)
                 });
             } catch (e2) {
@@ -288,12 +292,14 @@
     function named(names, opts) {
         if (!S.kernel.is.array(names) || names.length === 0) return null;
         var unknown = false;
-        var lookup = typeof game !== 'undefined' && game && game.quests &&
-            typeof game.quests.getQuest === 'function';
+        // getQuest is read once for all names.
+        var gq = typeof game !== 'undefined' && game ? game.quests : null;
+        var getQuest = S.kernel.hostRead.fn(gq, 'getQuest');
+        var lookup = getQuest !== null;
         if (lookup) {
             for (var i = 0; i < names.length; i++) {
                 try {
-                    if (game.quests.getQuest(names[i])) return true;
+                    if (getQuest.call(gq, names[i])) return true;
                 } catch (e) {
                     unknown = true;
                 }
@@ -335,10 +341,12 @@
     }
 
     // True while the quest is open and the client counts it as active. A
-    // missing method means the quest does not count.
+    // missing method means the quest does not count; a missing isFinished
+    // means it is no quest.
     function isOpenActive(q) {
-        if (q.isFinished() === true) return false;
-        return typeof q.IsQuestActive === 'function' && q.IsQuestActive() === true;
+        var fin = S.kernel.hostRead.call(q, 'isFinished');
+        if (fin === undefined || fin === true) return false;
+        return S.kernel.hostRead.call(q, 'IsQuestActive') === true;
     }
 
     // The strict gate: the quest is open, the client counts it as active and
@@ -352,7 +360,7 @@
     // item only on that one quest, so the gate also needs the client's own
     // running flag (IsRunning()) where the client has one.
     function boundRunning(q) {
-        return isRunning(q) && (typeof q.IsRunning !== 'function' || q.IsRunning() === true);
+        return isRunning(q) && S.kernel.hostRead.call(q, 'IsRunning', null, true) === true;
     }
 
     // The quest's name, or '' when the read throws.
@@ -399,7 +407,8 @@
         for (var i = 0; i < qs.length; i++) {
             try {
                 var q = qs[i];
-                if (!isQuest(q) || q.isFinished() === true) continue;
+                var fin = S.kernel.hostRead.call(q, 'isFinished');
+                if (fin === undefined || fin === true) continue;
                 var counts = strict ? isRunning(q) : (modeOf(q) !== UNREAD_MODE && isOpenActive(q));
                 if (!counts && !strict) continue;
                 var names = namesOf(q);
@@ -585,12 +594,14 @@
         for (var i = 0; i < qs.length; i++) {
             try {
                 var q = qs[i];
-                if (!isQuest(q)) continue;
+                // isFinished is read once; undefined means no quest.
+                var finRead = S.kernel.hostRead.call(q, 'isFinished');
+                if (finRead === undefined) continue;
                 if (!strict && modeOf(q) === UNREAD_MODE) continue;
                 var qname = nameOf(q);
                 if (qname.indexOf(MAIN_QUEST_MARK) !== -1) continue;
                 if (bound !== null && qname !== bound) continue;
-                var fin = q.isFinished() === true;
+                var fin = finRead === true;
                 var gate = strict ? (bound !== null ? boundRunning(q) : isRunning(q)) : isOpenActive(q);
                 var counts = fin || gate;
                 if (!counts && !strict) continue;

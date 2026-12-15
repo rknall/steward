@@ -36,8 +36,8 @@
 
     // A falsy vector means the host answered and reported nothing, so it is
     // an empty result, not a failure.
-    function readTypeVector(sdm, typeName) {
-        var arr = S.kernel.hostRead.list(sdm.getDeposits_vectorByType(typeName)) || [];
+    function readTypeVector(sdm, read, typeName) {
+        var arr = S.kernel.hostRead.list(read.call(sdm, typeName)) || [];
         var out = [];
         for (var i = 0; i < arr.length; i++) {
             if (arr[i]) out.push(arr[i]);
@@ -47,13 +47,13 @@
 
     function name(d) {
         if (!d) return '';
-        try { return typeof d.GetName_string === 'function' ? d.GetName_string() : ''; }
+        try { return S.kernel.hostRead.call(d, 'GetName_string', null, ''); }
         catch (e) { return ''; }
     }
 
     function grid(d) {
         if (!d) return null;
-        try { return typeof d.GetGrid === 'function' ? d.GetGrid() : null; }
+        try { return S.kernel.hostRead.call(d, 'GetGrid', null, null); }
         catch (e) { return null; }
     }
 
@@ -114,18 +114,19 @@
         opts = opts || {};
         var zone = currentZone(opts.zone);
         var sdm = zone ? zone.mStreetDataMap : null;
-        if (!sdm || typeof sdm.getDeposits_vectorByType !== 'function') {
+        var read = S.kernel.hostRead.fn(sdm, 'getDeposits_vectorByType');
+        if (!read) {
             throw new Error('deposits.byType: host deposit lookup unavailable');
         }
         var firstErr;
         try {
-            return readTypeVector(sdm, typeName);
+            return readTypeVector(sdm, read, typeName);
         } catch (e1) {
             firstErr = e1;
         }
         var result;
         try {
-            result = readTypeVector(sdm, typeName);
+            result = readTypeVector(sdm, read, typeName);
         } catch (e2) {
             throw new Error('deposits.byType failed twice for ' + typeName + ': ' +
                 (e2 && e2.message ? e2.message : e2));
@@ -261,7 +262,7 @@
             'SendDestructBuildingCommand'])) return Res.Refused;
         var g = S.core.buildings.grid(b);
         if (g === null || typeof g === 'undefined') return Res.Refused;
-        var live = zone.GetBuildingFromGridPosition(g);
+        var live = S.kernel.hostRead.call(zone, 'GetBuildingFromGridPosition', [g]);
         if (!live || !isManagedDepleted(live)) return Res.Refused;
         var d = S.core.buildings.inDestruction(live);
         if (d === true) return Res.Destroying;
@@ -272,7 +273,9 @@
                 kind: S.SendKind.Destruct, zone: S.core.zone.id(), args: 'grid=' + g
             });
         }
-        zone.SendDestructBuildingCommand(live, 'minimalInfoPanel');
+        var destruct = S.kernel.hostRead.fn(zone, 'SendDestructBuildingCommand');
+        if (!destruct) return Res.Refused;
+        destruct.call(zone, live, 'minimalInfoPanel');
         return Res.Sent;
     }
 

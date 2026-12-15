@@ -3,6 +3,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var specStubs = require('../stubs/specialists');
 
 var ZONE = 7;
 
@@ -267,4 +268,29 @@ t.test('click is not verified when the zone changes although a timer quest appea
         b.pool.list.push(quest('BuiBonus_BalloonMarket_mini_Timer_Loop'));
     });
     t.assert.strictEqual(r.status, b.S.ActionResult.Failed);
+});
+
+// The bridge can show isFinished as a function and then as undefined. Each
+// quest read reads it once, so a quest that passes as a quest is never lost
+// to a second read, and the tribute is not refused as "quests unreadable".
+t.test('click is not refused as quests unreadable when isFinished vanishes after its first read', function () {
+    var b = boot({ buildings: ['BalloonMarket_mini'] });
+    var d = balloonDef(b);
+    var q = quest('Other');
+    specStubs.flipAfter(q, 'isFinished', 1);
+    b.pool.list.push(q);
+    var r = run(b, d);
+    t.assert.notStrictEqual(r.reason, 'quests unreadable');
+    t.assert.strictEqual(b.selected.length, 1);
+});
+
+t.test('click is not refused as quests unreadable when isFinished is gone from the start', function () {
+    var b = boot({ buildings: ['BalloonMarket_mini'] });
+    var d = balloonDef(b);
+    var q = quest('Other');
+    specStubs.flipAfter(q, 'isFinished', 0);
+    b.pool.list.push(q);
+    var r = run(b, d);
+    t.assert.notStrictEqual(r.reason, 'quests unreadable');
+    t.assert.strictEqual(b.selected.length, 1);
 });

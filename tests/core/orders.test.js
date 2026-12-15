@@ -821,7 +821,7 @@ t.test('star refuses unreadable, not not on the map, when GetGarrisonGridIdx van
 t.test('attack refuses unreadable, not no units, when HasUnits vanishes', function () {
     var g = AC.general({ uid: 'g1', grid: 5, army: { Rifle: 10 } });
     var s = setup({ generals: [g], buildings: { 300: camp(300) } });
-    specStubs.flipAfter(g, 'HasUnits', 1);
+    specStubs.flipAfter(g, 'HasUnits', 0);
     var before = s.H.logs().length;
     var r = run(s, s.orders.attack('g1', 300, 5));
     assert.strictEqual(r.status, s.S.ActionResult.Refused);
@@ -834,7 +834,7 @@ t.test('attack refuses unreadable, not no units, when HasUnits vanishes', functi
 t.test('attack refuses unreadable, not not on line grid, when GetGarrisonGridIdx vanishes', function () {
     var g = AC.general({ uid: 'g1', grid: 5, army: { Rifle: 10 } });
     var s = setup({ generals: [g], buildings: { 300: camp(300) } });
-    specStubs.flipAfter(g, 'GetGarrisonGridIdx', 1);
+    specStubs.flipAfter(g, 'GetGarrisonGridIdx', 0);
     var before = s.H.logs().length;
     var r = run(s, s.orders.attack('g1', 300, 5));
     assert.strictEqual(r.status, s.S.ActionResult.Refused);
@@ -842,4 +842,15 @@ t.test('attack refuses unreadable, not not on line grid, when GetGarrisonGridIdx
     assert.strictEqual(r.sends, 0);
     assert.strictEqual(warnsSince(s, before).length, 0);
     assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('attack acts on the good HasUnits read when the member is gone after', function () {
+    var g = AC.general({ uid: 'g1', grid: 5, army: { Rifle: 10 } });
+    var s = setup({ generals: [g], buildings: { 300: camp(300) } });
+    specStubs.flipAfter(g, 'HasUnits', 1);
+    var before = s.H.logs().length;
+    var r = run(s, s.orders.attack('g1', 300, 5));
+    // The first precheck sends on the good read; only the runner's retry sees it gone.
+    assert.strictEqual(r.sends, 1);
+    assert.strictEqual(warnsSince(s, before).length, 0);
 });
