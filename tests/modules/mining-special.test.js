@@ -123,8 +123,15 @@ function named(list, name) {
     return list.filter(function (q) { return q.name === name; });
 }
 
+// A queued upgrade or buff ends with the home stamp of its plan; these tests
+// compare the action's own parameters only.
+var STAMPED = { 'mining.upgradeMine': 3, 'mining.buffBuilding': 4 };
+
 function params(list, name) {
-    return named(list, name).map(function (q) { return plain(q.params); });
+    return named(list, name).map(function (q) {
+        var p = plain(q.params);
+        return STAMPED[name] ? p.slice(0, STAMPED[name]) : p;
+    });
 }
 
 // The first four pause params (grid, mine, active, deposit type) of each
@@ -149,7 +156,11 @@ function buffAction(env) {
     };
     env.mod.boot();
     q.action = orig;
-    return fn;
+    // The queued params were stripped of their stamp; the action wants the
+    // stamp of the current home back.
+    return function (p) {
+        return fn(p.concat([env.H.Steward.kernel.home.stamp()]));
+    };
 }
 
 function onType(type, cfg) {

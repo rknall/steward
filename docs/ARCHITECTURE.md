@@ -16,7 +16,7 @@ Steward is a userscript for the Adobe AIR–based TSO client. It is structured a
 └────────────────────────────────────────────────────────────┘
 ```
 
-The kernel knows nothing about TSO. The core library knows TSO but expresses no opinion about *what* to automate. Modules express opinions and rely on the kernel + core to do the work.
+The kernel knows nothing about TSO, with two run-time exceptions: `38_foreign.js` (autoTSO's globals) and `39_home.js` (the home island check). The core library knows TSO but expresses no opinion about *what* to automate. Modules express opinions and rely on the kernel + core to do the work.
 
 ## Single global namespace
 
@@ -129,6 +129,8 @@ The kernel UI is five files that rely on that order. `89_ui_style.js` loads firs
 `36_hostread.js` holds `Steward.kernel.hostRead`: the single member read (`call`), the host vector copy (`list`) and the read-pass memo (`pass`, `cached`, `inPass`). It sits after `35_host.js` and before `40_registry.js`, needs only the namespace, and core readers call it at run time, so no later file is needed at load time.
 
 `38_foreign.js` holds `Steward.kernel.foreign`: the detector for the other scripts running in the same client, driven by one `SCRIPTS` list (autoTSO, `user_auto.js`; drunkenMiner), and the one gate that core actions, `removeDepleted` and the module waits consult. Each send def names a hold scope from `S.ForeignHold` (MapStart, Building, DepositRemoval, Production); `heldBy(scope)` says whether a script holding that scope is running and not allowed, and `busyGrids` lists the grids drunkenMiner works on (`list` and `describe` feed the status line and the Settings card). It reads autoTSO's globals and menu item and drunkenMiner's `window.TSO_DrunkenMiner` runtime (apiVersion 2) without writing, rechecks lazily every `FOREIGN_RECHECK_MS` (no timer), counts autoTSO as running for `FOREIGN_RUNNING_MS` after its last action, and is overridden per script by the settings `steward.foreign.allowAutoTSO` and `steward.foreign.allowDrunkenMiner` (Settings > General, off by default). autoTSO holds map starts, building and deposit removal; drunkenMiner holds mine building, upgrades and production switches. It sits after `37_read.js` and before `40_registry.js`; `70_lifecycle.js` checks once at boot.
+
+`39_home.js` holds `Steward.kernel.home`: the one home-island check. A zone is home only when `isOnHomzone()` is true, the signed-in player is the home player and the viewed zone is the home zone; any member that cannot be read makes the check unreadable, never home. Every home reader in steward (zone, construction, buffs, mail, tributes, the mining hold file) derives from it, so the rule lives in one file. It sits after `38_foreign.js` and before `40_registry.js`. At load it needs the namespace, `hostRead` (36), `read` (37) and the logger (20); it reads `game` only at call time, like `38_foreign.js`.
 
 `37_read.js` holds `Steward.kernel.read`: the Result type (`ok`, `partial`, `unreadable`, `notReady`), the source registry (`source`, `get`) and the bounded `wait`. Every non-static Result is stamped with the zone epoch; `epoch`, `inEpoch` and `fresh` let a consumer reject a result or stored stamp from before a map jump. It sits after `36_hostread.js` and before `40_registry.js`. At load it needs the namespace, `TIMEOUTS`, `LIMITS` and `hostRead`; the zone reader, the registry and the scheduler are called only at run time, so every core file can register its sources while it loads.
 

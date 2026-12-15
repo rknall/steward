@@ -5,11 +5,27 @@
  * Modules consult these instead of reaching into game.gi directly so the
  * abstraction can absorb client API changes in one place.
  *
+ * Whether the player is home is decided by the kernel home check
+ * (S.kernel.home): the client must show a home island, the signed-in player
+ * must be its owner and the viewed zone must be the home zone. Nothing here
+ * reads isOnHomzone or compares home ids itself; isHome, homeId, view's home
+ * fields, homeHold and homeRefusal all derive from that one check, and
+ * NOT_HOME is the kernel's reason text.
+ *
  * view() is the readiness-aware read of the viewed zone: a Result that says
  * whether the zone is loading (notReady), cannot be read (unreadable) or is
- * known (ok, { id, home, adventure }). current/id/isHome/isAdventure keep their
- * plain contracts, where a failed read looks like "not home"; a caller that
- * must not act on such a guess reads view() instead.
+ * known (ok, { id, home, adventure, homeState, homeWhy }). homeState is the
+ * state of the home check and homeWhy its reason (why home is false, or why
+ * it could not be read). An unreadable home check leaves the view ok with
+ * home false, so a player id the bridge cannot hand over never counts as a
+ * map change. Inside a read pass the home check is memoized like the view,
+ * and view({ live: true }) re-reads the zone but reuses the pass's home
+ * answer; queue handlers run outside a pass and so always read both live.
+ * current/id/isHome/isAdventure keep their plain contracts, where a failed
+ * read looks like "not home"; a caller that must not act on such a guess
+ * reads view() or homeRefusal() instead. homeRefusal(opts) is null when home,
+ * UNREADABLE when the zone or the home check cannot be read (try again) and
+ * NOT_HOME when the player is readably elsewhere.
  *
  * Every view read also records what it saw. epoch() is a counter that bumps
  * on each change of the observed map load: loaded after loading (or the
@@ -32,6 +48,9 @@
     // A precheck refusal that only means the zone could not be read and nothing
     // went out, so callers can treat it as "try again", not as a decision.
     var UNREADABLE = R.readRefusal('zone unreadable');
+
+    // The kernel loads before core, so its reason text is there already.
+    var NOT_HOME = S.kernel.home.NOT_HOME;
 
     function gi() {
         try {
@@ -57,21 +76,8 @@
         catch (e) { return null; }
     }
 
-    // The one reader of the host's home flag: true or false, or null when the
-    // client does not expose the member. A throwing member propagates.
-    function homeFlag(g) {
-        var fn = S.kernel.hostRead.fn(g, 'isOnHomzone');
-        if (!fn) return null;
-        return !!fn.call(g);
-    }
-
     function isHome() {
-        var g = gi();
-        if (!g) return false;
-        try {
-            return homeFlag(g) === true;
-        } catch (e) { /* swallow */ }
-        return false;
+        try { return S.kernel.home.isHome(); } catch (e) { return false; }
     }
 
     function isAdventure() {
@@ -153,14 +159,19 @@
                 note(false);
                 return R.unreadable('viewed zone id is not a number');
             }
-            var home = homeFlag(g);
-            if (home === null) {
-                note(false);
-                return R.unreadable('isOnHomzone missing');
-            }
+            // The home check never throws; its unreadable answer is carried
+            // in the value so the zone itself stays known.
+            var h = S.kernel.home.read();
+            var homeOk = R.isOk(h);
             var adventure = isAdventure();
             note(true, zid, obj);
-            return R.ok({ id: zid, home: home, adventure: adventure }, zid);
+            return R.ok({
+                id: zid,
+                home: homeOk && h.value.home === true,
+                adventure: adventure,
+                homeState: h.state,
+                homeWhy: homeOk ? h.value.why : h.why
+            }, zid);
         } catch (e) {
             note(false);
             throw e;
@@ -195,27 +206,9 @@
         return null;
     }
 
-    // Zone id of the player's home island, or null when neither player object
-    // answers. The viewed player is the fallback because it is the home player
-    // while the home island is shown.
+    // Zone id of the player's home island, or null when it cannot be read.
     function homeId() {
-        try {
-            var pl = (typeof game !== 'undefined' && game) ? game.player : null;
-            var getHome = S.kernel.hostRead.fn(pl, 'GetHomeZoneId');
-            if (getHome) {
-                var a = getHome.call(pl);
-                if (typeof a === 'number') return a;
-            }
-        } catch (e) { /* fall through to the viewed player */ }
-        try {
-            var p = gi() ? gi().mCurrentPlayer : null;
-            var getViewedHome = S.kernel.hostRead.fn(p, 'GetHomeZoneId');
-            if (getViewedHome) {
-                var b = getViewedHome.call(p);
-                if (typeof b === 'number') return b;
-            }
-        } catch (e2) { /* swallow */ }
-        return null;
+        return S.kernel.home.homeZoneId();
     }
 
     // The map-load counter, after a view read so it reflects the current state
@@ -245,11 +238,8 @@
                 seen.homeSince = null;
                 return v.state === R.NOT_READY ? 'zone loading' : 'zone unreadable';
             }
-            var hid = homeId();
-            if (v.value.home !== true || typeof hid !== 'number' || hid !== v.value.id) {
-                seen.homeSince = null;
-                return 'not on the home island';
-            }
+            if (v.value.homeState !== R.OK) { seen.homeSince = null; return 'home check unreadable'; }
+            if (v.value.home !== true) { seen.homeSince = null; return NOT_HOME; }
             if (seen.homeSince === null) {
                 if (!listsReadable()) return 'home still loading';
                 seen.homeSince = S.kernel.now();
@@ -263,6 +253,18 @@
 
     function isHomeReady() {
         return homeHold() === null;
+    }
+
+    // Whether home-only work may go out now: null when home, UNREADABLE when
+    // the zone or the home check cannot be read (a retry, not a decision),
+    // NOT_HOME when the player is readably elsewhere. opts go to view(), so a
+    // caller about to send can ask for a live read.
+    function homeRefusal(opts) {
+        var v;
+        try { v = view(opts); } catch (e) { return UNREADABLE; }
+        if (!R.isOk(v) || v.value.homeState !== R.OK) return UNREADABLE;
+        if (v.value.home !== true) return NOT_HOME;
+        return null;
     }
 
     function adventureName() {
@@ -360,7 +362,9 @@
         epoch:        epoch,
         homeHold:     homeHold,
         isHomeReady:  isHomeReady,
-        UNREADABLE:   UNREADABLE
+        homeRefusal:  homeRefusal,
+        UNREADABLE:   UNREADABLE,
+        NOT_HOME:     NOT_HOME
     };
 
 }(Steward));

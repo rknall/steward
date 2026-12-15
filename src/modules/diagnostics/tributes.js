@@ -151,7 +151,12 @@
     function dump() {
         line('--- tributes ---');
         try {
-            line('home=' + val(function () { return S.core.zone.isHome(); }),
+            line('home=' + val(function () { return S.kernel.home.isHome(); }),
+                'homeCheck=' + val(function () {
+                    var r = S.kernel.home.read();
+                    var why = (r.value && r.value.why) ? r.value.why : r.why;
+                    return r.state + (why ? ' ' + why : '');
+                }),
                 'zoneId=' + val(function () { return S.core.zone.id(); }),
                 'clientTime=' + val(function () { return S.core.buildings.clientTime(); }));
             var ks = S.core.tributes.kinds();

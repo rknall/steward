@@ -24,6 +24,10 @@ function setup(o) {
     };
     gi.isOnHomzone = function () { return o.home !== false; };
     gi.mCurrentViewedZoneID = 1;
+    // The home check compares the viewed player with the home player, so the
+    // home case needs a player; the stub fills in its ids unless the test
+    // supplies them.
+    gi.mCurrentPlayer = o.player || {};
     // The host applies the state a send asks for unless the test says it never does.
     if (!o.ignore) {
         var base = gi.SendServerAction;
@@ -121,6 +125,23 @@ t.test('isActive: a throwing method, a missing method and a null building are nu
 t.test('setActive: away from home is refused', function () {
     var s = setup({ home: false });
     var r = run(s, s.S.core.production.setActive(42, 'IronMine', false));
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('production-toggle: precheck read refusal on an unreadable home check', function () {
+    var s = setup({ player: { GetPlayerId: function () { return undefined; } } });
+    var def = s.S.core.production.setActive(42, 'IronMine', false);
+    var off = def.precheck();
+    assert.strictEqual(off, s.S.core.zone.UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(off), true);
+});
+
+t.test('production-toggle: precheck not on the home island on zone mismatch', function () {
+    var s = setup({ player: { GetHomeZoneId: function () { return 2; } } });
+    var def = s.S.core.production.setActive(42, 'IronMine', false);
+    assert.strictEqual(def.precheck(), s.S.core.zone.NOT_HOME);
+    var r = run(s, def);
     assert.strictEqual(r.status, s.S.ActionResult.Refused);
     assert.strictEqual(s.sent.actions.length, 0);
 });

@@ -86,7 +86,15 @@
     // plain view rule stands.
     function homeRead() {
         var v = S.core.zone.view();
-        if (!R.isOk(v) || v.value.home !== true) return v;
+        if (!R.isOk(v)) return v;
+        // The zone stays readable when the home check is not; that is a
+        // retry, never a "not home" answer.
+        if (v.value.homeState !== R.OK) {
+            var u0 = R.unreadable('home check: ' + v.value.homeWhy, v.zoneId);
+            u0.epoch = v.epoch;
+            return u0;
+        }
+        if (v.value.home !== true) return v;
         if (typeof S.core.zone.homeHold !== 'function') return v;
         var hold;
         try {

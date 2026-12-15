@@ -186,6 +186,16 @@ function acting(o) {
         if (env.view) return env.view;
         return s.S.kernel.read.ok({ id: 1, home: env.home, adventure: env.adventure }, 1);
     };
+    // Home-only prechecks ask the zone's homeRefusal(), which reads the host
+    // through the kernel home check, so the host follows env as well: env.home
+    // is isOnHomzone(), and a set env.view makes the viewed zone id unreadable.
+    gi.isOnHomzone = function () { return env.home; };
+    var zid = typeof gi.mCurrentViewedZoneID === 'number' ? gi.mCurrentViewedZoneID : 1;
+    Object.defineProperty(gi, 'mCurrentViewedZoneID', {
+        enumerable: true, configurable: true,
+        get: function () { return env.view ? null : zid; },
+        set: function (v) { zid = v; }
+    });
     s.S.core.resources.freePopulation = function () { return env.free; };
     s.S.core.adventures.own = function () { return env.own; };
     s.S.core.buildings.byGrid = function (g) { return env.buildings[g] || null; };
@@ -1978,4 +1988,24 @@ t.test('star-uid probe: a throwing probe.record or writeDump leaves the read int
     var w = probeWarns(q);
     assert.strictEqual(w.length, 1);
     assert.ok(JSON.stringify(w[0]).indexOf('probe dump not written') !== -1);
+});
+
+t.test('buffs: building buff refuses UNREADABLE on an unreadable home check', function () {
+    var s = mineActing(2);
+    s.H.host.game.gi.mCurrentPlayer.GetPlayerId = function () { throw new Error('bridge'); };
+    var res = run(s, s.buffs.building('MineBuff', 12, 'IronMine', true));
+    assert.strictEqual(res.status, s.S.ActionResult.Refused);
+    assert.strictEqual(res.reason, s.S.core.zone.UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(res.reason), true);
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('buffs: building buff refuses not on the home island on player mismatch', function () {
+    var s = mineActing(2);
+    s.H.host.game.gi.mHomePlayer = { GetPlayerId: function () { return 999; } };
+    var res = run(s, s.buffs.building('MineBuff', 12, 'IronMine', true));
+    assert.strictEqual(res.status, s.S.ActionResult.Refused);
+    assert.strictEqual(res.reason, 'not on the home island');
+    assert.strictEqual(res.reason, s.S.core.zone.NOT_HOME);
+    assert.strictEqual(s.sent.actions.length, 0);
 });

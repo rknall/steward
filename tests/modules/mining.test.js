@@ -806,7 +806,7 @@ t.test('upgradeMine handler: an unreadable level or permission sends nothing', f
         q.action = orig;
         change(f.mine);
         f.H.clearLogs();
-        fn([13, 'IronMine', 2]);
+        fn([13, 'IronMine', 2, f.H.Steward.kernel.home.stamp()]);
         AC.drive(f.H);
         var refused = f.H.logs().filter(function (l) {
             return l.category === 'mining' && / refused: /.test(l.args.join(' '));
@@ -824,6 +824,61 @@ t.test('upgradeMine handler: an unreadable level or permission sends nothing', f
     t.assert.strictEqual(perm.calls, 0, 'unreadable permission');
     t.assert.strictEqual(perm.refused.length, 1);
     t.assert.ok(/upgrade permission unreadable/.test(perm.refused[0]), perm.refused[0]);
+});
+
+// A queued upgrade carries the home stamp of its plan. Plans through the
+// gate fixture, applies `change` to the host between plan and send, then runs
+// the queued entry through the registered handler.
+function staleUpgrade(change) {
+    var f = gateFixture({ fs: airfs.make() });
+    AC.wire(f.H);
+    var calls = 0;
+    f.H.host.game.zone.UpgradeBuildingOnGridPosition = function () { calls++; };
+    var q = f.H.Steward.kernel.queue;
+    var orig = q.action;
+    var fn = null;
+    q.action = function (name, h) {
+        if (name === 'mining.upgradeMine') fn = h;
+        return orig.apply(q, arguments);
+    };
+    f.H.module('mining').boot();
+    q.action = orig;
+    planNames(f.H);
+    var entry = f.H.queued().filter(function (e) {
+        return e.name === 'mining.upgradeMine';
+    })[0];
+    t.assert.ok(entry, 'the plan queues the upgrade');
+    t.assert.strictEqual(entry.params[3], f.H.Steward.kernel.home.stamp(), 'stamped with the home of the plan');
+    change(f.H.host.game.gi);
+    f.H.clearLogs();
+    fn(entry.params);
+    AC.drive(f.H);
+    var skipped = f.H.logs().filter(function (l) {
+        return l.category === 'mining' &&
+            l.args.join(' ').indexOf('player or home island changed since the plan - skipping upgrade of IronMine') >= 0;
+    });
+    return { calls: calls, skipped: skipped.length };
+}
+
+t.test('mining: queued upgrade skipped when the home player changed since the plan', function () {
+    var r = staleUpgrade(function (gi) {
+        gi.mHomePlayer = { GetPlayerId: function () { return 2; } };
+        gi.mCurrentPlayer.GetPlayerId = function () { return 2; };
+    });
+    t.assert.strictEqual(r.calls, 0);
+    t.assert.strictEqual(r.skipped, 1);
+});
+
+t.test('mining: queued upgrade skipped when the home zone changed since the plan', function () {
+    var r = staleUpgrade(function (gi) { gi.mCurrentViewedZoneID = 2; });
+    t.assert.strictEqual(r.calls, 0);
+    t.assert.strictEqual(r.skipped, 1);
+});
+
+t.test('mining: queued upgrade still sent when nothing changed', function () {
+    var r = staleUpgrade(function () {});
+    t.assert.strictEqual(r.calls, 1);
+    t.assert.strictEqual(r.skipped, 0);
 });
 
 // --- dashboard surface ----------------------------------------------------

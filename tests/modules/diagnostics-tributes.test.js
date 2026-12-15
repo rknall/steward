@@ -43,7 +43,7 @@ function setup(opts) {
             return null;
         }
     };
-    H.Steward.core.zone.isHome = function () { return opts.home !== false; };
+    H.host.game.gi.isOnHomzone = function () { return opts.home !== false; };
     return {
         H: H, sent: sent,
         d: H.Steward.modules.diagnostics,
@@ -80,6 +80,21 @@ t.test('the dump runs away from home without throwing', function () {
     assert.ok(text.indexOf('building BalloonMarket_mini count=0') > -1);
     assert.ok(text.indexOf('--- end tributes ---') > -1);
     assert.strictEqual(s.sent.messages.length, 0);
+});
+
+t.test('diagnostics-tributes: dump reports home from the kernel check', function () {
+    var s = setup({});
+    s.d.tributes.dump();
+    var text = s.lines().join('\n');
+    assert.ok(text.indexOf('home=true') > -1);
+    assert.ok(text.indexOf('homeCheck=ok') > -1);
+
+    s.H.host.game.gi.mCurrentPlayer = { GetPlayerId: function () { return 2; } };
+    assert.strictEqual(s.H.host.game.gi.isOnHomzone(), true);
+    s.d.tributes.dump();
+    text = s.lines().join('\n');
+    assert.ok(text.indexOf('home=false') > -1);
+    assert.ok(text.indexOf('homeCheck=ok another player') > -1);
 });
 
 t.test('a throwing host read is logged, not raised', function () {

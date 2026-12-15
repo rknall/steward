@@ -79,7 +79,7 @@ function provider(S, game, opts) {
     function homeHold() {
         epoch();
         if (!game.gi.mCurrentPlayerZone) return 'zone loading';
-        if (typeof game.gi.isOnHomzone === 'function' && !game.gi.isOnHomzone()) return 'not on the home island';
+        if (!S.kernel.home.isHome()) return S.kernel.home.NOT_HOME;
         if (arrivedAt === null || S.kernel.now() - arrivedAt < S.kernel.TIMEOUTS.HOME_SETTLE_MS) return 'home settling';
         return null;
     }

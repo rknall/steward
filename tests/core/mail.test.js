@@ -849,3 +849,25 @@ t.test('collectCheckAvailable reflects the host collect check', function () {
     };
     assert.strictEqual(b.api.collectCheckAvailable(), false);
 });
+
+t.test('mail: gate refuses UNREADABLE on an unreadable home check', function () {
+    var b = dismissBoot();
+    b.M.setWindow({ visible: false });
+    b.H.host.game.gi.mCurrentPlayer.GetPlayerId = function () { return undefined; };
+    var r = b.M.run(b.api.dismiss([1]));
+    assert.strictEqual(r.status, b.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, b.S.core.zone.UNREADABLE);
+    assert.strictEqual(b.api.isHold(r.reason), true);
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});
+
+t.test('mail: gate refuses NOT_HOME on player mismatch', function () {
+    var b = dismissBoot();
+    b.M.setWindow({ visible: false });
+    b.H.host.game.gi.mHomePlayer = { GetPlayerId: function () { return 999; } };
+    var r = b.M.run(b.api.dismiss([1]));
+    assert.strictEqual(r.status, b.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, b.api.NOT_HOME);
+    assert.strictEqual(b.api.isHold(r.reason), false);
+    assert.strictEqual(b.M.sentOf(DISMISS).length, 0);
+});

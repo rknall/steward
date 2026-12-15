@@ -59,6 +59,8 @@ function setup(opts) {
     // Build and upgrade read the zone view, which needs a numeric viewed zone id.
     H.host.game.gi.mCurrentViewedZoneID = 1;
     H.settings.write('mining', settings(opts));
+    // Runs before the module boots, e.g. to make the home player unreadable.
+    if (opts.prep) opts.prep(H);
 
     var clock = { now: typeof opts.now === 'number' ? opts.now : T0 };
     var builds = H.Steward.modules.mining.builds;
@@ -93,9 +95,30 @@ function holdFile(s) {
     return JSON.parse(s.fs.disk[keys[0]]);
 }
 
-function fileHolds(s) {
-    var f = holdFile(s);
-    return f ? f.holds : {};
+// The stub's home player id (tests/stubs/host.js fills GetPlayerId with it).
+var PID = '1';
+
+// One player's partition of the hold file; a player with no hold and no
+// guard is left out of the file and reads as empty here.
+function filePart(f, pid) {
+    var p = f && f.players ? f.players[pid || PID] : null;
+    return p || { holds: {}, built: {} };
+}
+
+function fileHolds(s, pid) {
+    return filePart(holdFile(s), pid).holds;
+}
+
+function fileBuilt(s, pid) {
+    return filePart(holdFile(s), pid).built;
+}
+
+// Switches the signed-in and home player to id: the next accessor call
+// moves the hold store to that player's partition.
+function switchPlayer(s, id) {
+    var gi = s.H.host.game.gi;
+    gi.mHomePlayer.GetPlayerId = function () { return id; };
+    gi.mCurrentPlayer.GetPlayerId = function () { return id; };
 }
 
 // Runs one plan pass on the next scheduler tick and returns the mining queue
@@ -155,17 +178,20 @@ t.test('build: one action 50 whose hold is on disk before the host call', functi
     buildOnce(s, { onStep: function (n) { if (n === 2) addMine(s, 12); } });
     assert.deepStrictEqual(plain(builds50(s)),
         [{ id: 50, p1: 50, p2: 12, p3: 0, data: null }]);
-    assert.ok(atSend && atSend.holds['build|12'], 'hold written before the send');
-    assert.strictEqual(atSend.holds['build|12'].until, T0 + s.builds.HOLD_MS);
-    assert.strictEqual(atSend.holds['build|12'].name, 'IronMine');
+    var atHolds = filePart(atSend).holds;
+    assert.ok(atSend && atHolds['build|12'], 'hold written before the send');
+    assert.strictEqual(atHolds['build|12'].until, T0 + s.builds.HOLD_MS);
+    assert.strictEqual(atHolds['build|12'].name, 'IronMine');
     assert.strictEqual(logged(s, 'log', /^placed IronMine on grid 12 \(IronOre\)$/).length, 1);
 });
 
-t.test('build: a verified build writes a v2 file with the guard; an unseen one writes none', function () {
+t.test('build: a verified build writes a v3 file with the guard; an unseen one writes none', function () {
     var s = setup({ build: true });
     buildOnce(s, { onStep: function (n) { if (n === 3) addMine(s, 12); } });
-    var f = holdFile(s);
-    assert.strictEqual(f.version, 2);
+    var raw = holdFile(s);
+    assert.strictEqual(raw.version, 3);
+    assert.deepStrictEqual(Object.keys(raw.players), [PID], 'one partition, the home player');
+    var f = filePart(raw);
     assert.deepStrictEqual(plain(f.holds), {}, 'hold cleared on verification');
     assert.deepStrictEqual(Object.keys(f.built), ['12']);
     assert.strictEqual(f.built['12'].name, 'IronMine');
@@ -176,7 +202,7 @@ t.test('build: a verified build writes a v2 file with the guard; an unseen one w
 
     var u = setup({ build: true });
     buildOnce(u);
-    assert.deepStrictEqual(plain(holdFile(u).built), {}, 'an unseen build sets no guard');
+    assert.deepStrictEqual(plain(fileBuilt(u)), {}, 'an unseen build sets no guard');
     assert.strictEqual(u.builds.guarded(12), false);
 });
 
@@ -220,7 +246,7 @@ t.test('build: a send that returns false puts the lifted guard back', function (
     assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) lifted: read empty$/).length, 1);
     assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) restored, send not confirmed$/).length, 1);
     assert.strictEqual(s.builds.guarded(12), true, 'guard back');
-    assert.strictEqual(holdFile(s).built['12'].name, 'IronMine', 'guard back on disk');
+    assert.strictEqual(fileBuilt(s)['12'].name, 'IronMine', 'guard back on disk');
     assert.ok(fileHolds(s)['build|12'], 'hold kept');
     assert.strictEqual(builds50(s).length, 0, 'no packet');
 });
@@ -241,7 +267,7 @@ t.test('build: a send whose host call throws puts the lifted guard back', functi
     assert.strictEqual(tries, 1);
     assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) restored, send not confirmed$/).length, 1);
     assert.strictEqual(s.builds.guarded(12), true, 'guard back');
-    assert.strictEqual(holdFile(s).built['12'].name, 'IronMine', 'guard back on disk');
+    assert.strictEqual(fileBuilt(s)['12'].name, 'IronMine', 'guard back on disk');
     assert.ok(fileHolds(s)['build|12'], 'hold kept');
 });
 
@@ -262,9 +288,9 @@ t.test('build: a reload reads the guard back; a lift removes it from the file', 
     s.builds.markBuilt(12, 'IronMine');
     var s2 = setup({ build: true, fs: s.fs });
     assert.strictEqual(s2.builds.guarded(12), true, 'guard read back');
-    assert.strictEqual(logged(s2, 'log', /^read back 1 build guard\(s\)$/).length, 1);
+    assert.strictEqual(logged(s2, 'log', /^read back 1 build guard\(s\), 1 player\(s\)$/).length, 1);
     assert.strictEqual(s2.builds.lift(12, 'test'), true);
-    assert.deepStrictEqual(plain(holdFile(s2).built), {});
+    assert.deepStrictEqual(plain(fileBuilt(s2)), {});
     assert.strictEqual(s2.builds.guarded(12), false);
 });
 
@@ -295,7 +321,7 @@ t.test('build: a reload reads the hold back and queues nothing for the grid', fu
     buildOnce(s);
     var s2 = setup({ build: true, fs: s.fs, now: T0 + 10 * 60000 });
     assert.ok(s2.builds.entries()['build|12'], 'hold read back');
-    assert.strictEqual(logged(s2, 'log', /^read back 1 build\/upgrade hold\(s\) from .*mining\/holds\.json$/).length, 1);
+    assert.strictEqual(logged(s2, 'log', /^read back 1 build\/upgrade hold\(s\) from .*mining\/holds\.json, 1 player\(s\)$/).length, 1);
     assert.strictEqual(named(plan(s2), 'mining.buildMine').length, 0);
     assert.strictEqual(builds50(s2).length, 0);
 });
@@ -312,14 +338,15 @@ t.test('build: a far-future hold is capped and an expired one pruned on load', f
         }
     });
     var s = setup({ build: true, fs: fs, now: now });
+    assert.strictEqual(holdFile(s).version, 1, 'not rewritten before a player adopts it');
     var e = s.builds.entries();
     assert.strictEqual(e['build|12'].until, now + s.builds.HOLD_MS, 'capped to one hold from now');
     assert.ok(!e['build|13'], 'expired entry not kept');
     var onDisk = fileHolds(s);
     assert.strictEqual(onDisk['build|12'].until, now + s.builds.HOLD_MS);
     assert.ok(!onDisk['build|13'], 'expired entry pruned from the file');
-    assert.strictEqual(holdFile(s).version, 2, 'a version 1 file is rewritten as version 2');
-    assert.deepStrictEqual(plain(holdFile(s).built), {});
+    assert.strictEqual(holdFile(s).version, 3, 'a version 1 file is rewritten as version 3');
+    assert.deepStrictEqual(plain(fileBuilt(s)), {});
 });
 
 t.test('build: after 30 min an empty, readable grid gets exactly one new send and hold', function () {
@@ -383,7 +410,7 @@ function upgradeSetup() {
 function upgradeOnce(s, driveOpts) {
     var u = named(plan(s), 'mining.upgradeMine');
     assert.strictEqual(u.length, 1, 'one upgrade queued');
-    assert.deepStrictEqual(plain(u[0].params), [12, 'IronMine', 2]);
+    assert.deepStrictEqual(plain(u[0].params).slice(0, 3), [12, 'IronMine', 2]);
     // The plan pass guards every standing mine; what the upgrade adds on top
     // is compared against this.
     s.guardsBefore = plain(s.builds.builtEntries());
@@ -396,7 +423,7 @@ t.test('upgrade: one host call with the hold on disk first, verified on upgradin
     upgradeOnce(s, { onStep: function (n) { if (n === 2) s.mine.upgrading = true; } });
     assert.strictEqual(s.calls.length, 1);
     assert.strictEqual(s.calls[0].grid, 12);
-    assert.ok(s.calls[0].file && s.calls[0].file.holds['upgrade|12|2'], 'hold written before the call');
+    assert.ok(s.calls[0].file && filePart(s.calls[0].file).holds['upgrade|12|2'], 'hold written before the call');
     assert.strictEqual(logged(s, 'log', /^upgrading IronMine on grid 12 to level 2$/).length, 1);
     assert.ok(!fileHolds(s)['upgrade|12|2'], 'verified: hold cleared');
     assert.strictEqual(logged(s, 'log', /upgrade to level 2 seen, hold cleared/).length, 1);
@@ -663,4 +690,182 @@ t.test('the drunkenMiner override opens the build gate', function () {
     s.builds.build(p[0], p[1], p[2], p[3]);
     AC.drive(s.H);
     assert.strictEqual(builds50(s).length, 1);
+});
+
+// A hold file on the disk of a fresh setup, then a second boot on that disk.
+function withFile(body, opts) {
+    var probe = setup({ build: true });
+    probe.fs.disk[probe.path] = JSON.stringify(body);
+    opts = opts || {};
+    opts.build = true;
+    opts.fs = probe.fs;
+    return setup(opts);
+}
+
+function unreadablePlayer(H) {
+    H.host.game.gi.mHomePlayer = { GetPlayerId: undefined };
+}
+
+var V2_BODY = {
+    version: 2,
+    holds: { 'build|12': { until: T0 + 10 * 60000, sent: T0 - 1000, name: 'IronMine' } },
+    built: { '13': { name: 'IronMine', seen: T0 - 5000 } }
+};
+
+t.test('mining-builds: a version 2 file is read and adopted by the first readable player, rewritten as version 3', function () {
+    var s = withFile(V2_BODY);
+    assert.strictEqual(holdFile(s).version, 2, 'not rewritten on load');
+    assert.ok(s.builds.entries()['build|12'], 'hold adopted');
+    assert.strictEqual(s.builds.guarded(13), true, 'guard adopted');
+    var f = holdFile(s);
+    assert.strictEqual(f.version, 3);
+    assert.deepStrictEqual(Object.keys(f.players), [PID]);
+    assert.strictEqual(f.players[PID].holds['build|12'].name, 'IronMine');
+    assert.deepStrictEqual(plain(f.players[PID].built), { '13': { name: 'IronMine', seen: T0 - 5000 } });
+    assert.strictEqual(logged(s, 'log', /^build holds and guards of the version 2 file adopted for player 1$/).length, 1);
+    assert.strictEqual(logged(s, 'log', /^read back 1 build guard\(s\), version 2 file$/).length, 1);
+});
+
+t.test('mining-builds: a version 1 file is adopted as well', function () {
+    var s = withFile({
+        version: 1,
+        holds: { 'upgrade|12|2': { until: T0 + 60000, sent: T0 - 1000, name: 'IronMine' } }
+    });
+    assert.ok(s.builds.held('upgrade|12|2'), 'hold adopted');
+    assert.strictEqual(s.builds.guarded(12), false, 'a version 1 file has no guards');
+    var f = holdFile(s);
+    assert.strictEqual(f.version, 3);
+    assert.ok(f.players[PID].holds['upgrade|12|2']);
+    assert.deepStrictEqual(plain(f.players[PID].built), {});
+    assert.strictEqual(logged(s, 'log', /^build holds and guards of the version 1 file adopted for player 1$/).length, 1);
+});
+
+t.test('mining-builds: holds and guards of player A are invisible to player B and kept in the file', function () {
+    var s = setup({ build: true });
+    buildOnce(s);                                   // unseen: A keeps the hold
+    s.builds.markBuilt(14, 'IronMine');
+    switchPlayer(s, 2);
+    assert.deepStrictEqual(plain(s.builds.entries()), {});
+    assert.deepStrictEqual(plain(s.builds.builtEntries()), {});
+    assert.strictEqual(s.builds.held('build|12'), false);
+    assert.strictEqual(s.builds.guarded(14), false);
+    assert.strictEqual(s.builds.guardName(14), null);
+    assert.strictEqual(s.builds.seen('build|12', 'x'), false, 'B cannot clear A\'s hold');
+    assert.strictEqual(s.builds.lift(14, 'test'), false, 'B cannot lift A\'s guard');
+    s.builds.markBuilt(15, 'IronMine');
+    var f = holdFile(s);
+    assert.ok(f.players['1'].holds['build|12'], 'A\'s hold kept');
+    assert.strictEqual(f.players['1'].built['14'].name, 'IronMine', 'A\'s guard kept');
+    assert.ok(!f.players['1'].built['15']);
+    assert.deepStrictEqual(Object.keys(f.players['2'].built), ['15']);
+    assert.deepStrictEqual(plain(f.players['2'].holds), {});
+    switchPlayer(s, 1);
+    assert.strictEqual(s.builds.held('build|12'), true);
+    assert.strictEqual(s.builds.guarded(14), true);
+    assert.strictEqual(s.builds.guarded(15), false);
+});
+
+t.test('mining-builds: no readable home player id sends nothing and guards every grid', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    assert.strictEqual(b.length, 1);
+    unreadablePlayer(s.H);
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3]);
+    AC.drive(s.H);
+    assert.strictEqual(builds50(s).length, 0, 'nothing sent');
+    assert.strictEqual(holdFile(s), null, 'nothing written');
+    assert.strictEqual(s.builds.guarded(12), true);
+    assert.strictEqual(s.builds.guarded(4242), true, 'every grid');
+    assert.strictEqual(s.builds.held('build|12'), true);
+    assert.strictEqual(s.builds.markBuilt(12, 'IronMine'), false);
+    assert.strictEqual(s.builds.guardName(12), null);
+    assert.strictEqual(s.builds.lift(12, 'test'), false);
+    assert.strictEqual(s.builds.seen('build|12', 'x'), false);
+    assert.deepStrictEqual(plain(s.builds.entries()), {});
+    assert.deepStrictEqual(plain(s.builds.builtEntries()), {});
+});
+
+t.test('mining-builds: a player change without reload switches the partition', function () {
+    var s = setup({ build: true });
+    s.builds.markBuilt(12, 'IronMine');
+    switchPlayer(s, 2);
+    assert.strictEqual(s.builds.guarded(12), false, 'B has no guard on 12');
+    s.builds.markBuilt(13, 'IronMine');
+    switchPlayer(s, 1);
+    assert.strictEqual(s.builds.guarded(12), true);
+    assert.strictEqual(s.builds.guarded(13), false);
+
+    // A reload reads both partitions back.
+    var s2 = setup({ build: true, fs: s.fs });
+    assert.strictEqual(s2.builds.guarded(12), true);
+    assert.strictEqual(logged(s2, 'log', /^read back 2 build guard\(s\), 2 player\(s\)$/).length, 1);
+    switchPlayer(s2, 2);
+    assert.strictEqual(s2.builds.guarded(12), false);
+    assert.strictEqual(s2.builds.guarded(13), true);
+});
+
+t.test('mining-builds: the legacy body is not lost while no player id is readable', function () {
+    var s = withFile(V2_BODY, { prep: unreadablePlayer });
+    var before = s.fs.disk[s.path];
+    assert.deepStrictEqual(plain(s.builds.entries()), {});
+    assert.strictEqual(s.builds.guarded(12), true);
+    assert.strictEqual(s.builds.held('build|12'), true);
+    assert.strictEqual(s.builds.markBuilt(14, 'IronMine'), false);
+    plan(s);
+    assert.strictEqual(s.fs.disk[s.path], before, 'file unchanged on disk');
+
+    s.H.host.game.gi.mHomePlayer = {};               // the stub fills id 1
+    assert.ok(s.builds.entries()['build|12'], 'adopted once the id reads');
+    assert.strictEqual(holdFile(s).version, 3);
+    assert.strictEqual(filePart(holdFile(s)).built['13'].name, 'IronMine');
+});
+
+t.test('mining-builds: a verify after a player switch drops the hold in the sending player\'s partition', function () {
+    // B already holds grid 12 and guards grid 40 on its own island.
+    var s = withFile({
+        version: 3,
+        players: { '2': {
+            holds: { 'build|12': { until: T0 + 10 * 60000, sent: T0 - 1000, name: 'IronMine' } },
+            built: { '40': { name: 'StoneMine', seen: T0 - 1000 } }
+        } }
+    });
+    buildOnce(s, { onStep: function (n) {
+        if (n === 2) {
+            switchPlayer(s, 2);
+            s.builds.entries();                     // moves the store to B
+        }
+        if (n === 3) addMine(s, 12);
+    } });
+    assert.strictEqual(builds50(s).length, 1, 'sent as A');
+    var f = holdFile(s);
+    assert.deepStrictEqual(plain(f.players['1'].holds), {}, 'A\'s hold dropped');
+    assert.strictEqual(f.players['1'].built['12'].name, 'IronMine', 'A\'s guard set');
+    assert.ok(f.players['2'].holds['build|12'], 'B\'s hold untouched');
+    assert.deepStrictEqual(Object.keys(f.players['2'].built), ['40'], 'B gets no guard');
+    assert.strictEqual(s.builds.guarded(12), false, 'B is current');
+    switchPlayer(s, 1);
+    assert.strictEqual(s.builds.guarded(12), true);
+});
+
+t.test('mining-builds: a failed send after a player switch restores the guard into the sending partition', function () {
+    var s = setup({ build: true });
+    var b = named(confirmPlan(s), 'mining.buildMine');
+    assert.strictEqual(b.length, 1);
+    s.builds.markBuilt(12, 'IronMine');
+    s.H.host.game.gi.SendServerAction = function () {
+        switchPlayer(s, 2);
+        s.builds.guarded(12);                       // moves the store to B
+        throw new Error('host down');
+    };
+    var p = b[0].params;
+    s.builds.build(p[0], p[1], p[2], p[3], { name: 'IronMine', why: 'read empty' });
+    AC.drive(s.H);
+    assert.strictEqual(logged(s, 'log', /^grid 12 build guard \(IronMine\) restored, send not confirmed$/).length, 1);
+    assert.strictEqual(s.builds.guarded(12), false, 'not restored into B');
+    assert.deepStrictEqual(plain(fileBuilt(s, '2')), {});
+    assert.strictEqual(fileBuilt(s, '1')['12'].name, 'IronMine', 'restored into A on disk');
+    assert.ok(fileHolds(s, '1')['build|12'], 'A keeps the hold');
+    switchPlayer(s, 1);
+    assert.strictEqual(s.builds.guarded(12), true);
 });

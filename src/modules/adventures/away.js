@@ -167,11 +167,11 @@
             S.core.zone.isAdventure() && S.core.specialists.listReadable();
     }
 
-    // Whether the home zone is viewed, loaded and listing its generals.
+    // Whether the home zone is viewed, loaded and listing its generals. The
+    // home check already compares the viewed zone with the home zone and the
+    // signed-in player with the home player.
     function homeLoaded() {
-        var homeId = S.core.zone.homeId();
-        return typeof homeId === 'number' && S.core.zone.isHome() && S.core.zone.id() === homeId &&
-            S.core.specialists.listReadable();
+        return S.core.zone.isHome() && S.core.specialists.listReadable();
     }
 
     // Visiting a zone that no longer exists never ends, so an adventure gone

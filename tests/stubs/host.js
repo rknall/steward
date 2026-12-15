@@ -100,13 +100,13 @@ function makeAir() {
     };
 }
 
+var STUB_PLAYER_ID = 1;
+
 function makeGame() {
     var g = {
         gi: {
-            mCurrentPlayer:        null,
             mCurrentPlayerZone:    null,
             mCurrentViewedZoneID:  null,
-            mHomePlayer:           null,
             mEventManager:         {
                 GetActiveEventNames: function () { return []; },
                 GetEventStopDate:    function () { return null; }
@@ -125,6 +125,37 @@ function makeGame() {
         getResources: function () { return {}; },
         player:       { GetPlayerLevel: function () { return 60; } }
     };
+    // The kernel home check compares the viewed player with the home player and
+    // the viewed zone with the home zone. A player object assigned here gets the
+    // ids it lacks: the same player id as the home player and a home zone equal
+    // to the live viewed zone, so a stub that only models "a player" counts as
+    // home whenever isOnHomzone() is true. A test opts out by assigning a player
+    // whose GetPlayerId is present but undefined or throwing.
+    var curPlayer = null;
+    var homePlayer = {};
+    function fillId(v) {
+        if (v && typeof v === 'object' && !('GetPlayerId' in v)) {
+            v.GetPlayerId = function () { return STUB_PLAYER_ID; };
+        }
+        return v;
+    }
+    fillId(homePlayer);
+    Object.defineProperty(g.gi, 'mCurrentPlayer', {
+        enumerable: true, configurable: true,
+        get: function () { return curPlayer; },
+        set: function (v) {
+            fillId(v);
+            if (v && typeof v === 'object' && !('GetHomeZoneId' in v)) {
+                v.GetHomeZoneId = function () { return g.gi.mCurrentViewedZoneID; };
+            }
+            curPlayer = v;
+        }
+    });
+    Object.defineProperty(g.gi, 'mHomePlayer', {
+        enumerable: true, configurable: true,
+        get: function () { return homePlayer; },
+        set: function (v) { homePlayer = fillId(v); }
+    });
     // game.zone delegates to the mounted player zone where the fluent
     // builder has wired real lookups (deposits, buildings, resources).
     // Mirrors the AIR host where game.zone is the current zone.

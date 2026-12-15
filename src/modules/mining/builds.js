@@ -38,13 +38,28 @@
  * send is what this file exists to prevent.
  *
  * Storage: <steward folder>/mining/holds.json, written whole with
- * S.kernel.files.writeText (temp file, then move). File format (version 2):
- * JSON.stringify of { version, holds, built }, indented, where holds maps a
- * key ('build|<grid>' or 'upgrade|<grid>|<level>') to { until, sent, name }
+ * S.kernel.files.writeText (temp file, then move). File format (version 3):
+ * JSON.stringify of { version, players }, indented, where players maps a
+ * home player id (as a string) to that player's { holds, built }. holds maps
+ * a key ('build|<grid>' or 'upgrade|<grid>|<level>') to { until, sent, name }
  * (until and sent are wall clock ms, name is the mine's building name) and
  * built maps a grid (as a string) to its guard { name, seen }, seen in wall
- * clock ms. A version 1 file (holds only) is read back with no guards and
- * rewritten as version 2.
+ * clock ms. A player with no hold and no guard is left out.
+ *
+ * The file is split by player because one steward folder serves every
+ * profile signed in on this client, and grid numbers of one player's island
+ * mean nothing on another's: a guard of player A must never block, and a
+ * hold of A must never clear, a grid of player B. The partition is the home
+ * player's (S.kernel.home.homePlayerId()), read on every use, so a profile
+ * switch without a script reload moves to the new player's partition. While
+ * no home player id can be read nothing is sent and every grid is guarded.
+ * A send and its verify stay on the partition the send was made for, even
+ * when the player changes in between.
+ *
+ * A version 1 (holds only) or version 2 ({ version, holds, built }) file
+ * carries no player. It is kept as read and adopted by the first player
+ * whose id can be read, then rewritten as version 3; until then it is not
+ * rewritten, so it is not lost while no player id is readable.
  *
  * Load order: under src/modules/mining/ before module.js (name order); the
  * top level only creates the breaker and assigns S.modules.mining.builds;
@@ -63,14 +78,18 @@
 
     var SUBDIR       = 'mining';
     var FILE_NAME    = 'holds.json';
-    var FILE_VERSION = 2;
+    var FILE_VERSION = 3;
 
     // A file that could not be read is tried again after this long, so a
     // passing read error neither blocks sends for good nor floods the log.
     var UNREAD_RETRY_MS = 10000;
 
-    var holds       = {};       // key -> { until, sent, name }, ms on api.clock()
-    var built       = {};       // String(grid) -> { name, seen }, the build guards
+    // One partition per home player id: { holds, built }, where holds maps
+    // key -> { until, sent, name } (ms on api.clock()) and built maps
+    // String(grid) -> { name, seen }, the build guards.
+    var parts       = {};
+    var cur         = null;     // the home player id of the partition in use
+    var legacy      = null;     // { version, holds, built } of a v1/v2 file not yet adopted
     var loaded      = false;
     var persist     = true;     // false: no writable folder, nothing is sent
     var unread      = false;    // the last read failed; retried at retryAt
@@ -123,21 +142,37 @@
         }
     }
 
-    // Writes the unexpired holds and every build guard. False when nothing
-    // could be written.
+    // Writes every partition: its unexpired holds and every build guard. A
+    // partition with neither is left out. False when nothing could be
+    // written, and always while a v1/v2 body waits for its player: the file
+    // still holds it, and a write without it would lose it.
     function write() {
+        if (legacy) return false;
         var path = filePath();
         if (!path) return false;
         var now = api.clock();
-        var out = {};
-        var key;
-        for (key in holds) {
-            if (has(holds, key) && holds[key].until > now) out[key] = holds[key];
+        var players = {};
+        var pid, key, p, out, n;
+        for (pid in parts) {
+            if (!has(parts, pid)) continue;
+            p = parts[pid];
+            out = {};
+            n = 0;
+            for (key in p.holds) {
+                if (has(p.holds, key) && p.holds[key].until > now) {
+                    out[key] = p.holds[key];
+                    n++;
+                }
+            }
+            for (key in p.built) {
+                if (has(p.built, key)) n++;
+            }
+            if (n > 0) players[pid] = { holds: out, built: p.built };
         }
         var w;
         try {
             w = S.kernel.files.writeText(path,
-                JSON.stringify({ version: FILE_VERSION, holds: out, built: built }, null, 2));
+                JSON.stringify({ version: FILE_VERSION, players: players }, null, 2));
         } catch (e) {
             S.kernel.warn('mining', 'build hold file not written:', e);
             return false;
@@ -148,6 +183,74 @@
             return false;
         }
         return true;
+    }
+
+    // The holds of one stored body. st.changed is set when an entry was
+    // dropped or capped, st.holds counts what was kept.
+    function readHolds(src, now, st) {
+        var out = {};
+        if (!isPlainObject(src)) {
+            st.changed = true;
+            return out;
+        }
+        var key, e1, until;
+        for (key in src) {
+            if (!has(src, key)) continue;
+            e1 = src[key];
+            if (!isPlainObject(e1) || typeof e1.until !== 'number') {
+                st.changed = true;
+                continue;
+            }
+            if (e1.until <= now) {
+                S.kernel.log('mining', 'build hold ' + key + ' (' + e1.name + ') expired');
+                st.changed = true;
+                continue;
+            }
+            until = e1.until;
+            // The clock moved back since the file was written: never hold
+            // longer than one full hold from now.
+            if (until > now + HOLD_MS) {
+                until = now + HOLD_MS;
+                st.changed = true;
+            }
+            out[key] = {
+                until: until,
+                sent:  typeof e1.sent === 'number' ? e1.sent : now,
+                name:  e1.name
+            };
+            st.holds++;
+        }
+        return out;
+    }
+
+    // The build guards of one stored body, counted in st.guards.
+    function readGuards(src, now, st) {
+        var out = {};
+        if (!isPlainObject(src)) {
+            st.changed = true;
+            return out;
+        }
+        var key, e1;
+        for (key in src) {
+            if (!has(src, key)) continue;
+            e1 = src[key];
+            if (!isPlainObject(e1) || typeof e1.name !== 'string') {
+                st.changed = true;
+                continue;
+            }
+            out[key] = {
+                name: e1.name,
+                seen: typeof e1.seen === 'number' ? e1.seen : now
+            };
+            st.guards++;
+        }
+        return out;
+    }
+
+    function resetStore() {
+        parts = {};
+        cur = null;
+        legacy = null;
     }
 
     // Idempotent. True when the hold store may be used: read, missing, or
@@ -176,8 +279,7 @@
             r = { ok: false, error: S.FileError.Unreadable, message: String(e) };
         }
         if (!r.ok && r.error === S.FileError.Missing) {
-            holds = {};
-            built = {};
+            resetStore();
             loaded = true;
             unread = false;
             warnedUnread = false;
@@ -200,111 +302,123 @@
         } catch (e) {
             data = null;
         }
-        holds = {};
-        built = {};
+        resetStore();
         loaded = true;
         unread = false;
         warnedUnread = false;
-        if (!isPlainObject(data) || (data.version !== 1 && data.version !== FILE_VERSION) ||
-                !isPlainObject(data.holds)) {
+        var v = isPlainObject(data) ? data.version : null;
+        var valid = (v === FILE_VERSION) ? isPlainObject(data.players) :
+            ((v === 1 || v === 2) && isPlainObject(data.holds));
+        if (!valid) {
             // The next write replaces the file.
             S.kernel.warn('mining', 'build hold file is invalid, starting empty');
             return true;
         }
 
-        // A version 1 file has no guards; rewriting it stores the new format.
-        var changed = data.version !== FILE_VERSION;
-        var count = 0;
-        var key, e1;
-        for (key in data.holds) {
-            if (!has(data.holds, key)) continue;
-            e1 = data.holds[key];
-            if (!isPlainObject(e1) || typeof e1.until !== 'number') {
-                changed = true;
-                continue;
-            }
-            if (e1.until <= now) {
-                S.kernel.log('mining', 'build hold ' + key + ' (' + e1.name + ') expired');
-                changed = true;
-                continue;
-            }
-            var until = e1.until;
-            // The clock moved back since the file was written: never hold
-            // longer than one full hold from now.
-            if (until > now + HOLD_MS) {
-                until = now + HOLD_MS;
-                changed = true;
-            }
-            holds[key] = {
-                until: until,
-                sent:  typeof e1.sent === 'number' ? e1.sent : now,
-                name:  e1.name
-            };
-            count++;
-        }
-        if (count > 0) {
-            S.kernel.log('mining', 'read back ' + count + ' build/upgrade hold(s) from ' +
-                S.kernel.files.stewardPath(SUBDIR) + '/' + FILE_NAME);
-        }
-
-        var guards = 0;
-        if (data.version === FILE_VERSION) {
-            if (!isPlainObject(data.built)) {
-                changed = true;
-            } else {
-                for (key in data.built) {
-                    if (!has(data.built, key)) continue;
-                    e1 = data.built[key];
-                    if (!isPlainObject(e1) || typeof e1.name !== 'string') {
-                        changed = true;
-                        continue;
-                    }
-                    built[key] = {
-                        name: e1.name,
-                        seen: typeof e1.seen === 'number' ? e1.seen : now
-                    };
-                    guards++;
+        var st = { changed: false, holds: 0, guards: 0 };
+        var where;
+        if (v === FILE_VERSION) {
+            var pid, body, n = 0;
+            for (pid in data.players) {
+                if (!has(data.players, pid)) continue;
+                body = data.players[pid];
+                if (!isPlainObject(body)) {
+                    st.changed = true;
+                    continue;
                 }
+                parts[pid] = { holds: readHolds(body.holds, now, st), built: readGuards(body.built, now, st) };
+                n++;
             }
+            where = n + ' player(s)';
+        } else {
+            // A version 1 file has no guards. The body waits for the first
+            // readable player, who adopts it; select() writes it then.
+            legacy = {
+                version: v,
+                holds: readHolds(data.holds, now, st),
+                built: v === 2 ? readGuards(data.built, now, st) : {}
+            };
+            where = 'version ' + v + ' file';
         }
-        if (guards > 0) {
-            S.kernel.log('mining', 'read back ' + guards + ' build guard(s)');
+        if (st.holds > 0) {
+            S.kernel.log('mining', 'read back ' + st.holds + ' build/upgrade hold(s) from ' +
+                S.kernel.files.stewardPath(SUBDIR) + '/' + FILE_NAME + ', ' + where);
         }
-        if (changed) write();
+        if (st.guards > 0) {
+            S.kernel.log('mining', 'read back ' + st.guards + ' build guard(s), ' + where);
+        }
+        if (st.changed && !legacy) write();
         return true;
     }
 
-    // Whether key may not be sent now. An unread store holds everything.
-    function held(key) {
-        if (!load()) return true;
-        if (!has(holds, key)) return false;
-        var h = holds[key];
+    // Points the store at the home player's partition. False while the file
+    // cannot be read or no home player id can be read: callers then send
+    // nothing and guard every grid. The first readable player adopts a
+    // pending v1/v2 body.
+    function select() {
+        if (!load()) return false;
+        var pid = S.kernel.home.homePlayerId();
+        if (pid === null) return false;
+        if (pid === cur && has(parts, pid)) return true;
+        var fresh = !has(parts, pid);
+        if (fresh) parts[pid] = { holds: {}, built: {} };
+        cur = pid;
+        if (legacy && fresh) {
+            var v = legacy.version;
+            parts[pid] = { holds: legacy.holds, built: legacy.built };
+            legacy = null;
+            S.kernel.log('mining', 'build holds and guards of the version ' + v +
+                ' file adopted for player ' + pid);
+            write();
+        }
+        return true;
+    }
+
+    // The partition of the home player pid, when one stands; otherwise the
+    // current one, or null while there is none. Send callbacks pass the id
+    // the send was made for, so a player change in between never touches
+    // another player's holds or guards.
+    function partFor(pid) {
+        if (typeof pid === 'string' && has(parts, pid)) return parts[pid];
+        return select() ? parts[cur] : null;
+    }
+
+    function heldIn(p, key) {
+        if (!has(p.holds, key)) return false;
+        var h = p.holds[key];
         if (h.until > api.clock()) return true;
-        delete holds[key];
+        delete p.holds[key];
         S.kernel.log('mining', 'build hold ' + key + ' (' + h.name + ') expired after 30 min; ' +
             'one new send may go out once the grid reads ready');
         write();
         return false;
     }
 
+    // Whether key may not be sent now. An unread store, or no readable home
+    // player, holds everything.
+    function held(key) {
+        if (!select()) return true;
+        return heldIn(parts[cur], key);
+    }
+
     // Writes a fresh hold. False (and no hold in memory) when it could not
     // be written, so no send goes out unguarded.
-    function put(key, name) {
+    function put(p, key, name) {
         if (!loaded || !persist) return false;
         var now = api.clock();
-        var prev = has(holds, key) ? holds[key] : null;
-        holds[key] = { until: now + HOLD_MS, sent: now, name: name };
+        var prev = has(p.holds, key) ? p.holds[key] : null;
+        p.holds[key] = { until: now + HOLD_MS, sent: now, name: name };
         if (!write()) {
-            if (prev) holds[key] = prev;
-            else delete holds[key];
+            if (prev) p.holds[key] = prev;
+            else delete p.holds[key];
             return false;
         }
         return true;
     }
 
-    function drop(key) {
-        if (!has(holds, key)) return false;
-        delete holds[key];
+    function drop(p, key) {
+        if (!has(p.holds, key)) return false;
+        delete p.holds[key];
         write();
         return true;
     }
@@ -312,18 +426,19 @@
     // A positive late observation of the effect: the hold for key (expired
     // or not) is cleared and the breaker closes. False when there was none.
     function seen(key, what) {
-        load();
-        if (!has(holds, key)) return false;
-        drop(key);
+        if (!select()) return false;
+        if (!drop(parts[cur], key)) return false;
         breaker.verify(what);
         S.kernel.log('mining', what + ' seen, build hold cleared');
         return true;
     }
 
-    // Copy of the unexpired holds.
+    // Copy of the current player's unexpired holds.
     function entries() {
-        var now = api.clock();
         var out = {};
+        if (!select()) return out;
+        var holds = parts[cur].holds;
+        var now = api.clock();
         var key;
         for (key in holds) {
             if (!has(holds, key) || !(holds[key].until > now)) continue;
@@ -332,17 +447,10 @@
         return out;
     }
 
-    // Guards the grid against a build: a building stands there. Called on
-    // every plan for every occupied deposit grid, so an unchanged guard
-    // writes nothing. A guard that could not be written still counts in
-    // memory, because a build onto a standing mine is what it prevents.
-    // False only while the store cannot be read (guarded() then holds every
-    // grid anyway, and the next plan sets it again).
-    function markBuilt(grid, name) {
-        if (!load()) return false;
+    function markIn(p, grid, name) {
         var g = String(grid);
-        if (has(built, g) && built[g].name === name) return true;
-        built[g] = { name: name, seen: api.clock() };
+        if (has(p.built, g) && p.built[g].name === name) return true;
+        p.built[g] = { name: name, seen: api.clock() };
         S.kernel.log('mining', 'grid ' + grid + ': build guard set for ' + name);
         if (persist && !write() && !warnedGuardWrite) {
             warnedGuardWrite = true;
@@ -352,16 +460,30 @@
         return true;
     }
 
-    // Whether no build may go to grid. An unread store guards every grid.
+    // Guards the grid against a build: a building stands there. Called on
+    // every plan for every occupied deposit grid, so an unchanged guard
+    // writes nothing. A guard that could not be written still counts in
+    // memory, because a build onto a standing mine is what it prevents.
+    // False only while the store or the home player cannot be read
+    // (guarded() then holds every grid anyway, and the next plan sets it
+    // again).
+    function markBuilt(grid, name) {
+        if (!select()) return false;
+        return markIn(parts[cur], grid, name);
+    }
+
+    // Whether no build may go to grid. An unread store, or no readable home
+    // player, guards every grid.
     function guarded(grid) {
-        if (!load()) return true;
-        return has(built, String(grid));
+        if (!select()) return true;
+        return has(parts[cur].built, String(grid));
     }
 
     // The guarded building's name, or null.
     function guardName(grid) {
+        if (!select()) return null;
         var g = String(grid);
-        return has(built, g) ? built[g].name : null;
+        return has(parts[cur].built, g) ? parts[cur].built[g].name : null;
     }
 
     // A lift request names the guard it was confirmed against.
@@ -370,20 +492,27 @@
             typeof v.why === 'string';
     }
 
-    // Removes the guard for grid. False when there was none.
-    function lift(grid, why) {
+    function liftIn(p, grid, why) {
         var g = String(grid);
-        if (!has(built, g)) return false;
-        var name = built[g].name;
-        delete built[g];
+        if (!has(p.built, g)) return false;
+        var name = p.built[g].name;
+        delete p.built[g];
         write();
         S.kernel.log('mining', 'grid ' + grid + ' build guard (' + name + ') lifted: ' + why);
         return true;
     }
 
-    // Copy of the build guards.
+    // Removes the guard for grid. False when there was none.
+    function lift(grid, why) {
+        if (!select()) return false;
+        return liftIn(parts[cur], grid, why);
+    }
+
+    // Copy of the current player's build guards.
     function builtEntries() {
         var out = {};
+        if (!select()) return out;
+        var built = parts[cur].built;
         var key;
         for (key in built) {
             if (!has(built, key)) continue;
@@ -400,8 +529,8 @@
 
     // Puts back a guard the send took off when the send did not confirm that
     // anything went out; a guard only blocks, so back is the safe side.
-    function restore(grid, entry, note) {
-        built[String(grid)] = entry;
+    function restore(p, grid, entry, note) {
+        p.built[String(grid)] = entry;
         write();
         S.kernel.log('mining', 'grid ' + grid + ' build guard (' + entry.name + ') restored, ' + note);
     }
@@ -413,6 +542,9 @@
     function run(def, key, grid, name, sentLine, okLine, unseenLine, guardGrid, liftGuard) {
         var orig = def.send;
         var label = def.label;
+        // The home player the send went out for; the verify works on that
+        // partition even after a player change.
+        var sentPid = null;
         def.category = 'mining';
         def.retries = 0;
 
@@ -424,7 +556,13 @@
                 S.kernel.debug('mining', 'build hold store unavailable, nothing sent');
                 return S.core.actions.NOT_SENT;
             }
-            if (held(key)) {
+            if (!select()) {
+                S.kernel.debug('mining', 'home player id unreadable, nothing sent');
+                return S.core.actions.NOT_SENT;
+            }
+            sentPid = cur;
+            var p = parts[sentPid];
+            if (heldIn(p, key)) {
                 S.kernel.log('mining', key + ' is held, nothing sent');
                 return S.core.actions.NOT_SENT;
             }
@@ -432,38 +570,39 @@
             // only when it is still the one the caller's evidence was read
             // against; a guard set since then refuses the send. It comes back
             // unless the send returns true.
+            var g = guardGrid === null ? null : String(guardGrid);
             var lifting = false;
-            if (guardGrid !== null && guarded(guardGrid)) {
-                if (!liftGuard || guardName(guardGrid) !== liftGuard.name) {
+            if (g !== null && has(p.built, g)) {
+                if (!liftGuard || p.built[g].name !== liftGuard.name) {
                     S.kernel.log('mining', 'grid ' + guardGrid + ' holds a guarded building, nothing sent');
                     return S.core.actions.NOT_SENT;
                 }
                 lifting = true;
             }
-            if (!put(key, name)) {
+            if (!put(p, key, name)) {
                 S.kernel.warn('mining', 'could not write the build hold for ' + key + ', nothing sent');
                 return S.core.actions.NOT_SENT;
             }
-            var entry = lifting ? built[String(guardGrid)] : null;
-            if (lifting) lift(guardGrid, liftGuard.why);
+            var entry = lifting ? p.built[g] : null;
+            if (lifting) liftIn(p, guardGrid, liftGuard.why);
             var res;
             try {
                 res = orig(base);
             } catch (e) {
                 // Whether anything went out is unknown; a guard only blocks,
                 // so putting it back is the safe side.
-                if (entry) restore(guardGrid, entry, 'send threw');
+                if (entry) restore(p, guardGrid, entry, 'send threw');
                 throw e;
             }
             if (res === S.core.actions.NOT_SENT) {
-                drop(key);
-                if (entry) restore(guardGrid, entry, 'nothing sent');
+                drop(p, key);
+                if (entry) restore(p, guardGrid, entry, 'nothing sent');
             } else if (res === true) {
                 S.kernel.log('mining', sentLine);
             } else {
                 // false can also mean the host call threw after the packet
                 // left, so the hold stays as for any failed send.
-                if (entry) restore(guardGrid, entry, 'send not confirmed');
+                if (entry) restore(p, guardGrid, entry, 'send not confirmed');
             }
             return res;
         };
@@ -482,14 +621,15 @@
 
         function onDone(r) {
             var R = S.ActionResult;
-            if (r.status === R.Verified && guardGrid !== null) markBuilt(guardGrid, name);
+            var p = partFor(sentPid);
+            if (r.status === R.Verified && guardGrid !== null && p) markIn(p, guardGrid, name);
             if (r.status === R.Verified && r.sends > 0) {
-                drop(key);
+                if (p) drop(p, key);
                 breaker.verify(name + ' grid ' + grid);
                 S.kernel.log('mining', okLine);
             } else if (r.status === R.Verified) {
                 // Satisfied before any send: the effect is already there.
-                if (has(holds, key)) drop(key);
+                if (p) drop(p, key);
                 S.kernel.debug('mining', label + ' already done');
             } else if (r.status === R.Failed && r.unseen) {
                 breaker.miss();

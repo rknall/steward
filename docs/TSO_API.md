@@ -79,6 +79,8 @@ game.zone                                // shorthand for current zone
 game.player                              // shorthand for current player
 ```
 
+Steward's home rule is `S.kernel.home` (`isOnHomzone()` + the current player's id equal to the home player's id + the viewed zone id equal to the home zone id). Every home reader calls it; nothing else compares these members.
+
 ### Navigation
 
 ```js
@@ -113,7 +115,9 @@ Host calls behind the core write actions (each is wrapped by `Steward.core.packe
 | `SendServerAction(95, code, grid, 0, dStartSpecialistTaskVO)` after `mCurrentCursor.mCurrentSpecialist = general`; codes 4 move, 5 attack, 7 travel to zone, 12 to star menu (not yet confirmed in steward logs); code 6 is not an order: the client sets it while a general recovers after a lost battle (seen in steward logs), steward only reads it | `specialists.orders.move`, `.attack`, `.star` (via `sendTask`) |
 | `game.zone.mStreetDataMap.mLandingFields_vector[i].GetGrid()` (not yet confirmed in steward logs; the vector also lists other players' fields, `lf.mId` differs, so steward's callers leave the choice to the placeable test) | `zone.landingGrids` (returns an array of grid numbers, empty when unreadable or while the zone view is not ok) |
 | `ServiceManager.getInstance().specialist.sendToZone(general, zoneId)`, home to an adventure and back home from one (the client's battle window uses the same call for Return home) | `specialists.orders.sendToZone` |
-| `game.player.GetHomeZoneId()`, else `game.gi.mCurrentPlayer.GetHomeZoneId()` | `zone.homeId` (returns a number or null) |
+| `game.player.GetHomeZoneId()`, else `game.gi.mCurrentPlayer.GetHomeZoneId()` | `S.kernel.home.homeZoneId` (returns a number or null; `zone.homeId` delegates to it) |
+| `game.gi.mCurrentPlayer.GetPlayerId()` (not yet confirmed in steward logs; if missing, every home-only module holds as 'home check unreadable') | `S.kernel.home` current player id (home check) |
+| `game.gi.mHomePlayer.GetPlayerId()` (not yet confirmed in steward logs; if missing, the mining hold file has no partition and nothing is sent) | `S.kernel.home.homePlayerId` (home check, mining hold file partition) |
 | `game.gi.mConnectionLost` | `zone.connectionLost` (returns `true` only for a real `true`; a missing or unreadable field reads as connected) |
 | `mMouseCursor.CheckIfGarrisonIsPlacableInGame(grid, true)` in cursor edit mode 86; `mPathFinder.CalculatePath` | `orders.placeCode` (the raw code), `orders.isPlaceable` (code 0 is placeable), `orders.hasPath` (prechecks). On an adventure a general with no garrison (at the star) is placeable only on a free landing field of the player's own landing zone; a general with a garrison goes through the normal rules. |
 | `general.GetTask().GetOriginalType()` (4, 5, 6 recovering, 7, 12), `.GetNewGarrisonGridIdx()` | `orders.rawTaskType`, `.taskKind`, `.newGrid` (verification) |

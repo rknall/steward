@@ -140,7 +140,10 @@ function load(ctx, host, sections, now) {
             store: caps.settingsStore
         },
         installZone: function (zoneFluent) {
+            // The stub gi's mCurrentPlayer setter fills the player and home zone ids.
             host.game.gi.mCurrentPlayer = host.game.gi.mCurrentPlayer || {};
+            // The home check needs a numeric viewed zone id; the stub default is null.
+            if (typeof host.game.gi.mCurrentViewedZoneID !== 'number') host.game.gi.mCurrentViewedZoneID = 1;
             host.game.gi.mCurrentPlayerZone = zoneFluent.zone;
             zoneFluent.mountOnPlayer(host.game.gi.mCurrentPlayer);
             return zoneFluent;

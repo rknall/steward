@@ -114,6 +114,14 @@ function holdFile(s) {
     return JSON.parse(s.fs.disk[keys[0]]);
 }
 
+// The home player's partition of a version 3 hold file (the stub's home
+// player id is 1); a player with no hold and no guard is left out of the
+// file and reads as empty here.
+function filePart(f) {
+    var p = f && f.players ? f.players['1'] : null;
+    return p || { holds: {}, built: {} };
+}
+
 function provider(s) {
     return ZG.provider(s.S, s.H.host.game, { settleMs: SETTLE_FALLBACK_MS });
 }
@@ -458,19 +466,19 @@ t.test('unguarded new deposit: queued on the second tick (degraded) or second se
     } finally { p.restore(); }
 });
 
-t.test('persistence: a re-boot reads the guard back; a v1 file is rewritten as v2', function () {
+t.test('persistence: a re-boot reads the guard back; a v1 file is rewritten as v3', function () {
     var s = setup();
     var restore = ZG.degraded(s.S);
     try {
         placeAndVerify(s);
     } finally { restore(); }
     var f = holdFile(s);
-    assert.strictEqual(f.version, 2);
-    assert.strictEqual(f.built[String(GRID)].name, 'BronzeMine');
+    assert.strictEqual(f.version, 3);
+    assert.strictEqual(filePart(f).built[String(GRID)].name, 'BronzeMine');
 
     var s2 = setup({ fs: s.fs, now: s.clock.now + 60000 });
     assert.strictEqual(s2.builds.guarded(GRID), true, 'guard read back');
-    assert.strictEqual(logged(s2, 'log', /^read back 1 build guard\(s\)$/).length, 1);
+    assert.strictEqual(logged(s2, 'log', /^read back 1 build guard\(s\), 1 player\(s\)$/).length, 1);
 
     var probe = setup();
     var fs = probe.fs;
@@ -481,9 +489,9 @@ t.test('persistence: a re-boot reads the guard back; a v1 file is rewritten as v
     var s3 = setup({ fs: fs });
     assert.ok(s3.builds.entries()['build|6775'], 'v1 hold loaded');
     var f3 = holdFile(s3);
-    assert.strictEqual(f3.version, 2, 'rewritten as v2');
-    assert.deepStrictEqual(f3.built, {});
-    assert.ok(f3.holds['build|6775'], 'the hold survives the rewrite');
+    assert.strictEqual(f3.version, 3, 'rewritten as v3');
+    assert.deepStrictEqual(filePart(f3).built, {});
+    assert.ok(filePart(f3).holds['build|6775'], 'the hold survives the rewrite');
 });
 
 // A mine that stood before the round trip and was never placed by this

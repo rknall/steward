@@ -182,7 +182,10 @@ function install(H, opts) {
         : (opts.free ? armyOf(opts.free) : null);
     game.zone.GetArmy = function () { return freeArmy; };
 
+    // The stub gi's mCurrentPlayer setter fills the player and home zone ids; the
+    // home check also needs a numeric viewed zone id, which the host default lacks.
     game.gi.mCurrentPlayer = game.gi.mCurrentPlayer || {};
+    if (typeof game.gi.mCurrentViewedZoneID !== 'number') game.gi.mCurrentViewedZoneID = 1;
     game.gi.mCurrentPlayer.getAvailableBuffs_vector = function () {
         var out = [];
         for (var i = 0; i < buffs.length; i++) out.push(buffEntry(buffs[i]));

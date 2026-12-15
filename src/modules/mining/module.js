@@ -26,7 +26,8 @@
  *            grid, sustained empty reads on a settled home map, which also
  *            lifts the guard right before the send. A queued build carries
  *            the zone epoch it was planned in and is skipped once the map
- *            changed.
+ *            changed. A queued upgrade or buff carries the home stamp
+ *            (player and home island) and is skipped once either changed.
  *            Build and upgrade wait, without spending a slot or the
  *            breaker probe, while the home map, build queue, building
  *            list, deposit list or a mine's level, upgrade state or
@@ -527,7 +528,7 @@
 
             var delay = (ctx.queued === 1) ? 0 : ctx.actionDelay;
             S.kernel.queue.add('mining.upgradeMine',
-                [grid, info.mineName, nextLevel],
+                [grid, info.mineName, nextLevel, S.kernel.home.stamp()],
                 delay);
 
             if (ctx.slotsRemaining <= 0) return;
@@ -859,7 +860,7 @@
 
             var delay = (ctx.queued === 1) ? 0 : ctx.actionDelay;
             S.kernel.queue.add('mining.buffBuilding',
-                [grid, hostName, cfg.buff, info.name],
+                [grid, hostName, cfg.buff, info.name, S.kernel.home.stamp()],
                 delay);
 
             if (ctx.buffs >= BUFFS_PER_PLAN || stock <= 0) return;
@@ -991,6 +992,14 @@
             var mineName = params[1];
             var nextLvl  = params[2];
 
+            // A grid number means another mine once the player or the home
+            // island changed, so work planned for the old home is dropped.
+            // A missing stamp never matches.
+            if (!S.kernel.home.sameStamp(params[3])) {
+                S.kernel.log('mining', 'grid ' + grid + ': player or home island changed since the plan - skipping upgrade of ' + mineName);
+                return;
+            }
+
             // Re-check: state may have drifted since plan() queued.
             var bld = S.core.buildings.byGrid(grid);
             if (!bld || S.core.buildings.name(bld) !== mineName) {
@@ -1103,6 +1112,13 @@
             var grid     = params[0];
             var bName    = params[1];
             var buffName = params[2];
+
+            // Same rule as the upgrade: a buff planned for another player
+            // or home island is dropped, and a missing stamp never matches.
+            if (!S.kernel.home.sameStamp(params[4])) {
+                S.kernel.log('mining', 'grid ' + grid + ': player or home island changed since the plan - skipping buff ' + buffName);
+                return;
+            }
 
             // Re-check: state may have drifted since plan() queued. The
             // action def checks eligibility again right before it sends.

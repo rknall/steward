@@ -78,6 +78,8 @@ function install(H, opts) {
     S.kernel.now = function () { return M.t; };
     M.advance = function (ms) { M.t += ms; };
 
+    // The setter on the stub gi fills the player id and home zone the home check reads.
+    gi.mCurrentPlayer = gi.mCurrentPlayer || {};
     gi.mCurrentPlayerZone = { fake: 'home zone' };
     gi.mCurrentViewedZoneID = M.zoneId;
     gi.isOnHomzone = function () { return M.home; };

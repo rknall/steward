@@ -107,6 +107,7 @@ function setup() {
         GetProductionQueue: function (id) { return world.queues[id] ? queueFake(id) : null; }
     };
     gi.mCurrentViewedZoneID = 77;
+    gi.mCurrentPlayer = gi.mCurrentPlayer || {};
     gi.isOnHomzone = function () { return world.home; };
     H.host.game.getResources = function () {
         return {

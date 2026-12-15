@@ -116,9 +116,12 @@ function buffAction(env) {
     return fn;
 }
 
-// Runs one queued buffBuilding entry through its attempt to the end.
+// Runs one queued buffBuilding entry through its attempt to the end. An
+// entry given without a home stamp gets the current one, as a plan made
+// now would carry it.
 function runBuff(env, params) {
     var fn = env.handler || (env.handler = buffAction(env));
+    if (params.length < 5) params = params.concat([env.H.Steward.kernel.home.stamp()]);
     env.H.clearQueued();
     fn(params);
     AC.drive(env.H);
@@ -140,7 +143,9 @@ t.test('one mining.buffBuilding per eligible mine, at most BUFFS_PER_PLAN', func
     var q = env.plan();
     assert.deepStrictEqual(grids(q), [3, 5]);
     var first = named(q, 'mining.buffBuilding')[0];
-    assert.deepStrictEqual(plain(first.params), [3, 'IronMine', 'MineBuff', 'IronOre']);
+    assert.deepStrictEqual(plain(first.params),
+        [3, 'IronMine', 'MineBuff', 'IronOre', env.H.Steward.kernel.home.stamp()]);
+    assert.strictEqual(typeof first.params[4], 'string', 'a home plan carries a stamp');
     assert.strictEqual(first.delay, 0);
 });
 
@@ -406,4 +411,38 @@ t.test('an idle drunkenMiner leaves every mine to the buff', function () {
     var env = setup({ buildings: [mine(3), mine(5), mine(7)] });
     dmRuntime(env, false);
     assert.deepStrictEqual(grids(env.plan()), [3, 5]);
+});
+
+// A queued buff carries the home stamp of its plan: planned on one home,
+// sent on another, it is dropped before anything is sent.
+function staleBuff(change) {
+    var env = setup({ buildings: [mine(3)] });
+    var entry = named(env.plan(), 'mining.buffBuilding')[0];
+    assert.ok(entry, 'the plan queues the buff');
+    change(env.H.host.game.gi);
+    env.H.clearLogs();
+    runBuff(env, entry.params);
+    return env;
+}
+
+t.test('mining-buff: queued buff skipped when the home player changed since the plan', function () {
+    var env = staleBuff(function (gi) {
+        gi.mHomePlayer = { GetPlayerId: function () { return 2; } };
+        gi.mCurrentPlayer.GetPlayerId = function () { return 2; };
+    });
+    assert.strictEqual(env.sent.actions.length, 0);
+    assert.strictEqual(logsMatching(env, 'log',
+        'grid 3: player or home island changed since the plan - skipping buff MineBuff').length, 1);
+});
+
+t.test('mining-buff: queued buff skipped when the home zone changed since the plan', function () {
+    var env = staleBuff(function (gi) { gi.mCurrentViewedZoneID = 2; });
+    assert.strictEqual(env.sent.actions.length, 0);
+    assert.strictEqual(logsMatching(env, 'log',
+        'grid 3: player or home island changed since the plan - skipping buff MineBuff').length, 1);
+});
+
+t.test('mining-buff: queued buff still sent when nothing changed', function () {
+    var env = staleBuff(function () {});
+    assert.strictEqual(env.sent.actions.length, 1);
 });

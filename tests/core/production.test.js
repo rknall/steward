@@ -58,6 +58,7 @@ function setup(opts) {
         GetProductionQueue: function (id) { return world.queues[id] ? queueFake(id) : null; }
     };
     H.host.game.gi.mCurrentViewedZoneID = 77;
+    H.host.game.gi.mCurrentPlayer = H.host.game.gi.mCurrentPlayer || {};
     H.host.game.getResources = function () {
         return {
             GetResourceAmount: function (name) { return world.stock[name]; },

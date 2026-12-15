@@ -10,11 +10,26 @@ function setup() {
     return { H: H, S: H.Steward, game: H.host.game };
 }
 
+// A player object for the home check: its id and, optionally, its home zone.
+function player(pid, homeZone) {
+    var p = { GetPlayerId: function () { return pid; } };
+    if (homeZone !== undefined) p.GetHomeZoneId = function () { return homeZone; };
+    return p;
+}
+
+// The signed-in player 1 owns the viewed zone, so the kernel check says home.
+function ownHome(game, zoneId) {
+    game.gi.mCurrentPlayer = player(1, zoneId);
+    game.gi.mHomePlayer = player(1);
+}
+
 // A loaded, readable home zone: the stub starts with no player zone (loading).
 function readable(s, zoneId) {
+    var z = zoneId === undefined ? 5 : zoneId;
     s.game.gi.mCurrentPlayerZone = {};
-    s.game.gi.mCurrentViewedZoneID = zoneId === undefined ? 5 : zoneId;
+    s.game.gi.mCurrentViewedZoneID = z;
     s.game.gi.isOnHomzone = function () { return true; };
+    ownHome(s.game, z);
 }
 
 // ---- view -----------------------------------------------------------------------
@@ -24,7 +39,8 @@ t.test('view is ok on a readable home zone', function () {
     readable(s, 7);
     var r = s.S.core.zone.view();
     assert.strictEqual(r.state, 'ok');
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(r.value)), { id: 7, home: true, adventure: false });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(r.value)),
+        { id: 7, home: true, adventure: false, homeState: 'ok', homeWhy: null });
     assert.strictEqual(r.zoneId, 7);
 });
 
@@ -48,15 +64,20 @@ t.test('view is notReady while the player zone is null', function () {
     assert.strictEqual(r.value, null);
 });
 
-t.test('view is unreadable when isOnHomzone throws or is missing', function () {
+t.test('view stays ok with an unreadable home check when isOnHomzone throws or is missing', function () {
     var s = setup();
     readable(s);
     s.game.gi.isOnHomzone = function () { throw new Error('bridge'); };
     var r = s.S.core.zone.view();
-    assert.strictEqual(r.state, 'unreadable');
-    assert.ok(/bridge/.test(r.why));
+    assert.strictEqual(r.state, 'ok');
+    assert.strictEqual(r.value.home, false);
+    assert.strictEqual(r.value.homeState, 'unreadable');
+    assert.ok(/bridge/.test(r.value.homeWhy));
     delete s.game.gi.isOnHomzone;
-    assert.strictEqual(s.S.core.zone.view().state, 'unreadable');
+    r = s.S.core.zone.view();
+    assert.strictEqual(r.state, 'ok');
+    assert.strictEqual(r.value.homeState, 'unreadable');
+    assert.strictEqual(s.S.core.zone.homeRefusal(), s.S.core.zone.UNREADABLE);
 });
 
 t.test('view is unreadable when the viewed zone id is not a number', function () {
@@ -75,9 +96,98 @@ t.test('view is memoized inside a read pass and live with opts.live', function (
         s.S.core.zone.view();
         s.S.core.zone.view();
         assert.strictEqual(calls, 1);
-        s.S.core.zone.view({ live: true });
-        assert.strictEqual(calls, 2);
+        s.game.gi.mCurrentViewedZoneID = 4;
+        assert.strictEqual(s.S.core.zone.view().value.id, 3);
+        assert.strictEqual(s.S.core.zone.view({ live: true }).value.id, 4);
+        // The home check is memoized per pass, so a live view reuses it.
+        assert.strictEqual(calls, 1);
     });
+});
+
+t.test('isHome is true only when the kernel check says home', function () {
+    var s = setup();
+    readable(s, 5);
+    assert.strictEqual(s.S.core.zone.isHome(), true);
+    s.game.gi.isOnHomzone = function () { return false; };
+    assert.strictEqual(s.S.core.zone.isHome(), false);
+    s.game.gi = null;
+    assert.strictEqual(s.S.core.zone.isHome(), false);
+});
+
+t.test('zone: isHome false on player mismatch', function () {
+    var s = setup();
+    readable(s, 5);
+    s.game.gi.mCurrentPlayer = player(2, 5);
+    assert.strictEqual(s.S.core.zone.isHome(), false);
+    var v = s.S.core.zone.view();
+    assert.strictEqual(v.value.home, false);
+    assert.strictEqual(v.value.homeState, 'ok');
+    assert.strictEqual(v.value.homeWhy, 'another player');
+});
+
+t.test('zone: isHome false on zone mismatch', function () {
+    var s = setup();
+    readable(s, 5);
+    s.game.gi.mCurrentPlayer = player(1, 6);
+    assert.strictEqual(s.S.core.zone.isHome(), false);
+    assert.strictEqual(s.S.core.zone.view().value.homeWhy, 'not the home zone');
+});
+
+t.test('zone: homeRefusal null / NOT_HOME / UNREADABLE', function () {
+    var s = setup();
+    var Z = s.S.core.zone;
+    readable(s, 5);
+    assert.strictEqual(Z.homeRefusal(), null);
+    s.game.gi.isOnHomzone = function () { return false; };
+    assert.strictEqual(Z.homeRefusal(), Z.NOT_HOME);
+    s.game.gi.isOnHomzone = function () { return true; };
+    s.game.gi.mCurrentPlayer = player(2, 5);
+    assert.strictEqual(Z.homeRefusal(), Z.NOT_HOME);
+    s.game.gi.mCurrentPlayer = player(undefined, 5);
+    assert.strictEqual(Z.homeRefusal(), Z.UNREADABLE);
+    ownHome(s.game, 5);
+    s.game.gi.mCurrentPlayerZone = null;
+    assert.strictEqual(Z.homeRefusal(), Z.UNREADABLE);
+    s.game.gi.mCurrentPlayerZone = {};
+    s.game.gi.mCurrentViewedZoneID = 'x';
+    assert.strictEqual(Z.homeRefusal(), Z.UNREADABLE);
+    s.game.gi.mCurrentViewedZoneID = 5;
+    assert.strictEqual(Z.homeRefusal(), null);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(Z.homeRefusal({ live: true })), false);
+});
+
+t.test('zone: homeRefusal passes opts to view (live read)', function () {
+    var s = setup();
+    var Z = s.S.core.zone;
+    readable(s, 5);
+    var seen = [];
+    var orig = s.S.kernel.read.get;
+    s.S.kernel.read.get = function (name, arg, opts) {
+        if (name === 'zone.view') seen.push(opts);
+        return orig.apply(this, arguments);
+    };
+    s.S.kernel.hostRead.pass(function () {
+        assert.strictEqual(Z.homeRefusal(), null);
+        s.game.gi.mCurrentPlayerZone = null;
+        assert.strictEqual(Z.homeRefusal(), null);
+        assert.strictEqual(Z.homeRefusal({ live: true }), Z.UNREADABLE);
+    });
+    var live = seen.filter(function (o) { return !!o && o.live === true; });
+    assert.strictEqual(live.length, 1);
+});
+
+t.test('zone: homeRefusal is UNREADABLE when the view throws', function () {
+    var s = setup();
+    var Z = s.S.core.zone;
+    readable(s, 5);
+    s.S.kernel.read.get = function () { throw new Error('boom'); };
+    assert.strictEqual(Z.homeRefusal(), Z.UNREADABLE);
+});
+
+t.test('zone: NOT_HOME is the kernel constant', function () {
+    var s = setup();
+    assert.strictEqual(s.S.core.zone.NOT_HOME, s.S.kernel.home.NOT_HOME);
+    assert.strictEqual(s.S.core.zone.NOT_HOME, 'not on the home island');
 });
 
 t.test('UNREADABLE is a read refusal', function () {
@@ -100,6 +210,14 @@ t.test('homeId falls back to mCurrentPlayer when game.player does not answer a n
     assert.strictEqual(s.S.core.zone.homeId(), 22);
     s.game.player = { GetHomeZoneId: function () { throw new Error('x'); } };
     assert.strictEqual(s.S.core.zone.homeId(), 22);
+});
+
+t.test('zone: homeId delegates to the kernel reader', function () {
+    var s = setup();
+    var calls = 0;
+    s.S.kernel.home.homeZoneId = function () { calls++; return 42; };
+    assert.strictEqual(s.S.core.zone.homeId(), 42);
+    assert.strictEqual(calls, 1);
 });
 
 t.test('homeId is null when neither source is readable', function () {
@@ -165,6 +283,7 @@ function homeSetup() {
     var S = H.Steward;
     var game = H.host.game;
     game.player = { GetHomeZoneId: function () { return 5; } };
+    ownHome(game, 5);
     game.gi.mCurrentPlayerZone = {};
     game.gi.mCurrentViewedZoneID = 5;
     game.gi.isOnHomzone = function () { return true; };
@@ -211,13 +330,16 @@ t.test('epoch reflects a change without a prior view call', function () {
     assert.ok(s.Z.epoch() > e);
 });
 
-t.test('homeHold says the zone is loading or unreadable', function () {
+t.test('homeHold says the zone is loading or unreadable, or the home check unreadable', function () {
     var s = homeSetup();
     s.game.gi.mCurrentPlayerZone = null;
     assert.strictEqual(s.Z.homeHold(), 'zone loading');
     s.game.gi.mCurrentPlayerZone = {};
-    delete s.game.gi.isOnHomzone;
+    s.game.gi.mCurrentViewedZoneID = 'x';
     assert.strictEqual(s.Z.homeHold(), 'zone unreadable');
+    s.game.gi.mCurrentViewedZoneID = 5;
+    delete s.game.gi.isOnHomzone;
+    assert.strictEqual(s.Z.homeHold(), 'home check unreadable');
     assert.strictEqual(s.Z.isHomeReady(), false);
 });
 
@@ -230,8 +352,45 @@ t.test('homeHold holds off the home island, on an id mismatch and with no home i
     assert.strictEqual(s.Z.homeHold(), 'not on the home island');
     s.game.gi.mCurrentViewedZoneID = 5;
     s.game.player = {};
-    s.game.gi.mCurrentPlayer = null;
-    assert.strictEqual(s.Z.homeHold(), 'not on the home island');
+    s.game.gi.mCurrentPlayer = player(1, undefined);
+    s.game.gi.mCurrentPlayer.GetHomeZoneId = function () { return undefined; };
+    assert.strictEqual(s.Z.homeHold(), 'home check unreadable');
+});
+
+t.test('zone: homeHold not on the home island on player mismatch', function () {
+    var s = homeSetup();
+    s.Z.homeHold();
+    s.clock.T += SETTLE;
+    assert.strictEqual(s.Z.homeHold(), null);
+    s.game.gi.mCurrentPlayer = player(2, 5);
+    assert.strictEqual(s.Z.homeHold(), s.Z.NOT_HOME);
+    assert.strictEqual(s.Z.isHomeReady(), false);
+    // Back on the own island the settle starts over.
+    ownHome(s.game, 5);
+    assert.strictEqual(s.Z.homeHold(), 'home settling');
+});
+
+t.test('zone: homeHold home check unreadable on an unreadable player id', function () {
+    var s = homeSetup();
+    s.game.gi.mCurrentPlayer = player('', 5);
+    assert.strictEqual(s.Z.homeHold(), 'home check unreadable');
+    s.game.gi.mCurrentPlayer = { GetPlayerId: function () { throw new Error('bridge'); } };
+    assert.strictEqual(s.Z.homeHold(), 'home check unreadable');
+    s.game.gi.mCurrentPlayer = player(1, 5);
+    s.game.gi.mHomePlayer = { GetPlayerId: undefined };
+    assert.strictEqual(s.Z.homeHold(), 'home check unreadable');
+    assert.strictEqual(s.Z.isHomeReady(), false);
+});
+
+t.test('zone: unreadable player id does not bump the epoch', function () {
+    var s = homeSetup();
+    var e = s.Z.epoch();
+    s.game.gi.mCurrentPlayer = player(undefined, 5);
+    assert.strictEqual(s.Z.epoch(), e);
+    assert.strictEqual(s.Z.view().state, 'ok');
+    assert.strictEqual(s.Z.view().value.homeState, 'unreadable');
+    ownHome(s.game, 5);
+    assert.strictEqual(s.Z.epoch(), e);
 });
 
 t.test('homeHold holds while the lists are unreadable, then settles, then is null', function () {
@@ -399,7 +558,7 @@ t.test('visit journals one entry and leaves lastSent untouched', function () {
     assert.strictEqual(s.S.core.packets.lastSent(null), null);
 });
 
-t.test('isHome and view each read isOnHomzone once; missing gives false / unreadable', function () {
+t.test('isHome and view each read isOnHomzone once; missing gives false / an unreadable home check', function () {
     var s = setup();
     readable(s, 3);
     var calls = 0;
@@ -411,6 +570,8 @@ t.test('isHome and view each read isOnHomzone once; missing gives false / unread
     delete s.game.gi.isOnHomzone;
     assert.strictEqual(s.S.core.zone.isHome(), false);
     var r = s.S.core.zone.view({ live: true });
-    assert.strictEqual(r.state, 'unreadable');
-    assert.ok(/missing/.test(r.why));
+    assert.strictEqual(r.state, 'ok');
+    assert.strictEqual(r.value.home, false);
+    assert.strictEqual(r.value.homeState, 'unreadable');
+    assert.ok(/missing/.test(r.value.homeWhy));
 });

@@ -541,3 +541,27 @@ t.test('upgrade: both flags false pass the precheck', function () {
     var s = setup({ mine: o });
     assert.strictEqual(s.S.core.construction.upgrade(12, 'IronMine', 2).precheck(), null);
 });
+
+t.test('construction: homeRead unreadable when the home check is unreadable', function () {
+    var s = setup();
+    var R = s.S.kernel.read;
+    s.gi.mCurrentPlayer.GetPlayerId = function () { throw new Error('bridge'); };
+    var h = s.S.core.construction.homeRead();
+    assert.strictEqual(h.state, R.UNREADABLE);
+    assert.strictEqual(h.why, 'home check: current player id unreadable');
+    assert.strictEqual(h.zoneId, 1);
+    assert.strictEqual(s.S.core.construction.place(50, 12, 'IronMine').precheck(), s.S.core.zone.UNREADABLE);
+    s.restoreMode();
+});
+
+t.test('construction: homeRead not home on player mismatch', function () {
+    var s = setup();
+    var R = s.S.kernel.read;
+    s.gi.mHomePlayer = { GetPlayerId: function () { return 999; } };
+    var h = s.S.core.construction.homeRead();
+    assert.strictEqual(R.isOk(h), true);
+    assert.strictEqual(h.value.home, false);
+    assert.strictEqual(h.value.homeWhy, 'another player');
+    assert.strictEqual(s.S.core.construction.place(50, 12, 'IronMine').precheck(), 'not on the home island');
+    s.restoreMode();
+});

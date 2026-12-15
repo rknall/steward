@@ -458,6 +458,7 @@ t.test('ctx.zone.state is notReady and isHome false while the zone loads', funct
     var gi = H.host.game.gi;
     gi.mCurrentPlayerZone = null;            // the client is loading a zone
     gi.mCurrentViewedZoneID = 5;
+    gi.mCurrentPlayer = {};
     gi.isOnHomzone = function () { return true; };
     var zones = [];
     K.register({
@@ -492,6 +493,7 @@ function homeGateSetup(host) {
     H.host.game.player = { GetHomeZoneId: function () { return 5; } };
     gi.mCurrentPlayerZone = {};
     gi.mCurrentViewedZoneID = 5;
+    gi.mCurrentPlayer = {};
     gi.isOnHomzone = function () { return gi.mCurrentViewedZoneID === 5; };
     S.core.specialists.listReadable = function () { return true; };
     S.core.buildings.readable = function () { return true; };

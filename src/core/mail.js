@@ -785,15 +785,12 @@
     }
 
     // Null when a write may go out now, else the reason it may not.
+    // An unreadable zone or home check comes back as the zone's read refusal,
+    // which isHold() keeps as a retry; only a readable "elsewhere" refuses.
     function gate() {
-        var v;
-        try {
-            v = S.core.zone.view(LIVE);
-        } catch (e) {
-            return S.core.zone.UNREADABLE;
-        }
-        if (!R.isOk(v)) return S.core.zone.UNREADABLE;
-        if (!v.value || v.value.home !== true) return NOT_HOME;
+        var off = S.core.zone.homeRefusal(LIVE);
+        if (off === S.core.zone.NOT_HOME) return NOT_HOME;
+        if (off) return off;
         return windowRefusal();
     }
 

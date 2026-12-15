@@ -59,7 +59,10 @@
                 return activeOf(S.core.buildings.byGrid(grid)) === want;
             },
             precheck: function () {
-                if (S.core.zone.isHome() !== true) return 'not on the home island';
+                // An unreadable zone or home check is a read refusal, retried,
+                // not a decision.
+                var off = S.core.zone.homeRefusal();
+                if (off) return off;
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
                 if (S.core.buildings.name(b) !== buildingName) return 'building changed';
