@@ -15,7 +15,7 @@
   <li>Look at the first item of the menu. <code>Steward: &#10005; Paused</code> means everything is paused. Click it to resume, or use <code>Automation</code> on the dashboard's Overview.</li>
   <li>Check that the module is on: its quick toggle in the menu shows <code>&#10003;</code>, and the dashboard tab's dot is lit.</li>
   <li>Check the menu's status line. <code>queue held N min</code> means a dialog on screen is holding the actions; close it. If no steward window is visible, the game layer may be covering it, and restarting the client clears that.</li>
-  <li>If the status line says <code>autoTSO running</code>, steward holds map starts, building and deposit removal on purpose; see <a href="#autotso-holds">Map starts, building or deposit removal wait</a>.</li>
+  <li>If the status line says <code>autoTSO running</code>, steward holds map starts, building and deposit removal on purpose; see <a href="#autotso-holds">Map starts, building or deposit removal wait</a>. If it says <code>drunkenMiner busy</code>, see <a href="#drunkenminer-holds">Mine building and pauses wait for drunkenMiner</a>.</li>
   <li>Look in the log for a <code>heartbeat</code> line about every 15 minutes. No heartbeat for longer means the timer stopped.</li>
   <li>A <code>tick gap</code> warning says the timer was held back, for example by a locked or disconnected session.</li>
   <li>When the game reports a lost server connection, steward holds all modules and the queue until the connection is back, then resumes by itself. The log has a <code>connection lost</code> warning and, later, <code>connection restored</code>; heartbeat lines end with <code>connection lost</code> and the seconds so far. The first <code>connection lost</code> warning is followed by a <code>send journal</code> block: the last sends steward made before the drop (up to 100, from the last 5 minutes), also saved as <code>sendjournal-&lt;zone&gt;-&lt;time&gt;.json</code> in <code>dumps/</code>. Attach it to a problem report. If the client never reconnects, restart it.</li>
@@ -28,6 +28,14 @@
   <li>To end the wait, stop or remove autoTSO. It has no shutdown, so it counts as running until about 2 minutes after its last action, and a removed script stays loaded until you restart the client. The log says when autoTSO is no longer running.</li>
   <li>To run both on purpose, turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>) and press Save. It is off by default.</li>
   <li>Only an autoTSO in the same client is detected, not one in a second client.</li>
+</ul>
+
+<h2 id="drunkenminer-holds">Mine building and pauses wait for drunkenMiner</h2>
+<p>drunkenMiner builds and upgrades mines and switches their production, as Mining does. While it is busy in the same client (for example an active build run or queued sends), steward writes one warning to the log (category <code>foreign</code>) and adds <code>drunkenMiner busy: mine building and pauses held</code> to the menu status line. Mining then waits instead of building, upgrading and pausing mines, and one log line per wait says so. It also leaves the mines drunkenMiner is working on out of every phase, so they are not buffed meanwhile. Map starts, adventures and deposit removal are not held, and no in-game alert is shown. When drunkenMiner is idle again, the log says <code>drunkenMiner no longer busy; holds lifted</code> and Mining carries on.</p>
+<ul>
+  <li>drunkenMiner can stay busy for hours, for example with open upgrade receipts. Mine building, upgrades and pauses wait that whole time. Buffing of the other mines continues.</li>
+  <li>To run both on purpose, turn on <code>Run alongside drunkenMiner</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>) and press Save. It is off by default.</li>
+  <li>Only drunkenMiner versions that publish their state to other scripts (API version 2) are detected, and only in the same client.</li>
 </ul>
 
 <h2>There is no log file</h2>

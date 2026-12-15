@@ -176,5 +176,6 @@
   <li>A new mine can go out one pass (about 10 seconds) later than before, because an empty deposit must be seen on two passes first. Leaving your home island or switching Mining off throws that waiting away, so it starts again when you are back.</li>
   <li>Special mines (industrial <code>Epic</code> mines, arctic, spooky and endless mines) are buffed and paused (endless mines are never paused), but never upgraded. In the <strong>Active</strong> column and the buffed counts they show as "regular + n special", for example "3 + 1 special". A special mine whose deposit cannot be read is not counted.</li>
   <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, building and upgrading wait (one log line says so) unless <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
+  <li>While drunkenMiner is busy in the same client, mine builds, upgrades and pauses wait (one log line each says so), and the mines it works on are left out of every phase, buff included, unless <strong>Run alongside drunkenMiner</strong> is on in Settings, General. Buffing of the other mines continues. See <a href="troubleshooting.html#drunkenminer-holds">Troubleshooting</a>.</li>
   <li>The Geologists module finds the deposits; this module builds on them on a later pass.</li>
 </ul>
