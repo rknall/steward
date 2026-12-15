@@ -274,3 +274,67 @@ t.test('the estimate rates the searches the pick can run, not the best one it ca
     t.assert.ok(Math.abs(est.perHour - perHourOf(H, spec, task)) <= 1e-6,
         'estimate ' + est.perHour + ' equals the picked search ' + perHourOf(H, spec, task));
 });
+
+// An adventure-only kind row without "Also during event season", with the
+// game's own per-type default on an adventure search: the shape of the report
+// that explorers kept going on adventure searches during a treasure event.
+function adventureOnlyRow(H, events) {
+    return { '77': { tasks: [H.Steward.ExplorerTask.AdventureZoneVeryLong], events: events } };
+}
+
+function bootAdventureOnly(names) {
+    var o = { level: 60, mainSettings: { explDefTaskByType: { '77': '2,3' } } };
+    if (names) o.names = names;
+    return boot(o);
+}
+
+t.test('#208: an unmarked adventure-only kind row does not bind during the event', function () {
+    var H = bootAdventureOnly();
+    var T = H.Steward.ExplorerTask;
+    var c = H.Steward.core.specialists;
+    setKinds(H, adventureOnlyRow(H, false));
+    var spec = vanilla(H, KIND);
+    t.assert.strictEqual(c.restrictionFor(spec).active, false);
+    var r = c.chooseTask(spec);
+    assertEvent(H, r.task);
+    t.assert.strictEqual(r.restricted, false);
+    t.assert.strictEqual(c.taskAllowed(spec, r.task), true);
+    t.assert.strictEqual(c.taskAllowed(spec, T.AdventureZoneVeryLong), true);
+});
+
+t.test('#208: the event estimate counts an explorer of an unmarked adventure-only row', function () {
+    var H = bootAdventureOnly();
+    var c = H.Steward.core.specialists;
+    setKinds(H, adventureOnlyRow(H, false));
+    var spec = vanilla(H, KIND);
+    setExplorers(H, [spec]);
+    var est = c.estimateEventItems();
+    t.assert.strictEqual(est.counted, 1);
+    t.assert.ok(Math.abs(est.perHour - perHourOf(H, spec, pickOf(H, spec))) <= 1e-6);
+});
+
+t.test('#208: off-event the adventure-only row binds', function () {
+    var H = bootAdventureOnly([]);
+    var T = H.Steward.ExplorerTask;
+    var c = H.Steward.core.specialists;
+    setKinds(H, adventureOnlyRow(H, false));
+    var r = c.chooseTask(vanilla(H, KIND));
+    t.assert.strictEqual(r.task, T.AdventureZoneVeryLong);
+    t.assert.strictEqual(r.restricted, true);
+});
+
+t.test('#208: a marked adventure-only row binds during the event', function () {
+    var H = bootAdventureOnly();
+    var T = H.Steward.ExplorerTask;
+    setKinds(H, adventureOnlyRow(H, true));
+    var spec = vanilla(H, KIND);
+    t.assert.strictEqual(pickOf(H, spec), T.AdventureZoneVeryLong);
+    t.assert.strictEqual(H.Steward.core.specialists.restrictionFor(spec).active, true);
+});
+
+t.test('#208: with eventBeatsHostDefault off the host adventure default wins again', function () {
+    var H = bootAdventureOnly();
+    var T = H.Steward.ExplorerTask;
+    H.settings.write('explorers', { kinds: adventureOnlyRow(H, false), eventBeatsHostDefault: false });
+    t.assert.strictEqual(pickOf(H, vanilla(H, KIND)), T.AdventureZoneVeryLong);
+});

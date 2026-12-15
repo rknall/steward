@@ -17,9 +17,17 @@ var SUBTASKS = [
     { subTaskID: 6, duration: 57600000, taskType_string: 'Prolonged' }
 ];
 
-// level: player level for the task level gates (default 60).
-function boot(level) {
-    var H = harness.boot();
+// level: player level for the task level gates (default 60). opts (optional):
+// mainSettings are the host settings, names the active event names; giving
+// names also stubs the event stop dates so a treasure event reads as live.
+function boot(level, opts) {
+    var H = harness.boot(opts ? { host: { mainSettings: opts.mainSettings } } : undefined);
+    if (opts && opts.names) {
+        var stops = { 'XMAS2026_Content': 1794819600000, 'XMAS2026_Shop': 1795381200000 };
+        var em = H.host.game.gi.mEventManager;
+        em.GetActiveEventNames = function () { return opts.names; };
+        em.GetEventStopDate = function (n) { return stops[n] || null; };
+    }
     var cls = H.specs.kindClass({ 77: 'Dorina' }, 1);
     H.host.game.def = function (name) {
         if (name === 'Specialists::cSpecialist') return cls;
@@ -189,5 +197,33 @@ t.test('an override-sourced task is not re-checked against the kind set', functi
 
     t.assert.strictEqual(sends.length, 1);
     t.assert.strictEqual(sends[0], T.Short);
+    t.assert.strictEqual(skipLines(H).length, 0);
+});
+
+t.test('#208: during the event an unmarked adventure-only row sends an event treasure search', function () {
+    var H = boot(60, {
+        mainSettings: { explDefTaskByType: { '77': '2,3' } },
+        names: ['XMAS2026_Content', 'XMAS2026_Shop']
+    });
+    var T = H.Steward.ExplorerTask;
+    var c = H.Steward.core.specialists;
+    var sends = [];
+    c.send = function (spec, task) { sends.push(task); return true; };
+    mount(H, [explorer(H, { name: 'one', uid: 'e1' })]);
+    writeSettings(H, { '77': { tasks: [T.AdventureZoneVeryLong], events: false } });
+    var fire = dispatchAction(H);
+    H.clearLogs();
+
+    H.module('explorers').plan({ zone: { isHome: true } });
+
+    t.assert.strictEqual(H.queued().length, 1);
+    var q = H.queued()[0].params[2];
+    t.assert.strictEqual(c.isEventTreasureTask(q), true);
+    t.assert.ok(q !== T.AdventureZoneVeryLong, 'queued ' + q);
+
+    fire(H.queued()[0].params);
+
+    t.assert.strictEqual(sends.length, 1);
+    t.assert.strictEqual(sends[0], q);
     t.assert.strictEqual(skipLines(H).length, 0);
 });
