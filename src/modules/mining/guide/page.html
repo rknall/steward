@@ -169,6 +169,7 @@
 <ul>
   <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting, and it resumes by itself after you are back home.</li>
   <li>Each pass works deposit by deposit in the order build, upgrade, pause, buff.</li>
+  <li>A mine is not upgraded while the game reports that an upgrade has been started or is waiting for the server's answer; steward waits and tries again on a later pass. If the game refuses to send an upgrade, steward does not hold the deposit for 30 minutes and counts no failed attempt.</li>
   <li>The Mining card shows the build queue (slots used of total) and your licences, plus <strong>Buffed now</strong> and the <strong>Buff breaker</strong>.</li>
   <li>If buffs are applied but not seen on their building several times in a row, the breaker opens and the tab shows a "Buffing paused" notice. Only buffing stops; building, upgrading and pausing keep running. It tries again with one probe every few minutes, and reloading scripts resets it.</li>
   <li>A building whose buff apply was not seen is held for a while, because the buff may have landed unseen.</li>
