@@ -17,7 +17,7 @@ var HOME = { zone: { isHome: true } };
 var T0 = 1700000000000;
 var WELL = 'MineDepletedDepositWater';
 var FIELD = 'MineDepletedDepositCorn';
-var KEY = 'rebuild|home|10';
+var KEY = 'rebuild|home:1|10';
 
 // Values from the vm context have their own prototypes.
 function plain(v) { return JSON.parse(JSON.stringify(v)); }
@@ -350,7 +350,7 @@ t.test('scan lists every well, field and shell with its rebuild facts', function
     s.place([13, 'Well_03']);
     AC.drive(s.H, { max: 1 });
     assert.strictEqual(sends50(s).length, 1);
-    assert.strictEqual(s.L.blocked('rebuild|home|13'), 'sent');
+    assert.strictEqual(s.L.blocked('rebuild|home:1|13'), 'sent');
 
     var cfg = M.readSettings();
     var rows = M.scan(s.S.core.buildings.listRead().value, cfg);
@@ -396,10 +396,50 @@ t.test('kindOf and targetOf name the kind and the configured rebuild', function 
     assert.strictEqual(M.targetOf('field', { fieldType: 'Farmfield_04' }).label, 'Tightly Sown Wheatfield');
     assert.strictEqual(M.targetOf('well', { wellType: 'nope' }).name, 'Well');
     assert.strictEqual(M.targetOf(null, {}), null);
-    assert.strictEqual(M.key(42), 'rebuild|home|42');
+    assert.strictEqual(M.key(42), 'rebuild|home:1|42');
 });
 
 t.test('a live well or field is listed by scan but never queued by plan', function () {
     var s = setup({ shells: [{ name: 'Well_03', grid: 14 }, { name: 'Farmfield', grid: 15 }] });
     assert.deepStrictEqual(plan(s), []);
+});
+
+// Switches the signed-in and home player to id.
+function switchPlayer(s, id) {
+    s.gi.mHomePlayer.GetPlayerId = function () { return id; };
+    s.gi.mCurrentPlayer.GetPlayerId = function () { return id; };
+}
+
+t.test('rebuild keys carry the home player; another player\'s grid is not blocked by it', function () {
+    var s = setup();
+    unseen(s);
+    assert.strictEqual(s.L.blocked(KEY), 'unseen');
+    switchPlayer(s, '2');
+    var M = s.S.modules.rebuild;
+    assert.strictEqual(M.key(10), 'rebuild|home:2|10');
+    assert.strictEqual(s.L.blocked(M.key(10)), null, 'player 2 is free on the same grid number');
+    assert.deepStrictEqual(plan(s), [[10, 'Well_03']], 'player 2 plans the grid player 1 holds');
+    assert.deepStrictEqual(plain(M.ownEntries()), [], 'player 1\'s entry is not player 2\'s');
+    // The entry of player 1 is neither read nor verified on player 2's island.
+    s.S.modules.rebuild.scan(s.S.core.buildings.listRead().value, M.readSettings());
+    assert.strictEqual(s.L.blocked(KEY), 'unseen');
+    switchPlayer(s, '1');
+    assert.strictEqual(s.L.blocked(M.key(10)), 'unseen');
+});
+
+t.test('entries keyed without a player move to the first readable player', function () {
+    var s = setup();
+    var path = 'C:/client/steward/state/' + s.S.core.ledger.FILE_NAME;
+    var entries = {};
+    entries['rebuild|home|10'] = { owner: 'rebuild', label: 'rebuild Well_03 10', name: 'Well_03',
+                                   state: 'unseen', sentAt: T0 - 60000, base: null };
+    s.fs.disk[path] = JSON.stringify({ version: s.S.core.ledger.FILE_VERSION, entries: entries });
+    var s2 = setup({ fs: s.fs });
+    plan(s2);
+    assert.strictEqual(s2.L.blocked('rebuild|home|10'), null, 'the old key is gone');
+    var e = fileEntries(s2);
+    assert.ok(!e['rebuild|home|10'], 'the file no longer holds the unscoped key');
+    assert.strictEqual(s2.H.logs().filter(function (l) {
+        return /rebuild\|home\|10 resolved by rebuild scope move/.test(l.args.join(' '));
+    }).length, 1, 'the move is logged once');
 });
