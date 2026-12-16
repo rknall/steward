@@ -75,6 +75,57 @@ then repeats maps like a template series.
 - The start check refuses a scenario whose buff is not a produceable buff
   definition and stores nothing.
 
+## Venture files (kind "venture")
+
+A venture file holds the predefined blocks of one venture map (the Evil Queen
+adventures). It is a scenario-format file with `"kind": "venture"`, a
+`blocks` list instead of `trips`, and the host map in `adventure`:
+
+```json
+{ "version": 1, "kind": "venture", "label": "Evil Queen - Fisherman and wife",
+  "adventure": "BuffAdventures_Evil_Queen_Fisherman",
+  "blocks": [ { "id": "fish_curse", "label": "Fish curse lifter (Sub3)",
+                "trips": [ { "items": [ { "buff": "BattleBuffHurt_BuffAd_FishCurseLifter",
+                                          "grids": [1030],
+                                          "quest": "BuffAdv_Evil_Queen_Fisherman_Sub3" } ] } ] } ] }
+```
+
+- `kind` is absent or `"scenario"` for a scenario, `"venture"` for a venture
+  file. Any other value is a broken entry ("needs a newer steward"). One table
+  (`scenarios.KIND`) holds the values.
+- A block has an `id` (same rule as a file id, unique inside its file), a
+  `label` and `trips` in the v1 trip shape above (items, `grids`, `amount`,
+  `quest`). A venture file with `trips`, or a scenario file with `blocks`, is a
+  broken entry. A venture file with no usable block is broken too.
+- Reserved: `clicks` (map clicks, planned for a later format) on a block or on
+  a trip makes the file broken ("map clicks need a newer steward"), so a later
+  format never runs half.
+- Same store as scenarios: repo `scenarios/<id>.json` embedded in the bundle,
+  overridden by `<steward>/adventures/scenarios/<id>.json`. A user file replaces
+  the whole venture file of its id; built-in blocks it does not copy are gone.
+- Venture files never show in the Scenarios menu or the queue editor and cannot
+  be started as a scenario run.
+- A template references a block with a `{ "step": "venture", "block":
+  "<venture id>/<block id>" }` row. The editor offers the block rows only for
+  the template's map, and a template for a venture map cannot be saved without
+  one.
+- At run start the trips of every venture row are copied into the run
+  (`trips`, `blocks`, `leg`; older run files load with defaults), so a later
+  edit of the file does not change a run under way. A hand-edited leg that names
+  a missing block pauses the run.
+- Block run: the row first waits until every earlier wave is finished (every
+  loadout general still on the island idle or recovering, no attack running),
+  held for a continuous read window; a busy read restarts it. Then the leg
+  walks: jump home, Produce, start-map view, jump back, Apply, Trip, for each
+  trip of the block, and the next wave follows. When the star menu already
+  holds every item of a trip the home trip is skipped (log: `items in the star
+  menu; home trip skipped`). The map is never closed in a leg. Apply, quest
+  gating and the Trip pick-up wait are the scenario rules above.
+- Shipped: `evil_queen_fisherman` (block `fish_curse`, grid 1030) and
+  `evil_queen_hansel_gretel` (block `white_stones`, seven white stone detector
+  grids). The grids are inferred from building data and unconfirmed in a real
+  run.
+
 ## Rules
 
 - Production overlap: while the run is at home for trip i, it orders the needs of
