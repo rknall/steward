@@ -326,8 +326,23 @@
     // hold stands, the core's own check of that order runs each pass; once
     // the entry shows, the order counts as verified then. A record whose
     // hold ran out or was replaced ends here.
-    function tryLate(ctx) {
-        var queueBuff = function (n, p) { enqueue(ctx, n, p); };
+    function tryLate(s, ctx) {
+        // The rider buff claims its grid, a cap slot and a stock unit the
+        // way the other buff paths do: the released entry heads the queue
+        // of a building that still reads unbuffed, so without the claim the
+        // reapply phase of this same pass would buff that grid a second
+        // time. A grid already claimed or a spent cap skips the rider; the
+        // reapply of a later pass covers the building then.
+        var queueBuff = function (n, p) {
+            var grid = p[0];
+            var buff = p[2];
+            if (ctx.assigned[grid] || !(ctx.buffs < buffCap(s))) return;
+            ctx.assigned[grid] = true;
+            ctx.buffs++;
+            var stock = has(ctx.buffStock, buff) ? ctx.buffStock[buff] : S.core.buffs.stock(buff, '');
+            if (typeof stock === 'number') ctx.buffStock[buff] = stock - 1;
+            enqueue(ctx, n, p);
+        };
         for (var name in lateSeen) {
             if (!has(lateSeen, name)) continue;
             var rec = lateSeen[name];
@@ -619,7 +634,7 @@
         catch (e) { S.kernel.warn('production', 'queueNames threw:', e); }
 
         // First, so a released hold is gone before standing plans orders.
-        try { tryLate(ctx); }
+        try { tryLate(s, ctx); }
         catch (e0) { S.kernel.error('production', 'late check threw:', e0); }
         try { tryComplete(s, ctx, names); }
         catch (e1) { S.kernel.error('production', 'complete phase threw:', e1); }

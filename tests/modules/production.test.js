@@ -1406,7 +1406,8 @@ t.test('an unseen order that shows late releases the hold and queues the buff', 
     assert.strictEqual(hasHold(env, 'Barracks'), false);
     assert.strictEqual(env.mod.orderBreaker.snapshot().run, 0);
     assert.strictEqual(named(q, 'production.order').length, 0);
-    assert.strictEqual(named(q, 'production.order').length, 0);
+    assert.strictEqual(named(q, 'production.rebuff').length, 0);
+    assert.strictEqual(env.mod.isPlaced(0, 'Rifleman'), true);
     var b = named(q, 'production.buff');
     assert.strictEqual(b.length, 1);
     assert.deepStrictEqual(plain(b[0].params), [11, 'Barracks', 'BarBuff', 0]);
