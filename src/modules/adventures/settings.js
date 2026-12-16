@@ -9,7 +9,8 @@
  *     busyRefreshMinutes:  5,
  *     mapGapSeconds:       180,
  *     retrain:             false,
- *     retrainSettlersOnly: false
+ *     retrainSettlersOnly: false,
+ *     pauseHome:           false
  *   }
  *
  * `lastDir` is the folder the battle-file picker last opened from, so the
@@ -52,6 +53,16 @@
  * On the Settings screen the second switch is greyed out while the first
  * is off, since it has no effect then; its stored value is kept.
  *
+ * `pauseHome`, when a run pauses on a problem (any pause but the user's own
+ * Pause and a template Pause step) while the client is away from home, sends
+ * the client to the home island once, so the home modules keep working. The
+ * attempt is bounded by the zone-jump timing in away.js: one visit, one more
+ * if home has not loaded after the jump wait, and it gives up at the jump
+ * retry limit. The run stays paused with its reason, and Resume needs the
+ * island viewed again. The open map keeps its game timer meanwhile. It
+ * defaults to off and only a stored `true` switches it on. `pauseHomeOn()`
+ * is its reader.
+ *
  * Run templates are not settings: each one is its own JSON file under the
  * steward folder (see templates.js), so they can be shared and survive a
  * profile switch. All module settings are scalars that are only ever
@@ -84,7 +95,8 @@
         busyRefreshMinutes:  5,
         mapGapSeconds:       180,
         retrain:             false,
-        retrainSettlersOnly: false
+        retrainSettlersOnly: false,
+        pauseHome:           false
     };
 
     // The stored settings with the defaults filled in. templates.js owns the
@@ -163,6 +175,9 @@
 
     var SETTLERS_HELP = 'With too few settlers and no population buff, skip retraining instead of pausing the series';
     var SETTLERS_NEEDS = 'Needs Retrain lost troops';
+    var PAUSE_HOME_LABEL = 'Go home on a problem pause';
+    var PAUSE_HOME_HELP = 'When a run pauses on a problem, go to the home island once so home ' +
+        'modules keep working; the run stays paused';
 
     // The Adventures group of the Settings screen. Reads and writes go
     // through the shared settings buffer, so Save and Close on the screen
@@ -234,6 +249,12 @@
             }
         })));
         $after.append($settlersField);
+        $after.append(h.field(PAUSE_HOME_LABEL, PAUSE_HOME_HELP, h.toggle({
+            ns:      'adventures',
+            path:    'pauseHome',
+            checked: s.pauseHome === true,
+            label:   PAUSE_HOME_LABEL
+        })));
         $main.append($after);
 
         $main.append(h.banner('Templates have their own window. Runs start from ~Steward~ › Adventures ' +
@@ -278,6 +299,13 @@
         return settingsNow().retrainSettlersOnly === true;
     };
 
+    // Whether a problem pause away from home sends the client home once.
+    // The pause trip and the summary read it here; only a stored `true`
+    // switches it on.
+    S.modules.adventures.pauseHomeOn = function () {
+        return settingsNow().pauseHome === true;
+    };
+
     // Section summary, from the same readers the run uses.
     S.modules.adventures.settingsSummary = function () {
         var a = S.modules.adventures;
@@ -285,8 +313,11 @@
         var text = m > 0 ? 'stuck limit ' + m + ' min' : 'stuck limit off';
         var g = a.busyRefreshMinutes();
         text += g > 0 ? ', gate refresh ' + g + ' min' : ', gate refresh off';
-        if (!a.retrainOn()) return text + ', retrain off';
-        return text + (a.retrainSettlersOnly() ? ', retrain on, settlers only' : ', retrain on');
+        if (!a.retrainOn()) text += ', retrain off';
+        else text += a.retrainSettlersOnly() ? ', retrain on, settlers only' : ', retrain on';
+        // Only named when on, so the summary of an untouched setup is unchanged.
+        if (a.pauseHomeOn()) text += ', home on pause';
+        return text;
     };
 
 }(Steward));

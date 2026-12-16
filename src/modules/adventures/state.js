@@ -1091,6 +1091,8 @@
     // holds (null: not quiet). resolve is the zone trip in progress ({ phase,
     // at }, at being when home was loaded; null: none). stuck counts the zone
     // trips taken at one stuck position ({ step, wave, trips }; null: none).
+    // pauseHome is the one trip home after a problem pause ({ reason, since,
+    // sentAt, visits }; null: none), armed only when a running run pauses.
     // transit is the free troops left on earlier islands that travel home by
     // themselves, { from, army, until } each (from: the id of the run that
     // left them), counted as owned until until or until they are seen
@@ -1142,6 +1144,7 @@
             retrainSkip: null,
             resolve:     null,
             stuck:       null,
+            pauseHome:   null,
             transit:     normTransit(s.transit),
             transitBase: isPlainObject(s.transitBase) ? normArmy(s.transitBase) : null,
             stopReason:  null,
@@ -1494,13 +1497,27 @@
         return { phase: v.phase, at: num(v.at) };
     }
 
+    // A trip home without its start time cannot be bounded, so it is dropped.
+    function normPauseHome(v) {
+        if (!isPlainObject(v) || num(v.since) === null) return null;
+        return {
+            reason: isValue(S.RunPause, v.reason) ? v.reason : S.RunPause.NotObserved,
+            since:  v.since,
+            sentAt: num(v.sentAt),
+            visits: count(v.visits)
+        };
+    }
+
     function normStuck(v) {
         if (!isPlainObject(v) || !isStep(v.step)) return null;
         return { step: v.step, wave: count(v.wave), trips: count(v.trips), refreshed: v.refreshed === true };
     }
 
+    // A pause raised on load never travels home, so any trip read from the
+    // file goes with it.
     function filePause(r, reason, message) {
         r.status = S.RunStatus.Paused;
+        r.pauseHome = null;
         r.pause = {
             reason:  reason,
             message: message,
@@ -1586,6 +1603,7 @@
         r.retrainSkip = isArray(v.retrainSkip) ? strList(v.retrainSkip) : null;
         r.resolve    = normResolve(v.resolve);
         r.stuck      = normStuck(v.stuck);
+        r.pauseHome  = normPauseHome(v.pauseHome);
         r.transit    = normTransit(v.transit);
         r.transitBase = isPlainObject(v.transitBase) ? normArmy(v.transitBase) : null;
         r.stopReason = typeof v.stopReason === 'string' && v.stopReason ? v.stopReason : null;
@@ -1624,6 +1642,9 @@
             repaired.push('paused without a reason');
             filePause(r, S.RunPause.NotObserved, 'state file had no pause reason');
         }
+        // The trip home belongs to a pause still in place; a run that is no
+        // longer paused has none.
+        if (r.pauseHome && (r.status !== S.RunStatus.Paused || !r.pause)) r.pauseHome = null;
         return { run: r, repaired: repaired };
     }
 
@@ -1743,6 +1764,18 @@
         }
     }
 
+    // The trip home for a new pause, or null. Read at call time: pausehome.js
+    // loads after this file. A fault here must never break the pause itself.
+    function armHome(reason) {
+        try {
+            var ph = S.modules.adventures.pauseHome;
+            return ph && ph.arm ? ph.arm(reason) : null;
+        } catch (e) {
+            S.kernel.error('adventures', 'pause home arm threw:', e);
+            return null;
+        }
+    }
+
     // info: { general, target }, both optional. Dropping the round makes any
     // callback still in flight a no-op.
     //
@@ -1754,11 +1787,16 @@
     // pause.wave holds the entry index + 1. It equals the wave number only
     // for a list without template step entries; nothing reads it, and it
     // stays in the file format as it was.
+    //
+    // A running run that pauses on a problem away from home may arm one trip
+    // home (pausehome.js, when the setting is on). A pause on a run that is
+    // already paused arms nothing, so each pause gets one attempt.
     function pause(reason, message, info) {
         var rs = current();
         var r = rs.run;
         if (!r) return false;
         info = info || {};
+        var wasPaused = r.status === S.RunStatus.Paused;
         r.status = S.RunStatus.Paused;
         r.pause = {
             reason:  reason,
@@ -1769,6 +1807,7 @@
             target:  scalar(info.target),
             at:      clock()
         };
+        if (!wasPaused) r.pauseHome = armHome(reason);
         rs.round = null;
         rs.busy = null;
         var who = '';
@@ -1839,8 +1878,10 @@
         }
         r.pause = null;
         // The user looked, so a trip in progress and the trips counted so far
-        // are no longer needed: the step starts over as if new.
+        // are no longer needed: the step starts over as if new. The trip home
+        // of the pause ends too; a later problem pause arms a fresh one.
         r.resolve = null;
+        r.pauseHome = null;
         r.stuck = null;
         r.status = S.RunStatus.Running;
         return reenter('resumed');

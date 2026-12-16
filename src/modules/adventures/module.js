@@ -57,6 +57,12 @@
  * showing a general busy after his battle is over. Both settings are edited
  * in the Adventures section of the Settings screen.
  *
+ * With the pauseHome setting on, a run that pauses on a problem away from
+ * home takes one bounded trip home (pausehome.js), so the home-only modules
+ * work while the run waits for the user. That trip owns the pass of the
+ * Paused run and runs on any zone; the run stays Paused, and Resume does not
+ * travel back: the user views the island again.
+ *
  * Menu handlers only change state; all queue work is enqueued from plan(),
  * where the scheduler tags it with this module, so Pause and Stop can cancel
  * it by module.
@@ -155,6 +161,10 @@
         var run = currentRun();
         if (!run || run.status !== S.RunStatus.Running) {
             if (run) state.current().zoneWait = false;
+            // A Paused run gets a pass only for its pending trip home,
+            // which runs on any zone.
+            var ph = S.modules.adventures.pauseHome;
+            if (run && run.status === S.RunStatus.Paused && ph && ph.wants(run)) return true;
             return false;
         }
         var ok = state.readyOn(run, ctx ? ctx.zone : null);
@@ -189,6 +199,17 @@
     // Each part is guarded on its own: a watcher fault must not stall the run.
     function plan() {
         var a = S.modules.adventures;
+        // A Paused run acts only for its one trip home: no step, no watcher
+        // and no zone trip, so nothing else is sent while it waits for Resume.
+        var run0 = currentRun();
+        if (run0 && run0.status === S.RunStatus.Paused) {
+            if (a.pauseHome) {
+                try { a.pauseHome.plan(); }
+                catch (e0) { S.kernel.error('adventures', 'pauseHome.plan threw:', e0); }
+            }
+            syncHold();
+            return;
+        }
         if (a.watcher) {
             try { a.watcher.plan(); }
             catch (e) { S.kernel.error('adventures', 'watcher.plan threw:', e); }
