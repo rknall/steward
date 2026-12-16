@@ -629,8 +629,13 @@
     }
 
     // Free troops are packed so they travel home, by the shared pack plan.
-    // Each verified round re-enters the step to plan again from the game;
-    // every verified raise shrinks the free pool or the room, so this ends.
+    // A round with a verified raise is progress and re-enters the step to
+    // plan again from the game; every verified raise shrinks the free pool or
+    // the room, so this ends. A round in which every raise was refused by a
+    // failed read raised nothing, so it is no progress: it goes to
+    // settleRound, which drops it uncounted, waits for the read and bounds
+    // the retries, so a lasting failed read ends in a PackFailed pause that
+    // names it. Re-entering the step would restart that bound every pass.
     // A planned holder off the map goes back to PackStar, so no raise is
     // ever sent to a general at the star. The one exception to going back is
     // PackStar's own: no field for him, nothing to place and holders already
@@ -648,12 +653,18 @@
             return;
         }
         var round = ld().currentRound(r, S.RunStep.Pack);
-        if (round && ld().complete(round) && !ld().firstFailure(round)) {
+        if (round && ld().complete(round) && !ld().firstFailure(round) && !ld().onlyUnread(round)) {
             // A plan on a free pool that still shows the raised troops would
             // raise too much.
             if (ld().roundSettling(round)) return;
+            // Only verified raises count: a holder refused by a failed read
+            // in the same round was not packed.
             var n = 0;
-            for (var k in round.expected) { if (has(round.expected, k)) n++; }
+            for (var k in round.expected) {
+                if (!has(round.expected, k)) continue;
+                var res = ld().resultOf(round, k);
+                if (res && res.status === S.ActionResult.Verified) n++;
+            }
             st().go(S.RunStep.Pack, 'packed ' + n + ' holder(s)');
             return;
         }

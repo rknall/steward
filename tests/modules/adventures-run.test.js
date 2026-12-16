@@ -2141,6 +2141,60 @@ t.test('Pack: a free pool unreadable in a raise precheck retries instead of paus
     ['1.5', '1.1', '1.2'].forEach(function (k) {
         assert.ok(w.raises.indexOf(k) !== -1, k + ' raised');
     });
+    assert.ok(!logged(w, /packed 3 holder/), 'the refused holder is never counted as packed');
+    assert.ok(logged(w, /packed 2 holder/), 'the mixed round counts only the verified raises');
+});
+
+t.test('Pack: a free pool unreadable for good pauses PackFailed after the read bound, nothing raised', function () {
+    var w = packWorld();
+    w.g1.state.grid = 10;
+    w.g2.state.grid = 20;
+    var armed = false;
+    var hits = 0;
+    var refind = w.S.core.specialists.refind;
+    w.S.core.specialists.refind = function () {
+        if (stepName(w) === 'Pack') armed = true;
+        return refind.apply(this, arguments);
+    };
+    var zone = w.H.host.game.zone;
+    var getArmy = zone.GetArmy;
+    zone.GetArmy = function () {
+        if (armed) {
+            armed = false;
+            hits++;
+            return null;
+        }
+        return getArmy.apply(this, arguments);
+    };
+    series(w, { step: w.S.RunStep.Pack, zoneId: ZONE, keys: PACK_KEYS });
+    var start = w.t;
+    drive(w, { max: 400 });
+    var reason = w.S.core.army.FREE_POOL_UNREADABLE;
+    assert.ok(reason, 'the refusal text is exported');
+    assertPaused(w, w.S.RunPause.PackFailed, new RegExp('pack .* refused: ' + reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '; refused \\d+ times in \\d+ s'));
+    assert.deepStrictEqual(w.raises, []);
+    assert.strictEqual(w.st.run().rounds, 0);
+    assert.ok(!logged(w, /packed \d+ holder/), 'nothing was packed');
+    assert.strictEqual(countOf(w, 'Pack', 'Pack'), 0);
+    assert.ok(w.t - start >= w.S.modules.adventures.loader.READ_MAX_MS, 'paused no earlier than the read bound');
+    assert.ok(hits >= w.S.modules.adventures.trips.NOT_SENT_MAX, 'at least NOT_SENT_MAX refusals');
+});
+
+t.test('Pack: a holder unreadable for good while the others raise pauses naming him, no rounds pause', function () {
+    var w = packWorld();
+    w.g1.state.grid = 10;
+    w.g2.state.grid = 20;
+    w.c.GetGarrison = function () { throw new Error('bridge'); };
+    series(w, { step: w.S.RunStep.Pack, zoneId: ZONE, keys: PACK_KEYS });
+    drive(w, { max: 400 });
+    var reason = w.S.core.specialists.UNREADABLE;
+    assert.ok(reason, 'the refusal text is exported');
+    assertPaused(w, w.S.RunPause.PackFailed, new RegExp('pack Cara \\(1\\.5\\) refused: ' + reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '; refused \\d+ times in \\d+ s'));
+    assert.notStrictEqual(w.st.run().pause, w.S.RunPause.NotObserved);
+    assert.ok(w.raises.indexOf('1.1') !== -1 && w.raises.indexOf('1.2') !== -1, 'the readable holders were raised');
+    assert.strictEqual(w.raises.indexOf('1.5'), -1);
+    assert.ok(logged(w, /packed 2 holder/), 'the mixed round counts the verified raises');
+    assert.ok(!logged(w, /packed 3 holder/));
 });
 
 t.test('Pack: a planned holder at the star goes back to PackStar before any raise', function () {

@@ -628,7 +628,9 @@
     // already shown, so it is no longer in open (the round keys the step still
     // plans to send this pass). Without open the step cannot tell, so every
     // result must be such a refusal. A shown key still in open has to count:
-    // for an unmarked order the round count is its only bound.
+    // for an unmarked order the round count is its only bound. The Pack step
+    // also uses it to tell a round that raised nothing from one that made
+    // progress.
     function onlyUnread(round, open) {
         var any = false;
         for (var k in round.expected) {
@@ -1464,6 +1466,7 @@
         roundSettling:     roundSettling,
         firstFailure:      firstFailure,
         unreadable:        unreadable,
+        onlyUnread:        onlyUnread,
         readRefused:       readRefused,
         refusedText:       refusedText,
         resultOf:          resultOf,
