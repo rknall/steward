@@ -415,6 +415,24 @@ t.test('snapshotMismatch names a foreign name, a grid that moved between reads, 
     t.assert.strictEqual(D.snapshotMismatch(big, 'GoldOre', 8668), 'deposit amount 6000 above its max 5000');
 });
 
+t.test('snapshotMismatchKind names the reason kind without the numbers', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var Z = H.zone;
+    var iron = D.snapshot(Z.deposit({ name: 'IronOre', grid: 8668, amount: 43 })).value;
+    t.assert.strictEqual(D.snapshotMismatchKind(iron, 'GoldOre', 8668), 'name');
+    var moving = Z.deposit({ name: 'GoldOre', grid: 8668, amount: 43 });
+    var calls = 0;
+    moving.GetGrid = function () { calls++; return calls === 1 ? 8668 : 1563; };
+    t.assert.strictEqual(D.snapshotMismatchKind(D.snapshot(moving).value, 'GoldOre', 8668), 'grid');
+    var big = D.snapshot(Z.deposit({ name: 'GoldOre', grid: 8668, amount: 6000, max: 5000 })).value;
+    var bigger = D.snapshot(Z.deposit({ name: 'GoldOre', grid: 8668, amount: 7000, max: 5000 })).value;
+    t.assert.strictEqual(D.snapshotMismatchKind(big, 'GoldOre', 8668), 'amount');
+    t.assert.strictEqual(D.snapshotMismatchKind(bigger, 'GoldOre', 8668), 'amount');
+    var ok = D.snapshot(Z.deposit({ name: 'GoldOre', grid: 8668, amount: 43, max: 5000 })).value;
+    t.assert.strictEqual(D.snapshotMismatchKind(ok, 'GoldOre', 8668), null);
+});
+
 t.test('snapshotMismatch is null for the expected deposit', function () {
     var H = harness.boot();
     var D = H.Steward.core.deposits;

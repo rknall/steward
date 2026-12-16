@@ -527,6 +527,43 @@ t.test('a refused grid logs its skip once', function () {
     t.assert.strictEqual(miningLogs(H, 'log', 'linked to deposit grid 9').length, 1);
 });
 
+t.test('an above-max refusal logs once while the amount changes', function () {
+    var H = lowFixture();
+    H.depo.GetMaxAmount = function () { return 20; };
+    planAt(H, 1, 0);
+    setAmount(H, 44);
+    planAt(H, 2, 1000);
+    setAmount(H, 45);
+    planAt(H, 3, 1000);
+    var lines = miningLogs(H, 'log', 'pause skipped');
+    t.assert.strictEqual(lines.length, 1);
+    t.assert.ok(lines[0].args.join(' ').indexOf('above its max 20') >= 0);
+});
+
+t.test('a refusal logs again when its kind changes or after it clears', function () {
+    var H = lowFixture();
+    H.depo.GetMaxAmount = function () { return 20; };
+    planAt(H, 1, 0);
+    t.assert.strictEqual(miningLogs(H, 'log', 'pause skipped').length, 1);
+    // No max any more: the read is low and the mine links elsewhere.
+    H.depo.GetMaxAmount = function () { return 0; };
+    H.mine.GetResourceCreation = function () {
+        return { GetProductionState: function () { return 0; },
+                 GetDepositBuildingGridPos: function () { return 9; } };
+    };
+    planAt(H, 2, 1000);
+    t.assert.strictEqual(miningLogs(H, 'log', 'pause skipped').length, 2);
+    // A plentiful deposit clears the refusal.
+    setAmount(H, 1200);
+    planAt(H, 3, 1000);
+    t.assert.strictEqual(miningLogs(H, 'log', 'pause skipped').length, 2);
+    // Above the max again is a new refusal.
+    H.depo.GetMaxAmount = function () { return 20; };
+    setAmount(H, 43);
+    planAt(H, 4, 1000);
+    t.assert.strictEqual(miningLogs(H, 'log', 'pause skipped').length, 3);
+});
+
 function miningLogs(H, level, text) {
     return H.logs().filter(function (l) {
         return l.level === level && l.category === 'mining' &&

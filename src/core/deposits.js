@@ -97,16 +97,25 @@
         return R.ok({ grid: g, gridAfter: grid(d), name: nm, amount: amt, max: max });
     }
 
+    // The kind of mismatch, or null when the snapshot can be the typeName
+    // deposit on atGrid. The kind is stable while the numbers change, so a
+    // caller can dedup a repeated refusal by kind.
+    function snapshotMismatchKind(s, typeName, atGrid) {
+        if (s.name !== typeName) return 'name';
+        if (s.grid !== atGrid || s.gridAfter !== atGrid) return 'grid';
+        if (s.max !== null && s.amount > s.max) return 'amount';
+        return null;
+    }
+
     // Why a snapshot value cannot be the typeName deposit on atGrid, or null
     // when it can.
     function snapshotMismatch(s, typeName, atGrid) {
-        if (s.name !== typeName) return 'deposit reads ' + s.name + ', not ' + typeName;
-        if (s.grid !== atGrid || s.gridAfter !== atGrid) {
+        var kind = snapshotMismatchKind(s, typeName, atGrid);
+        if (kind === 'name') return 'deposit reads ' + s.name + ', not ' + typeName;
+        if (kind === 'grid') {
             return 'deposit grid read ' + s.grid + ' then ' + s.gridAfter + ', not ' + atGrid;
         }
-        if (s.max !== null && s.amount > s.max) {
-            return 'deposit amount ' + s.amount + ' above its max ' + s.max;
-        }
+        if (kind === 'amount') return 'deposit amount ' + s.amount + ' above its max ' + s.max;
         return null;
     }
 
@@ -300,5 +309,6 @@
     S.core.deposits.amountOf = amountOf;
     S.core.deposits.snapshot = snapshot;
     S.core.deposits.snapshotMismatch = snapshotMismatch;
+    S.core.deposits.snapshotMismatchKind = snapshotMismatchKind;
 
 }(Steward));

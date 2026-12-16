@@ -452,13 +452,16 @@
     }
     // The last refusal logged per kind of work and grid, so a refusal that
     // holds pass after pass is logged once and again only when it changes.
-    // level: true logs at debug, 'warn' at warn, anything else at log.
+    // level: true logs at debug, 'warn' at warn, anything else at log. A caller
+    // may pass a stable reason key, so a refusal whose text carries a changing
+    // number (an amount) is still logged only once.
     var skipNotes = {};
 
-    function skipNoted(kind, grid, mine, text, level) {
+    function skipNoted(kind, grid, mine, text, level, reason) {
         var key = kind + ':' + grid;
-        if (skipNotes[key] === text) return;
-        skipNotes[key] = text;
+        var note = (typeof reason === 'string') ? reason : text;
+        if (skipNotes[key] === note) return;
+        skipNotes[key] = note;
         if (level === 'warn') {
             S.kernel.warn('mining', mine, 'on grid', grid + ':', text);
         } else if (level) {
@@ -595,27 +598,31 @@
     // queued pause sends, so both judge a grid by the same rule. `list` is
     // the type's deposit list, `bld` the building on the grid and hostName
     // its name. Returns { low, amount, max, threshold } for a pause-worthy
-    // read, { high, amount } when the deposit is not low, or { skip, quiet }
+    // read, { high, amount } when the deposit is not low, or { skip, quiet, why }
     // with the reason it cannot be judged; quiet marks reads that are
-    // usually transient and only worth a debug line.
+    // usually transient and only worth a debug line, and why is a stable key
+    // for the log dedup, unlike the skip text, whose numbers can change.
     function pauseEvidence(type, grid, list, bld, hostName, threshold) {
         var matches = [];
         for (var i = 0; i < list.length; i++) {
             if (list[i] && S.core.deposits.grid(list[i]) === grid) matches.push(list[i]);
         }
-        if (!matches.length) return { skip: 'no deposit on the grid', quiet: true };
+        if (!matches.length) return { skip: 'no deposit on the grid', quiet: true, why: 'no-deposit' };
         // Two objects on one grid cannot both be the deposit, and there is
         // no way to tell which one the mine draws from.
         if (matches.length > 1) {
-            return { skip: matches.length + ' deposits report the grid', quiet: false };
+            return { skip: matches.length + ' deposits report the grid', quiet: false, why: 'multiple' };
         }
 
         var r = S.core.deposits.snapshot(matches[0]);
         if (!S.kernel.read.isOk(r)) {
-            return { skip: 'deposit unreadable (' + r.why + ')', quiet: true };
+            return { skip: 'deposit unreadable (' + r.why + ')', quiet: true, why: 'unreadable' };
         }
         var m = S.core.deposits.snapshotMismatch(r.value, type, grid);
-        if (m !== null) return { skip: m, quiet: false };
+        if (m !== null) {
+            return { skip: m, quiet: false,
+                     why: 'mismatch-' + S.core.deposits.snapshotMismatchKind(r.value, type, grid) };
+        }
 
         // A deposit with plenty of ore is judged before the mine pairing
         // and consumption reads, so a mine far from empty logs nothing.
@@ -625,17 +632,17 @@
         // linked by the host to that same deposit; a grid lookup alone
         // could pair the low amount with another mine.
         var bg = S.core.buildings.grid(bld);
-        if (bg !== grid) return { skip: 'mine reads grid ' + bg, quiet: false };
+        if (bg !== grid) return { skip: 'mine reads grid ' + bg, quiet: false, why: 'mine-grid' };
         var link = S.core.buildings.depositGrid(bld);
-        if (link === null) return { skip: 'mine has no readable deposit link', quiet: false };
-        if (link !== grid) return { skip: 'mine is linked to deposit grid ' + link, quiet: false };
+        if (link === null) return { skip: 'mine has no readable deposit link', quiet: false, why: 'no-link' };
+        if (link !== grid) return { skip: 'mine is linked to deposit grid ' + link, quiet: false, why: 'linked-elsewhere' };
 
         // A mine that removes nothing per cycle never empties its deposit,
         // so pausing it saves nothing; one whose consumption cannot be read
         // is not paused either, since a pause needs positive reads.
         if (S.core.buildings.amountPerCycle(hostName) === null) {
             return { skip: 'mine removes no ore per cycle (endless) or its consumption cannot be read',
-                     quiet: false };
+                     quiet: false, why: 'endless' };
         }
         return { low: true, amount: r.value.amount, max: r.value.max, threshold: threshold };
     }
@@ -719,7 +726,7 @@
 
             var ev = pauseEvidence(info.name, grid, depos, bld, hostName, threshold);
             if (ev.skip) {
-                skipNoted('pause', grid, hostName, 'pause skipped — ' + ev.skip, ev.quiet);
+                skipNoted('pause', grid, hostName, 'pause skipped — ' + ev.skip, ev.quiet, ev.why);
                 lowDeposit.reset(grid);
                 continue;
             }
