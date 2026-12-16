@@ -791,6 +791,7 @@ function ventureRun(o) {
         trips: lp.trips, blocks: lp.blocks, leg: o.leg === undefined ? null : o.leg, trip: o.trip || 0
     });
     r.step = o.wave ? w.S.WaveStep[o.step] : w.S.RunStep[o.step];
+    if (o.snapshot !== undefined) r.snapshot = o.snapshot;
     w.st.begin({
         templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights', count: 1, ended: false,
         requested: w.t, finished: 0
@@ -870,6 +871,20 @@ t.test('venture legs: the row set is the same inside and outside a leg', functio
     var b = ventureRun({ waveIndex: 1, leg: 1, step: 'Apply' });
     assert.deepStrictEqual(plain(flat(a).map(function (r) { return r.group + '/' + r.label; })),
         plain(flat(b).map(function (r) { return r.group + '/' + r.label; })));
+});
+
+t.test('venture legs: retrain rows read the same at every leg step', function () {
+    ['Produce', 'Apply', 'Trip'].forEach(function (step) {
+        var none = ventureRun({ waveIndex: 1, leg: 1, step: step, snapshot: null });
+        ['Count lost troops', 'Retrain'].forEach(function (label) {
+            assert.strictEqual(row(none, label).mark, 'skip', label + ' at ' + step + ' without a snapshot');
+            assert.strictEqual(row(none, label).detail, 'not used', label + ' at ' + step + ' without a snapshot');
+        });
+        var snap = ventureRun({ waveIndex: 1, leg: 1, step: step, snapshot: { Rifle: 5 } });
+        ['Count lost troops', 'Retrain'].forEach(function (label) {
+            assert.notStrictEqual(row(snap, label).mark, 'skip', label + ' at ' + step + ' with a snapshot');
+        });
+    });
 });
 
 t.test('a plain template run shows its scenario rows as not used', function () {

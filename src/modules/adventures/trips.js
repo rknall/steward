@@ -312,7 +312,8 @@
 
     // The block's trip count for a log line: 'trip k/n', k 1-based.
     function legText(b, t) {
-        return 'trip ' + (t - b.from + 1) + '/' + (b.to - b.from);
+        var c = st().blockTrip(b, t);
+        return 'trip ' + c.k + '/' + c.n;
     }
 
     function skipText(b, t) {

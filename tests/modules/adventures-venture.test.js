@@ -392,6 +392,28 @@ t.test('kindOff: in a leg equals the scenario answer, outside it the template on
     assert.ok(/block Block A, trip 1\/1/.test(w.st.status()), w.st.status());
 });
 
+t.test('scenarioOnly: true for the scenario option only, and it is the plain run kindOff answer', function () {
+    var w = ventureWorld();
+    var plainRun = w.st.newRun({ id: 1, templateId: 't1', label: 'x', adventure: 'BlackKnights', paths: [W1] });
+    var opts = options(w);
+    assert.strictEqual(w.st.scenarioOnly('scenario'), true);
+    opts.forEach(function (o) {
+        if (o !== 'scenario') assert.strictEqual(w.st.scenarioOnly(o), false, 'option ' + o);
+        assert.strictEqual(w.st.kindOff(plainRun, o), w.st.scenarioOnly(o), 'plain run, option ' + o);
+    });
+});
+
+t.test('blockTrip: 1-based trip held on the last trip, and legTrip delegates to it', function () {
+    var w = ventureWorld();
+    var b = { from: 1, to: 3 };
+    assert.deepStrictEqual(plain(w.st.blockTrip(b, 1)), { k: 1, n: 2 });
+    assert.deepStrictEqual(plain(w.st.blockTrip(b, 2)), { k: 2, n: 2 });
+    assert.deepStrictEqual(plain(w.st.blockTrip(b, 5)), { k: 2, n: 2 });
+    var r = startVenture(w, PATHS, { waveIndex: 1 });
+    assert.strictEqual(w.st.enterLeg(r, w.S.RunStep.JumpHome, 'test'), true);
+    assert.deepStrictEqual(plain(w.st.legTrip(r)), plain(w.st.blockTrip(w.st.legOf(r), r.trip)));
+});
+
 t.test('settled: false at ArriveHome in a leg of the last run', function () {
     var w = ventureWorld();
     var r = startVenture(w, PATHS, { waveIndex: 1, step: w.S.RunStep.ArriveHome, run: { leg: 1 } });
