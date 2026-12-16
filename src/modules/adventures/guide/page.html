@@ -69,6 +69,20 @@
 </div>
 
 <div class="ug-story">
+  <p class="ug-want">You want a template for an Evil Queen venture to produce and apply the buffs the star menu lacks.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open your template in <strong>Run templates</strong>. In the <strong>Adventure</strong> field choose the venture map, for example <code>BuffAdventures_Evil_Queen_Fisherman</code>. The picker lists a venture map only when steward has a venture file with a usable block for it.</li>
+      <li>Add your waves as usual. In the <strong>Waves and steps</strong> card choose <strong>Add step&hellip;</strong>, pick <strong>Venture block</strong> and choose the block, for example <strong>Fish curse lifter (Sub3)</strong>. The row is added at the end; move it with the row arrows to where it belongs. Before you have chosen the adventure, the block list says <strong>Choose the adventure first</strong>.</li>
+      <li>Save the template. A template for a venture map cannot be saved without a venture block: the card says <strong>Add a venture block to save this template</strong>.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>The run plays your waves. When it reaches the block row it first waits until every earlier wave is finished: each general is done with his attacks and back to idle, or has left the island, and no own battle is running. The run menu shows which general is still busy. Then the run goes home, produces the items of the block that the star menu does not already hold, returns to the map and applies the items to their grids while the quests ask for them, picks up what they leave, and goes on with the next wave. The generals stay on the island meanwhile. If the star menu already holds every item, the home trip is skipped and the items are applied at once. The run menu shows the block as <strong>Produce</strong>, <strong>Apply</strong> and <strong>Trip</strong> steps.</dd>
+  </dl>
+</div>
+
+<div class="ug-story">
   <p class="ug-want">You want to run several maps one after another, for example a short map while the generals of a long map travel home.</p>
   <dl>
     <dt>Steps</dt>
@@ -128,6 +142,25 @@
 </ul>
 
 <p>For the exact file format and every rule, see the scenario notes in the repository documentation. Problems you may meet are collected on the <a href="troubleshooting.html">Troubleshooting</a> page.</p>
+
+<h2>Venture blocks</h2>
+
+<p>A venture is an ordinary adventure template whose map is a venture map. Some of its quests need buffs that only production at home can make, so the template can hold <strong>Venture block</strong> rows between its waves. A block is not a battle file: it is a ready-made list of items to produce and the grids to apply them to.</p>
+
+<p>Steward ships these blocks:</p>
+<ul>
+  <li><strong>Evil Queen - Fisherman and wife</strong>: <strong>Fish curse lifter (Sub3)</strong>, applied to grid 1030.</li>
+  <li><strong>Evil Queen - Hansel and Gretel</strong>: <strong>White stone detectors (Sub1)</strong>, applied to seven grids.</li>
+</ul>
+
+<ul>
+  <li><strong>One file per map.</strong> The blocks of one venture map are in one venture file. Steward ships them in the <code>scenarios</code> folder of the repository. A file with the same name in the <code>adventures/scenarios</code> folder of the steward data folder replaces the whole built-in file, so copy every block you want to keep. Venture files are not listed in the <strong>Scenarios</strong> menu or in the queue editor.</li>
+  <li><strong>Finished first.</strong> A block never starts early. It needs every earlier wave finished and the generals quiet for a short continuous window; a gap in the reads restarts that window. The wait has no limit and is logged.</li>
+  <li><strong>Trip end.</strong> After applying, the last trip of a block may wait up to 5 minutes for objects of unrelated quests before it leaves.</li>
+  <li><strong>Wrong map.</strong> A block row for another venture map shows <strong>is for ..., not this map</strong>, and a block that no longer exists shows <strong>block not found</strong>. A run that meets a missing block pauses with that reason.</li>
+  <li><strong>Targets.</strong> The grids of the two shipped blocks come from building data and have not been confirmed in a real run. If a quest does not complete, correct the grids in your own copy of the venture file.</li>
+  <li><strong>Not yet.</strong> Hansel and Gretel Sub3 and later quests have no block, and clicking map elements is not part of a block yet.</li>
+</ul>
 
 <h2>Queues</h2>
 
