@@ -548,6 +548,20 @@ t.test('PackStar: too few fields, the placed holders raise and the rest waits, t
     assert.strictEqual(w.raises.length, 2, 'the holder with no field was never raised');
 });
 
+t.test('PackStar: the refusal detail logs once with the codes of the tried grids', function () {
+    var w = packWorld([500]);
+    var quiet = w.S.modules.adventures.away.PLACE_QUIET_MS;
+    span(w, MIN);
+    var re = /has no placeable grid; landing grids: (none tested|.*code \d+)/;
+    assert.strictEqual(logLines(w, re).length, 1, 'one detail line');
+    assert.ok(/own generals on the map: /.test(logLines(w, re)[0].args.join(' ')));
+    span(w, 3 * MIN);
+    assert.strictEqual(logLines(w, re).length, 1, 'no repeat while the key stays blocked');
+    span(w, quiet);
+    assertPaused(w, w.S.RunPause.NotPlaceable, /has no placeable grid \(\d+ tried\)(: .*code \d+)?/);
+    assert.strictEqual(logLines(w, re).length, 1, 'still one detail line');
+});
+
 t.test('PackStar: a running battle does not count against the field wait', function () {
     var w = packWorld([500]);
     var l = ld(w);

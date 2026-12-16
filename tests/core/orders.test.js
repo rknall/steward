@@ -126,6 +126,17 @@ t.test('isPlaceable restores the cursor mode when the host throws', function () 
     assert.strictEqual(last.length, 1);
 });
 
+t.test('placeCodeName and placeCodeText decode the client codes', function () {
+    var s = setup({});
+    assert.strictEqual(s.orders.placeCodeName(7), 'GARISSON_SECTOR_IS_OWNED_BY_BANDITS');
+    assert.strictEqual(s.orders.placeCodeName(0), 'OK');
+    assert.strictEqual(s.orders.placeCodeName(3), null);
+    assert.strictEqual(s.orders.placeCodeName(null), null);
+    assert.strictEqual(s.orders.placeCodeText(7), '7 GARISSON_SECTOR_IS_OWNED_BY_BANDITS');
+    assert.strictEqual(s.orders.placeCodeText(3), '3');
+    assert.strictEqual(s.orders.placeCodeText(null), 'n/a');
+});
+
 t.test('placeCode returns the host code, restores the cursor mode, null when the host throws', function () {
     var g = AC.general({ uid: 'g1' });
     var s = setup({ generals: [g] });
@@ -212,7 +223,7 @@ t.test('move refuses busy, not placeable, a bad grid, not own, a missing or unre
     var unreadable = run(s, s.orders.move('idle', 42));
     reasons.push(unreadable.reason);
     assert.deepStrictEqual(reasons, ['not idle', 'bad grid 0', 'not own', 'specialist not found',
-        'not placeable at 42', 'specialist unreadable']);
+        'not placeable at 42 (code 1 BUILDING_PLACED_BUILDING_IS_ALREADY_THERE)', 'specialist unreadable']);
     assert.strictEqual(unreadable.status, s.S.ActionResult.Refused);
     assert.strictEqual(s.sent.actions.length, 0);
 });

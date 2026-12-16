@@ -102,7 +102,9 @@
  * of the last verified quest read or claim, which the trip end settles from),
  * tripSeenAt (when the trip end last saw a quest or object left, so the map
  * must stay clear for a settle time before it leaves) and deployProbe (run id
- * and key of the star-menu probe lines already logged). They describe callbacks and reads of this client session, which do not
+ * and key of the star-menu probe lines already logged), placeNote (tag of the
+ * last place-refusal detail line logged, so it logs once per blocker). They
+ * describe callbacks and reads of this client session, which do not
  * exist after a restart.
  * resetMemory() is the one place that resets them for a new or loaded run.
  * fileUnread is memory-only too, but describes the file, not the run, so
@@ -1051,6 +1053,7 @@
         rs.questAt = null;
         rs.tripSeenAt = null;
         rs.deployProbe = {};
+        rs.placeNote = null;
     }
 
     // The only literal of the run object. start holds the facts fixed at

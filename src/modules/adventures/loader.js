@@ -410,9 +410,10 @@
     // players' fields, so the client's own placeable test decides; the move's
     // precheck runs it again before the packet. Never a grid an own fighter
     // stands on, one already chosen or one in the optional avoid array.
-    // Returns { moves, missing, blocked, tried }; missing or blocked names the
-    // first key without a spec or without a grid, and moves holds what was
-    // chosen before it.
+    // Returns { moves, missing, blocked, tried, refused }; missing or blocked
+    // names the first key without a spec or without a grid, and moves holds
+    // what was chosen before it. refused holds { grid, code } for each grid
+    // tested and refused for the blocked key, for the log.
     function chooseGrids(inv, keys, avoid) {
         var cands = S.core.zone.landingGrids();
         var taken = {};
@@ -422,7 +423,8 @@
         if (avoid) {
             for (var a = 0; a < avoid.length; a++) taken[String(avoid[a])] = true;
         }
-        var out = { moves: [], missing: null, blocked: null, tried: cands.length };
+        var out = { moves: [], missing: null, blocked: null, tried: cands.length,
+            refused: [] };
         for (var i = 0; i < keys.length; i++) {
             var spec = S.core.specialists.lookup(keys[i]).spec;
             if (!spec) {
@@ -430,21 +432,84 @@
                 return out;
             }
             var chosen = null;
+            var refused = [];
             for (var j = 0; j < cands.length; j++) {
                 if (has(taken, String(cands[j]))) continue;
-                if (S.core.specialists.orders.isPlaceable(spec, cands[j])) {
+                var code = S.core.specialists.orders.placeCode(spec, cands[j]);
+                if (code === 0) {
                     chosen = cands[j];
                     break;
                 }
+                refused.push({ grid: cands[j], code: code });
             }
             if (chosen === null) {
                 out.blocked = keys[i];
+                out.refused = refused;
                 return out;
             }
             taken[String(chosen)] = true;
             out.moves.push({ key: keys[i], grid: chosen });
         }
         return out;
+    }
+
+    // The refused grids of chooseGrids summarised by code, in order of first
+    // appearance: "3x code 7 NAME, 1x code 1 NAME". Empty for no entries.
+    function codesText(refused) {
+        if (!refused || !refused.length) return '';
+        var count = {};
+        var order = [];
+        for (var i = 0; i < refused.length; i++) {
+            var c = String(refused[i].code);
+            if (!has(count, c)) {
+                count[c] = 0;
+                order.push(refused[i].code);
+            }
+            count[c]++;
+        }
+        var parts = [];
+        for (var j = 0; j < order.length; j++) {
+            parts.push(count[String(order[j])] + 'x code ' +
+                S.core.specialists.orders.placeCodeText(order[j]));
+        }
+        return parts.join(', ');
+    }
+
+    // Every own general on the viewed map with his grid, sorted by key, for
+    // the detail line of a refused place. A mark says he stands on the
+    // refused grid, and inWave (optional, key -> bool) says he holds a line in
+    // the current wave. Off-map generals are left out. 'none' when empty.
+    function mapText(inv, grid, inWave) {
+        var keys = [];
+        if (inv && inv.byKey) {
+            for (var k in inv.byKey) {
+                if (has(inv.byKey, k) && onMap(inv.byKey[k])) keys.push(k);
+            }
+        }
+        if (!keys.length) return 'none';
+        keys.sort();
+        var parts = [];
+        for (var i = 0; i < keys.length; i++) {
+            var g = inv.byKey[keys[i]];
+            parts.push(who(inv, keys[i]) + ' at ' + g.grid + (g.grid === grid ? ' on it' : '') +
+                (inWave && inWave(keys[i]) ? ' in wave' : ''));
+        }
+        return parts.join(', ');
+    }
+
+    // Whether a place-refusal detail line with this tag is new. The line lists
+    // the generals on the map and so changes every pass; it must log once per
+    // blocker, which the tag (never the blocker reason) tells apart. null
+    // clears the marker. Memory only: a reload logs the line once more.
+    function placeNote(tag) {
+        var rs = st().current();
+        if (tag === null) {
+            rs.placeNote = null;
+            return false;
+        }
+        if (tag === rs.placeNote) return false;
+        rs.placeNote = tag;
+        return true;
     }
 
     // Whether any own fighter on the viewed zone has an Attack task; the wave
@@ -1459,6 +1524,9 @@
         movingKey:         movingKey,
         recovering:        recovering,
         chooseGrids:       chooseGrids,
+        codesText:         codesText,
+        mapText:           mapText,
+        placeNote:         placeNote,
         anyAttacking:      anyAttacking,
         startRound:        startRound,
         currentRound:      currentRound,

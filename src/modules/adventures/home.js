@@ -484,7 +484,8 @@
 
     // Logs once per run and key what the client offers for a general in the
     // star menu at home: whether his remembered grid is placeable and which
-    // landing grids the zone lists. Kept in memory only.
+    // landing grids the zone lists, with the decoded place code and, when
+    // another general stands on that grid, who holds it. Kept in memory only.
     function probe(r, inv, key, spec, grid) {
         var rs = st().current();
         if (!rs.deployProbe) rs.deployProbe = {};
@@ -492,9 +493,11 @@
         if (has(rs.deployProbe, tag)) return;
         rs.deployProbe[tag] = true;
         var lg = S.core.zone.landingGrids();
-        var code = grid === null || !spec ? 'n/a' : S.core.specialists.orders.placeCode(spec, grid);
+        var o = S.core.specialists.orders;
+        var code = grid === null || !spec ? 'n/a' : o.placeCodeText(o.placeCode(spec, grid));
+        var h = grid === null ? null : ld().holderOf(inv, grid);
         log('star menu at home: ' + ld().who(inv, key) + '; home grid ' + (grid === null ? 'unknown' : grid) +
-            ', placeCode ' + code + '; landing grids ' + lg.length +
+            ', placeCode ' + code + (h !== null && h !== key ? ', held by ' + ld().who(inv, h) : '') + '; landing grids ' + lg.length +
             (lg.length ? ' (' + lg.slice(0, 10).join(', ') + ')' : ''));
     }
 
@@ -563,8 +566,11 @@
                 var spec = specOf(k);
                 var grid = st().homeGrid(r, k);
                 probe(r, inv, k, spec, grid);
+                var code = spec && grid !== null ? orders.placeCode(spec, grid) : null;
                 if (grid === null) why = 'no grid';
-                else if (!spec || !orders.isPlaceable(spec, grid)) why = 'not placeable at ' + grid;
+                else if (!spec || code !== 0) {
+                    why = 'not placeable at ' + grid + (spec ? ' (code ' + orders.placeCodeText(code) + ')' : '');
+                }
                 else moves.push({ key: k, grid: grid });
             }
             if (why !== null && blocked === null) blocked = { key: k, why: why };

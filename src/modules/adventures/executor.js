@@ -376,6 +376,10 @@
     // wait for the next plan, so blocked is set only when nothing at all can
     // act: Settle then has a real blocker and never bounces back to a
     // Position that would send nothing.
+    //
+    // The place code of a refused line is read once per pass and kept for
+    // its reason, so the client's cursor mode is toggled once per line, and
+    // isPlaceable is exactly a code of 0.
     function placePlan(w, inv) {
         var o = S.core.specialists.orders;
         var landing = S.core.zone.landingGrids();
@@ -389,6 +393,7 @@
         var waits = {};
         var waiters = [];
         var index = {};
+        var codes = {};
         var i, l, g;
         for (i = 0; i < w.field.length; i++) {
             l = w.field[i];
@@ -406,11 +411,13 @@
             g = gen(inv, l.key);
             if (!g || g.grid === l.grid) continue;
             var s = spec(l.key);
-            if (!s || o.isPlaceable(s, l.grid)) {
+            var code = s ? o.placeCode(s, l.grid) : null;
+            if (!s || code === 0) {
                 out.direct.push(l);
                 acting[l.key] = true;
                 continue;
             }
+            codes[l.key] = code;
             var isLanding = landing.indexOf(l.grid) >= 0;
             var mapped = ld().onMap(g);
             if (!mapped && !isLanding) {
@@ -427,7 +434,7 @@
                 acting[l.key] = true;
             } else if (!candidate) {
                 candidate = { key: l.key, general: who(l, inv), target: l.grid,
-                    reason: 'not placeable at ' + l.grid + ' (code ' + o.placeCode(s, l.grid) + ')' };
+                    reason: 'not placeable at ' + l.grid + ' (code ' + o.placeCodeText(code) + ')' };
             }
         }
         var asided = {};
@@ -457,7 +464,8 @@
             } else if (!has(acting, k) && !candidate) {
                 var hl = lineOf(w.field, k) || lineOf(w.stars, k) || { key: k };
                 candidate = { key: waiters[i].key, general: who(waiters[i], inv), target: waiters[i].grid,
-                    reason: 'not placeable at ' + waiters[i].grid + ', held by ' + who(hl, inv) + ' who cannot move' };
+                    reason: 'not placeable at ' + waiters[i].grid + ' (code ' + o.placeCodeText(codes[waiters[i].key]) +
+                        '), held by ' + who(hl, inv) + ' who cannot move' };
             }
         }
         var c = null;
@@ -477,6 +485,9 @@
                     reason: 'no free landing field' };
             }
         }
+        // The codes of the landing grids tested for the hop that found none,
+        // for Settle's detail line only.
+        out.refused = c ? c.refused : null;
         return out;
     }
 
@@ -578,6 +589,9 @@
         if (p.blocked) {
             r.settleFrom = S.WaveStep.Position;
             r.blocker = p.blocked;
+            // A new Settle logs its detail line again, even for the blocker
+            // the last Settle already logged.
+            ld().placeNote(null);
             st().go(S.WaveStep.Settle, p.blocked.general + ' ' + p.blocked.reason);
             return;
         }
@@ -702,11 +716,25 @@
         return !!objs && objs.length === 0;
     }
 
+    // The detail of a refused place: the codes of the landing grids tried and
+    // every own general on the map, to tell what holds the grid. It changes
+    // with every walk, so it is a log line of its own, once per Settle entry
+    // and blocker, and never part of the blocker reason, whose change saves
+    // the run and restarts nothing else.
+    function placeDetail(r, w, inv, p, blocked) {
+        if (!ld().placeNote(r.id + '|' + blocked.key + '|' + blocked.target + '|' + blocked.reason)) return;
+        var codes = ld().codesText(p.refused);
+        S.kernel.log(CATEGORY, st().waveLabel() + ': ' + blocked.general + ' refused at ' + blocked.target +
+            (codes ? '; landing grids: ' + codes : '') + '; own generals on the map: ' +
+            ld().mapText(inv, blocked.target, function (k) { return lineOf(w.all, k) !== null; }));
+    }
+
     function settle(r, w, inv) {
         var fromPosition = r.settleFrom === S.WaveStep.Position;
         var back = fromPosition ? S.WaveStep.Position : S.WaveStep.Reach;
         var was = r.blocker;
-        var blocked = fromPosition ? placePlan(w, inv).blocked : reachBlock(r, w, inv);
+        var p = fromPosition ? placePlan(w, inv) : null;
+        var blocked = p ? p.blocked : reachBlock(r, w, inv);
         if (!blocked) {
             r.settleFrom = null;
             r.blocker = null;
@@ -726,6 +754,7 @@
         r.blocker = blocked;
         r.settledAt = at;
         if (changed) st().save();
+        if (fromPosition) placeDetail(r, w, inv, p, blocked);
         // No key: a Buff line's key is no specialist.
         ld().waitBusy(r, null, blocked.general + ': ' + blocked.reason);
         if (at !== null && now() - at >= SETTLE_QUIET_MS) {

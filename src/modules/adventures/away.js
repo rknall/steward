@@ -608,9 +608,18 @@
                 return;
             }
             var q = ld().quietClock(r, !ld().anyAttacking());
+            // The codes and the generals on the map go to one detail line per
+            // blocked key and to the pause text only: the wait text must stay
+            // stable, or the busy wait would log and save on every pass.
+            var codes = ld().codesText(c.refused);
+            if (ld().placeNote(r.id + '|PackStar|' + c.blocked)) {
+                log(who + ' has no placeable grid; landing grids: ' + (codes || 'none tested') +
+                    '; own generals on the map: ' + ld().mapText(inv, null, null));
+            }
             ld().waitBusy(r, c.blocked, who + ' has no placeable grid, ' + quietText(q, PLACE_QUIET_MS));
             if (q.ms >= PLACE_QUIET_MS) {
-                st().pause(S.RunPause.NotPlaceable, who + ' has no placeable grid (' + c.tried + ' tried)',
+                st().pause(S.RunPause.NotPlaceable,
+                    who + ' has no placeable grid (' + c.tried + ' tried)' + (codes ? ': ' + codes : ''),
                     { general: c.blocked });
             }
             return;

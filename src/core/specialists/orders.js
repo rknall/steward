@@ -62,6 +62,24 @@
     // lives here so taskKind names it; sendTask refuses it.
     RAW_CODES[S.GeneralTask.Recovering]   = 6;
 
+    // The values the client's CheckIfGarrisonIsPlacableInGame can return, named
+    // as the client spells them. 1 is also the client's answer for any error it
+    // does not name. Any other value is logged raw.
+    var PLACE_CODES = {
+        OK:                                                         0,
+        BUILDING_PLACED_BUILDING_IS_ALREADY_THERE:                  1,
+        BUILDING_PLACED_BLOCKED_BY_BLOCKING:                        2,
+        SECTOR_DOES_NOT_BELONG_TO_PLAYER:                           4,
+        MINE_PLACED_NO_DEPOSIT_HERE:                                5,
+        MINE_PLACED_OVER_BUILDING_BUT_IT_IS_NOT_A_DEPLETED_DEPOSIT: 6,
+        GARISSON_SECTOR_IS_OWNED_BY_BANDITS:                        7,
+        PLACE_IS_COVERED_WITH_FOG:                                  16,
+        BUILDING_PLACED_PLACE_IS_COVERED_WITH_FOG:                  31,
+        PLACE_IS_NOT_REACHABLE_BY_PATH_FINDING:                     34,
+        BUILDING_PLACED_TRY_TO_PLACE_NORMAL_BUILDING_OVER_DEPOSIT:  36,
+        BUILDING_PLACED_BUILDING_IS_IN_LIST_SNH:                    47
+    };
+
     // Verify windows per send. The star trip includes the unload, so it gets
     // the longer window.
     var MOVE_TIMEOUT_MS   = 15000;
@@ -154,9 +172,9 @@
     // The client's own placeable test. It switches the player's cursor into
     // the garrison edit mode, so the previous mode is restored in finally even
     // when the host throws.
-    // placeCode returns the raw host code (0 means placeable), or null when the
-    // spec or cursor is absent or the host throws, so a caller can report why
-    // a grid was refused.
+    // placeCode returns the raw host code (0 means placeable, others are named
+    // in PLACE_CODES), or null when the spec or cursor is absent or the host
+    // throws, so a caller can report why a grid was refused.
     function placeCode(spec, grid) {
         var g = gi();
         if (!spec || !g || !g.mMouseCursor || !g.mCurrentCursor) return null;
@@ -179,6 +197,18 @@
 
     function isPlaceable(spec, grid) {
         return placeCode(spec, grid) === 0;
+    }
+
+    function placeCodeName(code) {
+        return S.kernel.enumKey(PLACE_CODES, code);
+    }
+
+    // The one printer of a place code for logs and run texts: the number, plus
+    // the client's name when the table knows it.
+    function placeCodeText(code) {
+        if (typeof code !== 'number' || !isFinite(code)) return 'n/a';
+        var name = placeCodeName(code);
+        return String(code) + (name ? ' ' + name : '');
     }
 
     // The client's path test: a path from the target building's street entry
@@ -310,8 +340,11 @@
                 if (plain) {
                     var at = S.core.army.garrisonGrid(r.spec);
                     if (typeof at !== 'number' || !(at > 0)) return 'not on the map';
-                } else if (!isPlaceable(r.spec, grid)) {
-                    return 'not placeable at ' + grid;
+                } else {
+                    var code = placeCode(r.spec, grid);
+                    if (code !== 0) {
+                        return 'not placeable at ' + grid + ' (code ' + placeCodeText(code) + ')';
+                    }
                 }
                 found = r.spec;
                 S.core.specialists.learn(found, key);
@@ -512,6 +545,7 @@
 
     S.core.specialists.orders = {
         RAW_CODES:         RAW_CODES,
+        PLACE_CODES:       PLACE_CODES,
         MOVE_TIMEOUT_MS:   MOVE_TIMEOUT_MS,
         WALK_TIMEOUT_MS:   WALK_TIMEOUT_MS,
         ATTACK_TIMEOUT_MS: ATTACK_TIMEOUT_MS,
@@ -525,6 +559,8 @@
         rawGeneralState:   rawGeneralState,
         isPlaceable:       isPlaceable,
         placeCode:         placeCode,
+        placeCodeName:     placeCodeName,
+        placeCodeText:     placeCodeText,
         hasPath:           hasPath,
         sendTask:          sendTask,
         move:              move,

@@ -712,7 +712,7 @@ t.test('Position: that retreat onto a field that still refuses pauses NotPlaceab
     startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
     throughPosition(w);
     assert.strictEqual(stepName(w), 'Settle');
-    assertNotPlaceable(w, /not placeable at 20 \(code 1\)/);
+    assertNotPlaceable(w, /not placeable at 20 \(code 1 BUILDING_PLACED_BUILDING_IS_ALREADY_THERE\)/);
     assert.deepStrictEqual(starsOf(w), ['1.2']);
     assert.deepStrictEqual(moveText(w), []);
 });
@@ -737,6 +737,52 @@ t.test('Position: a garrisoned general refused off a landing field keeps the cod
     tick(w);
     assert.strictEqual(stepName(w), 'Settle');
     assert.ok(/code 3/.test(w.st.run().blocker.reason), w.st.run().blocker.reason);
+});
+
+t.test('Settle: the refusal detail logs once on entry and again only when the blocker changes', function () {
+    var w = attackWorld();
+    w.g2.state.grid = 55;
+    w.sent.placeable = 3;
+    var detail = /Bert \(1\.2\) refused at 20; own generals on the map: .*Bert \(1\.2\) at 55 in wave/;
+    function details() {
+        return w.H.logs().filter(function (l) { return detail.test(l.args.join(' ')); }).length;
+    }
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    W.ticksFor(w, 5 * 60000);
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Running);
+    assert.strictEqual(details(), 1, 'once per Settle entry');
+    assert.ok(/\(code 3\)$/.test(w.st.run().blocker.reason), w.st.run().blocker.reason);
+    assert.ok(!logged(w, /refused at 20.*not placeable/), 'the reason stays out of the detail');
+    w.sent.placeable = 7;
+    tick(w);
+    assert.ok(/\(code 7 GARISSON_SECTOR_IS_OWNED_BY_BANDITS\)/.test(w.st.run().blocker.reason),
+        w.st.run().blocker.reason);
+    assert.strictEqual(details(), 2, 'again for the new blocker');
+    W.ticksFor(w, 60000);
+    assert.strictEqual(details(), 2, 'not per pass');
+    assert.strictEqual(w.orders.length, 0);
+});
+
+t.test('Position: a refused line reads the place code once per pass', function () {
+    var w = attackWorld();
+    w.g2.state.grid = 55;
+    w.sent.placeable = 3;
+    var cursor = w.H.host.game.gi.mMouseCursor;
+    var check = cursor.CheckIfGarrisonIsPlacableInGame;
+    var calls = 0;
+    cursor.CheckIfGarrisonIsPlacableInGame = function (grid) {
+        if (grid === 20) calls++;
+        return check.apply(this, arguments);
+    };
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    calls = 0;
+    tick(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    assert.strictEqual(calls, 1);
 });
 
 // ---- Position on swaps and rings --------------------------------------------

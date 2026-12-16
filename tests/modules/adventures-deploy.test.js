@@ -179,7 +179,7 @@ t.test('Deploy: a grid the client refuses waits, sends nothing and never pauses'
     assertStep(w, 'Deploy');
     passesFor(w, LONG_MS);
     assertStep(w, 'Deploy');
-    waiting(w, /in the star menu; place him on the island \(not placeable at 10\)/);
+    waiting(w, /in the star menu; place him on the island \(not placeable at 10 \(code 1 BUILDING_PLACED_BUILDING_IS_ALREADY_THERE\)\)/);
     assert.strictEqual(w.orders.length, 0);
     assert.ok(!logged(w, /run paused/));
     w.blocked = {};
@@ -203,7 +203,7 @@ t.test('Deploy: a refused move does not pause and is tried again only after DEPL
     assert.ok(round && typeof round.doneAt === 'number', 'the round finished');
     passesFor(w, round.doneAt + retryMs - 1 - w.t);
     assertStep(w, 'Deploy');
-    waiting(w, /Anna \(1\.1\) could not be placed \(not placeable at 10\); place him on the island/);
+    waiting(w, /Anna \(1\.1\) could not be placed \(not placeable at 10 \(code 1 BUILDING_PLACED_BUILDING_IS_ALREADY_THERE\)\); place him on the island/);
     assert.strictEqual(movesOf(w).length, 0, 'no retry before DEPLOY_RETRY_MS');
     passesFor(w, 2 * PASS_MS);
     assert.strictEqual(movesOf(w).length, 1, 'one retry after it');
@@ -285,7 +285,7 @@ t.test('Deploy: the probe line is logged once per run and key', function () {
     assertStep(w, 'Deploy');
     passesFor(w, 10 * PASS_MS);
     var anna = linesOf(w, /star menu at home: Anna \(1\.1\); home grid unknown, placeCode n\/a; landing grids 0$/);
-    var bert = linesOf(w, /star menu at home: Bert \(1\.2\); home grid 20, placeCode 1; landing grids 0$/);
+    var bert = linesOf(w, /star menu at home: Bert \(1\.2\); home grid 20, placeCode 1 BUILDING_PLACED_BUILDING_IS_ALREADY_THERE; landing grids 0$/);
     assert.strictEqual(anna.length, 1, 'Anna once');
     assert.strictEqual(bert.length, 1, 'Bert once');
     assert.strictEqual(linesOf(w, /star menu at home: /).length, 2);
