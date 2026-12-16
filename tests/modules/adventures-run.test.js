@@ -2109,6 +2109,40 @@ t.test('Pack: a raise refused by the client precheck pauses PackFailed with the 
     assert.strictEqual(w.raises.indexOf('1.5'), -1);
 });
 
+t.test('Pack: a free pool unreadable in a raise precheck retries instead of pausing', function () {
+    var w = packWorld();
+    w.g1.state.grid = 10;
+    w.g2.state.grid = 20;
+    // The precheck refinds the holder first and reads the free pool last,
+    // with no zone army read in between, so arming on refind makes exactly
+    // the first Pack precheck see an unreadable pool.
+    var armed = false;
+    var hits = 0;
+    var refind = w.S.core.specialists.refind;
+    w.S.core.specialists.refind = function () {
+        if (hits === 0 && stepName(w) === 'Pack') armed = true;
+        return refind.apply(this, arguments);
+    };
+    var zone = w.H.host.game.zone;
+    var getArmy = zone.GetArmy;
+    zone.GetArmy = function () {
+        if (armed) {
+            armed = false;
+            hits++;
+            return null;
+        }
+        return getArmy.apply(this, arguments);
+    };
+    series(w, { step: w.S.RunStep.Pack, zoneId: ZONE, keys: PACK_KEYS });
+    drive(w, { until: at('LastQuest') });
+    assert.strictEqual(hits, 1, 'one precheck saw an unreadable pool');
+    assertStep(w, 'LastQuest');
+    assert.ok(!logged(w, /free pool does not cover/), 'no free pool refusal');
+    ['1.5', '1.1', '1.2'].forEach(function (k) {
+        assert.ok(w.raises.indexOf(k) !== -1, k + ' raised');
+    });
+});
+
 t.test('Pack: a planned holder at the star goes back to PackStar before any raise', function () {
     var w = packWorld();
     series(w, { step: w.S.RunStep.Pack, zoneId: ZONE, keys: PACK_KEYS });

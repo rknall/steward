@@ -620,7 +620,8 @@ function verified(w) { return { status: w.S.ActionResult.Verified }; }
     { name: 'nothing sent', get: function (w) { return w.S.core.actions.NOT_SENT; } },
     { name: 'viewed zone changed', get: function (w) { return ld(w).ZONE_CHANGED; } },
     { name: 'quests unreadable', get: function (w) { return w.S.core.quests.UNREADABLE; } },
-    { name: 'zone unreadable', get: function (w) { return w.S.core.zone.UNREADABLE; } }
+    { name: 'zone unreadable', get: function (w) { return w.S.core.zone.UNREADABLE; } },
+    { name: 'free pool unreadable', get: function (w) { return w.S.core.army.FREE_POOL_UNREADABLE; } }
 ].forEach(function (c) {
     t.test('settleRound: a round refused unreadable is dropped without counting: ' + c.name, function () {
         var w = islandWorld();

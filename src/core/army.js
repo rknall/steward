@@ -10,7 +10,8 @@
  *
  * Bundle slot: core, after adventures.js and before buildings.js. Every
  * reference to another core (specialists, zone, locale) happens at call time, so the
- * top level only fills S.TroopClass and assigns S.core.army.
+ * top level only fills S.TroopClass, registers the free-pool read refusal with
+ * S.kernel.read (kernel, loaded before core) and assigns S.core.army.
  *
  * Two facts are taken from the client code rather than observed in play, so
  * each lives in one named constant that the diagnostics army dump confirms:
@@ -38,6 +39,10 @@
 
     // Verify window per send for a raise or an unload.
     var ACTION_TIMEOUT_MS = 15000;
+
+    // A free pool that could not be read in a raise precheck is the passing
+    // read fault, so the caller retries instead of counting a failure.
+    var FREE_POOL_UNREADABLE = S.kernel.read.readRefusal('free pool unreadable');
 
     function has(obj, key) { return S.kernel.is.has(obj, key); }
 
@@ -715,7 +720,10 @@
                 // specialist, so the run retries instead of pausing.
                 if (have === null) return S.core.specialists.UNREADABLE;
                 var draw = RAISE_REUSES_OWN_TROOPS ? minus(want, have) : want;
-                if (!isEmpty(minus(draw, freeArmy()))) return 'free pool does not cover the raise';
+                // An unreadable free pool is the same passing fault: retry, do not pause.
+                var free = readFreeArmy();
+                if (free === null) return FREE_POOL_UNREADABLE;
+                if (!isEmpty(minus(draw, free))) return 'free pool does not cover the raise';
                 found = spec;
                 S.core.specialists.learn(found, key);
                 return null;
@@ -797,6 +805,7 @@
         RAISE_REUSES_OWN_TROOPS: RAISE_REUSES_OWN_TROOPS,
         FREE_POOL_CATEGORY:      FREE_POOL_CATEGORY,
         ACTION_TIMEOUT_MS:       ACTION_TIMEOUT_MS,
+        FREE_POOL_UNREADABLE:    FREE_POOL_UNREADABLE,
         unitBase:      unitBase,
         isElite:       isElite,
         squads:        squads,

@@ -469,6 +469,8 @@ t.test('raise refuses mixed, over capacity, uncovered', function () {
     var short = runDef(s, s.army.raise('g1', { Rifle: 5 }));
     assert.strictEqual(short.status, s.S.ActionResult.Refused);
     assert.ok(/free pool/.test(short.reason));
+    assert.notStrictEqual(short.reason, s.army.FREE_POOL_UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(short.reason), false);
     assert.strictEqual(s.sent.messages.length, 0);
 });
 
@@ -1091,6 +1093,31 @@ t.test('raise refuses unreadable, not army unreadable, when GetArmy vanishes in 
     assert.strictEqual(threwOf(s, before).length, 0);
     assert.strictEqual(r.sends, 0);
     assert.strictEqual(s.sent.messages.length, 0);
+});
+
+// The free pool reads null (unavailable or throwing): the precheck must return
+// the registered read refusal, not the shortage text, so the caller retries.
+[
+    { name: 'reads null', get: function () { return null; } },
+    { name: 'read throws', get: function () { throw new Error('bridge'); } }
+].forEach(function (c) {
+    t.test('raise refuses free pool unreadable when the free pool ' + c.name, function () {
+        var g = AC.general({ uid: 'g1', army: {} });
+        var s = actionSetup({ free: { Rifle: 10 }, generals: [g] });
+        s.H.host.game.zone.GetArmy = c.get;
+        var r = runDef(s, s.army.raise('g1', { Rifle: 5 }));
+        assert.strictEqual(r.status, s.S.ActionResult.Refused);
+        assert.strictEqual(r.reason, s.army.FREE_POOL_UNREADABLE);
+        assert.strictEqual(s.S.kernel.read.isReadRefusal(r.reason), true);
+        assert.strictEqual(r.sends, 0);
+        assert.strictEqual(s.sent.messages.length, 0);
+    });
+});
+
+t.test('FREE_POOL_UNREADABLE is a registered read refusal', function () {
+    var s = setup({ free: { Rifle: 1 } });
+    assert.strictEqual(s.army.FREE_POOL_UNREADABLE, 'free pool unreadable');
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(s.army.FREE_POOL_UNREADABLE), true);
 });
 
 // ---- unreadable status, capacity and travelling ------------------------------------
