@@ -588,8 +588,20 @@
     // leg or when its block is gone.
     function legTrip(r) {
         var b = legOf(r);
-        if (!b) return null;
-        return { k: Math.min(r.trip, b.to - 1) - b.from + 1, n: b.to - b.from };
+        return b ? blockTrip(b, r.trip) : null;
+    }
+
+    // A block's trip count for labels: { k, n }, k 1-based and held on the
+    // block's last trip for an index past it, like tripLabel. It takes the
+    // block, not the run, so a caller can word a leg before the leg starts.
+    function blockTrip(b, t) {
+        return { k: Math.min(t, b.to - 1) - b.from + 1, n: b.to - b.from };
+    }
+
+    // Whether a row option belongs only to runs that produce and apply
+    // items: a scenario run, or a template run's venture block leg.
+    function scenarioOnly(option) {
+        return option === OPT_SCENARIO;
     }
 
     // Whether the run kind switches off a row option. A scenario run sends no
@@ -603,7 +615,7 @@
             return option === OPT_GENERALS || option === OPT_STARALL ||
                 option === OPT_HORSESHOE || option === OPT_RETRAIN || option === OPT_STARTBUFFS;
         }
-        return option === OPT_SCENARIO;
+        return scenarioOnly(option);
     }
 
     // Whether this run skips the stage of an option: first the run kind, then
@@ -619,7 +631,7 @@
     function menuOff(r, option) {
         if (!r) return false;
         if (isScenario(r)) return optionOff(r, option);
-        if (option === OPT_SCENARIO) return !(isArray(r.blocks) && r.blocks.length > 0);
+        if (scenarioOnly(option)) return !(isArray(r.blocks) && r.blocks.length > 0);
         return choiceOff(r, option);
     }
 
@@ -627,7 +639,8 @@
     // off; a run without the field sends to the star. Retraining follows the module setting, read now
     // so a change shows at once; a bundle without the settings reader reads as
     // off. A run started on an open map took no snapshot once it is past that
-    // step, so it retrains nothing.
+    // step, so it retrains nothing; a venture leg is past that step even while
+    // it walks the home rows before it, so the answer holds through the leg.
     function choiceOff(r, option) {
         if (option === OPT_HORSESHOE) return r.speedBuff === S.SpeedBuffChoice.None;
         if (option === OPT_STARALL) return r.starAll === false;
@@ -635,7 +648,7 @@
         if (option === OPT_RETRAIN) {
             var a = S.modules.adventures;
             return !(a.retrainOn && a.retrainOn()) ||
-                (!r.snapshot && position(r.step) > position(S.RunStep.Snapshot));
+                (!r.snapshot && (inLeg(r) || position(r.step) > position(S.RunStep.Snapshot)));
         }
         return false;
     }
@@ -2361,10 +2374,12 @@
         menuOff:       menuOff,
         isScenario:    isScenario,
         kindOff:       kindOff,
+        scenarioOnly:  scenarioOnly,
         inLeg:         inLeg,
         legOf:         legOf,
         blockAt:       blockAt,
         legTrip:       legTrip,
+        blockTrip:     blockTrip,
         enterLeg:      enterLeg,
         endLeg:        endLeg,
         tripLabel:     tripLabel,

@@ -90,10 +90,7 @@
     // null so the caller can name it.
     function kindOf(v) {
         if (v === undefined || v === null) return KIND.Scenario;
-        for (var k in KIND) {
-            if (Object.prototype.hasOwnProperty.call(KIND, k) && KIND[k] === v) return v;
-        }
-        return null;
+        return S.kernel.enumHas(KIND, v) ? v : null;
     }
 
     // ---- Parsing ----------------------------------------------------------

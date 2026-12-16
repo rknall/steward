@@ -164,10 +164,11 @@
         return st().position(S.WaveStep.Gate);
     }
 
-    // A row only a scenario or venture leg walks: a template run's answer to
-    // the plain kind check is "off" for the rest.
+    // A row only a scenario run or a venture leg walks. state.js owns that
+    // rule; the plain kind check would take a stub run and say "off" for
+    // every template run, including the legs of a venture block.
     function isLegRow(row) {
-        return st().kindOff({}, row.option);
+        return st().scenarioOnly(row.option);
     }
 
     function stageRow(rs, r, row, pos) {
