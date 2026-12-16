@@ -213,7 +213,7 @@
 
 <div class="ug-set">
   <h3><code>pauseHome</code></h3>
-  <p class="ug-def">Default: off</p>
+  <p class="ug-def">Default: on</p>
   <p>The <strong>Go home on a problem pause</strong> switch, also in <strong>After each map</strong>. When a run pauses on a problem while you are on the adventure island, the client makes one trip to the home island, so home modules (explorers, geologists, mining, production) can work again. A problem pause is any pause except your own <strong>Pause run</strong> and a template <strong>Pause</strong> step; a pause that happens while you are already home needs no trip. This includes the pause at the end of a map when the troops could not be packed.</p>
   <ul>
     <li>It is one trip per pause: Steward visits the home island, tries once more if home has not loaded after the jump wait, and then gives up with a warning in the log.</li>
@@ -221,7 +221,7 @@
     <li><strong>Resume run</strong> does not travel back. View the adventure island first, then resume.</li>
     <li>An open map keeps its game timer while you are away. Troops that were not packed stay on the island.</li>
   </ul>
-  <p><em>Change it when</em> you leave a series unattended and want the home island to keep working after a problem pause. It is off because it moves the client without being asked.</p>
+  <p><em>Change it when</em> you want the client to stay on the adventure island after a problem pause: turn it off. It is on by default so home modules are not left waiting while a series is unattended.</p>
 </div>
 
 <h2>Notes</h2>

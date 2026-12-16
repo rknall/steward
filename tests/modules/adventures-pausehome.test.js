@@ -120,13 +120,19 @@ t.test('pause home: any problem reason travels', function () {
     assert.strictEqual(w.st.run().pauseHome, null);
 });
 
-t.test('pause home: off by default and for a stored value that is not true', function () {
-    [undefined, false, 'true', 1].forEach(function (v) {
+t.test('pause home: off only for a stored false', function () {
+    var w = world({ setting: false });
+    w.st.pause(w.S.RunPause.PackFailed, 'x');
+    assert.strictEqual(w.st.run().pauseHome, null);
+    ticks(w, 5 * MIN);
+    assert.strictEqual(homeVisits(w), 0);
+});
+
+t.test('pause home: on by default and for a stored value that is not false', function () {
+    [undefined, true, 'false', 0, null].forEach(function (v) {
         var w = world({ setting: v });
         w.st.pause(w.S.RunPause.PackFailed, 'x');
-        assert.strictEqual(w.st.run().pauseHome, null, String(v));
-        ticks(w, 5 * MIN);
-        assert.strictEqual(homeVisits(w), 0, String(v));
+        assert.notStrictEqual(w.st.run().pauseHome, null, String(v));
     });
 });
 
@@ -250,17 +256,17 @@ t.test('pause home: reload keeps the record and the bound, drops it off a paused
     assert.strictEqual(w5.st.run().pauseHome, null, 'an older file loads null');
 });
 
-t.test('pause home: the reader takes only a stored true and the summary names it', function () {
+t.test('pause home: the reader turns off only for a stored false and the summary names it', function () {
     var w = world({ setting: undefined });
     var a = w.S.modules.adventures;
-    assert.strictEqual(a.pauseHomeOn(), false);
-    [false, 'true', 1].forEach(function (v) {
-        w.S.kernel.settings.write('adventures', { lastDir: '', pauseHome: v });
-        assert.strictEqual(a.pauseHomeOn(), false, String(v));
-    });
-    var off = a.settingsSummary();
-    assert.ok(!/home on pause/.test(off));
-    w.S.kernel.settings.write('adventures', { lastDir: '', pauseHome: true });
     assert.strictEqual(a.pauseHomeOn(), true);
-    assert.strictEqual(a.settingsSummary(), off + ', home on pause');
+    ['true', 1, 0, 'false', null].forEach(function (v) {
+        w.S.kernel.settings.write('adventures', { lastDir: '', pauseHome: v });
+        assert.strictEqual(a.pauseHomeOn(), true, String(v));
+    });
+    var on = a.settingsSummary();
+    assert.ok(/home on pause/.test(on));
+    w.S.kernel.settings.write('adventures', { lastDir: '', pauseHome: false });
+    assert.strictEqual(a.pauseHomeOn(), false);
+    assert.strictEqual(a.settingsSummary(), on.replace(', home on pause', ''));
 });

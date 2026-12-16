@@ -10,7 +10,7 @@
  *     mapGapSeconds:       180,
  *     retrain:             false,
  *     retrainSettlersOnly: false,
- *     pauseHome:           false
+ *     pauseHome:           true
  *   }
  *
  * `lastDir` is the folder the battle-file picker last opened from, so the
@@ -60,7 +60,7 @@
  * if home has not loaded after the jump wait, and it gives up at the jump
  * retry limit. The run stays paused with its reason, and Resume needs the
  * island viewed again. The open map keeps its game timer meanwhile. It
- * defaults to off and only a stored `true` switches it on. `pauseHomeOn()`
+ * defaults to on and only a stored `false` switches it off. `pauseHomeOn()`
  * is its reader.
  *
  * Run templates are not settings: each one is its own JSON file under the
@@ -96,7 +96,7 @@
         mapGapSeconds:       180,
         retrain:             false,
         retrainSettlersOnly: false,
-        pauseHome:           false
+        pauseHome:           true
     };
 
     // The stored settings with the defaults filled in. templates.js owns the
@@ -252,7 +252,7 @@
         $after.append(h.field(PAUSE_HOME_LABEL, PAUSE_HOME_HELP, h.toggle({
             ns:      'adventures',
             path:    'pauseHome',
-            checked: s.pauseHome === true,
+            checked: s.pauseHome !== false,
             label:   PAUSE_HOME_LABEL
         })));
         $main.append($after);
@@ -303,7 +303,7 @@
     // The pause trip and the summary read it here; only a stored `true`
     // switches it on.
     S.modules.adventures.pauseHomeOn = function () {
-        return settingsNow().pauseHome === true;
+        return settingsNow().pauseHome !== false;
     };
 
     // Section summary, from the same readers the run uses.
