@@ -183,6 +183,7 @@ Examples:
 | L11a | packets | warn `<caller category>` (`buffs`, `quests`, `specialists`) | `<label>: not sent, <field> is no unique id object (<value>)` | a unique id read from the host has no integer `uniqueID1`/`uniqueID2`; nothing is sent and the caller retries after a fresh read |
 | L11b | packets | warn `<caller category>` | `<label>: not sent, could not build a fresh unique id[ <error>]` | `dUniqueID.Create` is missing or threw; the send is skipped (buffs retry later, a burst stops at that grid) |
 | L11c | packets | debug `packets` | `fresh unique id built via dUniqueID.Create <id1>_<id2>` | the first fresh id built after the scripts load; later ones are silent |
+| L12 | mining | warn `mining` | `<mine> on grid <N>: buff skipped — not a <type> mine or mason; found by <index\|list\|scan\|deposit-grid\|unknown> as <name>` | the buff phase meets a building whose current name is no mine or mason of the deposit type (issue #237); the building is skipped, once per grid and text |
 
 `<s>` is whole seconds, `<m>` whole minutes. No line is written per 2 s poll.
 
