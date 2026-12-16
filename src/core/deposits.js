@@ -8,8 +8,11 @@
  * container fallback, because an empty fallback reads as "no deposits".
  *
  * The AIR bridge sometimes throws a transient "[undefined] is not a
- * function" from inside getDeposits_vectorByType. byType retries the call
- * once, synchronously (no Promise or deferral in AIR), and logs a recovery.
+ * function" from inside getDeposits_vectorByType. byType retries once,
+ * synchronously (no Promise or deferral in AIR), and logs a recovery. The
+ * retry re-reads getDeposits_vectorByType from the street-data map and calls
+ * the fresh value, because the bridge can hand back a member that fails at the
+ * call itself, so repeating the first value would repeat the failure.
  *
  * Contract: byType, list and byGrid return what the host reports, or THROW
  * when the host read failed or cannot be done (no zone, no street-data map,
@@ -114,7 +117,8 @@
         opts = opts || {};
         var zone = currentZone(opts.zone);
         var sdm = zone ? zone.mStreetDataMap : null;
-        var read = S.kernel.hostRead.fn(sdm, 'getDeposits_vectorByType');
+        var member = 'getDeposits_vectorByType';
+        var read = S.kernel.hostRead.fn(sdm, member);
         if (!read) {
             throw new Error('deposits.byType: host deposit lookup unavailable');
         }
@@ -125,8 +129,13 @@
             firstErr = e1;
         }
         var result;
+        var again;
         try {
-            result = readTypeVector(sdm, read, typeName);
+            // Read the member afresh: the bridge can hand back one that fails
+            // at the call itself, and repeating that value repeats the failure.
+            again = S.kernel.hostRead.fn(sdm, member);
+            if (!again) throw new Error('host deposit lookup gone on retry');
+            result = readTypeVector(sdm, again, typeName);
         } catch (e2) {
             throw new Error('deposits.byType failed twice for ' + typeName + ': ' +
                 (e2 && e2.message ? e2.message : e2));

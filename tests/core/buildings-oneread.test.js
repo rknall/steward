@@ -162,18 +162,35 @@ t.test('byType: a lookup gone from the start throws the unavailable error', func
     assert.throws(function () { s.H.Steward.core.deposits.byType('IronOre'); }, /unavailable/);
 });
 
-t.test('byType: the retry uses the function read at the start', function () {
+t.test('byType: the retry re-reads the lookup member', function () {
     var s = depSetup();
     var real = s.sdm.getDeposits_vectorByType;
-    var calls = 0;
-    s.sdm.getDeposits_vectorByType = function (n) {
-        calls++;
-        if (calls === 1) throw new Error('transient');
-        return real.call(s.sdm, n);
-    };
-    var probe = flipAfter(s.sdm, 'getDeposits_vectorByType', 99);
+    // A function that has lost its .call: the first try throws on it.
+    var broken = function () {};
+    broken.call = undefined;
+    var reads = 0;
+    Object.defineProperty(s.sdm, 'getDeposits_vectorByType', {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+            reads++;
+            return reads === 1 ? broken : real;
+        }
+    });
     var got = s.H.Steward.core.deposits.byType('IronOre');
     assert.strictEqual(got.length, 1);
-    assert.strictEqual(calls, 2);
-    assert.strictEqual(probe.reads(), 1);
+    assert.strictEqual(reads, 2);
+    var recovered = s.H.logs().filter(function (e) {
+        return e.level === 'log' && e.category === 'deposits';
+    });
+    assert.strictEqual(recovered.length, 1);
+    assert.strictEqual(warns(s.H), 0);
+});
+
+t.test('byType: a lookup gone on the retry throws failed twice', function () {
+    var s = depSetup();
+    s.sdm.getDeposits_vectorByType = function () { throw new Error('transient'); };
+    var probe = flipAfter(s.sdm, 'getDeposits_vectorByType', 1);
+    assert.throws(function () { s.H.Steward.core.deposits.byType('IronOre'); }, /failed twice for IronOre/);
+    assert.strictEqual(probe.reads(), 2);
 });
