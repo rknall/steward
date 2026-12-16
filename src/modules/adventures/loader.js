@@ -42,7 +42,13 @@
  * failed. hold() is the deadline for a fact that only the user can fix.
  * quietClock() sums the time of a wait that does end in a pause, counting only
  * the passes that really watched the island. Each caller names its own memory
- * slot, so two clocks of one step never share a record.
+ * slot, so two clocks of one step never share a record. With restart set it
+ * measures continuous quiet instead: a busy pass or a gap starts it at zero.
+ *
+ * wavesDone() is the wave-finish gate of a venture block row, built only from
+ * the shared island reads (fieldKeys, ready, recovering, anyAttacking): the
+ * block leaves for home only once every earlier wave is over and that has read
+ * so continuously for READ_LAG_MS.
  *
  * A round's attempts refuse to send once another zone than the round's own is
  * viewed (ZONE_CHANGED); such a refusal sent nothing, like an unreadable one.
@@ -74,7 +80,8 @@
  * stays gone past the missing grace: only the user can have sent him.
  *
  * Bundle slot: module file; top level only assigns
- * S.modules.adventures.loader; state and every core are read at call time.
+ * S.modules.adventures.loader; state, trips and every core are read at call
+ * time.
  */
 
 (function (S) {
@@ -282,17 +289,23 @@
     // and pause on the return; a silence over gapMs() is reported as gap and
     // not counted. A new step starts a new record, and its first pass is a gap
     // too. Memory only: a restart gives a fresh window, which errs to waiting.
-    function quietClock(r, quiet, slot) {
+    // With restart true ms is one unbroken quiet stretch rather than a sum: a
+    // pass that is not quiet, or a gap, sets it back to 0, and the time up to
+    // the next pass counts only when that pass and the one before both read
+    // quiet, since the quiet began somewhere in between.
+    function quietClock(r, quiet, slot, restart) {
         var name = slot || 'quiet';
         var rs = st().current();
         var t = now();
         var q = rs[name];
         if (!q || q.since !== r.since) {
-            rs[name] = { since: r.since, last: t, ms: 0 };
+            rs[name] = { since: r.since, last: t, ms: 0, quiet: !!quiet };
             return { ms: 0, gap: true };
         }
         var gap = t - q.last > gapMs();
-        if (quiet && !gap) q.ms += t - q.last;
+        if (restart) q.ms = quiet && !gap && q.quiet ? q.ms + (t - q.last) : 0;
+        else if (quiet && !gap) q.ms += t - q.last;
+        q.quiet = !!quiet;
         q.last = t;
         return { ms: q.ms, gap: gap };
     }
@@ -621,6 +634,43 @@
             if (S.core.specialists.orders.taskKind(list[i]) === S.GeneralTask.Attack) return true;
         }
         return false;
+    }
+
+    // The wave-finish gate of a venture block row: null once every earlier
+    // wave is over, else a blocked result for apply(). A wave counts as
+    // confirmed once its attacks are seen started, so its fights may still
+    // run when the run reaches the block row, and the block must not leave
+    // for home before they end. Over means: every loadout general still on
+    // the island (fieldKeys, so one a seen Send home row sent away is out)
+    // that the inventory lists is ready or resting after a lost battle (his
+    // attack is over); one the complete list lacks is not on this island and
+    // has nothing left to fight here; and no own fighter attacks. The loadout
+    // is a superset of the earlier waves' generals, but a loadout general no
+    // wave used has stood idle since Arrive, so the answer is the same. A
+    // fight's end and the walk back may read idle for a moment, so the answer
+    // must hold for READ_LAG_MS of continuous reads; any busy or unreadable
+    // pass, or a gap in the passes, restarts that window. The wait has no
+    // limit, like Gate, and the window lives in memory only: a restart opens
+    // a fresh one, which errs to waiting. waitBusy keeps r.since, so the
+    // window survives the wait passes; a Resume or a new Gate starts anew.
+    function wavesDone(r, inv) {
+        var busy = null;
+        if (!inv || !inv.ok) {
+            busy = { read: 'armies' };
+        } else {
+            var keys = fieldKeys(r);
+            for (var i = 0; i < keys.length; i++) {
+                var g = gen(inv, keys[i]);
+                if (!g || ready(g) || recovering(keys[i])) continue;
+                busy = { key: keys[i], text: who(inv, keys[i]) + ' still busy from an earlier wave' };
+                break;
+            }
+            if (!busy && anyAttacking()) busy = { key: null, text: 'a battle still runs' };
+        }
+        var q = quietClock(r, busy === null, 'wavesClock', true);
+        if (busy) return busy;
+        if (q.ms < READ_LAG_MS) return { key: null, text: 'earlier waves finishing' };
+        return null;
     }
 
     // ---- Rounds -------------------------------------------------------------
@@ -1421,9 +1471,15 @@
     //                               planned wait is no stuck read;
     //   { pause: reason, text, mark: name } a planned pause: the mark is seen
     //                               before the pause, and pause() saves once,
-    //                               so a reload finds both or neither.
+    //                               so a reload finds both or neither;
+    //   { leg: why }                a venture block row whose gate passed:
+    //                               trips.beginLeg starts the block's leg.
     function apply(r, b) {
         var rec;
+        if (typeof b.leg === 'string') {
+            S.modules.adventures.trips.beginLeg(r, b.leg);
+            return;
+        }
         if (b.pause) {
             rec = mark(r, b.mark);
             rec.seen = true;
@@ -1461,7 +1517,8 @@
     //   skip(r, item, inv)    optional; a text skips the step: logged, then next;
     //   done(r, item, inv)    true -> next; null -> waitRead(def.reads or
     //                         'generals'); false -> go on;
-    //   blocked(r, item, inv) optional; null, or a blocked result (see apply);
+    //   blocked(r, item, inv) optional; null, or a blocked result (see apply),
+    //                         { leg: why } handing a venture row to its leg;
     //   orders(r, item, inv)  optional; [{ key, mark, def }], mark '' or absent
     //                         for an order that may go out again;
     //   fail                  { reason, what, text(f, key, inv)? }, needed with
@@ -1686,6 +1743,7 @@
         mapText:           mapText,
         placeNote:         placeNote,
         anyAttacking:      anyAttacking,
+        wavesDone:         wavesDone,
         startRound:        startRound,
         currentRound:      currentRound,
         complete:          complete,

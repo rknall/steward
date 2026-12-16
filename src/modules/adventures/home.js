@@ -13,6 +13,12 @@
  * and back home ArriveHome -> Produce for its next trip, or Next once the
  * last trip is over. Produce itself lives with the other scenario steps.
  *
+ * A template run inside a venture block leg comes home for the block's
+ * items while its generals stay on the island: ArriveHome takes it to
+ * Produce for the block's next trip, and StartMap only finds the open map
+ * again. It never starts one: a map no longer listed waits for the list,
+ * and pauses once the adventure has stayed gone for the grace.
+ *
  * Deploy runs only when a loadout general stands in the star menu at home: it
  * places him back on the home grid he was last seen on, and waits with no
  * limit when it cannot.
@@ -803,6 +809,9 @@
     // zone id is then the run's island. An open map of that name is taken as
     // it is, so a map started by hand is not started twice. The list is read
     // through the run state, so every map that left it is dated for the gap.
+    // A venture block leg comes back to the map it left open and never
+    // starts one: a map not listed is waited for, and once the adventure has
+    // stayed gone for the grace the run pauses.
     function startMap(r) {
         var RS = S.RunStep;
         var MAP = st().MAP_MARK;
@@ -818,6 +827,16 @@
             if (ld().marked(r, MAP)) ld().markSeen(r, MAP);
             log('map open: zone ' + id);
             st().go(RS.Depart, 'map open');
+            return;
+        }
+        if (st().inLeg(r)) {
+            // Its generals are still on the map, so a start round here could
+            // only open a second copy; one read that lacks it proves nothing.
+            if (ld().missingLong(r, 'adventure')) {
+                st().pause(S.RunPause.JumpFailed, 'adventure no longer open');
+                return;
+            }
+            ld().waitBusy(r, null, 'map not listed');
             return;
         }
         var m = ld().marked(r, MAP);
@@ -1239,8 +1258,15 @@
     // kind skips on the way to Next. A template run gathers into Regroup, a
     // scenario run (no generals to move) straight into Account. An early
     // hand-over skips the gather, the regroup and the retrain; the troops
-    // still travelling go with the next entry.
+    // still travelling go with the next entry. A venture block leg came home
+    // only for its items: it goes to Produce for the block's trip, its
+    // generals still on the map, and nothing of the map end runs.
     function arriveHome(r, inv) {
+        if (st().inLeg(r)) {
+            var t = st().legTrip(r);
+            st().go(S.RunStep.Produce, 'block trip ' + (t ? t.k + '/' + t.n + ' ' : '') + 'next');
+            return;
+        }
         if (st().isScenario(r) && r.trip < r.trips.length) {
             st().go(S.RunStep.Produce, 'trip ' + (r.trip + 1) + ' next');
             return;
@@ -1867,7 +1893,10 @@
             transitBase: base,
             // Every map of a scenario series starts again at its first trip.
             trips:       r.trips,
-            trip:        0
+            trip:        0,
+            // A template series keeps its venture blocks; each map begins
+            // outside any leg.
+            blocks:      r.blocks
         }));
         S.kernel.log(CATEGORY, 'run ' + (finished + 1) + '/' + total + ' begins: ' + r.label);
     }

@@ -766,3 +766,114 @@ t.test('marks: an optional wave shows the mark after its file name and keeps its
     assert.strictEqual(row(w, 'Wave 2').mark, 'now');
     assert.strictEqual(row(w, 'Wave 2').detail, 'Attack 1/2');
 });
+
+// ---- venture block legs ---------------------------------------------------------
+
+var FISH = 'BattleBuffHurt_BuffAd_FishCurseLifter';
+
+// A template run with one venture block row between wave 1 and wave 2, in the
+// state of o (waveIndex, leg, step as a run key, trip).
+function ventureRun(o) {
+    var w = W.world({ home: true });
+    w.run = w.S.modules.adventures.run;
+    w.rm = w.S.modules.adventures.runmenu;
+    w.S.kernel.settings.write('adventures', { retrain: true });
+    w.S.modules.adventures.builtinScenarios = { vt: JSON.stringify({
+        version: 1, kind: 'venture', label: 'Queen', adventure: 'BlackKnights',
+        blocks: [{ id: 'a', label: 'Block A', trips: [{ items: [{ buff: FISH, grids: [1030], quest: 'Q' }] }] }]
+    }) };
+    var paths = ['C:/b/w1.txt', { step: 'venture', block: 'vt/a' }, 'C:/b/w2.txt'];
+    var lp = w.S.modules.adventures.scenarios.legPlan(paths);
+    var r = w.st.newRun({
+        id: 42, templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights', zoneId: null,
+        paths: paths, loadoutPath: W.LOADOUT, loadoutKeys: {}, waveIndex: o.waveIndex || 0,
+        speedBuff: 'SpeedBuffDefault', step: w.S.RunStep.Muster,
+        trips: lp.trips, blocks: lp.blocks, leg: o.leg === undefined ? null : o.leg, trip: o.trip || 0
+    });
+    r.step = o.wave ? w.S.WaveStep[o.step] : w.S.RunStep[o.step];
+    w.st.begin({
+        templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights', count: 1, ended: false,
+        requested: w.t, finished: 0
+    }, r);
+    return w;
+}
+
+t.test('venture legs: before the row the scenario rows wait with their reason', function () {
+    var w = ventureRun({ step: 'Attack', wave: true });
+    assert.strictEqual(row(w, 'Wave 1').mark, 'now');
+    assert.strictEqual(row(w, 'Venture block after wave 1').mark, 'todo');
+    assert.strictEqual(row(w, 'Wave 2').mark, 'todo');
+    assert.strictEqual(row(w, 'Produce items').detail, 'for venture blocks');
+    assert.strictEqual(row(w, 'Apply items').detail, 'for venture blocks');
+    assert.strictEqual(row(w, 'Quests and pick-ups').detail, 'for venture blocks');
+    assert.strictEqual(row(w, 'Produce items').mark, 'done');
+});
+
+t.test('venture legs: the row waiting for the earlier waves is the current wave row', function () {
+    var w = ventureRun({ waveIndex: 1, step: 'Gate', wave: true });
+    assert.strictEqual(row(w, 'Wave 1').mark, 'done');
+    assert.strictEqual(row(w, 'Venture block after wave 1').mark, 'now');
+    assert.strictEqual(row(w, 'Venture block after wave 1').file, 'Block A');
+    assert.strictEqual(row(w, 'Wave 2').mark, 'todo');
+    assert.strictEqual(row(w, 'Produce items').mark, 'done');
+    // The wave-finish wait reads as the busy text on the venture row.
+    setBusy(w, 1000);
+    assert.strictEqual(row(w, 'Venture block after wave 1').detail.indexOf('The Smuggler (325505.0) busy') > -1, true,
+        row(w, 'Venture block after wave 1').detail);
+    assert.strictEqual(row(w, 'Wave 1').detail, '');
+});
+
+t.test('venture legs: Produce marks only its own stage row and the venture row', function () {
+    var w = ventureRun({ waveIndex: 1, leg: 1, step: 'Produce' });
+    assert.strictEqual(row(w, 'Produce items').mark, 'now');
+    assert.strictEqual(row(w, 'Apply items').mark, 'done');
+    assert.strictEqual(row(w, 'Wave 1').mark, 'done');
+    assert.strictEqual(row(w, 'Venture block after wave 1').mark, 'now');
+    assert.ok(row(w, 'Venture block after wave 1').detail.indexOf('trip 1/1') > -1,
+        row(w, 'Venture block after wave 1').detail);
+    assert.strictEqual(row(w, 'Wave 2').mark, 'todo');
+    assert.strictEqual(row(w, 'Produce items').detail.indexOf('for venture blocks'), -1);
+});
+
+t.test('venture legs: Apply and Trip move the current stage row down the table', function () {
+    var w = ventureRun({ waveIndex: 1, leg: 1, step: 'Apply' });
+    assert.strictEqual(row(w, 'Apply items').mark, 'now');
+    assert.strictEqual(row(w, 'Produce items').mark, 'done');
+    assert.strictEqual(row(w, 'Quests and pick-ups').mark, 'done');
+    assert.strictEqual(row(w, 'Venture block after wave 1').mark, 'now');
+    assert.ok(row(w, 'Venture block after wave 1').detail.indexOf('Apply') > -1);
+
+    var v = ventureRun({ waveIndex: 1, leg: 1, step: 'Trip' });
+    assert.strictEqual(row(v, 'Quests and pick-ups').mark, 'now');
+    assert.strictEqual(row(v, 'Apply items').mark, 'done');
+    assert.strictEqual(row(v, 'Venture block after wave 1').mark, 'now');
+    assert.ok(row(v, 'Venture block after wave 1').detail.indexOf('Trip') > -1);
+});
+
+t.test('venture legs: after the leg the row is done and the next wave is todo', function () {
+    var w = ventureRun({ waveIndex: 2, step: 'Gate', wave: true, trip: 1 });
+    assert.strictEqual(row(w, 'Venture block after wave 1').mark, 'done');
+    assert.strictEqual(row(w, 'Wave 1').mark, 'done');
+    assert.strictEqual(row(w, 'Wave 2').mark, 'now');
+});
+
+t.test('venture legs: the title names the block and its trip', function () {
+    var w = ventureRun({ waveIndex: 1, leg: 1, step: 'Produce' });
+    var title = labelOf(w.rm.items()[0], {});
+    assert.ok(title.indexOf('block Block A, trip 1/1') > -1, title);
+    var v = ventureRun({ step: 'Attack', wave: true });
+    assert.strictEqual(labelOf(v.rm.items()[0], {}).indexOf('block '), -1);
+});
+
+t.test('venture legs: the row set is the same inside and outside a leg', function () {
+    var a = ventureRun({ step: 'Attack', wave: true });
+    var b = ventureRun({ waveIndex: 1, leg: 1, step: 'Apply' });
+    assert.deepStrictEqual(plain(flat(a).map(function (r) { return r.group + '/' + r.label; })),
+        plain(flat(b).map(function (r) { return r.group + '/' + r.label; })));
+});
+
+t.test('a plain template run shows its scenario rows as not used', function () {
+    var w = setup({ step: 'Muster' });
+    assert.strictEqual(row(w, 'Produce items').mark, 'skip');
+    assert.strictEqual(row(w, 'Produce items').detail, 'not used');
+});

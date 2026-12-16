@@ -39,7 +39,7 @@ t.test('S.TemplateStep equals the step kinds and every row has the contract', fu
     }
     var fromKinds = kinds.map(function (x) { return x.kind; });
     same(fromEnum.slice().sort(), fromKinds.slice().sort());
-    assert.strictEqual(fromKinds.length, 4);
+    assert.strictEqual(fromKinds.length, 5);
     for (var i = 0; i < fromKinds.length; i++) {
         var def = s.steps.byKind(fromKinds[i]);
         for (var j = 0; j < CONTRACT.length; j++) {
@@ -370,7 +370,7 @@ t.test('no per-kind code outside the step rows', function () {
     for (var k in s.S.TemplateStep) {
         if (Object.prototype.hasOwnProperty.call(s.S.TemplateStep, k)) values.push(s.S.TemplateStep[k]);
     }
-    assert.strictEqual(values.length, 4);
+    assert.strictEqual(values.length, 5);
     ['dialog.js', 'templates.js', 'runmenu.js'].forEach(function (f) {
         var text = code(f);
         assert.ok(!/TemplateStep/.test(text), f + ' names TemplateStep');
@@ -484,4 +484,127 @@ t.test('templates: validate sees a flagged wave as a wave, not a step, and files
     var empty = s.tpl.validate(rec).filter(function (p) { return p.field === 'waves'; });
     assert.strictEqual(empty.length, 1);
     assert.ok(/has no file/.test(empty[0].message), empty[0].message);
+});
+
+// ---- venture row -------------------------------------------------------------
+
+var VENTURE = {
+    version: 1, kind: 'venture', label: 'Evil Queen', adventure: 'BuffAdventures_Evil_Queen_Fisherman',
+    blocks: [{
+        id: 'fish_curse', label: 'Fish curse lifter',
+        trips: [{ items: [{ buff: 'BattleBuffHurt_BuffAd_FishCurseLifter', grids: [1030], quest: 'Q_Sub3' }] }]
+    }]
+};
+
+function ventureSetup(known) {
+    var s = setup();
+    s.S.modules.adventures.builtinScenarios = { eq: JSON.stringify(VENTURE) };
+    s.S.core.production.isProduceable = function () { return known === undefined ? true : known; };
+    return s;
+}
+
+t.test('venture: parse keeps the ref and reports an empty or malformed one', function () {
+    var s = ventureSetup();
+    var ok = s.steps.normItem({ step: 'venture', block: ' eq/fish_curse ' });
+    same(ok, { step: 'venture', block: 'eq/fish_curse' });
+    same(s.steps.itemProblems(ok), []);
+    var empty = s.steps.byKind('venture').parse({ step: 'venture' });
+    assert.strictEqual(empty.ok, true);
+    same(empty.item, { step: 'venture', block: '' });
+    same(empty.problems, ['choose a block']);
+    var bad = s.steps.itemProblems({ step: 'venture', block: 'nosplit' });
+    assert.strictEqual(bad.length, 1);
+    assert.ok(/bad venture block nosplit/.test(bad[0]), bad[0]);
+    assert.strictEqual(s.steps.itemProblems({ step: 'venture', block: 'a/b/c' }).length, 1);
+});
+
+t.test('venture: the registry lists the kind and it needs no place', function () {
+    var s = ventureSetup();
+    assert.strictEqual(s.S.TemplateStep.Venture, 'venture');
+    var def = s.steps.byKind('venture');
+    assert.strictEqual(def.place, false);
+    assert.strictEqual(def.inventory, true);
+    var listed = s.steps.kinds().filter(function (k) { return k.kind === 'venture'; });
+    assert.strictEqual(listed.length, 1);
+    assert.strictEqual(listed[0].addLabel, 'Venture block');
+    // The other kinds keep their Place field.
+    assert.notStrictEqual(s.steps.byKind('wait').place, false);
+});
+
+t.test('venture: validate carries every blockProblems message into the problem list', function () {
+    var s = ventureSetup();
+    var list = ['C:/b/w1.txt', { step: 'venture', block: 'eq/fish_curse' }];
+    function run(adv, l) {
+        return s.steps.checkSequence(l || list, { adventure: adv });
+    }
+    same(run('BuffAdventures_Evil_Queen_Fisherman'), []);
+    var wrongMap = run('BlackKnights');
+    assert.strictEqual(wrongMap.length, 1);
+    assert.strictEqual(wrongMap[0].index, 1);
+    assert.strictEqual(wrongMap[0].fatal, true);
+    assert.ok(/is for .*, not this map/.test(wrongMap[0].message), wrongMap[0].message);
+    // No map: the map check is skipped.
+    same(run(''), []);
+    var missing = run('', ['w', { step: 'venture', block: 'gone/x' }]);
+    assert.ok(/venture gone is missing/.test(missing[0].message), missing[0].message);
+    var noBlock = run('', ['w', { step: 'venture', block: 'eq/nope' }]);
+    assert.ok(/has no block nope/.test(noBlock[0].message), noBlock[0].message);
+    s.S.core.production.isProduceable = function () { return false; };
+    var unknown = run('');
+    assert.ok(/unknown item BattleBuffHurt_BuffAd_FishCurseLifter/.test(unknown[0].message), unknown[0].message);
+    s.S.core.production.isProduceable = function () { return null; };
+    assert.ok(/cannot be read right now/.test(run('')[0].message));
+    // A bad ref is reported once, by the parse.
+    assert.strictEqual(run('', ['w', { step: 'venture', block: 'bad' }]).length, 1);
+    assert.strictEqual(run('', ['w', { step: 'venture', block: '' }]).length, 1);
+});
+
+t.test('venture: text and subject with and without a run', function () {
+    var s = ventureSetup();
+    var item = { step: 'venture', block: 'eq/fish_curse' };
+    var txt = s.steps.itemText(item, {});
+    assert.strictEqual(txt.name, 'Venture block · Fish curse lifter');
+    assert.ok(/produce 1 item/.test(txt.small), txt.small);
+    assert.strictEqual(s.steps.subject(item, {}), 'Fish curse lifter');
+    var gone = s.steps.itemText({ step: 'venture', block: 'eq/nope' }, {});
+    assert.strictEqual(gone.name, 'Venture block · eq/nope');
+    assert.strictEqual(gone.small, 'block not found');
+    assert.strictEqual(s.steps.subject({ step: 'venture', block: 'eq/nope' }, {}), 'eq/nope');
+    // A run's copied label wins over the file's, even when the file changed.
+    var r = { blocks: [{ at: 1, ref: 'eq/fish_curse', label: 'Copied label', from: 0, to: 1 }] };
+    assert.strictEqual(s.steps.subject(item, {}, r), 'Copied label');
+    assert.strictEqual(s.steps.subject({ step: 'venture', block: 'eq/other' }, {}, r), 'eq/other');
+    assert.strictEqual(s.steps.subject(item, {}, { blocks: null }), 'eq/fish_curse');
+});
+
+t.test('venture: done needs the leg over; blocked gives the wave-finish result, else the leg', function () {
+    var s = ventureSetup();
+    var def = s.steps.byKind('venture');
+    var item = { step: 'venture', block: 'eq/fish_curse' };
+    var blocks = [{ at: 1, ref: 'eq/fish_curse', label: 'Fish curse lifter', from: 0, to: 1 }];
+    assert.strictEqual(def.done({ waveIndex: 1, blocks: blocks, trip: 0, leg: null }), false);
+    assert.strictEqual(def.done({ waveIndex: 1, blocks: blocks, trip: 1, leg: null }), true);
+    assert.strictEqual(def.done({ waveIndex: 1, blocks: blocks, trip: 1, leg: 1 }), false, 'a leg in progress');
+    assert.strictEqual(def.done({ waveIndex: 2, blocks: blocks, trip: 1, leg: null }), false, 'no block at the row');
+    var ld = s.S.modules.adventures.loader;
+    var held = { key: null, text: 'a battle still runs' };
+    ld.wavesDone = function () { return held; };
+    assert.strictEqual(def.blocked({ waveIndex: 1, blocks: blocks }, item, null), held);
+    ld.wavesDone = function () { return null; };
+    var res = def.blocked({ waveIndex: 1, blocks: blocks }, item, null);
+    assert.ok(res && typeof res.leg === 'string', JSON.stringify(res));
+    assert.ok(/Fish curse lifter/.test(res.leg), res.leg);
+});
+
+t.test('venture: a template with a venture row round-trips through the template store', function () {
+    var s = ventureSetup();
+    var rec = s.tpl.normalize({
+        label: 'L', adventure: 'BuffAdventures_Evil_Queen_Fisherman', loadout: 'C:/b/l.txt',
+        waves: ['C:/b/w1.txt', { step: 'venture', block: 'eq/fish_curse' }, 'C:/b/w2.txt']
+    });
+    same(rec.waves, ['C:/b/w1.txt', { step: 'venture', block: 'eq/fish_curse' }, 'C:/b/w2.txt']);
+    var back = s.tpl.fromFile('t1', 'p', s.tpl.toFile(rec));
+    same(back.waves, rec.waves);
+    assert.strictEqual(s.steps.waveCount(back.waves), 2);
+    assert.strictEqual(s.steps.rowLabel(back.waves, 1), 'Venture block after wave 1');
 });

@@ -25,6 +25,14 @@
  * scenarioId, its normalised trips (copied at start) and the index of the
  * current trip.
  *
+ * A template run may carry venture blocks (run.blocks, copied at start with
+ * their trips in run.trips). When the run reaches a block's row it walks a
+ * leg: home for the block's items and back to apply them. While a leg runs
+ * (run.leg set, enterLeg/endLeg the only writers) kindOff takes the scenario
+ * answer, so the leg walks the scenario rows of the one table; the run menu
+ * lists the rows of the whole run instead (menuOff). blocks and leg are
+ * persisted; older files load without them, so the version stays the same.
+ *
  * A template's wave list may hold template step entries (unload, send home,
  * pause, timed wait) between its battle files; the run keeps them in
  * run.paths in run order and runs each under the wave steps. The step
@@ -560,12 +568,44 @@
         return !!r && typeof r.scenarioId === 'string' && r.scenarioId !== '';
     }
 
+    // Whether a template run is inside the leg of a venture block: its home
+    // trip for the block's items, walked on the scenario rows. r.leg holds the
+    // wave index of the block's row (null: no leg).
+    function inLeg(r) {
+        return !!r && typeof r.leg === 'number';
+    }
+
+    // The venture block of the run whose row sits at this wave index, or null.
+    function blockAt(r, index) {
+        var list = r && isArray(r.blocks) ? r.blocks : [];
+        for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].at === index) return list[i];
+        }
+        return null;
+    }
+
+    // The block of the leg in progress, or null.
+    function legOf(r) {
+        return inLeg(r) ? blockAt(r, r.leg) : null;
+    }
+
+    // The leg's trip count for labels: { k, n }, k 1-based and held on the
+    // last trip once the run has passed it, like tripLabel. null outside a
+    // leg or when its block is gone.
+    function legTrip(r) {
+        var b = legOf(r);
+        if (!b) return null;
+        return { k: Math.min(r.trip, b.to - 1) - b.from + 1, n: b.to - b.from };
+    }
+
     // Whether the run kind switches off a row option. A scenario run sends no
     // generals, so the general rows, the horseshoe, the star and retraining
-    // are off; a template run has no items to produce or apply.
+    // are off; a template run has no items to produce or apply. A template
+    // run inside a venture block leg walks the scenario rows for that trip
+    // home, so it takes the scenario answer until the leg ends.
     function kindOff(r, option) {
         if (!r) return false;
-        if (isScenario(r)) {
+        if (isScenario(r) || inLeg(r)) {
             return option === OPT_GENERALS || option === OPT_STARALL ||
                 option === OPT_HORSESHOE || option === OPT_RETRAIN || option === OPT_STARTBUFFS;
         }
@@ -573,14 +613,29 @@
     }
 
     // Whether this run skips the stage of an option: first the run kind, then
-    // the template's choices. StarAll is off when the template's switch is
+    // the template's choices (choiceOff).
+    function optionOff(r, option) {
+        if (kindOff(r, option)) return true;
+        return choiceOff(r, option);
+    }
+
+    // The run menu's answer. It lists the rows of the whole run, not of the
+    // stage in progress, so a template run answers as outside a leg, and one
+    // that carries venture blocks uses the scenario rows as well.
+    function menuOff(r, option) {
+        if (!r) return false;
+        if (isScenario(r)) return optionOff(r, option);
+        if (option === OPT_SCENARIO) return !(isArray(r.blocks) && r.blocks.length > 0);
+        return choiceOff(r, option);
+    }
+
+    // The template's choices. StarAll is off when the template's switch is
     // off; a run without the field sends to the star. starCarriers only
     // narrows who goes, so it never switches the row off. Retraining follows the module setting, read now
     // so a change shows at once; a bundle without the settings reader reads as
     // off. A run started on an open map took no snapshot once it is past that
     // step, so it retrains nothing.
-    function optionOff(r, option) {
-        if (kindOff(r, option)) return true;
+    function choiceOff(r, option) {
         if (option === OPT_HORSESHOE) return r.speedBuff === S.SpeedBuffChoice.None;
         if (option === OPT_STARALL) return r.starAll === false;
         if (option === OPT_STARTBUFFS) return !r.startBuffs || !r.startBuffs.length;
@@ -796,7 +851,14 @@
     function runPart(r) {
         var q = queueOf();
         return (q ? queuePart(q) : '') + r.label + ', run ' + (finishedRuns() + 1) + '/' + requestedRuns() +
-            (isScenario(r) ? ', ' + tripLabel() : '');
+            (isScenario(r) ? ', ' + tripLabel() : '') + legPart(r);
+    }
+
+    // The venture block leg in progress and its trip, or ''.
+    function legPart(r) {
+        var b = legOf(r);
+        var t = legTrip(r);
+        return b && t ? ', block ' + b.label + ', trip ' + t.k + '/' + t.n : '';
     }
 
     function status() {
@@ -875,6 +937,8 @@
         if (queueNext(q)) return false;
         var total = q && num(q.count) !== null && q.count >= 1 ? Math.floor(q.count) : 1;
         if ((q ? count(q.finished) : 0) + 1 < total) return false;
+        // A venture block leg goes back to the waves, so the run is not over.
+        if (inLeg(r)) return false;
         if (isScenario(r) && !(isArray(r.trips) && r.trip >= r.trips.length)) return false;
         return isStep(r.step) && !isWaveStep(r.step) && position(r.step) >= position(S.RunStep.ArriveHome);
     }
@@ -1135,6 +1199,14 @@
     // scenario's normalised trips taken at start, so the run stays bound to
     // the trips validated at start, like paths. trip is the 0-based index of
     // the current trip; it equals trips.length once the last trip is over.
+    //
+    // blocks lists the venture blocks of a template run, { at, ref, label,
+    // from, to } each: at is the wave index of the block's row, ref and label
+    // name the block, and from..to (to exclusive) are the block's trips in
+    // trips, which then holds the trips of every block in row order. Each
+    // entry is copied at start for the reason trips is: the run stays bound
+    // to the blocks it was started with. leg is the wave index of the block
+    // whose leg is in progress (null: none); see inLeg.
     function newRun(start) {
         var s = isPlainObject(start) ? start : {};
         var t = clock();
@@ -1157,6 +1229,8 @@
             scenarioId:  str(s.scenarioId),
             trips:       isArray(s.trips) ? s.trips.slice(0) : [],
             trip:        count(s.trip),
+            blocks:      normBlockList(s.blocks),
+            leg:         num(s.leg),
             step:        isStep(s.step) ? s.step : S.WaveStep.Gate,
             status:      S.RunStatus.Running,
             since:       t,
@@ -1180,6 +1254,17 @@
             stopReason:  null,
             pause:       null
         };
+    }
+
+    // A new object per block entry; [] for anything but a list.
+    function normBlockList(v) {
+        var out = [];
+        if (!isArray(v)) return out;
+        for (var i = 0; i < v.length; i++) {
+            var b = isPlainObject(v[i]) ? v[i] : {};
+            out.push({ at: b.at, ref: b.ref, label: b.label, from: b.from, to: b.to });
+        }
+        return out;
     }
 
     // ---- Map record ---------------------------------------------------------
@@ -1560,6 +1645,29 @@
         };
     }
 
+    function isIndex(v) {
+        return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v >= 0;
+    }
+
+    // Pure. The venture blocks of a run file, checked against the run's trip
+    // and wave counts: rows in ascending order, each with its own trip range
+    // after the one before. The ref is not resolved: the run keeps the trips
+    // it was started with. Returns the copy, or null for any bad entry.
+    function normBlocks(v, tripCount, pathCount) {
+        if (!isArray(v)) return null;
+        var out = [];
+        for (var i = 0; i < v.length; i++) {
+            var b = v[i];
+            if (!isPlainObject(b) || !isIndex(b.at) || b.at >= pathCount) return null;
+            if (typeof b.ref !== 'string' || b.ref === '' || typeof b.label !== 'string') return null;
+            if (!isIndex(b.from) || !isIndex(b.to) || b.from >= b.to || b.to > tripCount) return null;
+            var prev = out.length ? out[out.length - 1] : null;
+            if (prev && (b.at <= prev.at || b.from < prev.to)) return null;
+            out.push({ at: b.at, ref: b.ref, label: b.label, from: b.from, to: b.to });
+        }
+        return out;
+    }
+
     // Returns { run, repaired }. repaired lists what was changed, for the log.
     // The run is built on newRun(), every field the file has is copied over,
     // and then each known field is normalised; a field without a normaliser
@@ -1571,19 +1679,43 @@
     // cannot be run, so the run pauses until the user starts it again. The
     // template step entries of paths go through the step registry the same
     // way (normPaths).
+    //
+    // A template run with venture blocks carries the blocks' trips, so they
+    // take the same normaliser; its blocks are checked by normBlocks. Bad
+    // blocks, bad trips under them or a leg that names no block cannot be
+    // walked safely, so the run drops its blocks and pauses until the user
+    // starts it again.
     function normRun(v) {
         if (!isPlainObject(v)) return { run: null, repaired: [] };
         var repaired = [];
         var scenarioId = str(v.scenarioId);
+        var wantBlocks = isArray(v.blocks) && v.blocks.length > 0;
         var trips = [];
         var badTrips = false;
-        if (scenarioId !== '') {
+        if (scenarioId !== '' || wantBlocks) {
             var sc = S.modules.adventures.scenarios;
             var norm = sc && sc.normTrips ? sc.normTrips(v.trips) : null;
             if (isArray(norm)) trips = norm;
             else badTrips = true;
         }
         var paths = normPaths(v.paths);
+        var blocks = [];
+        var badBlocks = false;
+        if (wantBlocks) {
+            var nb = badTrips ? null : normBlocks(v.blocks, trips.length, paths.paths.length);
+            if (nb) blocks = nb;
+            else badBlocks = true;
+            // Trips that only served the dropped blocks are not the scenario's.
+            if (scenarioId === '') badTrips = false;
+        }
+        var leg = null;
+        if (v.leg !== undefined && v.leg !== null && !badBlocks) {
+            for (var bi = 0; bi < blocks.length; bi++) {
+                if (blocks[bi].at === v.leg) leg = v.leg;
+            }
+            if (leg === null) badBlocks = true;
+            if (badBlocks) blocks = [];
+        }
         // A file from before the general list holds the loadout maps instead;
         // their keys and values become the list, and the next save writes
         // only the list. A file with neither has lost its generals.
@@ -1610,7 +1742,9 @@
             starCarriers: v.starCarriers === true,
             scenarioId:  scenarioId,
             trips:       trips,
-            trip:        count(v.trip)
+            trip:        count(v.trip),
+            blocks:      blocks,
+            leg:         leg
         };
         var r = newRun(facts);
         var k;
@@ -1664,6 +1798,10 @@
         if (badTrips) {
             repaired.push('bad scenario trips -> Paused');
             filePause(r, S.RunPause.WaveFile, 'state file has no valid scenario trips; Stop and start the run again');
+        }
+        if (badBlocks) {
+            repaired.push('bad venture blocks -> Paused');
+            filePause(r, S.RunPause.WaveFile, 'state file has bad venture blocks; Stop and start the run again');
         }
         if (paths.bad) {
             repaired.push('bad template steps -> Paused');
@@ -1781,6 +1919,32 @@
         save();
         refresh();
         return true;
+    }
+
+    // Starts the leg of the venture block whose row the run is on: the run
+    // walks the scenario rows from step for the block's trips. A trip index
+    // outside the block (a fresh leg) starts at its first trip; one inside
+    // (a leg re-entered after a restart) is kept. A row without its block in
+    // this run cannot be walked and pauses the run.
+    function enterLeg(r, step, why) {
+        var b = blockAt(r, r.waveIndex);
+        if (!b) {
+            pause(S.RunPause.WaveFile,
+                stepText(r) + ': its venture block is not in this run; Stop and start the run again');
+            return false;
+        }
+        r.leg = r.waveIndex;
+        if (r.trip < b.from || r.trip >= b.to) r.trip = b.from;
+        return go(step, why);
+    }
+
+    // Ends the leg: its trips count as done, and the run re-enters the
+    // block's row at Gate, where the row sees itself done and moves on.
+    function endLeg(r, why) {
+        var b = legOf(r);
+        if (b) r.trip = b.to;
+        r.leg = null;
+        return go(S.WaveStep.Gate, why);
     }
 
     // Plays the pause sound. The sound core is read at call time and may be
@@ -2208,8 +2372,15 @@
         position:      position,
         stepRows:      stepRows,
         optionOff:     optionOff,
+        menuOff:       menuOff,
         isScenario:    isScenario,
         kindOff:       kindOff,
+        inLeg:         inLeg,
+        legOf:         legOf,
+        blockAt:       blockAt,
+        legTrip:       legTrip,
+        enterLeg:      enterLeg,
+        endLeg:        endLeg,
         tripLabel:     tripLabel,
         isStep:        isStep,
         settled:       settled,
