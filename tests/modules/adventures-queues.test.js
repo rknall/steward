@@ -325,3 +325,19 @@ t.test('startIndex with the no-map skip: first entry with a map, none, or a fail
     assert.deepStrictEqual(plain(w.q.startIndex(skip, 3, counts([2, null, 4]))),
         { index: 0, count: 2, skipped: [] }, 'a later unreadable entry is not read');
 });
+
+t.test('entryRecord: a venture file id reads as missing for a scenario entry, a scenario still reads', function () {
+    var w = setup();
+    w.S.modules.adventures.builtinScenarios = {
+        vent: JSON.stringify({
+            version: 1, kind: 'venture', label: 'Evil Queen', adventure: 'Scen_vent',
+            blocks: [{ id: 'a', label: 'A', trips: [{ items: [{ buff: 'Buff_A', grids: [1030] }] }] }]
+        })
+    };
+    scenario(w, 'chain', 'Chain');
+    assert.ok(w.S.modules.adventures.scenarios.getVenture('vent'), 'the venture file reads');
+    assert.strictEqual(w.q.entryRecord({ kind: 'scenario', id: 'vent', count: 1 }), null);
+    assert.ok(w.q.entryRecord({ kind: 'scenario', id: 'chain', count: 1 }));
+    var ps = w.q.validate(w.q.normalize({ label: 'Q', entries: [{ kind: 'scenario', id: 'vent', count: 1 }] }), []);
+    assert.ok(/^Entry 1: scenario vent is missing or unreadable/.test(ps[0].message), JSON.stringify(ps));
+});

@@ -44,6 +44,14 @@
  * and Settings screens refuse to open over a changed draft, and this window
  * refuses to open over unsaved dashboard or Settings changes.
  *
+ * Venture maps: the adventure picker lists only venture maps that have a
+ * readable venture file. A step kind is offered only when its input says the
+ * draft can use it (a block row needs a map with blocks); the block input
+ * lists the map's predefined blocks grouped by venture file, and a row that
+ * takes no place (the block) is always appended. A template for a venture
+ * map cannot be saved without a block row, and the footer and the waves card
+ * say so.
+ *
  * A view is built detached and swapped in only once complete: a view that
  * throws while building leaves a failure view with a way back to the list,
  * never a half-emptied body.
@@ -77,6 +85,8 @@
     // wave list, so every use goes through these guards.
     function St() { return S.modules.adventures.steps || null; }
     function H() { return S.kernel.ui.helpers; }
+    // Venture files are read through the scenarios store, another file.
+    function Sc() { return S.modules.adventures.scenarios || null; }
 
     // The native menu lists the templates; it rebuilds only when the set changed.
     function syncMenu() {
@@ -199,6 +209,8 @@
         var ctx = {
             loadoutKeys: lo ? lo.keys : null,
             names:       lo ? lo.names : {},
+            // A venture row is checked against the map it will run on.
+            adventure:   draft.adventure,
             // By the path at index i now, so a reordered list maps correctly.
             waveKeys:    function (i) {
                 var p = isWaveEntry(draft.waves[i]) ? fileOfEntry(draft.waves[i]) : null;
@@ -267,6 +279,25 @@
         return 'a fix in row ' + (i + 1) + ' (' + what + ')';
     }
 
+    // A row whose registry input is a venture block; the row is found by its
+    // input column, never by the kind name.
+    function isBlockRow(e) {
+        if (!isItem(e)) return false;
+        var row = St().byKind(e.step);
+        return !!row && row.input === 'block';
+    }
+
+    // A template for a venture map is saved only with a venture block row:
+    // without one it would be an ordinary run on a map made for blocks.
+    function needsBlock(draft) {
+        var sc = Sc();
+        if (!sc || !draft.adventure || sc.ventureMaps().indexOf(draft.adventure) === -1) return false;
+        for (var i = 0; i < draft.waves.length; i++) {
+            if (isBlockRow(draft.waves[i])) return false;
+        }
+        return true;
+    }
+
     // Pure over the template store's own checks: what the draft still lacks
     // before it can be saved, as short phrases for the footer. `recs` is the
     // template list the label is checked against; `seq` holds the sequence
@@ -287,6 +318,7 @@
         }
         seq = seq || [];
         for (var j = 0; j < seq.length; j++) add(fixPhrase(draft.waves, seq[j].index));
+        if (needsBlock(draft)) add('a venture block');
         if (t.labelTaken(rec.label, rec.id, recs || [])) out.push('a label no other template uses');
         return out;
     }
@@ -655,6 +687,28 @@
 
     // ---- Edit view ------------------------------------------------------------
 
+    // The picker offers a venture map only when a readable venture file
+    // names it, so a venture adventure without presets is not a choice. A map
+    // that only a venture file names (the host lists no definition for it)
+    // is added after the others, in the order of the files.
+    function pickerList(list) {
+        var sc = Sc();
+        if (!sc) return list;
+        var maps = sc.ventureMaps();
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < list.length; i++) {
+            if (S.core.adventures.isVenture(list[i]) && maps.indexOf(list[i].name) === -1) continue;
+            out.push(list[i]);
+            seen[list[i].name] = true;
+        }
+        for (var j = 0; j < maps.length; j++) {
+            if (seen[maps[j]] === true) continue;
+            out.push({ name: maps[j], label: S.core.adventures.label(maps[j]) || maps[j] });
+        }
+        return out;
+    }
+
     function adventureControl(draft) {
         var h = H();
         var defs = S.core.adventures.definitions();
@@ -667,7 +721,7 @@
             return $in;
         }
         // One flat list in label order, so a map is found by the name shown.
-        var list = S.core.adventures.selectable(defs);
+        var list = pickerList(S.core.adventures.selectable(defs));
         var $sel = $('<select>', { 'class': 'steward-dropdown', title: 'Adventure' });
         var found = false;
         $sel.append($('<option>', { value: '' }).text('— choose —'));
@@ -696,7 +750,13 @@
                 if (state.labelInput) state.labelInput.val(auto);
             }
             draft.adventure = name;
+            // The venture rows are checked against the map, and the save gate
+            // follows it.
+            state.seqProblems = seqOf(draft);
             updateFooter();
+            // The block list, the offered step kinds and the "add a venture
+            // block" hint under the list follow the map.
+            render();
         });
         return $sel;
     }
@@ -1048,8 +1108,11 @@
         } else {
             $card.append(waveList(draft));
         }
+        if (needsBlock(draft)) {
+            $card.append(textEl('div', 'steward-bad', 'Add a venture block to save this template'));
+        }
         var $btns = $('<span>').append(btn('Add waves…', act(pickWaves)));
-        if (stepKinds().length) {
+        if (stepKinds(draft).length) {
             $btns.append(' ').append(h.button('Add step…', {
                 size: 'sm', primary: !!state.adding, onClick: act(openAdding)
             }));
@@ -1064,9 +1127,19 @@
     // minutes, place }) or null while it is closed. Kinds, labels, help and
     // the checks all come from the step registry.
 
-    function stepKinds() {
+    // The registry's kinds; with a draft, only those whose input is offered
+    // for it (a block row needs a map that has blocks).
+    function stepKinds(draft) {
         var st = St();
-        return st && typeof st.kinds === 'function' ? st.kinds() : [];
+        var all = st && typeof st.kinds === 'function' ? st.kinds() : [];
+        if (!draft) return all;
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            var row = kindRow(all[i].kind);
+            var inp = row ? INPUTS[row.input] : null;
+            if (!inp || typeof inp.offered !== 'function' || inp.offered(draft)) out.push(all[i]);
+        }
+        return out;
     }
 
     function kindRow(kind) {
@@ -1115,11 +1188,58 @@
                     'Whole minutes from ' + st.MIN_MINUTES + ' to ' + st.MAX_MINUTES + '; the run then goes on by itself',
                     $min));
             }
+        },
+        block: {
+            blank: function () { return ''; },
+            value: function (a) { return a.block; },
+            // Offered while the map is not chosen yet (the card then says so)
+            // and for a map with at least one readable block.
+            offered: function (draft) {
+                var sc = Sc();
+                return !!sc && (!draft.adventure || sc.blocksFor(draft.adventure).length > 0);
+            },
+            render: function ($card, draft, a) {
+                var sc = Sc();
+                if (!draft.adventure) {
+                    $card.append(textEl('div', 'steward-muted', 'Choose the adventure first'));
+                    return;
+                }
+                var broken = sc.brokenVentures(draft.adventure);
+                for (var b = 0; b < broken.length; b++) {
+                    $card.append(textEl('div', 'steward-muted',
+                        'Venture file ' + broken[b].id + ' is broken: ' + broken[b].error));
+                }
+                var views = sc.blocksFor(draft.adventure);
+                // A file can vanish under an open card: then no block is kept.
+                var found = false;
+                for (var v = 0; v < views.length; v++) {
+                    if (views[v].ref === a.block) found = true;
+                }
+                if (!found) a.block = views.length ? views[0].ref : '';
+                if (!views.length) return;
+                var opts = [];
+                var group = null;
+                for (var i = 0; i < views.length; i++) {
+                    if (views[i].venture !== group) {
+                        group = views[i].venture;
+                        opts.push({ header: true, label: views[i].ventureLabel });
+                    }
+                    opts.push({ label: views[i].label + ' · ' + sc.blockSummary(views[i]), value: views[i].ref });
+                }
+                $card.append(H().field('Block', 'Predefined for this map: what to produce at home and where to apply it',
+                    H().dropdown(opts, {
+                        selected: a.block,
+                        onChange: function (val) {
+                            a.block = val;
+                            updateAdding();
+                        }
+                    }), { wide: true }));
+            }
         }
     };
 
     function openAdding() {
-        var ks = stepKinds();
+        var ks = stepKinds(state.draft);
         if (!ks.length) return;
         if (!state.adding) {
             state.adding = { kind: ks[0].kind, place: 'end' };
@@ -1238,11 +1358,18 @@
     function addStepCard(draft) {
         var h = H();
         var a = state.adding;
-        var row = kindRow(a.kind) || kindRow(stepKinds()[0].kind);
+        var ks = stepKinds(draft);
+        // A kind that stopped being offered (the map changed) gives way to
+        // the first one that is.
+        var row = kindRow(a.kind);
+        var offered = false;
+        for (var o = 0; o < ks.length; o++) {
+            if (ks[o].kind === a.kind) offered = true;
+        }
+        if (!row || !offered) row = kindRow(ks[0].kind);
         a.kind = row.kind;
         var $card = h.card({ title: 'Add a step' });
 
-        var ks = stepKinds();
         var opts = [];
         for (var i = 0; i < ks.length; i++) opts.push({ label: ks[i].addLabel, value: ks[i].kind });
         $card.append(h.field('Step', row.help, h.dropdown(opts, {
@@ -1256,16 +1383,21 @@
         var at = placeIndex(draft.waves, a.place);
         if (INPUTS[row.input]) INPUTS[row.input].render($card, draft, a, at);
 
-        var places = [{ label: 'At the end', value: 'end' }];
-        var count = waveTotal(draft.waves);
-        for (var n = 1; n < count; n++) places.push({ label: 'After wave ' + n, value: String(n) });
-        $card.append(h.field('Place', 'Where the new row goes', h.dropdown(places, {
-            selected: a.place,
-            onChange: function (v) {
-                a.place = v;
-                render();
-            }
-        }), { wide: true }));
+        // A row that takes no place (a venture block) always goes last.
+        if (row.place === false) {
+            a.place = 'end';
+        } else {
+            var places = [{ label: 'At the end', value: 'end' }];
+            var count = waveTotal(draft.waves);
+            for (var n = 1; n < count; n++) places.push({ label: 'After wave ' + n, value: String(n) });
+            $card.append(h.field('Place', 'Where the new row goes', h.dropdown(places, {
+                selected: a.place,
+                onChange: function (v) {
+                    a.place = v;
+                    render();
+                }
+            }), { wide: true }));
+        }
 
         var $foot = $('<div>', { 'class': 'steward-card-foot' });
         state.$addStep = h.button('Add step', { size: 'sm', onClick: act(addStep) });
@@ -1301,7 +1433,7 @@
         state.seqProblems = seqOf(draft);
         $side.append(templateCard(draft)).append(speedCard(draft)).append(arrivalCard(draft));
         $main.append(wavesCard(draft));
-        if (state.adding && stepKinds().length) $main.append(addStepCard(draft));
+        if (state.adding && stepKinds(draft).length) $main.append(addStepCard(draft));
         $cols.append($side).append($main);
         $c.append($cols);
     }

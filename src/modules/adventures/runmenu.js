@@ -24,6 +24,11 @@
  * Produce, Apply and Trip rows carry the run. Its row set never changes, so
  * it has one fixed signature.
  *
+ * A template run with venture blocks lists the scenario rows too. While a
+ * block's leg runs, only the row covering the leg's step is current and the
+ * waves row marks the block's row as current, so the list shows the leg and
+ * the wave it belongs to together.
+ *
  * A queue run keeps one signature for the whole queue, whatever the kind of
  * the entry running: the entry hand-over happens inside plan(), where a rebuild
  * is not allowed. The waves group is therefore padded with skip rows (or cut)
@@ -151,14 +156,29 @@
         return i > r.waveIndex ? 'todo' : mark;
     }
 
+    // During a leg the run walks the scenario rows, so only the row covering
+    // the leg's step is current; every other stage row is placed where the
+    // waves sit, which makes the rows before them done and those after todo.
+    function legPos(r, row, pos) {
+        if (!st().inLeg(r) || (pos >= row.first && pos <= row.last)) return pos;
+        return st().position(S.WaveStep.Gate);
+    }
+
+    // A row only a scenario or venture leg walks: a template run's answer to
+    // the plain kind check is "off" for the rest.
+    function isLegRow(row) {
+        return st().kindOff({}, row.option);
+    }
+
     function stageRow(rs, r, row, pos) {
         var state = st();
-        if (state.optionOff(r, row.option)) return { label: row.label, file: '', mark: 'skip', detail: 'not used' };
-        var mark = stageMark(r, row, pos);
+        if (state.menuOff(r, row.option)) return { label: row.label, file: '', mark: 'skip', detail: 'not used' };
+        var mark = stageMark(r, row, legPos(r, row, pos));
         var detail = '';
         // Found by its step, so the row's name stays in the one steps table.
         if (row.first === state.position(S.RunStep.Horseshoe)) detail = buffText(r);
         else if (isCurrent(mark)) detail = busyText(r) || roundText(rs, r);
+        else if (!state.inLeg(r) && !state.isScenario(r) && isLegRow(row)) detail = 'for venture blocks';
         return { label: row.label, file: '', mark: mark, detail: detail };
     }
 
@@ -175,7 +195,7 @@
         if (isCurrent(mark)) detail = busyText(r) || detail;
         return {
             label:  sp.rowLabel(r.paths, i),
-            file:   sp.subject(r.paths[i], st().nameMap(r)),
+            file:   sp.subject(r.paths[i], st().nameMap(r), r),
             mark:   mark,
             detail: detail
         };
@@ -227,9 +247,9 @@
                 groups.push(group);
             }
             if (row.waves) {
-                var part = st().optionOff(r, row.option)
+                var part = st().menuOff(r, row.option)
                     ? [{ label: row.group, file: '', mark: 'skip', detail: 'not used' }]
-                    : waveRows(rs, r, row, pos);
+                    : waveRows(rs, r, row, st().inLeg(r) ? row.first : pos);
                 group.rows = group.rows.concat(queue ? fitWidth(part, queue.width, row.group) : part);
             } else group.rows.push(stageRow(rs, r, row, pos));
         }

@@ -4010,3 +4010,81 @@ t.test('End repetition in a queue ends it after the current run', function () {
     assert.strictEqual(q.run.can().endRepetition, false);
     assert.strictEqual(lastNotice(q), 'Repetition ended: Event loop stops after the current run.');
 });
+
+// ---- 22. Venture rows: start and refusals ----------------------------------------
+
+var VENTURE_ADV = 'BuffAdventures_Evil_Queen_Fisherman';
+var VENTURE_FILE = JSON.stringify({
+    version: 1, kind: 'venture', label: 'Evil Queen', adventure: VENTURE_ADV,
+    blocks: [
+        { id: 'a', label: 'Block A', trips: [{ items: [{ buff: 'Buff_A', grids: [1030], quest: 'Q_A' }] },
+            { items: [{ buff: 'Buff_A2', grids: [1031] }] }] },
+        { id: 'b', label: 'Block B', trips: [{ items: [{ buff: 'Buff_B', grids: [1040] }] }] }
+    ]
+});
+
+function ventureWorld(adv) {
+    var w = homeWorld();
+    w.H.ctx.prompt = function (text, def) { return def; };
+    w.H.ctx.confirm = function () { return true; };
+    w.S.modules.adventures.builtinScenarios = { vent: VENTURE_FILE };
+    w.S.core.production.isProduceable = function () { return true; };
+    w.stock.push({ type: 'Adventure', resource: adv, amount: 3, uid: 'map' });
+    return w;
+}
+
+function ventureTemplate(w, adv, waves) {
+    return w.S.modules.adventures.templates.save({
+        label: 'Venture run', adventure: adv, loadout: LOADOUT, waves: waves,
+        speedBuff: 'SpeedBuffDefault'
+    }, 1000).id;
+}
+
+t.test('venture: a run from a template copies the blocks with their refs, trips in row order', function () {
+    var w = ventureWorld(VENTURE_ADV);
+    var id = ventureTemplate(w, VENTURE_ADV, [WAVE, { step: 'venture', block: 'vent/a' }, WAVE,
+        { step: 'venture', block: 'vent/b' }]);
+    assert.strictEqual(w.S.modules.adventures.run.start(id), true, w.alerts.join(' | '));
+    var r = w.st.run();
+    assert.strictEqual(r.trips.length, 3);
+    assert.strictEqual(r.trips[0].items[0].buff, 'Buff_A');
+    assert.strictEqual(r.trips[2].items[0].buff, 'Buff_B');
+    assert.deepStrictEqual(plain(r.blocks), [
+        { at: 1, ref: 'vent/a', label: 'Block A', from: 0, to: 2 },
+        { at: 3, ref: 'vent/b', label: 'Block B', from: 2, to: 3 }
+    ]);
+    assert.strictEqual(r.leg, null);
+});
+
+t.test('venture: a template without venture rows copies no trips and no blocks', function () {
+    var w = ventureWorld('BlackKnights');
+    var id = ventureTemplate(w, 'BlackKnights', [WAVE]);
+    assert.strictEqual(w.S.modules.adventures.run.start(id), true, w.alerts.join(' | '));
+    assert.deepStrictEqual(plain(w.st.run().blocks), []);
+    assert.deepStrictEqual(plain(w.st.run().trips), []);
+});
+
+t.test('venture: a start check of a block of another map fails with "not this map"', function () {
+    var w = ventureWorld('BlackKnights');
+    var id = ventureTemplate(w, 'BlackKnights', [WAVE, { step: 'venture', block: 'vent/a' }]);
+    assert.strictEqual(w.S.modules.adventures.run.start(id), false);
+    assert.strictEqual(w.st.run(), null);
+    assert.ok(w.alerts.some(function (a) { return /is for .*, not this map/.test(a); }), w.alerts.join(' | '));
+});
+
+t.test('venture: startScenario refuses a venture id and starts nothing', function () {
+    var w = ventureWorld(VENTURE_ADV);
+    assert.strictEqual(w.S.modules.adventures.run.startScenario('vent'), false);
+    assert.strictEqual(w.st.run(), null);
+    assert.strictEqual(w.st.current().request, null);
+});
+
+t.test('venture: entryRun of a scenario entry naming a venture file refuses', function () {
+    var q = queueSetup();
+    q.S.modules.adventures.builtinScenarios.vent = VENTURE_FILE;
+    var res = q.run.entryRun({ kind: 'scenario', id: 'vent', count: 1 });
+    assert.strictEqual(res.ok, false);
+    assert.ok(!res.retry, 'not a wait');
+    assert.ok(/scenario vent is missing or unreadable/.test(res.message), res.message);
+    assert.strictEqual(res.run, undefined);
+});

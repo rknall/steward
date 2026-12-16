@@ -63,6 +63,10 @@
  * Paused run and runs on any zone; the run stays Paused, and Resume does not
  * travel back: the user views the island again.
  *
+ * A venture block leg of a template run walks StartMap, Depart and Jump on
+ * its way back from home, but its map is already open: no map start is sent,
+ * so the other modules are not held while the leg passes those steps.
+ *
  * Menu handlers only change state; all queue work is enqueued from plan(),
  * where the scheduler tags it with this module, so Pause and Stop can cancel
  * it by module.
@@ -99,9 +103,12 @@
 
     // The map start window: StartMap up to, not including, Arrive (StartMap,
     // Depart, Jump), read from the one step table. It ends on the adventure
-    // map, not when the map is merely listed.
+    // map, not when the map is merely listed. A venture block leg passes
+    // those steps with its map already open and starts none, so it is never
+    // in the window.
     function inWindow(run) {
         var state = S.modules.adventures.state;
+        if (state.inLeg && state.inLeg(run)) return false;
         var p = state.position(run.step);
         var from = state.position(S.RunStep.StartMap);
         var to = state.position(S.RunStep.Arrive);
@@ -130,7 +137,8 @@
             else if (run.status === S.RunStatus.Paused) why = 'run paused';
             else if (run.status !== S.RunStatus.Running) why = 'run done';
             else if (!inWindow(run)) {
-                why = st.position(run.step) >= st.position(S.RunStep.Arrive) ? 'map loaded' : 'left the map start';
+                if (st.inLeg && st.inLeg(run)) why = 'venture block: map open';
+                else why = st.position(run.step) >= st.position(S.RunStep.Arrive) ? 'map loaded' : 'left the map start';
             } else if (run.step === S.RunStep.StartMap && S.kernel.foreign.held(S.ForeignHold.MapStart)) {
                 // Only autoTSO holds map starts, so the fallback name is exact.
                 var by = S.kernel.foreign.heldBy(S.ForeignHold.MapStart) || 'autoTSO';

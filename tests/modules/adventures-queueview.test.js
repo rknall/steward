@@ -149,6 +149,20 @@ t.test('saving a new mixed queue writes a file with kinds and options', function
     assert.strictEqual(w.qv.isDirty(), false);
 });
 
+t.test('queue editor offers no venture file', function () {
+    var w = setup();
+    var s = scenario(w, 'chain', 'Chain');
+    w.fs.disk[SDIR + '/queenblocks.json'] = JSON.stringify({
+        version: 1, kind: 'venture', label: 'Queen blocks', adventure: 'Scen_q',
+        blocks: [{ id: 'a', label: 'A', trips: [{ items: [] }] }]
+    });
+    openEdit(w, null);
+    var values = [];
+    w.$body.find('select').eq(0).find('option').each(function () { values.push(w.$(this).attr('value')); });
+    assert.ok(values.indexOf('scenario:' + s) > -1, 'scenario listed');
+    assert.ok(values.indexOf('scenario:queenblocks') === -1, 'venture file not listed');
+});
+
 t.test('reorder and remove change the draft', function () {
     var w = setup();
     var a = template(w, 'Long map');

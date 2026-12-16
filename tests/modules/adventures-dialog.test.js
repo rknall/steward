@@ -555,3 +555,248 @@ t.test('a reorder keeps the flag on its wave', function () {
     assert.deepStrictEqual(plain(s.tpl.reorderWaves([{ file: 'a', optional: true }, 'b'], [1, 0])),
         ['b', { file: 'a', optional: true }]);
 });
+
+// ---- Venture maps -----------------------------------------------------------
+
+var VMAP = 'Adv_Queen';
+var QUEST = 'BuffAdv_Test_Sub';
+var FISH = 'BattleBuffHurt_BuffAd_FishCurseLifter';
+
+function ventureFile(label, map, ids) {
+    var blocks = [];
+    for (var i = 0; i < ids.length; i++) {
+        blocks.push({ id: ids[i], label: 'Block ' + ids[i], trips: [{ items: [{ buff: FISH, grids: [1030], quest: QUEST }] }] });
+    }
+    return JSON.stringify({ version: 1, kind: 'venture', label: label, adventure: map, blocks: blocks });
+}
+
+// The picker's definitions: a venture map with a file, a venture map without
+// one, and an ordinary map. o.files is the built-in venture table.
+function ventureSetup(files) {
+    var s = setup();
+    s.S.modules.adventures.builtinScenarios = files || {};
+    s.S.core.adventures.definitions = function () {
+        return [
+            { name: VMAP, label: 'Evil Queen', type: 'Venture', campaign: 'None' },
+            { name: 'Adv_NoFile', label: 'Venture without file', type: 'Venture', campaign: 'None' },
+            { name: 'BlackKnights', label: 'Black Knights', type: 'Mission', campaign: 'None' }
+        ];
+    };
+    return s;
+}
+
+function adventureSelect(s) {
+    var hit = null;
+    body(s).find('select').each(function () {
+        if (s.$(this).attr('title') === 'Adventure') hit = s.$(this);
+    });
+    assert.ok(hit, 'adventure picker');
+    return hit;
+}
+
+function pickMap(s, name) {
+    adventureSelect(s).val(name).trigger('change');
+}
+
+function optionValues($sel, $) {
+    var out = [];
+    $sel.find('option').each(function () { out.push($(this).attr('value')); });
+    return out;
+}
+
+function stepSelect(s) {
+    var hit = null;
+    body(s).find('select').each(function () {
+        var $sel = s.$(this);
+        $sel.find('option').each(function () {
+            if (s.$(this).attr('value') === 'pause') hit = $sel;
+        });
+    });
+    return hit;
+}
+
+function stepKindValues(s) {
+    return optionValues(stepSelect(s), s.$);
+}
+
+function blockSelect(s) {
+    var hit = null;
+    body(s).find('select').each(function () {
+        var $sel = s.$(this);
+        $sel.find('option').each(function () {
+            if ((s.$(this).attr('value') || '').indexOf('/') > -1) hit = $sel;
+        });
+    });
+    return hit;
+}
+
+function openVenture(s, map) {
+    openEdit(s);
+    if (map) pickMap(s, map);
+}
+
+function openAddStep(s) {
+    click(body(s), s.$, 'Add step\u2026');
+}
+
+t.test('the picker lists a venture map with a file and hides one without', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a']) });
+    openVenture(s);
+    var values = optionValues(adventureSelect(s), s.$);
+    assert.ok(values.indexOf(VMAP) > -1, 'venture map with a file');
+    assert.ok(values.indexOf('Adv_NoFile') === -1, 'venture map without a file');
+    assert.ok(values.indexOf('BlackKnights') > -1, 'ordinary map');
+});
+
+t.test('the picker lists no venture map while no venture file is readable', function () {
+    var s = ventureSetup({});
+    openVenture(s);
+    var values = optionValues(adventureSelect(s), s.$);
+    assert.ok(values.indexOf(VMAP) === -1);
+    assert.ok(values.indexOf('BlackKnights') > -1);
+});
+
+t.test('Add step offers the venture block before a map is chosen and for a venture map', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a']) });
+    openVenture(s);
+    openAddStep(s);
+    assert.ok(stepKindValues(s).indexOf('venture') > -1, 'before a map');
+    pickMap(s, VMAP);
+    assert.ok(stepKindValues(s).indexOf('venture') > -1, 'venture map');
+});
+
+t.test('Add step offers no venture block for a map without blocks', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a']) });
+    openVenture(s, 'BlackKnights');
+    openAddStep(s);
+    assert.ok(stepKindValues(s).indexOf('venture') === -1);
+    assert.ok(stepKindValues(s).indexOf('pause') > -1);
+});
+
+t.test('with no map chosen the block card says so and Add stays disabled', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a']) });
+    openVenture(s);
+    openAddStep(s);
+    choose(s, 'pause', 'venture');
+    assert.ok(body(s).text().indexOf('Choose the adventure first') > -1);
+    var disabled = null;
+    body(s).find('button').each(function () {
+        if (s.$(this).text() === 'Add step') disabled = s.$(this).prop('disabled');
+    });
+    assert.ok(disabled, 'Add step disabled');
+});
+
+t.test('a map change after the kind was picked refreshes the card to that map\'s blocks', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a', 'b']) });
+    openVenture(s);
+    openAddStep(s);
+    choose(s, 'pause', 'venture');
+    pickMap(s, VMAP);
+    assert.ok(blockSelect(s), 'block dropdown after the map is chosen');
+    assert.ok(body(s).text().indexOf('Choose the adventure first') === -1);
+    // To a map without blocks: the kind falls back to the first offered one.
+    pickMap(s, 'BlackKnights');
+    assert.ok(stepKindValues(s).indexOf('venture') === -1);
+    assert.ok(blockSelect(s) === null);
+});
+
+t.test('the block dropdown lists only this map, grouped by file, with refs as values', function () {
+    var s = ventureSetup({
+        q1: ventureFile('Queen one', VMAP, ['a', 'b']),
+        q2: ventureFile('Queen two', VMAP, ['c']),
+        other: ventureFile('Other map', 'BlackKnights', ['z'])
+    });
+    openVenture(s, VMAP);
+    openAddStep(s);
+    choose(s, 'pause', 'venture');
+    var $sel = blockSelect(s);
+    assert.ok($sel, 'block dropdown');
+    assert.deepStrictEqual(plain(optionValues($sel, s.$).filter(function (v) { return v; })),
+        ['q1/a', 'q1/b', 'q2/c']);
+    var heads = [];
+    $sel.find('option').each(function () {
+        if (s.$(this).attr('disabled')) heads.push(s.$(this).text());
+    });
+    assert.deepStrictEqual(plain(heads), ['Queen one', 'Queen two']);
+    assert.ok(body(s).text().indexOf('Block a') > -1);
+});
+
+t.test('a broken venture file of the map shows its muted line', function () {
+    var s = ventureSetup({
+        q: ventureFile('Queen', VMAP, ['a']),
+        bad: JSON.stringify({ version: 1, kind: 'venture', label: 'Bad', adventure: VMAP, blocks: [] })
+    });
+    openVenture(s, VMAP);
+    openAddStep(s);
+    choose(s, 'pause', 'venture');
+    assert.ok(body(s).text().indexOf('Venture file bad is broken') > -1, body(s).text());
+});
+
+t.test('a venture row takes no Place field and is appended at the end', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a']) });
+    openVenture(s, VMAP);
+    openAddStep(s);
+    choose(s, 'pause', 'venture');
+    var hasPlace = false;
+    body(s).find('select').each(function () {
+        var $sel = s.$(this);
+        $sel.find('option').each(function () {
+            if (s.$(this).attr('value') === 'end') hasPlace = true;
+        });
+    });
+    assert.strictEqual(hasPlace, false, 'no Place field');
+    click(body(s), s.$, 'Add step');
+    assert.deepStrictEqual(plain(rowNumbers(s)), ['\u2022']);
+    // Another kind keeps its Place field.
+    openAddStep(s);
+    var placed = false;
+    body(s).find('select').each(function () {
+        var $sel = s.$(this);
+        $sel.find('option').each(function () {
+            if (s.$(this).attr('value') === 'end') placed = true;
+        });
+    });
+    assert.ok(placed, 'Place field for a pause row');
+});
+
+t.test('a venture-map template needs a venture block to save; adding and deleting it flips the gate', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a']) });
+    openVenture(s, VMAP);
+    assert.ok(footer(s).text().indexOf('a venture block') > -1, footer(s).text());
+    assert.ok(body(s).text().indexOf('Add a venture block to save this template') > -1);
+    openAddStep(s);
+    choose(s, 'pause', 'venture');
+    click(body(s), s.$, 'Add step');
+    assert.ok(footer(s).text().indexOf('a venture block') === -1, footer(s).text());
+    assert.ok(body(s).text().indexOf('Add a venture block to save this template') === -1);
+    // Deleting the last venture row turns the gate on again.
+    var deleted = false;
+    body(s).find('.steward-waves li').eq(0).find('button').each(function () {
+        if (!deleted && /Remove|Delete|\u00d7|\u2715/.test(s.$(this).attr('title') || s.$(this).text())) {
+            s.$(this).trigger('click');
+            deleted = true;
+        }
+    });
+    assert.ok(deleted, 'row delete button');
+    assert.ok(footer(s).text().indexOf('a venture block') > -1, footer(s).text());
+});
+
+t.test('needs gates only a venture-map template', function () {
+    var s = ventureSetup({ q: ventureFile('Queen', VMAP, ['a']) });
+    s.dialog.open();
+    var plainDraft = s.tpl.normalize({ label: 'K', adventure: 'BlackKnights', loadout: 'l.json', waves: ['a.json'] });
+    assert.deepStrictEqual(plain(s.dialog.needs(plainDraft, [])), []);
+    var ventureDraft = s.tpl.normalize({ label: 'Q', adventure: VMAP, loadout: 'l.json', waves: ['a.json'] });
+    assert.deepStrictEqual(plain(s.dialog.needs(ventureDraft, [])), ['a venture block']);
+    ventureDraft.waves.push({ step: 'venture', block: 'q/a' });
+    assert.deepStrictEqual(plain(s.dialog.needs(ventureDraft, [])), []);
+});
+
+t.test('a venture row naming another map\'s block is flagged in the footer', function () {
+    var s = ventureSetup({
+        q: ventureFile('Queen', VMAP, ['a']),
+        other: ventureFile('Other map', 'BlackKnights', ['z'])
+    });
+    editSaved(s, ['C:/b/w1.txt', { step: 'venture', block: 'other/z' }], { adventure: VMAP });
+    assert.ok(footer(s).text().indexOf('a fix in row 2') > -1, footer(s).text());
+});

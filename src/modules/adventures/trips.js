@@ -6,7 +6,17 @@
  * StartMap -> Jump -> Apply -> Trip, then JumpHome -> ArriveHome -> Produce
  * for the next trip, or Clear -> LastQuest -> Close after the last one. The
  * steps shared with a template run live in home.js and away.js; the three
- * here are the ones only a scenario run uses.
+ * item steps here are the scenario run's own.
+ *
+ * A template run uses the same three steps for the leg of a venture block
+ * row: Produce, Apply and Trip walk only the trips of that block (its from..to
+ * range in r.trips), so the next-trip lookahead stops at the block's last
+ * trip. The leg starts once the row's wave-finish gate passed (beginLeg),
+ * goes JumpHome -> ArriveHome -> Produce -> StartMap -> Jump -> Apply -> Trip
+ * with the generals left on the island, and after the block's last trip
+ * Trip hands back to the row's Gate instead of Clear. When the star menu
+ * already holds every item a block trip needs, the leg skips the home trip
+ * and starts that trip at Apply (legStart).
  *
  * Produce orders what the current trip still needs (its open grids) plus
  * what the next trip needs (all its grids), minus the stock and what is
@@ -262,6 +272,57 @@
         ld().dropMark(r, 'visitHome');
     }
 
+    // ---- Venture block legs -------------------------------------------------
+
+    // One past the last trip this walk may use: the block's end in a leg, so
+    // Produce, the next-trip lookahead and Trip never reach into the trips of
+    // a later block; the whole list otherwise. A leg always names a block
+    // (state drops a leg whose block is gone), so the list is only a fallback.
+    function tripEnd(r) {
+        var b = st().legOf(r);
+        return b ? b.to : (r.trips || []).length;
+    }
+
+    // The step a leg trip starts with: Apply when the star menu already holds
+    // every item the trip still needs (an empty need counts), else JumpHome to
+    // produce them. A stock that cannot be read takes the home trip, where
+    // Produce waits for the read; guessing it covered would skip the
+    // production.
+    function legStart(r, t) {
+        var need = sc().tripNeeds((r.trips || [])[t], isOpen(r, t));
+        for (var b in need) {
+            if (!has(need, b)) continue;
+            var stock = S.core.buffs.stock(b, '');
+            if (typeof stock !== 'number' || stock < need[b]) return S.RunStep.JumpHome;
+        }
+        return S.RunStep.Apply;
+    }
+
+    // The block's trip count for a log line: 'trip k/n', k 1-based.
+    function legText(b, t) {
+        return 'trip ' + (t - b.from + 1) + '/' + (b.to - b.from);
+    }
+
+    function skipText(b, t) {
+        return 'block ' + b.label + ', ' + legText(b, t) + ': items in the star menu; home trip skipped';
+    }
+
+    // Starts the leg of the venture row at r.waveIndex once its gate passed.
+    // A run that stopped inside the block's range goes on with that trip,
+    // else the block's first. enterLeg pauses when the row has no block.
+    function beginLeg(r, why) {
+        var b = st().blockAt(r, r.waveIndex);
+        if (!b) {
+            st().enterLeg(r, S.RunStep.JumpHome, why);
+            return;
+        }
+        var t = (r.trip >= b.from && r.trip < b.to) ? r.trip : b.from;
+        var step = legStart(r, t);
+        if (step === S.RunStep.Apply) log(skipText(b, t));
+        else newLeg(r);
+        st().enterLeg(r, step, why);
+    }
+
     // ---- Produce ------------------------------------------------------------
 
     // Same rows as the retrain shortfall, so both pauses read alike.
@@ -395,9 +456,15 @@
     function produce(r) {
         var RS = S.RunStep;
         var trips = r.trips || [];
-        var n = trips.length;
+        var n = tripEnd(r);
         var i = r.trip;
         if (i >= n) {
+            // A leg always enters on a trip of its block; past its end the
+            // run file was changed under it.
+            if (st().inLeg(r)) {
+                st().pause(S.RunPause.WaveFile, 'venture block has no trip left; Stop and start the run again');
+                return;
+            }
             st().go(RS.Account, 'all trips done');
             return;
         }
@@ -1185,11 +1252,31 @@
 
     // ---- Trip ---------------------------------------------------------------
 
-    // A finished trip leaves no per-trip state behind.
+    // A finished trip leaves no per-trip state behind. In a venture block leg
+    // the block's last trip ends the leg (back to the row's Gate, the
+    // generals still on the island); an earlier one goes on with the next
+    // trip of the block, straight to Apply when its items are in stock.
     function leave(r, n) {
         ld().dropMark(r, SHORT + r.trip);
         ld().dropMark(r, REVISIT + r.trip);
         var done = r.trip + 1;
+        var b = st().legOf(r);
+        if (b) {
+            if (done >= b.to) {
+                st().endLeg(r, 'block ' + b.label + ' done');
+                return;
+            }
+            var why = 'block ' + b.label + ', ' + legText(b, done - 1) + ' done';
+            r.trip = done;
+            if (legStart(r, done) === S.RunStep.Apply) {
+                log(skipText(b, done));
+                st().go(S.RunStep.Apply, why);
+                return;
+            }
+            newLeg(r);
+            st().go(S.RunStep.JumpHome, why);
+            return;
+        }
         r.trip = done;
         newLeg(r);
         st().go(S.RunStep.JumpHome, 'trip ' + done + '/' + n + ' done');
@@ -1231,10 +1318,11 @@
     }
 
     // Trip (island). The last trip hands over to Clear, which waits for the
-    // last quest and the quest objects itself.
+    // last quest and the quest objects itself. A venture block leg has no
+    // Clear: its last trip runs the normal wait, and leave ends the leg.
     function trip(r) {
-        var n = (r.trips || []).length;
-        if (r.trip + 1 >= n) {
+        var n = tripEnd(r);
+        if (!st().inLeg(r) && r.trip + 1 >= n) {
             r.trip = n;
             st().go(S.RunStep.Clear, 'last trip done');
             return;
@@ -1334,6 +1422,8 @@
         apply:            apply,
         trip:             trip,
         applyMark:        applyMark,
+        legStart:         legStart,
+        beginLeg:         beginLeg,
         scenarioViewed:   scenarioViewed
     };
 
