@@ -557,3 +557,32 @@ t.test('every refusal leaves the grid unclaimed, so the buff phase buffs it', fu
     assert.deepStrictEqual(params(q, 'mining.buffBuilding'),
         [[4, 'EpicGoldMine', 'MineBuff', 'GoldOre']]);
 });
+
+t.test('a special mine that reads as CokingPlant at buff time is skipped with one WARN', function () {
+    var env = setup({
+        buildings: [bld('EpicIronMine', 4)],
+        deposits:  { IronOre: [depo('IronOre', 4)] },
+        on:        { IronOre: { buff: 'MineBuff' } }
+    });
+    var B = env.H.Steward.core.buildings;
+    var real = B.name;
+    var realGrid = B.byGrid;
+    var armed = false;
+    // buildingsOf looks the deposit grid up and reads the name right after:
+    // that one read answers the special mine, every later read differs.
+    B.byGrid = function (g) { armed = true; return realGrid(g); };
+    B.name = function (b) {
+        if (b && typeof b.GetGrid === 'function' && b.GetGrid() === 4) {
+            if (armed) { armed = false; return 'EpicIronMine'; }
+            return 'CokingPlant';
+        }
+        return real(b);
+    };
+    assert.strictEqual(params(env.plan(), 'mining.buffBuilding').length, 0);
+    var warns = logsMatching(env, 'warn', 'buff skipped');
+    assert.strictEqual(warns.length, 1);
+    var text = warns[0].args.join(' ');
+    ['deposit-grid', 'EpicIronMine', 'CokingPlant', '4'].forEach(function (part) {
+        assert.ok(text.indexOf(part) >= 0, 'the warning names ' + part + ': ' + text);
+    });
+});

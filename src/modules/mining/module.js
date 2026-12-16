@@ -54,7 +54,9 @@
  *            to every mine or mason that is producing, unbuffed and not
  *            upgrading, through S.core.buffs and S.core.actions, so each
  *            apply is verified on the building itself. Special mines on
- *            the type's deposits are buffed like the regular mine.
+ *            the type's deposits are buffed like the regular mine. A
+ *            building whose name the type does not accept is skipped
+ *            with one warning per grid naming where it was found.
  *   refill   still a stub.
  *
  * The buff phase owns its own engine from the shared S.core.buffing:
@@ -450,13 +452,16 @@
     }
     // The last refusal logged per kind of work and grid, so a refusal that
     // holds pass after pass is logged once and again only when it changes.
+    // level: true logs at debug, 'warn' at warn, anything else at log.
     var skipNotes = {};
 
-    function skipNoted(kind, grid, mine, text, quiet) {
+    function skipNoted(kind, grid, mine, text, level) {
         var key = kind + ':' + grid;
         if (skipNotes[key] === text) return;
         skipNotes[key] = text;
-        if (quiet) {
+        if (level === 'warn') {
+            S.kernel.warn('mining', mine, 'on grid', grid + ':', text);
+        } else if (level) {
             S.kernel.debug('mining', mine, 'on grid', grid + ':', text);
         } else {
             S.kernel.log('mining', mine, 'on grid', grid + ':', text);
@@ -807,11 +812,24 @@
     // found by deposit grid instead. The by-name part does not need the
     // deposits, so a regular mine is still found when the deposit read
     // missed it; a null or empty depos gives only that part. byName may
-    // throw, so callers keep their try/catch.
-    function buildingsOf(info, depos) {
+    // throw, so callers keep their try/catch. An origin object, when given,
+    // gets origin[grid] = { path, name }: which source found the building
+    // and the name it had then, for the buff phase's stray warning.
+    function buildingsOf(info, depos, origin) {
         var bName = info.mineName || info.masonName;
         if (!bName) return [];
-        var out = S.core.buildings.byName(bName).slice();
+        var out;
+        if (origin) {
+            var paths = {};
+            out = S.core.buildings.byName(bName, { origin: paths }).slice();
+            for (var p in paths) {
+                if (Object.prototype.hasOwnProperty.call(paths, p)) {
+                    origin[p] = { path: paths[p], name: bName };
+                }
+            }
+        } else {
+            out = S.core.buildings.byName(bName).slice();
+        }
         if (info.mineName && depos && depos.length) {
             var seen = {};
             var g;
@@ -825,14 +843,24 @@
                 if (!g || Object.prototype.hasOwnProperty.call(seen, g)) continue;
                 var b = S.core.buildings.byGrid(g);
                 if (!b) continue;
-                if (S.core.deposits.mineKind(info.name, S.core.buildings.name(b)) !==
+                var sName = S.core.buildings.name(b);
+                if (S.core.deposits.mineKind(info.name, sName) !==
                         S.MineKind.Special) continue;
                 seen[g] = true;
                 out.push(b);
+                if (origin) origin[g] = { path: 'deposit-grid', name: sName };
             }
         }
         out.sort(gridOrder);
         return out;
+    }
+
+    // The names a deposit type's buff phase may buff: its regular or a
+    // special mine, or its mason.
+    function ownName(info, hostName) {
+        return info.mineName
+            ? S.core.deposits.mineKind(info.name, hostName) !== null
+            : hostName === info.masonName;
     }
 
     // Mine OR mason: each deposit type names exactly one of the two.
@@ -857,7 +885,8 @@
             : S.core.buffs.stock(cfg.buff, '');
 
         var list;
-        try { list = buildingsOf(info, info.mineName ? depositsOf(info, ctx) : null); }
+        var origin = {};                                 // grid -> { path, name } at filter time
+        try { list = buildingsOf(info, info.mineName ? depositsOf(info, ctx) : null, origin); }
         catch (e) {
             S.kernel.warn('mining', 'byName threw for', info.mineName || info.masonName, ':', e);
             return;
@@ -867,6 +896,19 @@
         for (var i = 0; i < list.length; i++) {
             var b = list[i];
             var hostName = S.core.buildings.name(b);
+            // A building the filter took for this type can read another
+            // name now (host flake or a grid that changed hands). Such a
+            // building is never buffed, and the warning names how it was
+            // found and as what, once per grid.
+            if (!ownName(info, hostName)) {
+                var sg = S.core.buildings.grid(b);
+                var o = Object.prototype.hasOwnProperty.call(origin, sg) ? origin[sg] : null;
+                skipNoted('buff-stray', sg, hostName || '?',
+                          'buff skipped — not a ' + info.name + ' mine or mason; found by ' +
+                          (o ? o.path : 'unknown') + ' as ' + (o ? (o.name || '?') : '?'),
+                          'warn');
+                continue;
+            }
             if (!Object.prototype.hasOwnProperty.call(match, hostName)) {
                 match[hostName] = !!S.core.buffs.buildingBuffMatch(cfg.buff, hostName, true);
                 if (!match[hostName]) {

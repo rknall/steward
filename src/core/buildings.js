@@ -408,6 +408,10 @@
         // outside a pass, from the pass's name index of that zone inside one.
         // The host index can also return buildings of other names, so each hit
         // is kept only when its own name is the one asked for.
+        // When opts.origin is an object, byName records there per grid which
+        // source answered each building ('index', 'list' or 'scan'), so a
+        // caller can say where a wrong building came from.
+        var origin = (opts.origin && typeof opts.origin === 'object') ? opts.origin : null;
         if (!opts.zone) {
             var z = null;
             try { z = S.core.zone.current(); } catch (e0) { z = null; }
@@ -466,7 +470,10 @@
                 var seen = {};
                 for (var h = 0; h < hits.length; h++) {
                     var hg = grid(hits[h]);
-                    if (hg !== null) seen[hg] = true;
+                    if (hg !== null) {
+                        seen[hg] = true;
+                        if (origin) origin[hg] = 'index';
+                    }
                 }
                 var same = sameNamed(z, targetName);
                 var extras = 0;
@@ -481,6 +488,7 @@
                     }
                     hits.push(b);
                     extras++;
+                    if (origin && bg !== null) origin[bg] = 'list';
                 }
                 // Log a gap only when it changes so a render loop stays quiet.
                 try {
@@ -502,7 +510,12 @@
         var src = readAll(opts);
         var out = [];
         for (var j = 0; j < src.length; j++) {
-            if (name(src[j]) === targetName) out.push(src[j]);
+            if (name(src[j]) !== targetName) continue;
+            out.push(src[j]);
+            if (origin) {
+                var sg = grid(src[j]);
+                if (sg !== null) origin[sg] = 'scan';
+            }
         }
         return out;
     }

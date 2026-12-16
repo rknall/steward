@@ -457,3 +457,46 @@ t.test('a paused mine (production off, state 5) is not buffed at plan or at appl
     });
     assert.ok(hits.length >= 1, 'the refusal is logged');
 });
+
+// Makes the namespace name read answer `fake` for the building at `grid`
+// while every other read stays real. byName and the filter inside
+// buildingsOf use buildings.js's own name function, so only the buff
+// phase's later read sees the change.
+function readAs(env, grid, fake) {
+    var B = env.H.Steward.core.buildings;
+    var real = B.name;
+    B.name = function (b) {
+        if (b && typeof b.GetGrid === 'function' && b.GetGrid() === grid) return fake;
+        return real(b);
+    };
+}
+
+t.test('a mine that reads as Sawmill at buff time is skipped with one WARN', function () {
+    var env = setup({ buildings: [mine(3), mine(5)], stock: 1 });
+    readAs(env, 3, 'Sawmill');
+    var q = env.plan();
+    assert.deepStrictEqual(grids(q), [5]);
+    var warns = logsMatching(env, 'warn', 'buff skipped');
+    assert.strictEqual(warns.length, 1);
+    var text = warns[0].args.join(' ');
+    ['IronOre', 'index', 'IronMine', 'Sawmill', '3'].forEach(function (part) {
+        assert.ok(text.indexOf(part) >= 0, 'the warning names ' + part + ': ' + text);
+    });
+    assert.strictEqual(logsMatching(env, 'debug', 'does not target Sawmill').length, 0);
+    env.plan();
+    assert.strictEqual(logsMatching(env, 'warn', 'buff skipped').length, 1);
+});
+
+t.test('a mason that reads as Sawmill at buff time is skipped with one WARN', function () {
+    var env = setup({
+        buildings: [Z.building({ name: 'Mason', grid: 4, productionState: 0 })],
+        on: { Stone: { buff: 'MineBuff' } }
+    });
+    readAs(env, 4, 'Sawmill');
+    assert.deepStrictEqual(grids(env.plan()), []);
+    var warns = logsMatching(env, 'warn', 'buff skipped');
+    assert.strictEqual(warns.length, 1);
+    var text = warns[0].args.join(' ');
+    assert.ok(text.indexOf('Stone') >= 0, text);
+    assert.ok(text.indexOf('Sawmill') >= 0, text);
+});

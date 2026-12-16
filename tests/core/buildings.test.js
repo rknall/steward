@@ -1034,3 +1034,36 @@ t.test('byName logs dropped foreign hits once per change', function () {
     B.byName('IronMine');
     t.assert.strictEqual(count(), 2);
 });
+
+t.test('byName reports where each building came from', function () {
+    var H = harness.boot();
+    var z = H.zone.zone();
+    var first = H.zone.building({ name: 'FieldB', grid: 1 });
+    z.building(first);
+    z.building(H.zone.building({ name: 'FieldB', grid: 2 }));
+    H.installZone(z);
+    z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return [first]; };
+
+    var o = {};
+    var found = H.Steward.core.buildings.byName('FieldB', { origin: o });
+    t.assert.deepEqual(gridsOf(found), [1, 2]);
+    t.assert.strictEqual(o[1], 'index');
+    t.assert.strictEqual(o[2], 'list');
+
+    // The origin map changes nothing about what is returned.
+    t.assert.deepEqual(gridsOf(H.Steward.core.buildings.byName('FieldB')), [1, 2]);
+});
+
+t.test('byName reports scan when the host has no name index', function () {
+    var H = harness.boot();
+    var z = H.zone.zone();
+    z.building(H.zone.building({ name: 'IronMine', grid: 12 }));
+    H.installZone(z);
+    delete z.zone.mStreetDataMap.getBuildingsByName_vector;
+
+    var o = {};
+    var found = H.Steward.core.buildings.byName('IronMine', { origin: o });
+    t.assert.strictEqual(found.length, 1);
+    t.assert.strictEqual(o[12], 'scan');
+    t.assert.strictEqual(H.Steward.core.buildings.byName('IronMine').length, 1);
+});
