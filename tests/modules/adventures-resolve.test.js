@@ -119,12 +119,14 @@ function onIsland(w, generals) {
 // The hang: wave 1 at Gate on the island, Anna's attack task never ends.
 // Settings default the busy gate refresh off: the stub's 1037 throws unless
 // noRefresh is false, and the hang tests count sends up to the 45 min trip.
+// pauseHome defaults off here: the hang tests end in a pause and count visits.
 function hangWorld(o) {
     o = o || {};
     var opts = {};
     for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) opts[k] = o[k];
     var st = {};
     for (k in (o.settings || {})) if (Object.prototype.hasOwnProperty.call(o.settings, k)) st[k] = o.settings[k];
+    if (st.pauseHome === undefined) st.pauseHome = false;
     if (st.busyRefreshMinutes === undefined) st.busyRefreshMinutes = typeof o.busyRefresh === 'number' ? o.busyRefresh : 0;
     opts.settings = st;
     var w = homeWorld(opts);
@@ -326,14 +328,14 @@ t.test('setting: default 45 over an old stored file, a misc section and its summ
     assert.strictEqual(a.resolve.limitMs(), 2700000);
     var misc = w.S.kernel.registry.byTab('misc').filter(function (m) { return m.id === 'adventures'; });
     assert.strictEqual(misc.length, 1, 'adventures has a misc section');
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain off');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain off, home on pause');
     noTrip(w);
-    assert.strictEqual(a.settingsSummary(), 'stuck limit off, gate refresh off, retrain off');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit off, gate refresh off, retrain off, home on pause');
     assert.strictEqual(a.resolve.limitMs(), 0);
     w.S.kernel.settings.write('adventures', { stuckMinutes: 45, retrain: true });
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, home on pause');
     w.S.kernel.settings.write('adventures', { stuckMinutes: 45, retrain: true, retrainSettlersOnly: true });
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, settlers only');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, settlers only, home on pause');
 });
 
 // ---- the busy gate refresh --------------------------------------------------
@@ -653,12 +655,12 @@ t.test('a bad stored limit falls back to the default for both the trip and the s
         w.S.kernel.settings.write('adventures', { lastDir: '', stuckMinutes: v });
         assert.strictEqual(a.stuckMinutes(), 45, 'stored ' + v);
         assert.strictEqual(a.resolve.limitMs(), 2700000, 'stored ' + v);
-        assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain off', 'stored ' + v);
+        assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain off, home on pause', 'stored ' + v);
     });
     w.S.kernel.settings.write('adventures', { lastDir: '', stuckMinutes: 30 });
     assert.strictEqual(a.stuckMinutes(), 30);
     assert.strictEqual(a.resolve.limitMs(), 1800000);
-    assert.strictEqual(a.settingsSummary(), 'stuck limit 30 min, gate refresh 5 min, retrain off');
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 30 min, gate refresh 5 min, retrain off, home on pause');
 });
 
 t.test('busyOf returns only the record of the run\'s step', function () {
