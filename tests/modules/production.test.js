@@ -1377,3 +1377,94 @@ t.test('production declares the Economy Advisor dashboard, fixed at registration
         return x.id === 'production';
     }));
 });
+
+// An order sent with a rider buff, ended unseen. seen is read by the stub
+// check the core would run on its cached queue; bases records what it got.
+function lateOrder(extra) {
+    var env = setup({
+        types: [{ type: 0, buildings: BARRACKS }],
+        costs: { Rifleman: [] },
+        buildings: { Barracks: row('Rifleman', 5, 'BarBuff') }
+    });
+    env.late = { seen: false, bases: [] };
+    env.handlers['production.order']([0, 'Rifleman', 5, 5, 'Barracks', 'BarBuff']);
+    var def = env.world.attempts[0].def;
+    def.check = function (base) { env.late.bases.push(base); return env.late.seen; };
+    env.late.base = { queued: 0 };
+    if (!extra || extra.send !== false) def.send(env.late.base);
+    return env;
+}
+
+t.test('an unseen order that shows late releases the hold and queues the buff', function () {
+    var env = lateOrder();
+    finish(env, 'Failed', { unseen: true });
+    assert.strictEqual(env.mod.orderBreaker.snapshot().run, 1);
+    assert.strictEqual(hasHold(env, 'Barracks'), true);
+    env.late.seen = true;
+    env.world.entries[0] = [{ item: 'Rifleman', finished: false }];
+    var q = env.plan();
+    assert.strictEqual(hasHold(env, 'Barracks'), false);
+    assert.strictEqual(env.mod.orderBreaker.snapshot().run, 0);
+    assert.strictEqual(named(q, 'production.order').length, 0);
+    assert.strictEqual(named(q, 'production.order').length, 0);
+    var b = named(q, 'production.buff');
+    assert.strictEqual(b.length, 1);
+    assert.deepStrictEqual(plain(b[0].params), [11, 'Barracks', 'BarBuff', 0]);
+    assert.strictEqual(env.late.bases[0], env.late.base);
+    assert.deepStrictEqual(Object.keys(env.mod.lateSeen()), []);
+    assert.strictEqual(logsOf(env, 'log', 'seen late').length, 1);
+    assert.strictEqual(env.world.sends.length, 1);
+});
+
+t.test('an unseen order still not shown keeps its hold and queues no buff', function () {
+    var env = lateOrder();
+    finish(env, 'Failed', { unseen: true });
+    var q = env.plan();
+    assert.strictEqual(env.mod.orderHolds().Barracks, env.T + 1800000);
+    assert.strictEqual(env.mod.orderBreaker.snapshot().run, 1);
+    assert.strictEqual(named(q, 'production.buff').length, 0);
+    assert.strictEqual(named(q, 'production.order').length, 0);
+});
+
+t.test('a late sighting after the hold ran out changes nothing', function () {
+    var env = lateOrder();
+    finish(env, 'Failed', { unseen: true });
+    env.plan();
+    env.T += 1800001;
+    env.plan();
+    env.late.seen = true;
+    var q = env.plan();
+    assert.strictEqual(env.mod.orderBreaker.snapshot().run, 1);
+    assert.strictEqual(named(q, 'production.buff').length, 0);
+    assert.strictEqual(logsOf(env, 'log', 'seen late').length, 0);
+});
+
+t.test('a refused or dropped order is never taken as seen late', function () {
+    var refused = lateOrder();
+    finish(refused, 'Refused');
+    refused.late.seen = true;
+    var q = refused.plan();
+    assert.strictEqual(named(q, 'production.buff').length, 0);
+    assert.strictEqual(refused.mod.orderBreaker.snapshot().run, 0);
+    assert.strictEqual(refused.late.bases.length, 0);
+
+    var dropped = lateOrder();
+    dropped.late.seen = true;
+    q = dropped.plan();
+    assert.strictEqual(named(q, 'production.buff').length, 0);
+    assert.strictEqual(hasHold(dropped, 'Barracks'), true);
+    assert.strictEqual(dropped.late.bases.length, 0);
+});
+
+t.test('a late sighting closes an open order breaker', function () {
+    var env = lateOrder();
+    for (var i = 0; i < 4; i++) env.mod.orderBreaker.miss();
+    finish(env, 'Failed', { unseen: true });
+    assert.strictEqual(env.mod.orderBreaker.snapshot().open, true);
+    env.late.seen = true;
+    env.world.entries[0] = [{ item: 'Rifleman', finished: false }];
+    env.plan();
+    var snap = env.mod.orderBreaker.snapshot();
+    assert.strictEqual(snap.open, false);
+    assert.strictEqual(snap.run, 0);
+});
