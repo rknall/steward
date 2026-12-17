@@ -460,43 +460,83 @@ t.test('a paused mine (production off, state 5) is not buffed at plan or at appl
 
 // Makes the namespace name read answer `fake` for the building at `grid`
 // while every other read stays real. byName and the filter inside
-// buildingsOf use buildings.js's own name function, so only the buff
-// phase's later read sees the change.
+// buildingsOf use buildings.js's own name function, so only a later read
+// through the namespace sees the change. The returned counter holds how
+// often that grid's name was read through the namespace.
 function readAs(env, grid, fake) {
     var B = env.H.Steward.core.buildings;
     var real = B.name;
+    var count = { reads: 0 };
     B.name = function (b) {
-        if (b && typeof b.GetGrid === 'function' && b.GetGrid() === grid) return fake;
+        if (b && typeof b.GetGrid === 'function' && b.GetGrid() === grid) {
+            count.reads++;
+            return fake;
+        }
         return real(b);
     };
+    return count;
 }
 
-t.test('a mine that reads as Sawmill at buff time is skipped with one WARN', function () {
+t.test('a mine that reads as Sawmill after the filter is queued as IronMine and dropped at the action', function () {
     var env = setup({ buildings: [mine(3), mine(5)], stock: 1 });
-    readAs(env, 3, 'Sawmill');
+    var count = readAs(env, 3, 'Sawmill');
     var q = env.plan();
-    assert.deepStrictEqual(grids(q), [5]);
+    assert.deepStrictEqual(grids(q), [3]);
+    assert.deepStrictEqual(hostNames(q), ['IronMine']);
+    assert.strictEqual(count.reads, 0, 'the plan decides on the name read by the filter');
+    assert.strictEqual(logsMatching(env, 'warn', 'buff skipped').length, 0);
+    runBuff(env, named(q, 'mining.buffBuilding')[0].params);
+    assert.strictEqual(env.sent.actions.length, 0);
+    assert.strictEqual(logsMatching(env, 'log', 'grid 3 no longer hosts IronMine').length, 1);
+});
+
+t.test('a list-only mine that reads as Sawmill on its grid is skipped with one WARN', function () {
+    var env = setup({ buildings: [mine(3), mine(5)] });
+    var sdm = env.H.host.game.gi.mCurrentPlayerZone.mStreetDataMap;
+    var five = sdm.GetBuildings_vector().filter(function (b) { return b.GetGrid() === 5; });
+    // The host index omits grid 3, so only the building list finds it.
+    sdm.getBuildingsByName_vector = function () { return five; };
+    readAs(env, 3, 'Sawmill');
+    assert.deepStrictEqual(grids(env.plan()), [5]);
     var warns = logsMatching(env, 'warn', 'buff skipped');
     assert.strictEqual(warns.length, 1);
     var text = warns[0].args.join(' ');
-    ['IronOre', 'index', 'IronMine', 'Sawmill', '3'].forEach(function (part) {
+    ['IronOre', 'list', 'IronMine', 'Sawmill', '3'].forEach(function (part) {
         assert.ok(text.indexOf(part) >= 0, 'the warning names ' + part + ': ' + text);
     });
-    assert.strictEqual(logsMatching(env, 'debug', 'does not target Sawmill').length, 0);
     env.plan();
     assert.strictEqual(logsMatching(env, 'warn', 'buff skipped').length, 1);
 });
 
-t.test('a mason that reads as Sawmill at buff time is skipped with one WARN', function () {
+t.test('a mine without a readable grid is dropped without a WARN', function () {
+    function unread(name) {
+        var b = Z.building({ name: name, grid: 0, productionState: 0 });
+        b.GetGrid = function () { return null; };
+        return b;
+    }
+    var env = setup({
+        buildings: [unread('IronMine'), mine(5), unread('GoldMine')],
+        on: { IronOre: { buff: 'MineBuff' }, GoldOre: { buff: 'MineBuff' } }
+    });
+    assert.deepStrictEqual(grids(env.plan()), [5]);
+    assert.strictEqual(logsMatching(env, 'warn', 'buff skipped').length, 0);
+    assert.strictEqual(logsMatching(env, 'debug', 'has no readable grid').length, 1);
+    env.plan();
+    assert.strictEqual(logsMatching(env, 'warn', 'buff skipped').length, 0);
+    assert.ok(logsMatching(env, 'debug', 'has no readable grid').length <= 1);
+});
+
+t.test('a mason that reads as Sawmill after the filter is queued as Mason and dropped at the action', function () {
     var env = setup({
         buildings: [Z.building({ name: 'Mason', grid: 4, productionState: 0 })],
         on: { Stone: { buff: 'MineBuff' } }
     });
     readAs(env, 4, 'Sawmill');
-    assert.deepStrictEqual(grids(env.plan()), []);
-    var warns = logsMatching(env, 'warn', 'buff skipped');
-    assert.strictEqual(warns.length, 1);
-    var text = warns[0].args.join(' ');
-    assert.ok(text.indexOf('Stone') >= 0, text);
-    assert.ok(text.indexOf('Sawmill') >= 0, text);
+    var q = env.plan();
+    assert.deepStrictEqual(grids(q), [4]);
+    assert.deepStrictEqual(hostNames(q), ['Mason']);
+    assert.strictEqual(logsMatching(env, 'warn', 'buff skipped').length, 0);
+    runBuff(env, named(q, 'mining.buffBuilding')[0].params);
+    assert.strictEqual(env.sent.actions.length, 0);
+    assert.strictEqual(logsMatching(env, 'log', 'grid 4 no longer hosts Mason').length, 1);
 });

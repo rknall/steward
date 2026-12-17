@@ -79,6 +79,15 @@ t.test('eligible checks grid, assigned, hold and block before the breaker', func
     t.assert.strictEqual(admits, 2);
 });
 
+t.test('eligible uses a known grid instead of reading it', function () {
+    var env = setup();
+    var reads = 0;
+    env.S.core.buildings.grid = function (b) { reads++; return b.grid; };
+    t.assert.strictEqual(env.e.eligible({ grid: 5 }, { 6: true }, 6), env.S.BuffVerdict.Skip);
+    t.assert.strictEqual(env.e.eligible({ grid: null }, {}, 8), env.S.BuffVerdict.Ok);
+    t.assert.strictEqual(reads, 0, 'a known grid is never read from the building');
+});
+
 t.test('verified apply clears the hold, closes the breaker and logs buffed', function () {
     var env = setup();
     env.e.holds()[4] = env.T - 1;

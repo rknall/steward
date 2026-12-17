@@ -1044,13 +1044,20 @@ t.test('byName reports where each building came from', function () {
     H.installZone(z);
     z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return [first]; };
 
-    var o = {};
-    var found = H.Steward.core.buildings.byName('FieldB', { origin: o });
+    var reads = [];
+    var found = H.Steward.core.buildings.byName('FieldB', { reads: reads });
     t.assert.deepEqual(gridsOf(found), [1, 2]);
-    t.assert.strictEqual(o[1], 'index');
-    t.assert.strictEqual(o[2], 'list');
+    t.assert.strictEqual(reads.length, 2);
+    t.assert.strictEqual(reads[0].grid, 1);
+    t.assert.strictEqual(reads[0].name, 'FieldB');
+    t.assert.strictEqual(reads[0].path, 'index');
+    t.assert.strictEqual(reads[1].grid, 2);
+    t.assert.strictEqual(reads[1].name, 'FieldB');
+    t.assert.strictEqual(reads[1].path, 'list');
+    t.assert.ok(reads[0].b === found[0]);
+    t.assert.ok(reads[1].b === found[1]);
 
-    // The origin map changes nothing about what is returned.
+    // The records change nothing about what is returned.
     t.assert.deepEqual(gridsOf(H.Steward.core.buildings.byName('FieldB')), [1, 2]);
 });
 
@@ -1061,9 +1068,61 @@ t.test('byName reports scan when the host has no name index', function () {
     H.installZone(z);
     delete z.zone.mStreetDataMap.getBuildingsByName_vector;
 
-    var o = {};
-    var found = H.Steward.core.buildings.byName('IronMine', { origin: o });
+    var reads = [];
+    var found = H.Steward.core.buildings.byName('IronMine', { reads: reads });
     t.assert.strictEqual(found.length, 1);
-    t.assert.strictEqual(o[12], 'scan');
+    t.assert.strictEqual(reads.length, 1);
+    t.assert.strictEqual(reads[0].grid, 12);
+    t.assert.strictEqual(reads[0].name, 'IronMine');
+    t.assert.strictEqual(reads[0].path, 'scan');
+    t.assert.ok(reads[0].b === found[0]);
     t.assert.strictEqual(H.Steward.core.buildings.byName('IronMine').length, 1);
+});
+
+t.test('byName records the grid read with the name in the pass index', function () {
+    var H = harness.boot();
+    var z = H.zone.zone();
+    var listed = H.zone.building({ name: 'IronMine', grid: 2 });
+    var calls = 0;
+    listed.GetGrid = function () { calls++; return calls === 1 ? 2 : 77; };
+    z.building(listed);
+    H.installZone(z);
+    z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return []; };
+
+    var reads = [];
+    var again = [];
+    var found;
+    H.Steward.kernel.hostRead.pass(function () {
+        found = H.Steward.core.buildings.byName('IronMine', { reads: reads });
+        // A second lookup in the same pass answers from the index, so the
+        // grid stays the one read with the name.
+        H.Steward.core.buildings.byName('IronMine', { reads: again });
+    });
+    t.assert.strictEqual(found.length, 1);
+    t.assert.strictEqual(reads.length, 1);
+    t.assert.strictEqual(reads[0].grid, 2);
+    t.assert.strictEqual(reads[0].path, 'list');
+    t.assert.ok(reads[0].b === listed);
+    t.assert.strictEqual(again.length, 1);
+    t.assert.strictEqual(again[0].grid, 2);
+    t.assert.strictEqual(calls, 1);
+});
+
+t.test('byName records a null-grid hit so the caller can drop it', function () {
+    var H = harness.boot();
+    var z = H.zone.zone();
+    var blind = H.zone.building({ name: 'IronMine', grid: 3 });
+    blind.GetGrid = function () { return null; };
+    z.building(blind);
+    H.installZone(z);
+    z.zone.mStreetDataMap.getBuildingsByName_vector = function () { return []; };
+
+    var reads = [];
+    var found = H.Steward.core.buildings.byName('IronMine', { reads: reads });
+    t.assert.strictEqual(found.length, 1);
+    t.assert.ok(found[0] === blind);
+    t.assert.strictEqual(reads.length, 1);
+    t.assert.strictEqual(reads[0].grid, null);
+    t.assert.strictEqual(reads[0].path, 'list');
+    t.assert.ok(reads[0].b === blind);
 });

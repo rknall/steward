@@ -558,7 +558,7 @@ t.test('every refusal leaves the grid unclaimed, so the buff phase buffs it', fu
         [[4, 'EpicGoldMine', 'MineBuff', 'GoldOre']]);
 });
 
-t.test('a special mine that reads as CokingPlant at buff time is skipped with one WARN', function () {
+t.test('a special mine read at its deposit grid is queued under that name and dropped at the action when it reads as CokingPlant', function () {
     var env = setup({
         buildings: [bld('EpicIronMine', 4)],
         deposits:  { IronOre: [depo('IronOre', 4)] },
@@ -568,9 +568,14 @@ t.test('a special mine that reads as CokingPlant at buff time is skipped with on
     var real = B.name;
     var realGrid = B.byGrid;
     var armed = false;
+    var used = false;
     // buildingsOf looks the deposit grid up and reads the name right after:
-    // that one read answers the special mine, every later read differs.
-    B.byGrid = function (g) { armed = true; return realGrid(g); };
+    // that one read answers the special mine, every later read differs. Only
+    // the first lookup arms it, so the action's own lookup reads CokingPlant.
+    B.byGrid = function (g) {
+        if (!used) { used = true; armed = true; }
+        return realGrid(g);
+    };
     B.name = function (b) {
         if (b && typeof b.GetGrid === 'function' && b.GetGrid() === 4) {
             if (armed) { armed = false; return 'EpicIronMine'; }
@@ -578,11 +583,15 @@ t.test('a special mine that reads as CokingPlant at buff time is skipped with on
         }
         return real(b);
     };
-    assert.strictEqual(params(env.plan(), 'mining.buffBuilding').length, 0);
-    var warns = logsMatching(env, 'warn', 'buff skipped');
-    assert.strictEqual(warns.length, 1);
-    var text = warns[0].args.join(' ');
-    ['deposit-grid', 'EpicIronMine', 'CokingPlant', '4'].forEach(function (part) {
-        assert.ok(text.indexOf(part) >= 0, 'the warning names ' + part + ': ' + text);
-    });
+    var q = named(env.plan(), 'mining.buffBuilding');
+    assert.deepStrictEqual(params(q, 'mining.buffBuilding'),
+        [[4, 'EpicIronMine', 'MineBuff', 'IronOre']]);
+    assert.strictEqual(logsMatching(env, 'warn', 'buff skipped').length, 0);
+
+    var fn = buffAction(env);
+    env.H.clearQueued();
+    fn(plain(q[0].params).slice(0, 4));
+    AC.drive(env.H);
+    assert.strictEqual(env.sent.actions.length, 0);
+    assert.strictEqual(logsMatching(env, 'log', 'grid 4 no longer hosts EpicIronMine').length, 1);
 });

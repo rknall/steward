@@ -54,9 +54,10 @@
         // S.BuffVerdict.Ok when the building may be buffed now, S.BuffVerdict.Skip to try the next
         // one, S.BuffVerdict.Stop when the breaker is open and no probe is due, so the
         // caller ends the whole pass. The cheap per-building checks run
-        // before admit(), because admit() spends the probe.
-        function eligible(b, assigned) {
-            var grid = S.core.buildings.grid(b);
+        // before admit(), because admit() spends the probe. A caller that
+        // already read the grid passes it as knownGrid, so the building is not read again.
+        function eligible(b, assigned, knownGrid) {
+            var grid = typeof knownGrid === 'number' ? knownGrid : S.core.buildings.grid(b);
             if (grid === null || typeof grid === 'undefined') return S.BuffVerdict.Skip;
             if (assigned && assigned[grid]) return S.BuffVerdict.Skip;          // another phase claimed it
             if (holds[grid] > breaker.clock()) return S.BuffVerdict.Skip;       // last apply was not seen

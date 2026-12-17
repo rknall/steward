@@ -370,15 +370,20 @@
         return out;
     }
 
-    // Buildings of the zone named targetName. Inside a read pass byName scans
-    // the zone once for all names and answers from that index; outside a pass
-    // it filters a fresh read, so a caller without a pass sees no memo.
+    // Buildings of the zone named targetName, as { b, grid } entries. Inside a
+    // read pass byName scans the zone once for all names and answers from that
+    // index; outside a pass it filters a fresh read, so a caller without a pass
+    // sees no memo. The grid is read right after the name of the same object,
+    // so a later read through the held object never stands in for the value
+    // the scan saw. The cached arrays and entries are shared within the pass
+    // and must never be changed by a caller.
     function sameNamed(z, targetName) {
         if (!S.kernel.hostRead.inPass()) {
             var all = readAllFromZone(z);
             var out = [];
             for (var i = 0; i < all.length; i++) {
-                if (name(all[i]) === targetName) out.push(all[i]);
+                if (name(all[i]) !== targetName) continue;
+                out.push({ b: all[i], grid: grid(all[i]) });
             }
             return out;
         }
@@ -390,8 +395,9 @@
             for (var j = 0; j < src.length; j++) {
                 var n = name(src[j]);
                 if (!n) continue;
+                var g = grid(src[j]);
                 if (!Object.prototype.hasOwnProperty.call(map, n)) map[n] = [];
-                map[n].push(src[j]);
+                map[n].push({ b: src[j], grid: g });
             }
             return map;
         });
@@ -408,17 +414,24 @@
         // outside a pass, from the pass's name index of that zone inside one.
         // The host index can also return buildings of other names, so each hit
         // is kept only when its own name is the one asked for.
-        // When opts.origin is an object, byName records there per grid which
-        // source answered each building ('index', 'list' or 'scan'), so a
-        // caller can say where a wrong building came from.
-        var origin = (opts.origin && typeof opts.origin === 'object') ? opts.origin : null;
+        // When opts.reads is an array, byName pushes one record per returned
+        // building, in return order: { b, grid, name, path }. grid is the value
+        // read together with the name when the building was matched, and path
+        // names the source that answered it ('index', 'list' or 'scan'). A
+        // caller can then decide on what was read once instead of reading the
+        // held object again, and say where a wrong building came from. A hit
+        // without a readable grid is recorded with grid null.
+        var reads = (opts.reads && typeof opts.reads.push === 'function') ? opts.reads : null;
         if (!opts.zone) {
             var z = null;
             try { z = S.core.zone.current(); } catch (e0) { z = null; }
             var sdm = z ? z.mStreetDataMap : null;
             var byNameFn = S.kernel.hostRead.fn(sdm, 'getBuildingsByName_vector');
             if (byNameFn) {
+                // hitGrids runs parallel to hits: the grid read right after
+                // each hit's name, null when it could not be read.
                 var hits = [];
+                var hitGrids = [];
                 var foreign = 0;
                 var foreignNames = [];
                 try {
@@ -428,7 +441,9 @@
                         if (!arr[i]) continue;
                         var hn = name(arr[i]);
                         if (hn === targetName) {
+                            var hg = grid(arr[i]);
                             hits.push(arr[i]);
+                            hitGrids.push(hg);
                         } else {
                             foreign++;
                             if (foreignNames.length < 3) foreignNames.push(hn || '?');
@@ -436,6 +451,7 @@
                     }
                 } catch (e) {
                     hits = [];
+                    hitGrids = [];
                     foreign = 0;
                     foreignNames = [];
                     // Log a failing index only when its error text changes,
@@ -468,18 +484,15 @@
                 } catch (e4) { /* logging never breaks the read */ }
 
                 var seen = {};
-                for (var h = 0; h < hits.length; h++) {
-                    var hg = grid(hits[h]);
-                    if (hg !== null) {
-                        seen[hg] = true;
-                        if (origin) origin[hg] = 'index';
-                    }
+                for (var h = 0; h < hitGrids.length; h++) {
+                    if (hitGrids[h] !== null) seen[hitGrids[h]] = true;
                 }
+                var indexCount = hits.length;
                 var same = sameNamed(z, targetName);
                 var extras = 0;
                 for (var k = 0; k < same.length; k++) {
-                    var b = same[k];
-                    var bg = grid(b);
+                    var b = same[k].b;
+                    var bg = same[k].grid;
                     if (bg !== null) {
                         if (Object.prototype.hasOwnProperty.call(seen, bg)) continue;
                         seen[bg] = true;
@@ -487,8 +500,18 @@
                         continue;
                     }
                     hits.push(b);
+                    hitGrids.push(bg);
                     extras++;
-                    if (origin && bg !== null) origin[bg] = 'list';
+                }
+                if (reads) {
+                    for (var r = 0; r < hits.length; r++) {
+                        reads.push({
+                            b: hits[r],
+                            grid: hitGrids[r],
+                            name: targetName,
+                            path: r < indexCount ? 'index' : 'list'
+                        });
+                    }
                 }
                 // Log a gap only when it changes so a render loop stays quiet.
                 try {
@@ -512,9 +535,9 @@
         for (var j = 0; j < src.length; j++) {
             if (name(src[j]) !== targetName) continue;
             out.push(src[j]);
-            if (origin) {
+            if (reads) {
                 var sg = grid(src[j]);
-                if (sg !== null) origin[sg] = 'scan';
+                reads.push({ b: src[j], grid: sg, name: targetName, path: 'scan' });
             }
         }
         return out;

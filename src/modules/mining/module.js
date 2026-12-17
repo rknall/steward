@@ -94,6 +94,11 @@
     // plan confirms the same pause on every pass.
     var pauseWait = S.kernel.log.limited(function () { return S.kernel.TIMEOUTS.LOG_REPEAT_MS; });
 
+    // A building found without a readable grid cannot be buffed; it is
+    // noted at debug once per window and never warned, because it repeats
+    // on every pass while the host cannot read it.
+    var unreadNote = S.kernel.log.limited(function () { return S.kernel.TIMEOUTS.LOG_REPEAT_MS; });
+
     var buffEngine = S.core.buffing.create({
         category:   'mining',
         label:      'buff breaker',
@@ -795,9 +800,6 @@
         }
         return { skip: ev.skip };
     }
-    function gridOrder(a, b) {
-        return (S.core.buildings.grid(a) || 0) - (S.core.buildings.grid(b) || 0);
-    }
 
     // A mine type's deposits, read without waiting or warning, for the
     // callers that only draw or dump: the dashboard and the diagnostics
@@ -819,30 +821,22 @@
     // found by deposit grid instead. The by-name part does not need the
     // deposits, so a regular mine is still found when the deposit read
     // missed it; a null or empty depos gives only that part. byName may
-    // throw, so callers keep their try/catch. An origin object, when given,
-    // gets origin[grid] = { path, name }: which source found the building
-    // and the name it had then, for the buff phase's stray warning.
-    function buildingsOf(info, depos, origin) {
+    // throw, so callers keep their try/catch. A reads array, when given,
+    // gets one record { b, grid, name, path } per returned building, in the
+    // same order: the grid and name read together when the building was
+    // found, and the source that found it ('index', 'list', 'scan' or
+    // 'deposit-grid'). The buff phase decides on those values instead of
+    // reading the held object again.
+    function buildingsOf(info, depos, reads) {
         var bName = info.mineName || info.masonName;
         if (!bName) return [];
-        var out;
-        if (origin) {
-            var paths = {};
-            out = S.core.buildings.byName(bName, { origin: paths }).slice();
-            for (var p in paths) {
-                if (Object.prototype.hasOwnProperty.call(paths, p)) {
-                    origin[p] = { path: paths[p], name: bName };
-                }
-            }
-        } else {
-            out = S.core.buildings.byName(bName).slice();
-        }
+        var recs = [];
+        S.core.buildings.byName(bName, { reads: recs });
         if (info.mineName && depos && depos.length) {
             var seen = {};
             var g;
-            for (var i = 0; i < out.length; i++) {
-                g = S.core.buildings.grid(out[i]);
-                if (g !== null) seen[g] = true;
+            for (var i = 0; i < recs.length; i++) {
+                if (recs[i].grid !== null && recs[i].grid !== undefined) seen[recs[i].grid] = true;
             }
             for (var j = 0; j < depos.length; j++) {
                 if (!depos[j]) continue;
@@ -854,11 +848,17 @@
                 if (S.core.deposits.mineKind(info.name, sName) !==
                         S.MineKind.Special) continue;
                 seen[g] = true;
-                out.push(b);
-                if (origin) origin[g] = { path: 'deposit-grid', name: sName };
+                recs.push({ b: b, grid: g, name: sName, path: 'deposit-grid' });
             }
         }
-        out.sort(gridOrder);
+        // Sorted on the grids already read, so the order costs no host read.
+        recs.sort(function (x, y) { return (x.grid || 0) - (y.grid || 0); });
+        var hasReads = !!(reads && typeof reads.push === 'function');
+        var out = [];
+        for (var k = 0; k < recs.length; k++) {
+            out.push(recs[k].b);
+            if (hasReads) reads.push(recs[k]);
+        }
         return out;
     }
 
@@ -891,31 +891,48 @@
             ? ctx.buffStock[cfg.buff]
             : S.core.buffs.stock(cfg.buff, '');
 
-        var list;
-        var origin = {};                                 // grid -> { path, name } at filter time
-        try { list = buildingsOf(info, info.mineName ? depositsOf(info, ctx) : null, origin); }
+        // The decision uses the name and grid read when the list was built,
+        // never a second read through the held object. A building-list hit,
+        // the one source seen to answer a wrong name, is confirmed by a live
+        // lookup of its grid; the action checks again before it sends.
+        var reads = [];
+        try { buildingsOf(info, info.mineName ? depositsOf(info, ctx) : null, reads); }
         catch (e) {
             S.kernel.warn('mining', 'byName threw for', info.mineName || info.masonName, ':', e);
             return;
         }
 
         var match = {};                                  // host name -> buff targets it, this pass
-        for (var i = 0; i < list.length; i++) {
-            var b = list[i];
-            var hostName = S.core.buildings.name(b);
-            // A building the filter took for this type can read another
-            // name now (host flake or a grid that changed hands). Such a
-            // building is never buffed, and the warning names how it was
-            // found and as what, once per grid.
-            if (!ownName(info, hostName)) {
-                var sg = S.core.buildings.grid(b);
-                var o = Object.prototype.hasOwnProperty.call(origin, sg) ? origin[sg] : null;
-                skipNoted('buff-stray', sg, hostName || '?',
-                          'buff skipped — not a ' + info.name + ' mine or mason; found by ' +
-                          (o ? o.path : 'unknown') + ' as ' + (o ? (o.name || '?') : '?'),
-                          'warn');
+        for (var i = 0; i < reads.length; i++) {
+            var r = reads[i];
+            // Without a grid there is nothing to buff or to key a note on.
+            if (r.grid === null || r.grid === undefined || !r.name) {
+                unreadNote('debug', 'mining', info.name + ': ' + (r.name || '?') + ' found by ' +
+                           r.path + ' has no readable grid — not buffed');
                 continue;
             }
+            // A building that is no mine or mason of this type is never
+            // buffed; the warning names how it was found and as what, once
+            // per grid.
+            if (!ownName(info, r.name)) {
+                skipNoted('buff-stray', r.grid, r.name,
+                          'buff skipped — not a ' + info.name + ' mine or mason; found by ' +
+                          r.path + ' as ' + r.name, 'warn');
+                continue;
+            }
+            var bObj = r.b;
+            if (r.path === 'list') {
+                var live = S.core.buildings.byGrid(r.grid);
+                var liveName = live ? S.core.buildings.name(live) : '';
+                if (liveName !== r.name) {
+                    skipNoted('buff-stray', r.grid, liveName || '?',
+                              'buff skipped — not a ' + info.name + ' mine or mason; found by ' +
+                              r.path + ' as ' + r.name, 'warn');
+                    continue;
+                }
+                bObj = live;
+            }
+            var hostName = r.name;
             if (!Object.prototype.hasOwnProperty.call(match, hostName)) {
                 match[hostName] = !!S.core.buffs.buildingBuffMatch(cfg.buff, hostName, true);
                 if (!match[hostName]) {
@@ -926,13 +943,13 @@
             if (!match[hostName]) continue;
             if (!(stock > 0)) return;
             // The grids build/upgrade/pause claimed are skipped as well.
-            var verdict = buffEngine.eligible(b, ctx.assigned);
+            var verdict = buffEngine.eligible(bObj, ctx.assigned, r.grid);
             if (verdict === S.BuffVerdict.Stop) {                            // open and no probe due
                 ctx.buffs = BUFFS_PER_PLAN;
                 return;
             }
             if (verdict !== S.BuffVerdict.Ok) continue;
-            var grid = S.core.buildings.grid(b);
+            var grid = r.grid;
 
             ctx.assigned[grid] = true;
             ctx.queued++;
