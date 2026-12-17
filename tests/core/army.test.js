@@ -1186,3 +1186,63 @@ t.test('raise refuses with specialist unreadable when the travelling flag throws
     assert.strictEqual(r.reason, s.S.core.specialists.UNREADABLE);
     assert.strictEqual(s.sent.messages.length, 0);
 });
+
+// ---- garrisonBlocking -------------------------------------------------------
+
+function blockingSpec(cells) {
+    var vec = cells.map(function (c) {
+        return {
+            getXPixelOffset: function () { return c.x; },
+            getYPixelOffset: function () { return c.y; },
+            getBlockingType: function () { return c.type; }
+        };
+    });
+    return {
+        GetGarrison: function () {
+            return { GetGOContainer: function () { return { mBlocking_vector: vec }; } };
+        }
+    };
+}
+
+t.test('garrisonBlocking returns the raw offsets and type of every blocking cell', function () {
+    var s = setup({});
+    var got = s.army.garrisonBlocking(blockingSpec([{ x: 0, y: 0, type: 1 }, { x: 50, y: -25, type: 2 }]));
+    assert.deepStrictEqual(plain(got), [{ x: 0, y: 0, type: 1 }, { x: 50, y: -25, type: 2 }]);
+});
+
+t.test('garrisonBlocking is null for a general without a garrison or a container', function () {
+    var s = setup({});
+    assert.strictEqual(s.army.garrisonBlocking({ GetGarrison: function () { return null; } }), null);
+    assert.strictEqual(s.army.garrisonBlocking({}), null);
+    assert.strictEqual(s.army.garrisonBlocking(null), null);
+    assert.strictEqual(s.army.garrisonBlocking({
+        GetGarrison: function () { return { GetGOContainer: function () { return null; } }; }
+    }), null);
+});
+
+t.test('garrisonBlocking is null when a cell lacks a getter', function () {
+    var s = setup({});
+    var spec = {
+        GetGarrison: function () {
+            return { GetGOContainer: function () { return { mBlocking_vector: [{ getXPixelOffset: function () { return 1; } }] }; } };
+        }
+    };
+    assert.strictEqual(s.army.garrisonBlocking(spec), null);
+});
+
+t.test('garrisonBlocking is null and warns once when a getter throws', function () {
+    var s = setup({});
+    var spec = blockingSpec([{ x: 1, y: 2, type: 3 }]);
+    var inner = spec.GetGarrison;
+    spec.GetGarrison = function () {
+        var gar = inner();
+        gar.GetGOContainer = function () { throw new Error('bridge'); };
+        return gar;
+    };
+    var before = s.H.logs().length;
+    assert.strictEqual(s.army.garrisonBlocking(spec), null);
+    var warns = s.H.logs().slice(before).filter(function (l) {
+        return l.level === 'warn' && /garrisonBlocking/.test(JSON.stringify(l));
+    });
+    assert.strictEqual(warns.length, 1);
+});

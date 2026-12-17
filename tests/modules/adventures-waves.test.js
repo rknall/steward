@@ -595,17 +595,127 @@ function assertNotPlaceable(w, re) {
         w.auto.walk = walk;
         startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
         throughPosition(w, function () {
-            if (!w.g1.state.task) return;
+            if (!w.g1.state.task && !w.g2.state.task) return;
             tick(w);
             assert.strictEqual(stepName(w), 'Position');
             w.endWalks();
         });
         assertSupply(w);
-        assert.deepStrictEqual(moveText(w), ['1.1->500', '1.2->501', '1.1->10', '1.2->20']);
+        assert.deepStrictEqual(moveText(w), ['1.1->500', '1.1->10', '1.2->500', '1.2->20']);
         assert.ok(!settled(w), 'no Settle');
-        assert.ok(logged(w, /2 hop\(s\): Anna \(1\.1\) -> 500, Bert \(1\.2\) -> 501 \(landing fields 500, 501\)/), 'the hop names the fields');
+        assert.ok(logged(w, /1 hop\(s\): Anna \(1\.1\) -> 500 \(landing fields 500, 501; map width unknown\)/),
+            'the hop names the fields');
+        assert.ok(!logged(w, /2 hop\(s\)/), 'one hop per round');
         assert.ok(logged(w, /Position -> Position \(on the landing field\)/));
     });
+});
+
+t.test('Position: star generals hop one at a time, the next only once the parked one stands on his grid', function () {
+    var w = starWorld([500, 501]);
+    w.auto.walk = true;
+    var annaAt = null;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    play(w);
+    assert.deepStrictEqual(moveText(w), ['1.1->500'], 'the first round sends one hop');
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    throughPosition(w, function () {
+        var bert = moveText(w).filter(function (m) { return m.indexOf('1.2->') === 0; });
+        if (bert.length && annaAt === null) annaAt = w.g1.state.grid;
+        w.endWalks();
+    });
+    assertSupply(w);
+    assert.strictEqual(annaAt, 10, 'Bert got his first order with Anna at ' + annaAt);
+    assert.deepStrictEqual(moveText(w), ['1.1->500', '1.1->10', '1.2->500', '1.2->20']);
+});
+
+t.test('Position: a general on the map moves in the same round as the hop', function () {
+    var w = starWorld([500]);
+    w.g2.state.grid = 55;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    play(w);
+    assert.deepStrictEqual(moveText(w).sort(), ['1.1->500', '1.2->20']);
+    throughPosition(w);
+    assertSupply(w);
+});
+
+t.test('Position: a direct move to a landing line grid goes in the same round as the hop', function () {
+    var w = starWorld([20, 500]);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    play(w);
+    assert.deepStrictEqual(moveText(w), ['1.2->20', '1.1->500']);
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    throughPosition(w);
+    assertSupply(w);
+    assert.deepStrictEqual(moveText(w), ['1.2->20', '1.1->500', '1.1->10']);
+});
+
+t.test('Position: after a reload a general parked on a landing field moves on before the next hop', function () {
+    var w = starWorld([500, 501]);
+    w.g1.state.grid = 500;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assertSupply(w);
+    assert.deepStrictEqual(moveText(w), ['1.1->10', '1.2->500', '1.2->20']);
+});
+
+t.test('Position: a hop prefers a landing field clear of his own and the waiting line grids', function () {
+    var w = starWorld([11, 500]);
+    w.mapWidth(100);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assertSupply(w);
+    // 11 is next to Anna's own grid 10, but clear of Bert's 20.
+    assert.deepStrictEqual(moveText(w), ['1.1->500', '1.1->10', '1.2->11', '1.2->20']);
+    assert.ok(logged(w, /1 hop\(s\): Anna \(1\.1\) -> 500 \(landing fields 11, 500; map width 100\)/), 'no tag on a clear field');
+
+    var w2 = starWorld([21, 500]);
+    w2.mapWidth(100);
+    startRun(w2, ['C:/b/w1.txt'], { step: w2.S.WaveStep.Position });
+    throughPosition(w2);
+    assertSupply(w2);
+    assert.deepStrictEqual(moveText(w2), ['1.1->500', '1.1->10', '1.2->500', '1.2->20']);
+    assert.ok(!logged(w2, /\[near/), 'no tag on either hop');
+});
+
+t.test('Position: with no clear landing field the hop parks next to his own grid, then Settle pauses on code 2', function () {
+    var w = starWorld([11]);
+    w.mapWidth(100);
+    w.reach = true;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assert.deepStrictEqual(moveText(w), ['1.1->11']);
+    assert.ok(logged(w, /1 hop\(s\): Anna \(1\.1\) -> 11 \[near own grid\] \(landing fields 11; map width 100\)/), 'tagged');
+    assert.strictEqual(stepName(w), 'Settle');
+    assertNotPlaceable(w, /not placeable at 10 \(code 2/);
+    assert.ok(logged(w, /Anna \(1\.1\) refused at 10;.*; map width 100/), 'the Settle detail names the width');
+    assert.deepStrictEqual(moveText(w), ['1.1->11']);
+});
+
+t.test('Position: a general on the map blocking his own line grid steps back to the star and returns by a hop', function () {
+    var w = attackWorld();
+    w.auto.starKeep = true;
+    w.mapWidth(100);
+    w.reach = true;
+    w.g2.state.grid = 21;
+    w.landing([500]);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assertSupply(w);
+    assert.deepStrictEqual(starsOf(w), ['1.2']);
+    assert.deepStrictEqual(moveText(w), ['1.2->500', '1.2->20']);
+    assert.ok(logged(w, /own footprint: Bert \(1\.2\)/), 'the retreat names the self-block');
+    assert.ok(!settled(w), 'no Settle');
+});
+
+t.test('Position: an unknown map width keeps the landing fields\' own order', function () {
+    var w = starWorld([11, 500]);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    play(w);
+    assert.deepStrictEqual(moveText(w), ['1.1->11']);
 });
 
 t.test('Position: a line grid that is a free landing field moves directly', function () {
@@ -686,7 +796,7 @@ t.test('Position: a hop not shown on the map stays bounded: the last round waits
     assert.strictEqual(r.status, w.S.RunStatus.Paused, 'status ' + r.status);
     assert.strictEqual(r.pause.reason, w.S.RunPause.NotObserved, r.pause.reason + ': ' + r.pause.message);
     assert.ok(/positioning verified but not observed after 2 rounds/.test(r.pause.message), r.pause.message);
-    assert.deepStrictEqual(moveText(w), ['1.1->500', '1.2->501', '1.1->500', '1.2->501']);
+    assert.deepStrictEqual(moveText(w), ['1.1->500', '1.1->500']);
     assert.ok(!settled(w), 'no Settle');
 });
 

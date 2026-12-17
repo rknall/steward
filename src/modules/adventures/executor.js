@@ -74,6 +74,12 @@
     var SETTLE_MAX_MS     = 900000;    // Settle gives up after this summed time with no battle
     var PACE_MS           = 500;       // pacer poll gap
 
+    // Park score of a landing field next to the hopper's own line grid. The
+    // client never leaves the moving general's own footprint out of the
+    // check, so parked there he blocks his own move for good; this weight
+    // puts such a field behind every field that only touches other lines.
+    var PARK_SELF = 1000;
+
     var CATEGORY = 'adventures';
 
     function has(obj, key) { return S.kernel.is.has(obj, key); }
@@ -354,6 +360,20 @@
         return null;
     }
 
+    // Rank of a landing field for a hopper whose line grid is own, lower is
+    // better: PARK_SELF when it overlaps his own grid, plus one per line grid
+    // in others it overlaps. An unknown map width ranks every field 0, which
+    // keeps the landing fields' own order.
+    function parkScore(width, field, own, others) {
+        if (width === null) return 0;
+        var zone = S.core.zone;
+        var score = zone.garrisonsOverlap(field, own, width) === true ? PARK_SELF : 0;
+        for (var i = 0; i < others.length; i++) {
+            if (zone.garrisonsOverlap(field, others[i], width) === true) score++;
+        }
+        return score;
+    }
+
     // How each field line off its grid gets there, and the one judge for
     // Position and Settle: if the two disagreed, the run would spin between
     // them with no wait. A general with no garrison (at the star) can only be
@@ -380,11 +400,33 @@
     // The place code of a refused line is read once per pass and kept for
     // its reason, so the client's cursor mode is toggled once per line, and
     // isPlaceable is exactly a code of 0.
+    //
+    // Hops go one at a time. Landing fields can lie inside the formation, so
+    // a general parked on one blocks the lines around it. A field line whose
+    // general stands on a landing field off his grid (from this pass or an
+    // earlier wave) is parked, and while one is parked no hop is sent; with
+    // none parked only the first hop line in field order hops. It is read
+    // from the map on every pass, so a reload resumes it. Each hop ends on
+    // the map, and a parked general only moves on to his grid or is blocked,
+    // so the hops stay bounded. The hopper's landing field is ranked by
+    // parkScore: a field clear of the waiting line grids first, one next to
+    // his own grid last, and the best placeable field is taken when none is
+    // clear (the client's place code still decides).
+    //
+    // A general on the map, off a landing field, whose grid overlaps his own
+    // line grid is refused there with code 2 and no holder, since his own
+    // footprint is in the way. He steps back to the star and returns by the
+    // hop. That is bounded too: a parked general never takes this retreat,
+    // so from the landing field he reaches his grid or is blocked.
     function placePlan(w, inv) {
         var o = S.core.specialists.orders;
         var landing = S.core.zone.landingGrids();
+        var width = S.core.zone.mapWidth();
         var stars = openStars(w, inv);
-        var out = { direct: [], hops: [], retreats: [], asides: [], blocked: null, missing: null, landing: landing };
+        var out = { direct: [], hops: [], retreats: [], asides: [], selfBlocked: [], blocked: null,
+            missing: null, landing: landing, width: width, hopScores: {} };
+        var parked = null;
+        var hopper = null;
         var hop = [];
         var grids = [];
         var candidate = null;
@@ -401,6 +443,7 @@
             index[l.key] = i;
             g = gen(inv, l.key);
             if (g && g.grid !== l.grid) leaving[l.key] = true;
+            if (!parked && g && g.grid !== l.grid && ld().onMap(g) && landing.indexOf(g.grid) >= 0) parked = l;
         }
         for (i = 0; i < stars.length; i++) {
             leaving[stars[i].key] = true;
@@ -422,7 +465,6 @@
             var mapped = ld().onMap(g);
             if (!mapped && !isLanding) {
                 hop.push(l);
-                acting[l.key] = true;
                 continue;
             }
             var h = ld().holderOf(inv, l.grid);
@@ -432,10 +474,20 @@
             } else if (mapped && isLanding && h === null) {
                 out.retreats.push(l);
                 acting[l.key] = true;
+            } else if (mapped && h === null && landing.indexOf(g.grid) < 0 &&
+                    code === o.PLACE_CODES.BUILDING_PLACED_BLOCKED_BY_BLOCKING &&
+                    S.core.zone.garrisonsOverlap(g.grid, l.grid, width) === true) {
+                out.retreats.push(l);
+                out.selfBlocked.push(l.key);
+                acting[l.key] = true;
             } else if (!candidate) {
                 candidate = { key: l.key, general: who(l, inv), target: l.grid,
                     reason: 'not placeable at ' + l.grid + ' (code ' + o.placeCodeText(code) + ')' };
             }
+        }
+        if (!parked && hop.length) {
+            hopper = hop[0];
+            acting[hopper.key] = true;
         }
         var asided = {};
         for (i = 0; i < waiters.length; i++) {
@@ -469,20 +521,34 @@
             }
         }
         var c = null;
-        if (hop.length) {
-            var keys = [];
-            for (i = 0; i < hop.length; i++) keys.push(hop[i].key);
-            c = ld().chooseGrids(inv, keys, grids);
+        if (hopper) {
+            // Line grids still to be reached by someone else: a field next
+            // to one would block that line once the hopper is parked there.
+            var others = [];
+            for (i = 0; i < w.field.length; i++) {
+                l = w.field[i];
+                if (l.key === hopper.key) continue;
+                g = gen(inv, l.key);
+                if (!g || g.grid !== l.grid) others.push(l.grid);
+            }
+            var rank = function (field) { return parkScore(width, field, hopper.grid, others); };
+            c = ld().chooseGrids(inv, [hopper.key], grids, rank);
             out.hops = c.moves;
             out.missing = c.missing;
+            for (i = 0; i < c.moves.length; i++) out.hopScores[c.moves[i].key] = rank(c.moves[i].grid);
         }
         var acts = out.direct.length || out.hops.length || out.retreats.length ||
             out.asides.length || stars.length;
         if (!acts) {
             if (candidate) out.blocked = candidate;
-            else if (c && c.missing === null) {
-                out.blocked = { key: hop[0].key, general: who(hop[0], inv), target: hop[0].grid,
+            else if (hopper && c.missing === null) {
+                out.blocked = { key: hopper.key, general: who(hopper, inv), target: hopper.grid,
                     reason: 'no free landing field' };
+            } else if (parked && hop.length) {
+                // Not reached while the parked general can move or is a
+                // candidate; kept so the run never idles without a blocker.
+                out.blocked = { key: hop[0].key, general: who(hop[0], inv), target: hop[0].grid,
+                    reason: 'waiting for ' + who(parked, inv) + ' on landing field ' + gen(inv, parked.key).grid };
             }
         }
         // The codes of the landing grids tested for the hop that found none,
@@ -518,12 +584,31 @@
         return false;
     }
 
+    function widthText(width) {
+        return 'map width ' + (width === null ? 'unknown' : width);
+    }
+
+    // What a hop's park score says about the field: next to the hopper's own
+    // line grid and/or next to other line grids still to be reached.
+    function scoreTag(score) {
+        if (!score) return '';
+        var near = score % PARK_SELF;
+        var parts = [];
+        if (score >= PARK_SELF) parts.push('near own grid');
+        if (near) parts.push('near ' + near + ' line grid(s)');
+        return ' [' + parts.join(', ') + ']';
+    }
+
     function hopText(p) {
         if (!p.hops.length) return '';
         var parts = [];
-        for (var i = 0; i < p.hops.length; i++) parts.push(ld().who(null, p.hops[i].key) + ' -> ' + p.hops[i].grid);
+        for (var i = 0; i < p.hops.length; i++) {
+            var k = p.hops[i].key;
+            parts.push(ld().who(null, k) + ' -> ' + p.hops[i].grid +
+                scoreTag(has(p.hopScores, k) ? p.hopScores[k] : 0));
+        }
         return ', ' + p.hops.length + ' hop(s): ' + parts.join(', ') +
-            ' (landing fields ' + p.landing.join(', ') + ')';
+            ' (landing fields ' + p.landing.join(', ') + '; ' + widthText(p.width) + ')';
     }
 
     function position(r, w, inv) {
@@ -603,6 +688,8 @@
         var via = {};
         var at = {};
         var aside = [];
+        var own = [];
+        for (i = 0; i < p.selfBlocked.length; i++) own.push(ld().who(null, p.selfBlocked[i]));
         for (i = 0; i < p.hops.length; i++) via[p.hops[i].key] = true;
         for (i = 0; i < p.retreats.length; i++) via[p.retreats[i].key] = false;
         for (i = 0; i < p.asides.length; i++) {
@@ -630,7 +717,8 @@
         }
         S.kernel.log(CATEGORY, st().waveLabel() + ': positioning, ' + p.direct.length + ' move(s), ' +
             (stars.length + p.retreats.length + p.asides.length) + ' star(s)' + hopText(p) +
-            (aside.length ? ', step aside: ' + aside.join(', ') : ''));
+            (aside.length ? ', step aside: ' + aside.join(', ') : '') +
+            (own.length ? ', own footprint: ' + own.join(', ') : ''));
     }
 
     // Wave step values for the shared load flow, built at call time:
@@ -720,13 +808,27 @@
     // every own general on the map, to tell what holds the grid. It changes
     // with every walk, so it is a log line of its own, once per Settle entry
     // and blocker, and never part of the blocker reason, whose change saves
-    // the run and restarts nothing else.
+    // the run and restarts nothing else. The map width and the refused
+    // general's own blocking cells (pixel offsets as the client keeps them)
+    // let a user log confirm the footprint reach the park ranking assumes.
     function placeDetail(r, w, inv, p, blocked) {
         if (!ld().placeNote(r.id + '|' + blocked.key + '|' + blocked.target + '|' + blocked.reason)) return;
         var codes = ld().codesText(p.refused);
         S.kernel.log(CATEGORY, st().waveLabel() + ': ' + blocked.general + ' refused at ' + blocked.target +
             (codes ? '; landing grids: ' + codes : '') + '; own generals on the map: ' +
-            ld().mapText(inv, blocked.target, function (k) { return lineOf(w.all, k) !== null; }));
+            ld().mapText(inv, blocked.target, function (k) { return lineOf(w.all, k) !== null; }) +
+            '; ' + widthText(p.width) + footprintText(inv, blocked.key));
+    }
+
+    // The blocking cells of a general on the map, or '' when he is not on
+    // it or the read fails (a general at the star has no garrison).
+    function footprintText(inv, key) {
+        if (!inv || !inv.byKey || !has(inv.byKey, key) || !ld().onMap(inv.byKey[key])) return '';
+        var cells = S.core.army.garrisonBlocking(spec(key));
+        if (!cells) return '';
+        var parts = [];
+        for (var i = 0; i < cells.length; i++) parts.push(cells[i].x + ',' + cells[i].y);
+        return '; footprint ' + cells.length + ' cell(s): ' + parts.join(' ');
     }
 
     function settle(r, w, inv) {

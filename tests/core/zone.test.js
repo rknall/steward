@@ -272,6 +272,75 @@ t.test('landingGrids is empty while view is not ok', function () {
     assert.deepStrictEqual(JSON.parse(JSON.stringify(s.S.core.zone.landingGrids())), [12]);
 });
 
+// ---- mapWidth and garrison geometry -------------------------------------------
+
+function plain(v) { return JSON.parse(JSON.stringify(v)); }
+
+t.test('mapWidth reads the zone width', function () {
+    var s = setup();
+    readable(s);
+    s.game.zone.mMapWidth = 68;
+    assert.strictEqual(s.S.core.zone.mapWidth(), 68);
+});
+
+t.test('mapWidth is null for 0, missing, non-number or fractional widths', function () {
+    var s = setup();
+    readable(s);
+    var Z = s.S.core.zone;
+    s.game.zone.mMapWidth = 0;
+    assert.strictEqual(Z.mapWidth(), null);
+    delete s.game.zone.mMapWidth;
+    assert.strictEqual(Z.mapWidth(), null);
+    s.game.zone.mMapWidth = '68';
+    assert.strictEqual(Z.mapWidth(), null);
+    s.game.zone.mMapWidth = 6.5;
+    assert.strictEqual(Z.mapWidth(), null);
+});
+
+t.test('mapWidth is null while view is not ok', function () {
+    var s = setup();
+    readable(s);
+    s.game.zone.mMapWidth = 68;
+    s.game.gi.mCurrentPlayerZone = null;
+    assert.strictEqual(s.S.core.zone.mapWidth(), null);
+});
+
+t.test('mapWidth warns in zone and returns null when the getter throws', function () {
+    var s = setup();
+    readable(s);
+    Object.defineProperty(s.game.zone, 'mMapWidth', { get: function () { throw new Error('boom'); }, configurable: true });
+    assert.strictEqual(s.S.core.zone.mapWidth(), null);
+    var warns = s.H.logs().filter(function (l) { return l.category === 'zone' && l.level === 'warn'; });
+    assert.strictEqual(warns.length, 1);
+});
+
+t.test('latticeOf pins the iso lattice formula', function () {
+    var Z = setup().S.core.zone;
+    assert.deepStrictEqual(plain(Z.latticeOf(5516, 68)), { a: 48, b: 32 });
+    assert.deepStrictEqual(plain(Z.latticeOf(5788, 68)), { a: 50, b: 34 });
+    assert.strictEqual(Z.latticeOf(0, 68), null);
+    assert.strictEqual(Z.latticeOf(5, null), null);
+    assert.strictEqual(Z.latticeOf(5.5, 68), null);
+});
+
+t.test('garrisonsOverlap follows the reach of 2 on the lattice (width 68)', function () {
+    var Z = setup().S.core.zone;
+    assert.strictEqual(Z.GARRISON_REACH, 2);
+    assert.strictEqual(Z.garrisonsOverlap(5853, 5989, 68), true);   // (1,1)
+    assert.strictEqual(Z.garrisonsOverlap(5991, 6059, 68), true);   // (1,0)
+    assert.strictEqual(Z.garrisonsOverlap(5516, 5788, 68), true);   // (2,2) corner
+    assert.strictEqual(Z.garrisonsOverlap(5650, 5518, 68), false);  // (3,-5)
+    assert.strictEqual(Z.garrisonsOverlap(5788, 5518, 68), false);  // (0,4)
+    assert.strictEqual(Z.garrisonsOverlap(5853, 5989, null), null);
+});
+
+t.test('garrisonsOverlap on a width of 100', function () {
+    var Z = setup().S.core.zone;
+    assert.strictEqual(Z.garrisonsOverlap(10, 11, 100), true);
+    assert.strictEqual(Z.garrisonsOverlap(10, 110, 100), true);
+    assert.strictEqual(Z.garrisonsOverlap(10, 500, 100), false);
+});
+
 // ---- epoch and home readiness ---------------------------------------------------
 
 var SETTLE = 20000;

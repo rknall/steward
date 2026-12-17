@@ -129,6 +129,22 @@ function keyOf(spec) {
     return typeof spec.GetUniqueID === 'function' ? spec.GetUniqueID().toKeyString() : null;
 }
 
+// Iso lattice cell of a street grid: even rows sit half a cell left, so
+// (A, B) are odd and neighbours differ by one step in a and/or b.
+function cellOf(grid, width) {
+    var col = grid % width;
+    var row = Math.floor(grid / width);
+    var e = row % 2 === 0 ? 1 : 0;
+    return { a: (2 * col - e + row - 1) / 2, b: (row - 2 * col + e - 1) / 2 };
+}
+
+// Two garrison anchors within two lattice cells of each other.
+function withinReach(g1, g2, width) {
+    var c1 = cellOf(g1, width);
+    var c2 = cellOf(g2, width);
+    return Math.abs(c1.a - c2.a) <= 2 && Math.abs(c1.b - c2.b) <= 2;
+}
+
 function writeJson(fs, path, data) { fs.disk[path] = JSON.stringify(data); }
 
 // ---- world ----------------------------------------------------------------
@@ -321,6 +337,12 @@ function homeStock(o, popName) {
 //   - w.auto.taken (default off) makes the client refuse, with code 1, any grid
 //     an own fighter on the viewed zone stands on, as the live client does off a
 //     landing field; landing fields keep answering 9;
+//   - w.mapWidth(W) sets the map width (game.zone.mMapWidth; unset by
+//     default). With a width, w.reach = true makes a garrison footprint
+//     refuse: a placement within two lattice cells of any general on the
+//     map, the moving one included (the client never leaves him out), is
+//     refused with code 2 for a general on the map and 47 for one at the
+//     star. The lattice is computed here, apart from core.zone, as an oracle;
 //   - w.auto.walk makes a move a walk: a Move task that holds until
 //     w.endWalks() puts each walker on its grid (default: instant move);
 //   - a general at the star (grid <= 0) has no garrison, so a raise is refused;
@@ -366,6 +388,7 @@ function world(o) {
         auto: { move: true, attack: true, star: true, raise: true, unload: true,
             map: true, visit: true, travel: true, close: true, walk: false, starKeep: false, taken: false },
         blocked: {},
+        reach: false,
         pickups: [],
         awaited: [],
         held: [],
@@ -415,8 +438,19 @@ function world(o) {
         if (!gi.isOnHomzone() && at > 0 && landing) return 8;
         if (landing && taken) return 9;
         if (w.auto.taken && taken) return 1;
+        var width = H.host.game.zone.mMapWidth;
+        if (w.reach && typeof width === 'number' && width > 0) {
+            var near = (w.lists[gi.mCurrentViewedZoneID] || []).some(function (g) {
+                if (typeof g.GetGarrisonGridIdx !== 'function') return false;
+                var on = g.GetGarrisonGridIdx();
+                return on > 0 && on !== grid && withinReach(on, grid, width);
+            });
+            if (near) return at > 0 ? 2 : 47;
+        }
         return sent.placeable;
     };
+
+    w.mapWidth = function (width) { H.host.game.zone.mMapWidth = width; };
 
     // Landing fields of the map: the grids the client lets a general be
     // placed on. Without a call there is no vector to read.

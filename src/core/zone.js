@@ -342,6 +342,54 @@
         return out;
     }
 
+    // Width of the zone's street grid in cells (game.zone.mMapWidth), or null
+    // when it cannot be read or the zone view is not ok. A grid number is
+    // row * width + col, so no grid maths works without it.
+    function mapWidth() {
+        if (!R.isOk(view())) return null;
+        try {
+            if (typeof game === 'undefined' || !game || !game.zone) return null;
+            var w = game.zone.mMapWidth;
+            if (typeof w === 'number' && w > 0 && Math.floor(w) === w) return w;
+        } catch (e) {
+            S.kernel.warn('zone', 'mapWidth threw:', e);
+        }
+        return null;
+    }
+
+    // Isometric lattice cell { a, b } of a street grid. The client converts a
+    // grid to pixels with every even row shifted half a cell left
+    // (ConvertStreetGridToPixelPos), which makes two neighbouring grids differ by
+    // one step in a and/or b; the pixel constants only scale and are not needed.
+    // null for a width or grid that is not a positive integer.
+    function latticeOf(grid, width) {
+        if (typeof grid !== 'number' || typeof width !== 'number') return null;
+        if (grid < 1 || width < 1 || Math.floor(grid) !== grid || Math.floor(width) !== width) return null;
+        var col = grid % width;
+        var row = Math.floor(grid / width);
+        var e = (row % 2 === 0) ? 1 : 0;
+        // Both sums are always odd, so the halves below are exact.
+        var A = 2 * col - e + row;
+        var B = row - 2 * col + e;
+        return { a: (A - 1) / 2, b: (B - 1) / 2 };
+    }
+
+    // How many lattice cells around its anchor a garrison's footprint reaches.
+    // The client never excludes the moving general's own footprint when it
+    // judges a placement, so two anchors within twice this distance refuse each
+    // other (code 2), and so does a general whose new anchor is that close to
+    // the one he stands on. The client's placement check stays the final judge.
+    var GARRISON_REACH = 2;
+
+    // True when two garrisons anchored at g1 and g2 can block each other, false
+    // when they are farther apart, null when either cell cannot be read.
+    function garrisonsOverlap(g1, g2, width) {
+        var c1 = latticeOf(g1, width);
+        var c2 = latticeOf(g2, width);
+        if (!c1 || !c2) return null;
+        return Math.abs(c1.a - c2.a) <= GARRISON_REACH && Math.abs(c1.b - c2.b) <= GARRISON_REACH;
+    }
+
     S.core.zone = {
         current:      current,
         id:           id,
@@ -357,7 +405,11 @@
         visit:        visit,
         scrollTo:     scrollTo,
         landingGrids: landingGrids,
-        view:         view,
+        mapWidth:     mapWidth,
+        latticeOf:    latticeOf,
+        garrisonsOverlap: garrisonsOverlap,
+        GARRISON_REACH: GARRISON_REACH,
+        view:        view,
         epoch:        epoch,
         homeHold:     homeHold,
         isHomeReady:  isHomeReady,

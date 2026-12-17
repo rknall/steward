@@ -414,8 +414,24 @@
     // names the first key without a spec or without a grid, and moves holds
     // what was chosen before it. refused holds { grid, code } for each grid
     // tested and refused for the blocked key, for the log.
-    function chooseGrids(inv, keys, avoid) {
+    // An optional rank(grid) -> number orders the candidates, lower first, so a
+    // caller can prefer fields that stay clear of grids still to be filled. It
+    // runs once per candidate before any placeable test; ties keep vector
+    // order through an explicit index, since the AS3 sort is not stable.
+    // Without rank the vector order is kept.
+    function chooseGrids(inv, keys, avoid, rank) {
         var cands = S.core.zone.landingGrids();
+        if (typeof rank === 'function') {
+            var scored = [];
+            for (var c = 0; c < cands.length; c++) {
+                scored.push({ grid: cands[c], score: rank(cands[c]), i: c });
+            }
+            scored.sort(function (x, y) {
+                return x.score !== y.score ? x.score - y.score : x.i - y.i;
+            });
+            cands = [];
+            for (var s = 0; s < scored.length; s++) cands.push(scored[s].grid);
+        }
         var taken = {};
         for (var k in inv.byKey) {
             if (has(inv.byKey, k) && onMap(inv.byKey[k])) taken[String(inv.byKey[k].grid)] = true;

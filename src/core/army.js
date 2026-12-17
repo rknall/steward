@@ -666,6 +666,38 @@
         }
     }
 
+    // The blocking cells of the general's garrison as [{ x, y, type }] with the
+    // client's raw pixel offsets, or null when any member is missing (a general
+    // at the star has no garrison) or a read throws. Diagnostic only: it shows
+    // the footprint the client tests a placement against.
+    function garrisonBlocking(spec) {
+        var getGarrison = S.kernel.hostRead.fn(spec, 'GetGarrison');
+        if (!getGarrison) return null;
+        var step = 'GetGarrison';
+        try {
+            var garrison = getGarrison.call(spec);
+            step = 'GetGOContainer';
+            var container = S.kernel.hostRead.call(garrison, 'GetGOContainer', null, null);
+            if (!container) return null;
+            step = 'mBlocking_vector';
+            var cells = S.kernel.hostRead.list(container.mBlocking_vector);
+            if (!cells) return null;
+            var out = [];
+            for (var i = 0; i < cells.length; i++) {
+                var cell = cells[i];
+                var gx = S.kernel.hostRead.fn(cell, 'getXPixelOffset');
+                var gy = S.kernel.hostRead.fn(cell, 'getYPixelOffset');
+                var gt = S.kernel.hostRead.fn(cell, 'getBlockingType');
+                if (!gx || !gy || !gt) return null;
+                out.push({ x: gx.call(cell), y: gy.call(cell), type: gt.call(cell) });
+            }
+            return out;
+        } catch (e) {
+            if (!S.core.specialists.memberGone(spec, 'GetGarrison')) S.kernel.warn('army', 'garrisonBlocking() threw at ' + step + ':', e);
+            return null;
+        }
+    }
+
     // true only when the general is found and its army reads as the target.
     function armyIs(key, wantEmpty, target) {
         var f = S.core.specialists.refind(key);
@@ -819,6 +851,7 @@
         readFighters:  readFighters,
         fighters:      fighters,
         garrisonGrid:  garrisonGrid,
+        garrisonBlocking: garrisonBlocking,
         isTravelling:  isTravelling,
         inventory:     inventory,
         add:           add,
