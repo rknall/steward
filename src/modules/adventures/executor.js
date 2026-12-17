@@ -463,10 +463,12 @@
     // walker only arrives, and the unsafe hop waits for every walk and park
     // to end.
     //
-    // A general walking to his own line grid is a walker: he gets no second
-    // order (it would be refused, and its place code would toggle the
-    // cursor), he counts as acting, so nothing is blocked while he walks (his
-    // arrival can free a grid), and the other lines go meanwhile.
+    // A general with a Move task is in flight (walking to his grid, landing
+    // on a field, or any walk): he gets no second order (it would be
+    // refused, or cross the first one after a reload, and its place code
+    // would toggle the cursor), his destination is taken for the hops of
+    // this round, he counts as acting, so nothing is blocked while he moves
+    // (his arrival can free a grid), and the other lines go meanwhile.
     //
     // A general on the map, off a landing field, whose grid overlaps his own
     // line grid is refused there with code 2 and no holder, since his own
@@ -492,17 +494,20 @@
         var waiters = [];
         var index = {};
         var codes = {};
-        var i, l, g;
+        var flying = [];
+        var i, l, g, t;
         for (i = 0; i < w.field.length; i++) {
             l = w.field[i];
             grids.push(l.grid);
             index[l.key] = i;
             g = gen(inv, l.key);
             if (g && g.grid !== l.grid) leaving[l.key] = true;
-            if (g && ld().walksTo(l.key, l.grid)) {
+            t = g ? ld().moveTarget(l.key) : null;
+            if (t !== null) {
                 out.walking.push(l);
                 walks[l.key] = true;
                 acting[l.key] = true;
+                if (t !== l.grid && landing.indexOf(t) >= 0) flying.push(t);
                 continue;
             }
             if (!parked && g && g.grid !== l.grid && ld().onMap(g) && landing.indexOf(g.grid) >= 0 &&
@@ -549,7 +554,9 @@
             }
         }
         // Safe hops first, each judged against the fields chosen before it.
-        var chosen = [];
+        // A landing field a general is still flying to counts as chosen, so
+        // no hop takes it or parks over it.
+        var chosen = flying.slice();
         var unsafe = [];
         var others, score, sc;
         if (width === null) unsafe = hop.slice();
@@ -584,7 +591,7 @@
             hopper = unsafe[0];
             acting[hopper.key] = true;
             score = hopRank(width, hopper, pendingGrids(w, inv, hopper.key));
-            c = ld().chooseGrids(inv, [hopper.key], grids, score,
+            c = ld().chooseGrids(inv, [hopper.key], grids.concat(chosen), score,
                 { near: width === null ? null : hopNear(width, hopper) });
             out.hops = c.moves;
             out.missing = c.missing;
@@ -714,11 +721,12 @@
             }
             // A walking general can show its new grid before it is idle, and
             // any order to it would be refused, so being on the grid is not
-            // enough to hand over. One walking to his own line grid only has
-            // to arrive and holds nobody else; any other busy general (a hop
-            // still landing) holds the step.
+            // enough to hand over. One with a Move task (walking to his grid,
+            // a hop still landing, any walk) only has to arrive and holds
+            // nobody else; any other busy general (to the star, attacking,
+            // recovering, travelling) holds the step.
             if (!(g.idle && !g.travelling)) {
-                if (ld().walksTo(l.key, l.grid)) walkers.push(l);
+                if (ld().moveTarget(l.key) !== null) walkers.push(l);
                 else if (!moving) moving = l;
             }
             if (g.grid === l.grid) continue;
@@ -752,6 +760,8 @@
             st().go(S.WaveStep.Position, anyVia(last) ? 'on the landing field' : 'round shown');
             return;
         }
+        // Before placePlan, so no place code toggles the cursor meanwhile.
+        if (ld().reloadHold(r)) return;
         var p = placePlan(w, inv);
         if (p.missing !== null) {
             if (!ld().missingLong(r, p.missing)) return;
@@ -776,7 +786,9 @@
         // Only walks left: wait for them rather than start an empty round.
         if (!p.direct.length && !p.hops.length && !p.retreats.length && !p.asides.length &&
                 !stars.length && p.walking.length) {
-            ld().waitBusy(r, p.walking[0].key, who(p.walking[0], inv) + ' walking to its grid');
+            var target = ld().moveTarget(p.walking[0].key);
+            ld().waitBusy(r, p.walking[0].key, who(p.walking[0], inv) +
+                (target === null || target === p.walking[0].grid ? ' walking to its grid' : ' moving to ' + target));
             return;
         }
         var o = S.core.specialists.orders;

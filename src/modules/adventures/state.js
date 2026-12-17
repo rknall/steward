@@ -114,6 +114,10 @@
  * a status read.
  * The round alone is also dropped at bundle load and by dropRound(), because a reload or a
  * cancelled queue removes its queued attempts while the run stays as it was.
+ * What this instance of the script itself knows (whether it took over a run
+ * from an earlier instance, and when its first pass ran) lives in this
+ * file's closure, not in runState: runState outlives the reload, so it
+ * cannot tell the instances apart (takeoverAge()).
  *
  * newRun() is the one literal of the run's shape; starting a run and loading
  * the file both build on it, so a field added there is persisted and loaded
@@ -310,6 +314,17 @@
     // Whether the last written file was a settled series (no run), so the
     // clearing is logged once.
     var savedSettled = false;
+
+    // Whether this instance took over a run from an earlier instance of the
+    // script, and when its first step pass ran. An order the earlier instance
+    // sent in its last seconds shows in the game only when the server answers,
+    // so the game cannot tell it apart from no order; only this memory can.
+    // A fresh client has no run in memory when this file runs (load() comes
+    // later, at boot) and needs no hold: it loads the game state from the
+    // server. Read once here, before the boot of this instance touches it.
+    var tookOver = !!(S.modules.adventures && S.modules.adventures.runState &&
+        S.modules.adventures.runState.run);
+    var firstPass = null;
 
     function isArray(v) { return S.kernel.is.array(v); }
 
@@ -1934,12 +1949,21 @@
     // module.js brackets each step pass with these two: a pass that did not
     // keep the busy wait going ended it, whatever the reason.
     function passBegins() {
+        if (firstPass === null) firstPass = clock();
         current().busySeen = false;
     }
 
     function passEnds() {
         var rs = current();
         if (!rs.busySeen) rs.busy = null;
+    }
+
+    // How long ago the first step pass of this instance ran, when it took
+    // over a run from an earlier instance; null otherwise (a fresh client, or
+    // no pass yet). Steps that place generals hold on it until orders the
+    // earlier instance sent can show.
+    function takeoverAge() {
+        return tookOver && firstPass !== null ? clock() - firstPass : null;
     }
 
     // Ends the series: the run stays as Done, so Resume refuses it and Stop
@@ -2151,6 +2175,7 @@
         dropRound:     dropRound,
         passBegins:    passBegins,
         passEnds:      passEnds,
+        takeoverAge:   takeoverAge,
         done:          done,
         stop:          stop,
         transit:       transit,

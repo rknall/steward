@@ -592,6 +592,10 @@
             st().go(S.RunStep.Pack, 'holders on the map');
             return;
         }
+        // An order the earlier script instance sent in its last seconds may not
+        // show yet (the movingKey wait above covers one that does), so nothing
+        // is placed until the read lag has passed.
+        if (ld().reloadHold(r)) return;
         var c = ld().chooseGrids(inv, need);
         if (c.missing !== null) {
             if (!ld().missingLong(r, c.missing)) return;

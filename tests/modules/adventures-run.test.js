@@ -2342,6 +2342,30 @@ t.test('Kernel pause: PackStar after a move send places each holder once', funct
     assert.deepStrictEqual(w.raises, ['1.5', '1.1', '1.2']);
 });
 
+// A placement the earlier script instance sent just before a reload shows in
+// the game only once the server answers, so the holder still reads at the star.
+t.test('Reload: PackStar places nobody until a placement sent before the reload can show; one order per holder', function () {
+    var w = packWorld();
+    w.auto.move = false;
+    series(w, { step: w.S.RunStep.PackStar, zoneId: ZONE, keys: PACK_KEYS });
+    tick(w);
+    play(w, function () { return movesOf(w).length === 1; });
+    assert.deepStrictEqual(moveText(w), ['1.1->500']);
+    reload(w);
+    tick(w);
+    play(w);
+    assertStep(w, 'PackStar');
+    assert.deepStrictEqual(moveText(w), ['1.1->500'], 'nobody placed in the first pass after the reload');
+    waiting(w, /script reloaded/);
+    w.land(w.g1, 500);
+    w.auto.move = true;
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    drive(w, { until: at('LastQuest'), on: function (w2, name) { if (name === 'PackStar') w2.endWalks(); } });
+    assertStep(w, 'LastQuest');
+    assert.deepStrictEqual(moveText(w), ['1.1->500', '1.2->501'], 'one placement order per holder');
+    assert.deepStrictEqual(w.raises, ['1.5', '1.1', '1.2']);
+});
+
 t.test('Clear: troops left after the first pack go back to PackStar once; a general on the map is raised where it stands', function () {
     var w = packWorld();
     var d = gen('1.6', 'Dora', 40, {}, { maxUnits: 5 });

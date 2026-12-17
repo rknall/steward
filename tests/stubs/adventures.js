@@ -346,6 +346,12 @@ function homeStock(o, popName) {
 //   - w.auto.walk makes a move a walk: a Move task that holds until
 //     w.endWalks() puts each walker on its grid (default: instant move);
 //     w.endWalk(g) ends only g's walk, so the others keep walking;
+//   - w.auto.land (default off) makes a move order to a general at the star
+//     (grid <= 0) a landing hop, the way the live client shows one once the
+//     server answers: his grid reads the landing field and a Move task to it,
+//     both at once, until w.endWalk(g). It wins over auto.walk and auto.move
+//     for a general at the star; w.land(g, grid) applies the same state by
+//     hand, the server's reply arriving late;
 //   - a general at the star (grid <= 0) has no garrison, so a raise is refused;
 //   - w.auto.starKeep keeps a starred general listed at grid 0, as the live
 //     client does, with his army in the free pool (default on the island world:
@@ -387,7 +393,7 @@ function world(o) {
         camps: o.camps || { 100: true, 200: true, 300: true },
         quests: o.quests === undefined ? defaultQuests : o.quests,
         auto: { move: true, attack: true, star: true, raise: true, unload: true,
-            map: true, visit: true, travel: true, close: true, walk: false, starKeep: false, taken: false },
+            map: true, visit: true, travel: true, close: true, walk: false, land: false, starKeep: false, taken: false },
         blocked: {},
         reach: false,
         pickups: [],
@@ -469,6 +475,13 @@ function world(o) {
         if (!t || t.type !== w.code.move) return;
         g.state.grid = t.newGrid;
         g.state.task = null;
+    };
+
+    // A landing hop as the client shows it: on the field with a Move task
+    // to it, ended by endWalk.
+    w.land = function (g, grid) {
+        g.state.grid = grid;
+        g.state.task = { type: w.code.move, newGrid: grid };
     };
 
     // Ends every walk.
@@ -630,7 +643,8 @@ function world(o) {
         w.orders.push({ key: key, code: p1, grid: p2, t: w.t });
         var g = w.byKey(key);
         if (!g) return;
-        if (p1 === w.code.move && w.auto.walk) g.state.task = { type: w.code.move, newGrid: p2 };
+        if (p1 === w.code.move && w.auto.land && !(g.state.grid > 0)) w.land(g, p2);
+        else if (p1 === w.code.move && w.auto.walk) g.state.task = { type: w.code.move, newGrid: p2 };
         else if (p1 === w.code.move && w.auto.move) g.state.grid = p2;
         if (p1 === w.code.attack && w.auto.attack) g.state.task = { type: w.code.attack };
         if (p1 === w.code.star && w.auto.star) {

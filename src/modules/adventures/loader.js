@@ -188,6 +188,20 @@
             S.kernel.text.minText(t - b.since) + (spec ? busyDetail(spec) : ''));
     }
 
+    // An order the earlier script instance sent in its last seconds shows on
+    // the general only when the server answers, so right after a reload he
+    // still reads idle at the star and could be placed a second time. This
+    // instance holds star placement until READ_LAG_MS after its first pass,
+    // the time a verified effect may take to read. A fresh client needs no
+    // hold, and each reload holds at most once. Only the steps that place
+    // generals from the star call this; true means the pass waits.
+    function reloadHold(r) {
+        var age = st().takeoverAge();
+        if (age === null || age >= READ_LAG_MS) return false;
+        waitBusy(r, null, 'script reloaded, waiting for orders sent before it to show');
+        return true;
+    }
+
     // The one wording of what the game shows for a busy general, shared by
     // the busy line and the busy gate refresh line: the task, then
     // GetRemainingTime and GetGeneralState as the client returns them, each
@@ -396,15 +410,23 @@
         return null;
     }
 
-    // Whether the key's general is walking to exactly this grid. His grid read
-    // stays at the origin until he arrives, so the order's target is the only
-    // sign of where he is going. A key whose spec cannot be read is not
-    // walking.
-    function walksTo(key, grid) {
+    // The grid the key's general is moving to, or null when he has no Move
+    // task. His grid read stays at the origin until he arrives, so the
+    // order's target is the only sign of where he is going; it covers a
+    // landing from the star as well as a walk on the map. A key whose spec
+    // cannot be read has no target.
+    function moveTarget(key) {
         var spec = S.core.specialists.lookup(key).spec;
-        if (!spec) return false;
+        if (!spec) return null;
         var orders = S.core.specialists.orders;
-        return orders.taskKind(spec) === S.GeneralTask.Move && orders.newGrid(spec) === grid;
+        return orders.taskKind(spec) === S.GeneralTask.Move ? orders.newGrid(spec) : null;
+    }
+
+    // Whether the key's general is walking to exactly this grid. A key whose
+    // spec cannot be read is not walking.
+    function walksTo(key, grid) {
+        var t = moveTarget(key);
+        return t !== null && t === grid;
     }
 
     // A general resting after a lost battle takes no order until the rest
@@ -1556,6 +1578,7 @@
         clearHold:         clearHold,
         keepBusy:          keepBusy,
         waitBusy:          waitBusy,
+        reloadHold:        reloadHold,
         busyDetail:        busyDetail,
         waitSent:          waitSent,
         listHold:          listHold,
@@ -1569,6 +1592,7 @@
         onMap:             onMap,
         holderOf:          holderOf,
         movingKey:         movingKey,
+        moveTarget:        moveTarget,
         walksTo:           walksTo,
         recovering:        recovering,
         chooseGrids:       chooseGrids,
