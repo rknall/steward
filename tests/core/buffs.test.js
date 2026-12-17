@@ -1765,6 +1765,100 @@ t.test('the re-call is counted and a junk second value still leaves the entry ui
     assert.strictEqual(s.sent.actions.length, 0);
 });
 
+// Replaces entry.GetUniqueId with a getter that counts its reads: the first read
+// hands back a function that has lost its .call (it fails at the call itself), later
+// reads hand back second (a function, or undefined when the member is gone).
+function brokenFirst(entry, second) {
+    var ctl = { reads: 0 };
+    var broken = function () {};
+    broken.call = undefined;
+    Object.defineProperty(entry, 'GetUniqueId', {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+            ctl.reads++;
+            return ctl.reads === 1 ? broken : second;
+        }
+    });
+    return ctl;
+}
+
+t.test('a GetUniqueId that fails at the call is read afresh before the recall', function () {
+    var e = badEntry('B', null);
+    var ctl = brokenFirst(e, function () { return hostStubs.uid('u'); });
+    var p = probeSetup([e]);
+    p.buffs.inventory();
+    assert.strictEqual(ctl.reads, 2);
+    var got = p.buffs.entry('B', 'ResB');
+    assert.ok(got && !got.uidBad);
+    assert.strictEqual(p.writes.length, 0);
+    assert.strictEqual(probeWarns(p).length, 0);
+});
+
+t.test('a speed buff whose GetUniqueId fails at the first call goes out with a fresh id', function () {
+    var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 2 }] });
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        for (var i = 0; i < vec.length; i++) {
+            (function (el) {
+                var own = el.GetUniqueId;
+                brokenFirst(el, function () { return own.call(el); });
+            }(vec[i]));
+        }
+        return vec;
+    };
+    s.env.onSend = function () { s.env.running = true; };
+    var res = run(s, s.buffs.speed('GeneralSpeedBuff_A'));
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(uidWarns(s).length, 0);
+    assert.strictEqual(s.sent.actions.length, 1);
+    var data = s.sent.actions[0].data;
+    assert.strictEqual(typeof data.uniqueID1, 'number');
+    assert.strictEqual(typeof data.uniqueID2, 'number');
+});
+
+t.test('a GetUniqueId gone on the re-read leaves the entry uidBad without a throw', function () {
+    var e = badEntry('B', null);
+    brokenFirst(e, undefined);
+    var p = probeSetup([e]);
+    var inv = p.buffs.inventory();
+    assert.strictEqual(inv.length, 1);
+    assert.strictEqual(inv[0].uid, '');
+    assert.strictEqual(p.buffs.entry('B', 'ResB'), null);
+    assert.strictEqual(p.writes.length, 1);
+    var ctx = JSON.parse(p.writes[0].text).context;
+    assert.strictEqual(ctx.session.recalls, 1);
+    assert.ok(ctx.uidError.indexOf('GetUniqueId is not a function') !== -1, ctx.uidError);
+
+    var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 2 }] });
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        for (var i = 0; i < vec.length; i++) brokenFirst(vec[i], undefined);
+        return vec;
+    };
+    var res = run(s, s.buffs.speed('GeneralSpeedBuff_A'));
+    assert.strictEqual(res.reason, 'nothing sent');
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('a good first GetUniqueId value reads the member exactly once', function () {
+    var e = badEntry('B', null);
+    var reads = 0;
+    var good = function () { return hostStubs.uid('u'); };
+    Object.defineProperty(e, 'GetUniqueId', {
+        configurable: true,
+        enumerable: true,
+        get: function () { reads++; return good; }
+    });
+    var p = probeSetup([e]);
+    p.buffs.inventory();
+    assert.strictEqual(reads, 1);
+});
+
 t.test('a send whose fresh id cannot be built is not sent', function () {
     var s = acting({ buffs: [{ type: 'GeneralSpeedBuff_A', amount: 2 }] });
     var created = uidClassAs(s, function () { return 'object'; });

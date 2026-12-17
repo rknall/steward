@@ -11,11 +11,12 @@
  * menu and the target table are read once; buildingBuffCandidates and
  * speedBuffs read them once per call even outside a pass, and the action defs
  * always read live, except that an adventure item sends the entry its
- * precheck read. A unique id with no integer parts gets one more call of
- * GetUniqueId; an entry still bad after it goes to S.kernel.probe, which writes
- * a rate-limited dump of the value and its entry so the odd shape can be read
- * instead of guessed. A send never forwards the read id: it sends an id freshly
- * built from its parts (S.core.packets.freshUid).
+ * precheck read. A unique id with no integer parts gets a fresh read and one
+ * more call of GetUniqueId; an entry still bad after it goes to
+ * S.kernel.probe, which writes a rate-limited dump of the value and its entry
+ * so the odd shape can be read instead of guessed. A send never forwards the
+ * read id: it sends an id freshly built from its parts
+ * (S.core.packets.freshUid).
  * An unreadable stock at a precheck is the registered read refusal
  * STOCK_UNREADABLE, so a caller retries instead of counting a failure.
  */
@@ -97,19 +98,27 @@
     var uidRecalls = 0;
     var probing = false;
 
-    // An entry's unique id as { uid, err, recalled }. GetUniqueId is read
-    // once; when its value has no integer parts the same function is called
-    // once more, because a junk first value has been seen to come back good
-    // on the next call. err is the throw of the call that gave uid, if any.
+    // An entry's unique id as { uid, err, recalled }. GetUniqueId is read and
+    // called; when its value has no integer parts the member is read again and
+    // the fresh value called once more, because a junk first value has been
+    // seen to come back good on the next call, and the bridge can hand back a
+    // member that fails at the call itself. err is the throw of the call that
+    // gave uid, or the "not a function" text when the member is gone on the
+    // re-read.
     function readUid(b) {
-        var f = S.kernel.hostRead.fn(b, 'GetUniqueId');
-        if (!f) return { uid: null, err: 'GetUniqueId is not a function', recalled: false };
+        var member = 'GetUniqueId';
+        var f = S.kernel.hostRead.fn(b, member);
+        if (!f) return { uid: null, err: member + ' is not a function', recalled: false };
         var uid = null;
         var err = null;
         try { uid = f.call(b); } catch (e1) { uid = null; err = e1; }
         if (S.core.packets.uidParts(uid)) return { uid: uid, err: null, recalled: false };
+        // Read the member afresh: a value that failed at the call fails the same
+        // way when called again.
+        var again = S.kernel.hostRead.fn(b, member);
+        if (!again) return { uid: null, err: member + ' is not a function', recalled: true };
         err = null;
-        try { uid = f.call(b); } catch (e2) { uid = null; err = e2; }
+        try { uid = again.call(b); } catch (e2) { uid = null; err = e2; }
         return { uid: uid, err: err, recalled: true };
     }
 
