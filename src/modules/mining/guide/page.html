@@ -13,7 +13,7 @@
       <li>Click <strong>Save</strong>, and stay on your home island.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Every deposit of those types with no building on its grid gets a mine, as long as the build queue has a free slot, you have a building licence left and you can afford the mine. A grid that already holds any building, even a depleted one, is left alone. Steward builds only after fresh, complete readings of your home island agree the grid is empty, so right after you return from an adventure it waits instead of sending a second mine to a deposit that already has one. The module is off until you turn it on.</dd>
+    <dd>Every deposit of those types with no building on its grid gets a mine, as long as the build queue has a free slot, you have a building licence left and you can afford the mine. A grid that already holds any building, even a depleted one, is left alone. Steward builds only after fresh, complete readings of your home island agree the grid is empty, so right after you return from an adventure it waits instead of sending a second mine to a deposit that already has one. When several deposit types have free grids and the queue has few free slots, Steward starts the mines that finish building soonest first, using the build time the game reports for each mine type, so they begin producing sooner. A mine type whose build time cannot be read goes last, and every build of a pass is queued before any upgrade. The log line <code>build order (shortest build time first)</code> lists the order chosen. The module is off until you turn it on.</dd>
   </dl>
 </div>
 
@@ -168,7 +168,7 @@
 <h2 id="notes">Notes</h2>
 <ul>
   <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting, and it resumes by itself after you are back home.</li>
-  <li>Each pass works deposit by deposit in the order build, upgrade, pause, buff.</li>
+  <li>Each pass first queues the builds of all deposit types together, shortest build time first, then works deposit by deposit in the order upgrade, pause, buff.</li>
   <li>"Home" means your own island with you signed in as its owner. While you visit another player's island, or steward cannot read who is signed in, Mining holds as if you were away. Upgrades and buffs already waiting are dropped, with a log line, if the player or home island changed since they were planned. The remembered deposits below are kept per player, so a second account never inherits the first one's list.</li>
   <li>A mine is not upgraded while the game reports that an upgrade has been started or is waiting for the server's answer; steward waits and tries again on a later pass. If the game refuses to send an upgrade, steward does not hold the deposit for 30 minutes and counts no failed attempt.</li>
   <li>The Mining card shows the build queue (slots used of total) and your licences, plus <strong>Buffed now</strong> and the <strong>Buff breaker</strong>.</li>
