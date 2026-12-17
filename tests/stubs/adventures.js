@@ -345,6 +345,7 @@ function homeStock(o, popName) {
 //     star. The lattice is computed here, apart from core.zone, as an oracle;
 //   - w.auto.walk makes a move a walk: a Move task that holds until
 //     w.endWalks() puts each walker on its grid (default: instant move);
+//     w.endWalk(g) ends only g's walk, so the others keep walking;
 //   - a general at the star (grid <= 0) has no garrison, so a raise is refused;
 //   - w.auto.starKeep keeps a starred general listed at grid 0, as the live
 //     client does, with his army in the free pool (default on the island world:
@@ -462,15 +463,18 @@ function world(o) {
         });
     };
 
-    // Ends every walk: a general with a Move task stands on its target grid.
+    // Ends one walk: a general with a Move task stands on its target grid.
+    w.endWalk = function (g) {
+        var t = g.state.task;
+        if (!t || t.type !== w.code.move) return;
+        g.state.grid = t.newGrid;
+        g.state.task = null;
+    };
+
+    // Ends every walk.
     w.endWalks = function () {
         Object.keys(w.lists).forEach(function (id) {
-            w.lists[id].forEach(function (g) {
-                var t = g.state.task;
-                if (!t || t.type !== w.code.move) return;
-                g.state.grid = t.newGrid;
-                g.state.task = null;
-            });
+            w.lists[id].forEach(w.endWalk);
         });
     };
 

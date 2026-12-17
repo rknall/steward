@@ -390,6 +390,19 @@
         return Math.abs(c1.a - c2.a) <= GARRISON_REACH && Math.abs(c1.b - c2.b) <= GARRISON_REACH;
     }
 
+    // Squared distance between two grids on the lattice, used only to rank
+    // candidate fields (nearest first). Lattice cells, not pixels: the pixel
+    // scale lives in the client and ranking among fields is the same either way.
+    // null when either grid cannot be read.
+    function latticeDistance(g1, g2, width) {
+        var c1 = latticeOf(g1, width);
+        var c2 = latticeOf(g2, width);
+        if (!c1 || !c2) return null;
+        var da = c1.a - c2.a;
+        var db = c1.b - c2.b;
+        return da * da + db * db;
+    }
+
     S.core.zone = {
         current:      current,
         id:           id,
@@ -408,6 +421,7 @@
         mapWidth:     mapWidth,
         latticeOf:    latticeOf,
         garrisonsOverlap: garrisonsOverlap,
+        latticeDistance: latticeDistance,
         GARRISON_REACH: GARRISON_REACH,
         view:         view,
         epoch:        epoch,

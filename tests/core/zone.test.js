@@ -341,6 +341,17 @@ t.test('garrisonsOverlap on a width of 100', function () {
     assert.strictEqual(Z.garrisonsOverlap(10, 500, 100), false);
 });
 
+t.test('latticeDistance is the squared lattice distance (width 68)', function () {
+    var Z = setup().S.core.zone;
+    assert.strictEqual(Z.latticeDistance(6134, 5995, 68), 20);
+    assert.strictEqual(Z.latticeDistance(6134, 6668, 68), 232);
+    assert.strictEqual(Z.latticeDistance(6873, 6668, 68), 9);
+    assert.strictEqual(Z.latticeDistance(5995, 6134, 68), 20);
+    assert.strictEqual(Z.latticeDistance(6134, 6134, 68), 0);
+    assert.strictEqual(Z.latticeDistance(6134, 5995, null), null);
+    assert.strictEqual(Z.latticeDistance(0, 6134, 68), null);
+});
+
 // ---- epoch and home readiness ---------------------------------------------------
 
 var SETTLE = 20000;

@@ -374,6 +374,49 @@
         return score;
     }
 
+    // Line grids of the other field lines whose general is absent or off his
+    // grid. A walker keeps his line grid here until he stands on it, so no
+    // field next to where he is going is taken meanwhile.
+    function pendingGrids(w, inv, exceptKey) {
+        var out = [];
+        for (var i = 0; i < w.field.length; i++) {
+            var l = w.field[i];
+            if (l.key === exceptKey) continue;
+            var g = gen(inv, l.key);
+            if (!g || g.grid !== l.grid) out.push(l.grid);
+        }
+        return out;
+    }
+
+    // A landing field the line's general can stand on without blocking
+    // anyone: clear of his own grid and of every line grid still to be
+    // reached. An unknown map width makes no field safe.
+    function safeField(width, field, line, w, inv) {
+        return width !== null && parkScore(width, field, line.grid, pendingGrids(w, inv, line.key)) === 0;
+    }
+
+    // The ranking keys of a hop line, built per line so each closure keeps
+    // its own line (a loop variable would be shared by all of them).
+    function hopRank(width, line, others) {
+        return function (field) { return parkScore(width, field, line.grid, others); };
+    }
+
+    function hopNear(width, line) {
+        return function (field) { return S.core.zone.latticeDistance(field, line.grid, width); };
+    }
+
+    // A field for a safe hop: score 0 and clear of every field already
+    // chosen this round, so two hoppers never park next to each other.
+    function hopAccept(width, score, chosen) {
+        return function (field) {
+            if (score(field) !== 0) return false;
+            for (var i = 0; i < chosen.length; i++) {
+                if (S.core.zone.garrisonsOverlap(field, chosen[i], width) === true) return false;
+            }
+            return true;
+        };
+    }
+
     // How each field line off its grid gets there, and the one judge for
     // Position and Settle: if the two disagreed, the run would spin between
     // them with no wait. A general with no garrison (at the star) can only be
@@ -401,17 +444,29 @@
     // its reason, so the client's cursor mode is toggled once per line, and
     // isPlaceable is exactly a code of 0.
     //
-    // Hops go one at a time. Landing fields can lie inside the formation, so
-    // a general parked on one blocks the lines around it. A field line whose
-    // general stands on a landing field off his grid (from this pass or an
-    // earlier wave) is parked, and while one is parked no hop is sent; with
-    // none parked only the first hop line in field order hops. It is read
-    // from the map on every pass, so a reload resumes it. Each hop ends on
-    // the map, and a parked general only moves on to his grid or is blocked,
-    // so the hops stay bounded. The hopper's landing field is ranked by
-    // parkScore: a field clear of the waiting line grids first, one next to
-    // his own grid last, and the best placeable field is taken when none is
-    // clear (the client's place code still decides).
+    // Landing fields can lie inside the formation, so a general parked on one
+    // can block the lines around it. A hop line takes a safe field when it
+    // can: one whose parkScore is 0 (clear of his own grid and of every line
+    // grid still to be reached) and clear of every field chosen this round.
+    // Such hops go together, whoever is parked or walking, since they touch
+    // no line grid and no other hop; the client's place code judges what
+    // stands on the map. Among the safe fields the one nearest his own grid
+    // wins, so the walk from it is short. A line with no safe field hops
+    // alone and only when no safe hop went this round, nobody is parked and
+    // nobody walks or is sent to his grid: it takes the best placeable field
+    // by parkScore, next to his own grid last. Parked means standing on a
+    // landing field off his grid that is not safe; a safe-parked general
+    // blocks nobody. With the
+    // map width unknown no field is safe, so hops go one at a time in the
+    // landing fields' order. All of it is read from the map on every pass,
+    // so a reload resumes it. It stays bounded: each hop ends on the map, a
+    // walker only arrives, and the unsafe hop waits for every walk and park
+    // to end.
+    //
+    // A general walking to his own line grid is a walker: he gets no second
+    // order (it would be refused, and its place code would toggle the
+    // cursor), he counts as acting, so nothing is blocked while he walks (his
+    // arrival can free a grid), and the other lines go meanwhile.
     //
     // A general on the map, off a landing field, whose grid overlaps his own
     // line grid is refused there with code 2 and no holder, since his own
@@ -424,7 +479,7 @@
         var width = S.core.zone.mapWidth();
         var stars = openStars(w, inv);
         var out = { direct: [], hops: [], retreats: [], asides: [], selfBlocked: [], blocked: null,
-            missing: null, landing: landing, width: width, hopScores: {} };
+            missing: null, landing: landing, width: width, hopScores: {}, walking: [] };
         var parked = null;
         var hopper = null;
         var hop = [];
@@ -432,6 +487,7 @@
         var candidate = null;
         var leaving = {};
         var acting = {};
+        var walks = {};
         var waits = {};
         var waiters = [];
         var index = {};
@@ -443,7 +499,14 @@
             index[l.key] = i;
             g = gen(inv, l.key);
             if (g && g.grid !== l.grid) leaving[l.key] = true;
-            if (!parked && g && g.grid !== l.grid && ld().onMap(g) && landing.indexOf(g.grid) >= 0) parked = l;
+            if (g && ld().walksTo(l.key, l.grid)) {
+                out.walking.push(l);
+                walks[l.key] = true;
+                acting[l.key] = true;
+                continue;
+            }
+            if (!parked && g && g.grid !== l.grid && ld().onMap(g) && landing.indexOf(g.grid) >= 0 &&
+                    !safeField(width, g.grid, l, w, inv)) parked = l;
         }
         for (i = 0; i < stars.length; i++) {
             leaving[stars[i].key] = true;
@@ -452,7 +515,7 @@
         for (i = 0; i < w.field.length; i++) {
             l = w.field[i];
             g = gen(inv, l.key);
-            if (!g || g.grid === l.grid) continue;
+            if (!g || g.grid === l.grid || has(walks, l.key)) continue;
             var s = spec(l.key);
             var code = s ? o.placeCode(s, l.grid) : null;
             if (!s || code === 0) {
@@ -485,9 +548,47 @@
                     reason: 'not placeable at ' + l.grid + ' (code ' + o.placeCodeText(code) + ')' };
             }
         }
-        if (!parked && hop.length) {
-            hopper = hop[0];
+        // Safe hops first, each judged against the fields chosen before it.
+        var chosen = [];
+        var unsafe = [];
+        var others, score, sc;
+        if (width === null) unsafe = hop.slice();
+        for (i = 0; width !== null && i < hop.length; i++) {
+            l = hop[i];
+            others = pendingGrids(w, inv, l.key);
+            score = hopRank(width, l, others);
+            sc = ld().chooseGrids(inv, [l.key], grids.concat(chosen), score,
+                { near: hopNear(width, l), accept: hopAccept(width, score, chosen) });
+            if (sc.missing !== null) {
+                out.missing = sc.missing;
+                break;
+            }
+            if (sc.moves.length) {
+                out.hops.push(sc.moves[0]);
+                out.hopScores[l.key] = 0;
+                chosen.push(sc.moves[0].grid);
+                acting[l.key] = true;
+            } else {
+                unsafe.push(l);
+            }
+        }
+        // The serial hop: a field that may block someone is taken only when
+        // nothing else is landing, parked or walking, so the blocked line
+        // can be judged on a still map. A direct move sent this pass is a
+        // walk that has not begun yet: its arrival or the landing field it
+        // leaves may make a field safe. With the width unknown no field is
+        // ever safe, so there is nothing to wait for.
+        var c = null;
+        if (!out.hops.length && out.missing === null && !parked && !out.walking.length &&
+                (width === null || !out.direct.length) && unsafe.length) {
+            hopper = unsafe[0];
             acting[hopper.key] = true;
+            score = hopRank(width, hopper, pendingGrids(w, inv, hopper.key));
+            c = ld().chooseGrids(inv, [hopper.key], grids, score,
+                { near: width === null ? null : hopNear(width, hopper) });
+            out.hops = c.moves;
+            out.missing = c.missing;
+            for (i = 0; i < c.moves.length; i++) out.hopScores[c.moves[i].key] = score(c.moves[i].grid);
         }
         var asided = {};
         for (i = 0; i < waiters.length; i++) {
@@ -520,25 +621,9 @@
                         '), held by ' + who(hl, inv) + ' who cannot move' };
             }
         }
-        var c = null;
-        if (hopper) {
-            // Line grids still to be reached by someone else: a field next
-            // to one would block that line once the hopper is parked there.
-            var others = [];
-            for (i = 0; i < w.field.length; i++) {
-                l = w.field[i];
-                if (l.key === hopper.key) continue;
-                g = gen(inv, l.key);
-                if (!g || g.grid !== l.grid) others.push(l.grid);
-            }
-            var rank = function (field) { return parkScore(width, field, hopper.grid, others); };
-            c = ld().chooseGrids(inv, [hopper.key], grids, rank);
-            out.hops = c.moves;
-            out.missing = c.missing;
-            for (i = 0; i < c.moves.length; i++) out.hopScores[c.moves[i].key] = rank(c.moves[i].grid);
-        }
+        // A walk that ends can free a grid, so nothing is blocked while one runs.
         var acts = out.direct.length || out.hops.length || out.retreats.length ||
-            out.asides.length || stars.length;
+            out.asides.length || stars.length || out.walking.length;
         if (!acts) {
             if (candidate) out.blocked = candidate;
             else if (hopper && c.missing === null) {
@@ -560,7 +645,9 @@
     // Whether every general of the last round reads where that round put
     // him: via true means on the map, false off it, and at names the grid of
     // a direct move. A general sent to the star who left the list is there,
-    // as starDone reads it.
+    // as starDone reads it. A general walking to the grid of his direct
+    // move shows it too: his grid read stays at the origin until he arrives,
+    // and holding the round for the walk would stop the other lines.
     function roundShown(round, inv) {
         var k, g;
         for (k in round.via || {}) {
@@ -572,7 +659,7 @@
         for (k in round.at || {}) {
             if (!has(round.at, k)) continue;
             g = gen(inv, k);
-            if (!g || g.grid !== round.at[k]) return false;
+            if (!g || (g.grid !== round.at[k] && !ld().walksTo(k, round.at[k]))) return false;
         }
         return true;
     }
@@ -616,6 +703,7 @@
         var moves = [];
         var stars = openStars(w, inv);
         var moving = null;
+        var walkers = [];
         for (i = 0; i < w.field.length; i++) {
             l = w.field[i];
             g = gen(inv, l.key);
@@ -626,8 +714,13 @@
             }
             // A walking general can show its new grid before it is idle, and
             // any order to it would be refused, so being on the grid is not
-            // enough to hand over.
-            if (!(g.idle && !g.travelling) && !moving) moving = l;
+            // enough to hand over. One walking to his own line grid only has
+            // to arrive and holds nobody else; any other busy general (a hop
+            // still landing) holds the step.
+            if (!(g.idle && !g.travelling)) {
+                if (ld().walksTo(l.key, l.grid)) walkers.push(l);
+                else if (!moving) moving = l;
+            }
             if (g.grid === l.grid) continue;
             moves.push(l);
         }
@@ -636,7 +729,7 @@
             g = gen(inv, l.key);
             if (!(g.idle && !g.travelling) && !moving) moving = l;
         }
-        if (!moves.length && !stars.length && !moving) {
+        if (!moves.length && !stars.length && !moving && !walkers.length) {
             st().go(S.WaveStep.Supply, 'generals on their grids');
             return;
         }
@@ -678,6 +771,12 @@
             // the last Settle already logged.
             ld().placeNote(null);
             st().go(S.WaveStep.Settle, p.blocked.general + ' ' + p.blocked.reason);
+            return;
+        }
+        // Only walks left: wait for them rather than start an empty round.
+        if (!p.direct.length && !p.hops.length && !p.retreats.length && !p.asides.length &&
+                !stars.length && p.walking.length) {
+            ld().waitBusy(r, p.walking[0].key, who(p.walking[0], inv) + ' walking to its grid');
             return;
         }
         var o = S.core.specialists.orders;
