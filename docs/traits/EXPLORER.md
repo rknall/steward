@@ -25,7 +25,7 @@ is a dead end.
 spec.GetSpecialistDescription()
     .getName_string()        e.g. "Explorer", "Courageous Explorer", …
     .getBaseType()           1 = Explorer
-    .GetTimeBonus()          1.0 for vanilla, 3.0 for Princess Zoe (+200%), …
+    .GetTimeBonus()          percent: 100 for vanilla, 300 for Princess Zoe (+200%), 25 for Dorina (4x slower)
     .isTransportGeneral()    irrelevant for explorers
     (no other surfaced methods produce useful data for this purpose —
      the brute-force enumerator returns zero callables on the description)
@@ -63,6 +63,7 @@ spec.skills.getItems_vector()
 | 39 | Candid Explorer | 112 | `Trait_CandidExplorer` | 7 effects, all `FindTreasure*` (incl. Erudite + BeanACollada) with `modifier_string='ChangeLoottableRolls', multiplier=4, chance=1`. Nothing on Adventure family. | **Treasure (very strong)** |
 | 41 | Lovely Explorer | 122 | `Trait_LovelyExplorer` | 22 effects with `±` `adder` patterns on `FindTreasure*` and `FindTreasure_Lovely_*` named variants. Plain treasures get `adder=-2`; `_Lovely_<size>` (no event suffix) get `adder=+2` (year-round); `_Lovely_<size>_<event>` get an extra `+1` (event-gated on Easter / XMAS / Valentine / Halloween / Soccer / RedNose). Also `+2` on `FindTreasureBeanACollada_Lovely`. | **Treasure** — year-round score 10 (from the `_Lovely_<size>` private-variant adders), event-active score 17 (adds the `_Lovely_<size>_<event>` rolls). Score is positive year-round, so recommendation is treasure regardless of events; magnitude is much higher during events |
 | 44 | Princess Zoe | 200 | `Trait_PrincessZoeExplorer` | 3 effects, all `ChangeLoottableRolls, mul=1, add=1, chance=1`, with **empty `type_string`** — match by `name_string` only: `FindTreasure_Zoe_Buffs`, `FindTreasure_Zoe_Adventures`, `FindAdventure_Zoe_Buffs`. | **Buff / adventure-scroll finder** — extra rolls on private `_Zoe_*` drop tables. By effect count 2 treasure : 1 adventure → treasure (slight); practical reading is "produces buffs/scrolls on either family" |
+| 46 | Adventurous Explorer | 201 | `Trait_Soccer2019Explorer` | 11 effects: `searchCost mul=0.5` on the four `FindAdventureZone*`, `ChangeLootCount mul=1.5` on Short, Medium, Long, EvenLonger, Prolonged, BeanACollada, TravellingErudite (with event suffixes). `GetTimeBonus` 400 | **Treasure (moderate)**, adventures cheaper |
 | 48 | Emphatic Explorer | 202 | `Trait_EmphaticExplorer` | 7 effects, `ChangeLoottableRolls mul=3` on every plain `FindTreasure*` (Short..Prolonged + Erudite + BeanACollada). | **Treasure (strong)** — same shape as Courageous, just multiplier 3 instead of 2 |
 | 51 | Bewitching Explorer | 203 | `Trait_BewitchingExplorer` | 23 effects mixing seasonal `_Lovely_` adders with size-tiered boosts. Plain treasures get `add=-2`; `add=+4` on Short/Prolonged, `+3` on Medium/Long/EvenLonger (year-round); `+2` on every `_Lovely_<size>` private variant; additional event-gated bonuses on the `_Lovely_<size>_<event>` rolls; `mul=2` specifically on `FindTreasureTravellingErudite`; `add=-1` on BeanACollada. | **Treasure (size-tiered)** — year-round score 19 (size-tier + Lovely-private adders), event-active score 30 (adds `_Lovely_<size>_<event>` rolls during {Easter, HW, RedNose, Soccer, Valentine, XMAS}). Strong recommendation regardless of events |
 | 53 | Humble Explorer | 204 | `Trait_HumbleExplorer` | 2 effects, `ChangeLoottableRolls mul=6` on `FindTreasureShort` and `FindTreasureMedium` only. | **Short/Medium treasure (very strong)** — useless on long expeditions |
@@ -77,6 +78,7 @@ spec.skills.getItems_vector()
 | 90 | Chummy Explorer | 329 | `TraitChummyExplorer` *(no underscore)* | 3 effects on Long (`add=1, chance=0.75`), EvenLonger (`add=1`), Prolonged (`add=2`). | **Long-form treasure** — the chance-discounted Long roll is the only sub-1.0 chance gate seen on the simple-multiplier traits |
 | 94 | Ghost Explorer | 334 | `Trait_Ghostlyloot` | 9 stacked-chance effects on Long (chances 0.7+0.7+0.35), EvenLonger (0.85+0.85+0.42), Prolonged (1.0+1.0+0.5) — each `ChangeLoottableRolls add=1`. | **Long-form treasure (probabilistic)** — the layered chances appear to roll independently for variable extra loot |
 | 97 | Nora the Explorer | 338 | `Trait_GloryExploriExplorer` | 13 effects mixing two modifiers: `searchTime mul=1.5` on every `FindTreasure*` (penalty — slower), `searchTime mul=0.5` on every `FindAdventureZone*` (bonus — faster), and `ChangeLoottableRolls add=1` on `FindAdventureZoneLong/VeryLong`. | **Adventure (strong)** — only trait observed that uses `searchTime` to actively discourage one family. Sending her on treasure costs +50% time |
+| 100 | Dorina the Elderly Explorer | 346 | `TraitDorinaExplorer` | 9 effects, `ChangeLoottableRolls adder=1` on `FindTreasureLong`/`EvenLonger`/`Prolonged`: `FindTreasure_DorinaExplorer_Books1-3` (chance 1), `_Buffs1-3` (0.2/0.4/0.6), `_AdventureTale1-3` (chance 1). No `friendpremiumbuff1`. `GetTimeBonus` 25 | **Long-form treasure**; steward ships a suggested set Long/EvenLonger/Prolonged |
 
 ### Newly catalogued from external dump (2026-04-28)
 
@@ -336,6 +338,7 @@ assumes at least one of the trait's listed events is active.
 | 39 | Candid Explorer | **Treasure (any variant)** | same | `+4×` rolls on every treasure variant — strongest plain-treasure trait |
 | 41 | Lovely Explorer | **Treasure (Short / Medium / Long / EvenLonger / Prolonged)** | same | year-round `+2` on `_Lovely_<size>` private rolls; event-time adds another `+1` per `_Lovely_<size>_<event>`; recommendation unchanged but value rises during {Easter, HW, RedNose, Soccer, Valentine, XMAS} |
 | 44 | Princess Zoe | **Treasure (any variant) — bias slight, also produces buffs/scrolls on adventure** | same | trait-private `_Zoe_*` drop tables fire on either family; treasure wins by 2:1 effect count but practical use is "wherever buffs/scrolls are wanted" |
+| 46 | Adventurous Explorer | **Treasure (any variant)** | same | `ChangeLootCount ×1.5` on every treasure variant; adventure searches cost half |
 | 48 | Emphatic Explorer | **Treasure (any variant)** | same | `+3×` rolls on every treasure variant year-round |
 | 51 | Bewitching Explorer | **Treasure (Short or Prolonged preferred)** | same | year-round `+4` on Short/Prolonged, `+3` on Medium/Long/EvenLonger, plus `mul=2` on TravellingErudite (the host has to allow it); event-time adds `_Lovely_<size>_<event>` rolls |
 | 53 | Humble Explorer | **Treasure (Short or Medium only)** | same | `mul=6` on Short/Medium; trait gives nothing on Long/EvenLonger/Prolonged so don't waste her there |
@@ -350,6 +353,7 @@ assumes at least one of the trait's listed events is active.
 | 90 | Chummy Explorer | **Treasure (Prolonged preferred, EvenLonger > Long)** | same | `+2` on Prolonged, `+1` on EvenLonger, `+1×0.75 chance` on Long; weight peaks on Prolonged |
 | 94 | Ghost Explorer | **Treasure (Prolonged preferred, EvenLonger > Long)** | same | probabilistic stacked rolls — Prolonged carries the highest expected value (~3 rolls), EvenLonger ~2.1, Long ~1.75 |
 | 97 | Nora the Explorer | **Adventure (Long or VeryLong preferred)** | same | adventure tasks run at `searchTime ×0.5` (faster), treasure at `×1.5` (actively discouraged); `+1` roll specifically on Long/VeryLong adventures — pick those over Short/Medium |
+| 100 | Dorina the Elderly Explorer | **Treasure (Long / EvenLonger / Prolonged)** | same | suggested kind set ships in steward; trait gives nothing on Short/Medium |
 
 Off-event vs event-live differs only for type 78 (Fluffy Butte). Every
 other trait's recommended task is unchanged year-round; events only

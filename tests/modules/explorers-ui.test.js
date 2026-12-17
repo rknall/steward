@@ -312,12 +312,32 @@ t.test('summary and tile say how many kinds are restricted', function () {
     var H = bootKinds();
     var E = H.Steward.ExplorerTask;
     var h = helpers(H);
-    t.assert.ok(H.Steward.modules.explorers.summary(h).indexOf('restricted') < 0);
+    // The shipped hint is always listed, so count stored sets alone.
+    var hints = H.Steward.core.specialists.KIND_HINTS;
+    var saved = hints.slice();
+    hints.length = 0;
+    try {
+        t.assert.ok(H.Steward.modules.explorers.summary(h).indexOf('restricted') < 0);
+        H.settings.write('explorers', { enabled: true, dispatchDelay: 0,
+            kinds: { 77: { tasks: [E.Long], events: true } } });
+        t.assert.ok(H.Steward.modules.explorers.summary(h).indexOf('1 kind restricted (1 also during events)') >= 0);
+        var lines = H.Steward.modules.explorers.tiles(h)[0].lines;
+        t.assert.strictEqual(lines[lines.length - 1], '1 kind restricted');
+    } finally {
+        for (var i = 0; i < saved.length; i++) hints.push(saved[i]);
+    }
+});
+
+t.test('the shipped hint counts as one restricted kind', function () {
+    var H = bootKinds();
+    var E = H.Steward.ExplorerTask;
+    var h = helpers(H);
+    t.assert.ok(H.Steward.modules.explorers.summary(h).indexOf('1 kind restricted (1 also during events)') >= 0);
     H.settings.write('explorers', { enabled: true, dispatchDelay: 0,
         kinds: { 77: { tasks: [E.Long], events: true } } });
-    t.assert.ok(H.Steward.modules.explorers.summary(h).indexOf('1 kind restricted (1 also during events)') >= 0);
+    t.assert.ok(H.Steward.modules.explorers.summary(h).indexOf('2 kinds restricted (2 also during events)') >= 0);
     var lines = H.Steward.modules.explorers.tiles(h)[0].lines;
-    t.assert.strictEqual(lines[lines.length - 1], '1 kind restricted');
+    t.assert.strictEqual(lines[lines.length - 1], '2 kinds restricted');
 });
 
 // ---------------------------------------------------------------------------

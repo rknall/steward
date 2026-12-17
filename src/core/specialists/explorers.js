@@ -1104,12 +1104,14 @@
     // before src/core/specialists.js fills S.ExplorerTask, so the values
     // are looked up when kindHint runs. An entry may also hold values.
     var KIND_HINTS = [
-        // Dorina, The Ederly Explorer (Christmas 2026). Her GetType is not
-        // confirmed yet; set `kind` once it is read from a live client.
-        { kind: null,
+        // Dorina the Elderly Explorer (Christmas 2026), host GetType 100,
+        // GetTimeBonus 25 (4x slower). Her trait adds loot rolls for books,
+        // adventure tales and buffs on Long, EvenLonger and Prolonged treasure
+        // searches only.
+        { kind: 100,
           tasks: ['Long', 'EvenLonger', 'Prolonged'],
           events: true,
-          note: 'Books (Manuscript, Tome, Codex) drop only on Long, Very Long and Prolonged treasure searches.' }
+          note: 'Books, adventure tales and a chance of buffs (20/40/60%) drop only on Long, Very Long and Prolonged treasure searches.' }
     ];
 
     // An ExplorerTask value from a hint's task entry: a key name resolves

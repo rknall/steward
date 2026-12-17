@@ -255,7 +255,7 @@ t.test('an Erudite task in the set applies only to an explorer with the skill', 
     t.assert.strictEqual(c.chooseTask(plain).task, T.Long);
 });
 
-t.test('the shipped hint table matches no number kind', function () {
+t.test('the shipped hint table matches only the Dorina kind', function () {
     var H = boot();
     var c = H.Steward.core.specialists;
     var kinds = [KIND, 78, 1, 2, 3, 0];
@@ -266,22 +266,26 @@ t.test('the shipped hint table matches no number kind', function () {
     t.assert.strictEqual(c.kindSetting(KIND), null);
 });
 
-t.test('the shipped Dorina hint gives Long, EvenLonger and Prolonged once its kind is a number', function () {
+t.test('the shipped Dorina hint gives Long, EvenLonger and Prolonged for kind 100', function () {
     var H = boot();
     var T = H.Steward.ExplorerTask;
     var c = H.Steward.core.specialists;
-    var entry = c.KIND_HINTS[0];
-    var saved = entry.kind;
-    entry.kind = 4242;
-    try {
-        var row = c.kindSetting(4242);
-        t.assert.ok(row, 'the shipped hint matches its kind');
-        t.assert.strictEqual(row.source, 'hint');
-        same(row.tasks, [T.Long, T.EvenLonger, T.Prolonged]);
-        t.assert.strictEqual(row.events, true);
-    } finally {
-        entry.kind = saved;
-    }
+    t.assert.strictEqual(c.KIND_HINTS[0].kind, 100);
+    var hint = c.kindHint(100);
+    t.assert.ok(hint, 'the shipped hint matches kind 100');
+    t.assert.ok(hint.note && hint.note.length > 0, 'the hint carries a note');
+    var row = c.kindSetting(100);
+    t.assert.ok(row, 'kind 100 has a setting');
+    t.assert.strictEqual(row.source, 'hint');
+    same(row.tasks, [T.Long, T.EvenLonger, T.Prolonged]);
+    t.assert.strictEqual(row.events, true);
+});
+
+t.test('an explicit auto silences the shipped Dorina hint', function () {
+    var H = boot();
+    var c = H.Steward.core.specialists;
+    setKinds(H, { '100': { tasks: [] } });
+    t.assert.strictEqual(c.kindSetting(100), null);
 });
 
 t.test('a pushed hint is the default for its kind, auto silences it, a stored set wins', function () {
