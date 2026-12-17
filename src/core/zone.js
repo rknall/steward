@@ -409,7 +409,7 @@
         latticeOf:    latticeOf,
         garrisonsOverlap: garrisonsOverlap,
         GARRISON_REACH: GARRISON_REACH,
-        view:        view,
+        view:         view,
         epoch:        epoch,
         homeHold:     homeHold,
         isHomeReady:  isHomeReady,

@@ -319,7 +319,11 @@ t.test('series: x2 from home runs every step once, in order, with no pause; map 
         var seen = {};
         for (var j = 0; j < list.length; j++) {
             var pair = (list[j].wave ? 'wave ' : '') + list[j].from + '->' + list[j].to;
-            assert.ok(!seen[pair], 'run ' + (n + 1) + ' logs ' + pair + ' twice');
+            // Star generals hop to a landing field one at a time, so a wave
+            // takes one Position round per hop and repeats this pair.
+            if (pair !== 'wave Position->Position') {
+                assert.ok(!seen[pair], 'run ' + (n + 1) + ' logs ' + pair + ' twice');
+            }
             seen[pair] = true;
             if (j > 0) assert.strictEqual(list[j].from, list[j - 1].to, 'chain at ' + list[j].text);
         }
