@@ -25,6 +25,11 @@
  * clock of the bundle: harness.boot({ now: function () { return T; } }). Off by
  * default, because several tests assert real time. reload() reapplies it.
  *
+ * opts.realSettings === true keeps the real kernel.settings read/write/replace
+ * (30_settings.js) instead of the capture store. Pair it with
+ * `host: { settings: hostStubs.makeSettingsHost({ merge: true }) }` to model the
+ * client's deep-merging settings.store. reload() reuses it.
+ *
  * opts.timers may override setTimeout / clearTimeout / setInterval /
  * clearInterval in the context (default: inert stubs).
  */
@@ -97,11 +102,11 @@ function boot(opts) {
     };
     vm.createContext(ctx);
 
-    return load(ctx, host, sections, opts.now);
+    return load(ctx, host, sections, opts.now, opts.realSettings === true);
 }
 
 // Runs the section files into ctx and wraps the resulting Steward.
-function load(ctx, host, sections, now) {
+function load(ctx, host, sections, now, realSettings) {
     var files = loadOrder.collect(sections, REPO_ROOT);
     for (var i = 0; i < files.length; i++) {
         var rel = files[i];
@@ -120,7 +125,7 @@ function load(ctx, host, sections, now) {
 
     if (typeof now === 'function') Steward.kernel.now = now;
 
-    var caps = kernelStubs.attachCaptures(Steward);
+    var caps = kernelStubs.attachCaptures(Steward, { realSettings: realSettings });
 
     return {
         Steward:    Steward,
@@ -128,7 +133,8 @@ function load(ctx, host, sections, now) {
         host:       host,
         sections:   sections,
         now:        typeof now === 'function' ? now : undefined,
-        zone:       zoneStubs,
+        realSettings: realSettings,
+        zone:      zoneStubs,
         specs:      specStubs,
         logs:       caps.logs,
         queued:     caps.queued,
@@ -137,6 +143,7 @@ function load(ctx, host, sections, now) {
         settings:   {
             read:  function (id)      { return Steward.kernel.settings.read(id); },
             write: function (id, val) { return Steward.kernel.settings.write(id, val); },
+            replace: function (id, val) { return Steward.kernel.settings.replace(id, val); },
             store: caps.settingsStore
         },
         installZone: function (zoneFluent) {
@@ -161,7 +168,7 @@ function load(ctx, host, sections, now) {
 // opts.sections) into the existing context and returns a new harness object.
 function reload(H, opts) {
     opts = opts || {};
-    return load(H.ctx, H.host, opts.sections || H.sections, H.now);
+    return load(H.ctx, H.host, opts.sections || H.sections, H.now, H.realSettings);
 }
 
 function noop() {}

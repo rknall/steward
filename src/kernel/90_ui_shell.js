@@ -99,8 +99,11 @@
 
     // The one open screen. `buffer` holds the edited copies per namespace,
     // `original` what they started from (plus the shown values a view
-    // declared through baseline). `saveBtn` and `$note` are the footer
-    // elements, kept so the chrome can be updated without rebuilding them.
+    // declared through baseline). `stored` is the value each namespace had in
+    // the store when its buffer was made: the reference for removals and for
+    // laying the edits over the store at Save. `saveBtn` and `$note` are the
+    // footer elements, kept so the chrome can be updated without rebuilding
+    // them.
     var active = {
         modal:     null,
         view:      null,
@@ -108,6 +111,7 @@
         winH:      null,
         buffer:    {},
         original:  {},
+        stored:    {},
         editing:   false,
         saveBtn:   null,
         $note:     null
@@ -857,6 +861,7 @@
             var snap = isPlainObject(stored) ? deepCopy(stored) : {};
             active.buffer[ns] = snap;
             active.original[ns] = deepCopy(snap);
+            active.stored[ns] = deepCopy(snap);
         }
         return active.buffer[ns];
     }
@@ -904,6 +909,21 @@
         return n;
     }
 
+    // Paths the store held that the buffer dropped: each is a change, so a
+    // namespace whose only edit is a removal still enables Save. `original`
+    // is not the reference here, because baseline also fills it with shown
+    // defaults the store never had.
+    function countRemoved(buf, stored) {
+        var n = 0;
+        if (!isPlainObject(stored)) return 0;
+        for (var k in stored) {
+            if (!hasOwn(stored, k)) continue;
+            if (!isPlainObject(buf) || !hasOwn(buf, k)) n++;
+            else if (isPlainObject(buf[k]) && isPlainObject(stored[k])) n += countRemoved(buf[k], stored[k]);
+        }
+        return n;
+    }
+
     // The name a namespace has on screen: the kernel ones are fixed, a
     // module uses its section heading.
     function nsName(ns) {
@@ -922,7 +942,8 @@
         var out = { count: 0, names: [], byNs: {} };
         for (var ns in active.buffer) {
             if (!hasOwn(active.buffer, ns)) continue;
-            var n = countDiff(active.buffer[ns], active.original[ns]);
+            var n = countDiff(active.buffer[ns], active.original[ns]) +
+                countRemoved(active.buffer[ns], active.stored[ns]);
             if (n > 0) {
                 out.byNs[ns] = n;
                 out.count += n;
@@ -941,14 +962,19 @@
         return v;
     }
 
-    // Whether the buffered value at a dotted path differs from the original.
+    // Whether the buffered value at a dotted path differs from the original,
+    // or was stored and has been removed from the buffer.
     function isChanged(ns, path) {
         if (!hasOwn(active.buffer, ns)) return false;
         var parts = String(path).split('.');
         var b = walkPath(active.buffer[ns], parts);
-        if (typeof b === 'undefined') return false;
+        var st = walkPath(active.stored[ns], parts);
+        if (typeof b === 'undefined') return typeof st !== 'undefined';
         var o = walkPath(active.original[ns], parts);
-        if (isPlainObject(b)) return countDiff(b, isPlainObject(o) ? o : {}) > 0;
+        if (isPlainObject(b)) {
+            return countDiff(b, isPlainObject(o) ? o : {}) +
+                countRemoved(b, isPlainObject(st) ? st : {}) > 0;
+        }
         return leafDiffers(b, o);
     }
 
@@ -977,15 +1003,45 @@
     function resetBuffer() {
         active.buffer = {};
         active.original = {};
+        active.stored = {};
         active.editing = false;
     }
 
+    // Lays the edits `after` made relative to `before` (the snapshot the
+    // buffer started from) over `target` (the value stored now), so a key
+    // another writer changed while the window was open and the screen did not
+    // touch keeps that writer's value. Arrays are leaves and are written
+    // whole; a key `before` had and `after` lacks is deleted.
+    function applyEdits(target, before, after) {
+        var k;
+        for (k in after) {
+            if (!hasOwn(after, k)) continue;
+            var b = hasOwn(before, k) ? before[k] : undefined;
+            if (isPlainObject(after[k]) && isPlainObject(b) && isPlainObject(target[k])) {
+                applyEdits(target[k], b, after[k]);
+            } else if (leafDiffers(after[k], b)) {
+                target[k] = deepCopy(after[k]);
+            }
+        }
+        for (k in before) {
+            if (hasOwn(before, k) && !hasOwn(after, k)) delete target[k];
+        }
+    }
+
+    // Save replaces each changed namespace instead of writing it: the host
+    // store's deep merge would keep emptied lists and removed keys.
     function flushBuffers() {
         var byNs = changes().byNs;
         for (var ns in active.buffer) {
             if (!hasOwn(active.buffer, ns) || !(byNs[ns] > 0)) continue;
             try {
-                S.kernel.settings.write(ns, active.buffer[ns]);
+                var cur = S.kernel.settings.read(ns);
+                var next = isPlainObject(cur) ? deepCopy(cur) : {};
+                applyEdits(next, active.stored[ns] || {}, active.buffer[ns]);
+                if (!S.kernel.settings.replace(ns, next)) {
+                    S.kernel.error('ui', 'failed to save', ns);
+                    continue;
+                }
                 S.kernel.log('ui', 'saved settings for', ns);
                 var apply = S.kernel.lifecycle.applySettings[ns];
                 if (typeof apply === 'function') apply();

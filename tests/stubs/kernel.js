@@ -3,7 +3,9 @@
  *
  * After kernel/core/modules sources have loaded into a vm context, the harness
  * calls attachCaptures(Steward) to wrap kernel.log/warn/error/debug,
- * kernel.queue.add, and kernel.settings.read/write with capturing versions.
+ * kernel.queue.add, and kernel.settings.read/write/replace with capturing
+ * versions. With opts.realSettings === true the settings functions stay the real
+ * ones from 30_settings.js, talking to the host settings stub.
  * Tests inspect the returned arrays/maps to assert what was logged or queued.
  *
  * queue.add is fully replaced (the original's "actions[name] must be
@@ -14,7 +16,8 @@
 
 'use strict';
 
-function attachCaptures(Steward) {
+function attachCaptures(Steward, opts) {
+    opts = opts || {};
     if (!Steward || !Steward.kernel) {
         throw new Error('attachCaptures: Steward.kernel missing — bootstrap failed');
     }
@@ -57,7 +60,7 @@ function attachCaptures(Steward) {
         };
     }
 
-    if (Steward.kernel.settings) {
+    if (Steward.kernel.settings && opts.realSettings !== true) {
         Steward.kernel.settings.read = function (id) {
             return Object.prototype.hasOwnProperty.call(settingsStore, id)
                 ? settingsStore[id]
@@ -65,6 +68,11 @@ function attachCaptures(Steward) {
         };
         Steward.kernel.settings.write = function (id, val) {
             settingsStore[id] = val;
+            return true;
+        };
+        // Stores the namespace whole, as the real replace does.
+        Steward.kernel.settings.replace = function (id, val) {
+            settingsStore[id] = JSON.parse(JSON.stringify(val));
             return true;
         };
     }

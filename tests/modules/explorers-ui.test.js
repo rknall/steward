@@ -6,6 +6,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var jq = require('../stubs/jq');
+var hostStubs = require('../stubs/host');
 
 function boot() {
     var H = harness.boot();
@@ -138,8 +139,9 @@ var SUBTASKS = [
 ];
 
 // One explorer of host kind 77 ("Dorina"), player level `level` (default 60).
-function bootKinds(level) {
-    var H = harness.boot();
+// `bootOpts` go to harness.boot.
+function bootKinds(level, bootOpts) {
+    var H = harness.boot(bootOpts);
     jq.install(H);
     var cls = H.specs.kindClass({ 77: 'Dorina' }, 1);
     H.host.game.def = function (name) {
@@ -536,4 +538,40 @@ t.test('Event searches over game defaults is disabled while the saved Treasure d
     t.assert.ok($f.hasClass('steward-dis'));
     t.assert.ok($f.find('input').eq(0).attr('disabled'), 'switch disabled');
     t.assert.ok($f.find('input').eq(0).attr('checked'), 'the saved value still shows');
+});
+
+// ---------------------------------------------------------------------------
+// Save over the client's merging settings store: a cleared row and a replaced
+// template must reach the store, not be merged into the old value.
+// ---------------------------------------------------------------------------
+
+function mergeOpts() {
+    return { realSettings: true, host: { settings: hostStubs.makeSettingsHost({ merge: true }) } };
+}
+
+t.test('clearing a saved kind row and saving stores an explicit empty set', function () {
+    var H = bootKinds(60, mergeOpts());
+    var L = H.Steward.ExplorerTask.Long;
+    H.host.settings.settings['steward.explorers'] = { enabled: true, dispatchDelay: 0,
+        kinds: { 77: { tasks: [L], events: true } } };
+    var $el = openEditor(H);
+    chipByLabel(H, $el, 'Long').click();
+    t.assert.ok(helpers(H).isChanged('explorers', 'kinds.77'));
+    t.assert.ok(H.Steward.kernel.ui.canSave());
+    H.Steward.kernel.ui.closeDashboard(true);
+    var row = plain(H.settings.read('explorers').kinds['77']);
+    t.assert.deepStrictEqual(row.tasks, []);
+    t.assert.strictEqual(row.events, false);
+});
+
+t.test('a template set over a stored one keeps only the new entries', function () {
+    var H = bootKinds(60, mergeOpts());
+    H.host.settings.settings['steward.explorers'] = { enabled: true, dispatchDelay: 0,
+        template: { file: 'old.txt', entries: { e1: { key: '1_0', task: 1, name: 'Old' } } } };
+    helpers(H).set('explorers', 'template',
+        { file: 'new.txt', entries: { e2: { key: '2_0', task: 2, name: 'New' } } });
+    H.Steward.kernel.ui.closeDashboard(true);
+    var tpl = plain(H.settings.read('explorers').template);
+    t.assert.strictEqual(tpl.file, 'new.txt');
+    t.assert.deepStrictEqual(Object.keys(tpl.entries), ['e2']);
 });

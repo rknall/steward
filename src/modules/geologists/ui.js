@@ -283,9 +283,10 @@
         if (typeof partial.enabled !== 'undefined') next.enabled = partial.enabled;
         if (typeof partial.max !== 'undefined')     next.max = partial.max;
         if (Object.prototype.hasOwnProperty.call(partial, 'kinds')) {
-            // The buffer counts only the leaves it holds, so a cleared list
-            // whose saved row has one stays as [] to be saved; without a
-            // saved list the key goes, and tick then untick is no change.
+            // A cleared list whose saved row has one stays as [], which Save
+            // stores: an empty list means the same as no list, so the saved
+            // override is cleared. Without a saved list the key goes, so tick
+            // then untick leaves nothing to save.
             var ks = S.modules.geologists.rowKinds({ kinds: partial.kinds });
             var saved = (readSettings().deposits || {})[depositName];
             var savedHasKinds = !!saved && Object.prototype.hasOwnProperty.call(saved, 'kinds');

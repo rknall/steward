@@ -49,7 +49,37 @@ var uidClass = {
     }
 };
 
-function makeSettingsHost() {
+function isPlainObj(v) {
+    return !!v && Object.prototype.toString.call(v) === '[object Object]';
+}
+
+// Model of jQuery 3.6.0 `$.extend(true, target, src)`, which the host's
+// settings.store runs (0-common.js:729-731). It writes every key of src into
+// target, merging objects and arrays index by index, and never deletes: a key
+// missing from src stays, and an array shorter than the stored one keeps its tail.
+function extendDeep(target, src) {
+    for (var key in src) {
+        if (key === '__proto__') continue;
+        var copy = src[key];
+        if (target === copy) continue;
+        var copyIsArray = Array.isArray(copy);
+        if (copy && (isPlainObj(copy) || copyIsArray)) {
+            var cur = target[key];
+            var clone;
+            if (copyIsArray && !Array.isArray(cur)) clone = [];
+            else if (!copyIsArray && !isPlainObj(cur)) clone = {};
+            else clone = cur;
+            target[key] = extendDeep(clone, copy);
+        } else if (copy !== undefined) {
+            target[key] = copy;
+        }
+    }
+    return target;
+}
+
+// opts.merge === true makes store() merge like the client; default assigns whole.
+function makeSettingsHost(opts) {
+    opts = opts || {};
     var store = {};
     var host = {
         settings: store,
@@ -62,7 +92,15 @@ function makeSettingsHost() {
                 ? store[ns]
                 : (typeof defaultValue !== 'undefined' ? defaultValue : null);
         },
-        store: function (val, ns) { store[ns] = val; },
+        store: function (val, ns) {
+            if (opts.merge === true) {
+                var w = {};
+                w[ns] = val;
+                extendDeep(store, w);
+            } else {
+                store[ns] = val;
+            }
+        },
         _all:  function () { return store; }
     };
     return host;
@@ -478,7 +516,8 @@ function installModal(H, opts) {
 module.exports = {
     make:               make,
     makeSettingsHost:   makeSettingsHost,
-    makeGame:           makeGame,
+    extendDeep:         extendDeep,
+    makeGame:          makeGame,
     installModal:       installModal,
     ensureDocument:     ensureDocument,
     uid:                uid,

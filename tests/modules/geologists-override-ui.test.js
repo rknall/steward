@@ -8,6 +8,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var jq = require('../stubs/jq');
+var hostStubs = require('../stubs/host');
 
 var NAMES = ['Stone', 'BronzeOre', 'Marble', 'IronOre', 'GoldOre',
              'Coal', 'Granite', 'TitaniumOre', 'Salpeter'];
@@ -324,4 +325,43 @@ t.test('the ranking log uses the same eligibility', function () {
     var text = lines.join('\n');
     t.assert.ok(text.indexOf('  kinds: only Gingerbread Geologist') >= 0, text);
     t.assert.ok(text.indexOf('  kinds: default') >= 0, text);
+});
+
+// ---------------------------------------------------------------------------
+// Save over the client's merging settings store.
+// ---------------------------------------------------------------------------
+
+function bootMerge() {
+    var H = harness.boot({ realSettings: true,
+        host: { settings: hostStubs.makeSettingsHost({ merge: true }) } });
+    var cls = H.specs.kindClass({ 76: 'Gingerbread Geologist', 80: 'Bewitching Geologist' });
+    H.host.game.def = function (n) { return n === 'Specialists::cSpecialist' ? cls : null; };
+    return H;
+}
+
+t.test('Back to default on a saved override stores an empty list over a merging host', function () {
+    var H = bootMerge();
+    mountMixed(H);
+    H.settings.write('geologists', settingsWith({ BronzeOre: { enabled: true, max: 2, kinds: [76] } }));
+    var $el = build(H);
+    wordOf($el, 'BronzeOre').trigger('click');
+    $el.find('td.steward-span .steward-subhead-meta a.steward-link').trigger('click');
+    H.Steward.kernel.ui.closeDashboard(true);
+    var stored = H.settings.read('geologists').deposits.BronzeOre;
+    t.assert.strictEqual(JSON.stringify(stored.kinds), '[]');
+    t.assert.strictEqual(stored.max, 2);
+});
+
+t.test('shortening a two-kind override stores the shorter list over a merging host', function () {
+    var H = bootMerge();
+    mountMixed(H);
+    H.settings.write('geologists', settingsWith({ BronzeOre: { enabled: true, max: 2, kinds: [76, 80] } }));
+    var $el = build(H);
+    wordOf($el, 'BronzeOre').trigger('click');
+    var c = chip($el, 'Bewitching Geologist ×0*');
+    t.assert.ok(c, 'the second kind chip is active: ' + chipTexts($el).join(', '));
+    c.trigger('click');
+    t.assert.strictEqual(JSON.stringify(buffered(H, 'BronzeOre').kinds), '[76]');
+    H.Steward.kernel.ui.closeDashboard(true);
+    t.assert.strictEqual(JSON.stringify(H.settings.read('geologists').deposits.BronzeOre.kinds), '[76]');
 });

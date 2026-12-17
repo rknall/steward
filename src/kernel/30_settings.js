@@ -14,6 +14,7 @@
  *
  *   read('collect')           ↔ settings.read(null, 'steward.collect')
  *   write('collect', obj)     ↔ settings.store(obj, 'steward.collect')
+ *   replace('collect', obj)   ↔ host.settings['steward.collect'] = obj, then save()
  *   replaceAll({ id: obj })   ↔ host.settings['steward.<id>'] = obj, then save()
  *
  * Why delegate? Three reasons:
@@ -91,7 +92,8 @@
         try {
             // settings.store does a deep $.extend then save(). It merges into
             // the stored namespace and never removes keys, so a key dropped
-            // from `value` survives on disk. Use replaceAll to replace.
+            // from `value` survives on disk. Use replace (one namespace) or
+            // replaceAll to replace.
             host.store(value, ns);
             return true;
         } catch (e) {
@@ -121,17 +123,61 @@
         return out;
     }
 
+    // The host, when it can take a whole-namespace assignment: its settings
+    // map and save() must both be present. Otherwise warns and returns null.
+    function writableHost(what) {
+        var host = hostSettings();
+        if (!host || !host.settings || typeof host.settings !== 'object' ||
+            typeof host.save !== 'function') {
+            S.kernel.warn('settings', what + ': host settings or save() not present, nothing replaced');
+            return null;
+        }
+        return host;
+    }
+
+    function saveHost(host, what) {
+        try {
+            host.save();
+            return true;
+        } catch (e) {
+            S.kernel.error('settings', what + ': host save threw:', e);
+            return false;
+        }
+    }
+
+    function replace(moduleId, value) {
+        // Assigns one namespace whole, then saves. This bypasses
+        // settings.store, whose deep merge cannot remove keys or shorten
+        // arrays. Use it when a value must be stored exactly as given, and
+        // write for a partial patch.
+        var ns = namespaced(moduleId);
+        if (!ns) return false;
+        var host = writableHost('replace');
+        if (!host) return false;
+        var v;
+        try {
+            // Copy first, so the host never shares references with the
+            // caller and an unserialisable value fails before anything changes.
+            v = copy(value);
+        } catch (e) {
+            S.kernel.error('settings', 'replace: value for', ns, 'is not serialisable:', e);
+            return false;
+        }
+        if (!S.kernel.is.plainObject(v)) {
+            S.kernel.warn('settings', 'replace: value for ' + ns + ' is not an object, nothing replaced');
+            return false;
+        }
+        host.settings[ns] = v;
+        return saveHost(host, 'replace');
+    }
+
     function replaceAll(map) {
         // Replaces every steward namespace with `map` (same shape as all()):
         // namespaces absent from `map` are removed, the rest are assigned
         // whole. This bypasses settings.store on purpose, because its deep
         // merge cannot drop keys, so a restored snapshot would keep stale ones.
-        var host = hostSettings();
-        if (!host || !host.settings || typeof host.settings !== 'object' ||
-            typeof host.save !== 'function') {
-            S.kernel.warn('settings', 'replaceAll: host settings or save() not present, nothing replaced');
-            return false;
-        }
+        var host = writableHost('replaceAll');
+        if (!host) return false;
         var snapshot;
         try {
             // Deep copy first so the host never shares references with the
@@ -160,12 +206,7 @@
         for (var j = 0; j < ids.length; j++) {
             allHost[NS_PREFIX + ids[j]] = snapshot[ids[j]];
         }
-        try {
-            host.save();
-        } catch (e2) {
-            S.kernel.error('settings', 'replaceAll: host save threw:', e2);
-            return false;
-        }
+        if (!saveHost(host, 'replaceAll')) return false;
         S.kernel.log('settings', 'replaced ' + ids.length + ' namespaces, removed ' + removed);
         return true;
     }
@@ -281,6 +322,7 @@
         flush: flush,
         read:  read,
         write: write,
+        replace: replace,
         all:   all,
         replaceAll: replaceAll,
         merged: merged,
