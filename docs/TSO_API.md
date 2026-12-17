@@ -190,7 +190,7 @@ zone.mStreetDataMap.getDeposits_vectorByType('IronOre');
 A `dUniqueID` read from the host (`GetUniqueId()` of a star-menu entry or a quest,
 `GetUniqueID()` of a specialist) is never forwarded into a packet. The read value
 can be junk, such as the string `'object'`, and a junk id reaching the server drops
-the connection; a second call of the same `GetUniqueId` has returned the real id.
+the connection; a second read and call of the same `GetUniqueId` has returned the real id.
 Steward reads `uniqueID1` and `uniqueID2` once, as integers, and sends
 `game.def('Communication.VO::dUniqueID').Create(id1, id2)`, as the client's own
 scripts build one (`Steward.core.packets.uidOk` and `freshUid`).
