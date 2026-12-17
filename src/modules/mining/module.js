@@ -6,7 +6,11 @@
  *
  *   build    places a mine on every deposit grid that has no building,
  *            subject to build-queue slots, building licenses and
- *            per-mine affordability.
+ *            per-mine affordability. The confirmed empty grids of all
+ *            enabled types are queued together, shortest host build time
+ *            first (ties: deposit type order, then deposit list order; a
+ *            build time that cannot be read sorts last), and every build
+ *            of a pass goes out before any upgrade.
  *   upgrade  raises mines below the configured target level. Special
  *            mines (industrial, arctic, event) are never upgraded, nor is
  *            a mine whose production is switched off, by the pause phase
@@ -249,6 +253,7 @@
             buffStock:          {},     // buff name -> stock left this pass
             buffsCurrent:       buffSettingsCurrent(),
             buildStop:          false,  // build breaker open, no probe left this pass
+            buildCandidates:    [],     // confirmed empty grids, queued by queueBuilds in build-time order
             actionDelay:       (typeof s.actionDelay === 'number')
                 ? s.actionDelay : S.modules.mining.defaultSettings.actionDelay
         };
@@ -326,7 +331,9 @@
     // reads occupied. A mine seen only while those were closed (a full
     // build queue is common) would otherwise stay unguarded, and a
     // half-loaded list after a return could rebuild it on two empty reads.
-    // Build switch, breaker, slots and licences only decide what is queued.
+    // Build switch, breaker, slots and licences only decide which grids
+    // become candidates. tryBuild only collects the confirmed grids;
+    // queueBuilds decides, across all types, which of them are queued.
     function tryBuild(info, cfg, ctx) {
         if (!info.mineId || !info.mineName) return;
         if (!buildReady(ctx)) return;
@@ -372,10 +379,54 @@
             }
             if (!v.confirmed) continue;
 
+            ctx.buildCandidates.push({ info: info, grid: grid, guarded: guarded, pos: i });
+        }
+    }
+
+    // A readable host build time sorts before an unreadable one, the
+    // shorter first; ties go by deposit type order, then by the grid's
+    // place in its deposit list. That pair is unique, so the order never
+    // depends on whether the client's sort is stable.
+    function byBuildTime(a, b) {
+        if (a.time !== null && b.time === null) return -1;
+        if (a.time === null && b.time !== null) return 1;
+        if (a.time !== null && a.time !== b.time) return a.time - b.time;
+        if (a.info.index !== b.info.index) return a.info.index - b.info.index;
+        return a.pos - b.pos;
+    }
+
+    // Queues the confirmed grids of every type, quickest mine first, so a
+    // slow mine does not take a scarce build slot while quick ones wait.
+    // The build time is the host's own figure per mine type, read once per
+    // type; one that cannot be read only sorts last and never blocks a
+    // build. A grid left unqueued keeps its vacancy evidence and is judged
+    // again on the next pass.
+    function queueBuilds(ctx) {
+        var list = ctx.buildCandidates;
+        if (!list || list.length === 0) return;
+        var builds = S.modules.mining.builds;
+        var vacancy = S.modules.mining.vacancy;
+
+        var times = {};
+        for (var i = 0; i < list.length; i++) {
+            var name = list[i].info.mineName;
+            if (!Object.prototype.hasOwnProperty.call(times, name)) {
+                times[name] = S.core.construction.buildDuration(name);
+            }
+            list[i].time = times[name];
+        }
+        list.sort(byBuildTime);
+
+        var order = [];
+        for (var j = 0; j < list.length; j++) {
+            if (ctx.buildStop || ctx.slotsRemaining <= 0 || ctx.licensesRemaining <= 0) break;
+            var c = list[j];
+            var info = c.info;
+            var grid = c.grid;
             if (!canAffordMine(info.mineName)) continue;
             if (!builds.admit()) {
-                ctx.buildStop = true;           // the rest of the grids are still guarded
-                continue;
+                ctx.buildStop = true;           // every grid was guarded in the walk
+                break;
             }
 
             ctx.assigned[grid] = true;
@@ -389,9 +440,16 @@
             // that guard and no other.
             S.kernel.queue.add('mining.buildMine',
                 [info.mineId, grid, info.name, info.mineName, S.kernel.read.epoch(),
-                 guarded ? builds.guardName(grid) : null],
+                 c.guarded ? builds.guardName(grid) : null],
                 delay);
             vacancy.reset(grid);
+            // The raw host value: its unit is not yet confirmed, so it is
+            // shown unconverted for comparison with the client's own queue.
+            order.push(info.mineName + ' grid ' + grid + ' (' +
+                       (c.time === null ? 'build time unknown' : 'build time ' + c.time) + ')');
+        }
+        if (order.length > 0) {
+            S.kernel.log('mining', 'build order (shortest build time first): ' + order.join(', '));
         }
     }
 
@@ -968,24 +1026,35 @@
         var ctx = readPlanContext((sched && typeof sched.tick === 'number') ? sched.tick : null);
         var types = S.core.deposits.types();
         var depCfg = (s && s.deposits) || {};
-        for (var t = 0; t < types.length; t++) {
-            var info = types[t];
-            var cfg = depCfg[info.name];
+        var t, info, cfg;
+
+        // Phase order:
+        //   tryBuild for every enabled mine type, then queueBuilds, which
+        //   queues the confirmed grids of all types together, shortest
+        //   build time first; so every build of a pass goes out before any
+        //   upgrade. Then per type:
+        //   tryUpgrade → tryPause → tryBuff → tryRefill
+        // Buff runs after build and upgrade so the grids they claimed
+        // are skipped. Pause runs before buff so a mine about to be
+        // paused claims its grid and is not buffed in the same pass;
+        // the next pass sees it stopped, which the buff eligibility
+        // check rejects. The grids another script is working on start
+        // the pass claimed (foreignClaims), so every phase skips them.
+        for (t = 0; t < types.length; t++) {
+            info = types[t];
+            cfg = depCfg[info.name];
             if (!cfg || !cfg.enabled) {
                 guardOnly(info, ctx);
                 continue;
             }
-
-            // Phase order per deposit:
-            //   tryBuild → tryUpgrade → tryPause → tryBuff → tryRefill
-            // Buff runs after build and upgrade so the grids they claimed
-            // are skipped. Pause runs before buff so a mine about to be
-            // paused claims its grid and is not buffed in the same pass;
-            // the next pass sees it stopped, which the buff eligibility
-            // check rejects. The grids another script is working on start
-            // the pass claimed (foreignClaims), so every phase skips them.
+            if (info.mineName) phase('tryBuild', info, cfg, ctx);
+        }
+        queueBuilds(ctx);
+        for (t = 0; t < types.length; t++) {
+            info = types[t];
+            cfg = depCfg[info.name];
+            if (!cfg || !cfg.enabled) continue;
             if (info.mineName) {
-                phase('tryBuild',   info, cfg, ctx);
                 phase('tryUpgrade', info, cfg, ctx);
                 phase('tryPause',   info, cfg, ctx);
             }

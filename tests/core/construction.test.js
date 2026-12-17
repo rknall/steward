@@ -575,3 +575,85 @@ t.test('construction: homeRead not home on player mismatch', function () {
     assert.strictEqual(s.S.core.construction.place(50, 12, 'IronMine').precheck(), 'not on the home island');
     s.restoreMode();
 });
+
+// Answers game.def('global') with a building group; every other name falls
+// through to the previous definition source.
+function installBuildingGroup(H, group) {
+    var prev = H.host.game.def;
+    H.host.game.def = function (name) {
+        if (name === 'global') return group;
+        return typeof prev === 'function' ? prev.apply(this, arguments) : null;
+    };
+}
+
+function durationGroup(map, calls) {
+    return {
+        buildingGroup: {
+            GetSpriteLibContainer: function (n) {
+                if (calls) calls.push(n);
+                return map.hasOwnProperty(n) ? { mConstructionDuration: map[n] } : null;
+            }
+        }
+    };
+}
+
+t.test('buildDuration: the number for a known name, null for an unknown one', function () {
+    var s = setup();
+    installBuildingGroup(s.H, durationGroup({ BronzeMine: 180000 }));
+    assert.strictEqual(s.S.core.construction.buildDuration('BronzeMine'), 180000);
+    assert.strictEqual(s.S.core.construction.buildDuration('IronMine'), null);
+    s.restoreMode();
+});
+
+t.test('buildDuration: null when the host group, its member or the lookup is unusable', function () {
+    var s = setup();
+    var C = s.S.core.construction;
+    installBuildingGroup(s.H, null);
+    assert.strictEqual(C.buildDuration('BronzeMine'), null);
+    installBuildingGroup(s.H, {});
+    assert.strictEqual(C.buildDuration('BronzeMine'), null);
+    installBuildingGroup(s.H, { buildingGroup: { GetSpriteLibContainer: 5 } });
+    assert.strictEqual(C.buildDuration('BronzeMine'), null);
+    installBuildingGroup(s.H, { buildingGroup: { GetSpriteLibContainer: function () { return null; } } });
+    assert.strictEqual(C.buildDuration('BronzeMine'), null);
+    installBuildingGroup(s.H, { buildingGroup: { GetSpriteLibContainer: function () { throw new Error('host gone'); } } });
+    assert.strictEqual(C.buildDuration('BronzeMine'), null);
+    s.restoreMode();
+});
+
+t.test('buildDuration: null for a zero, negative, NaN or string duration', function () {
+    var s = setup();
+    var C = s.S.core.construction;
+    installBuildingGroup(s.H, durationGroup({ A: 0, B: -5, C: NaN, D: '180000', E: Infinity }));
+    ['A', 'B', 'C', 'D', 'E'].forEach(function (n) {
+        assert.strictEqual(C.buildDuration(n), null, n);
+    });
+    s.restoreMode();
+});
+
+t.test('buildDuration: a non-string or empty name is null without calling the host', function () {
+    var s = setup();
+    var calls = [];
+    installBuildingGroup(s.H, durationGroup({ BronzeMine: 180000 }, calls));
+    var C = s.S.core.construction;
+    [undefined, null, 5, {}, ''].forEach(function (n) {
+        assert.strictEqual(C.buildDuration(n), null);
+    });
+    assert.strictEqual(calls.length, 0);
+    s.restoreMode();
+});
+
+t.test('buildDuration: inside a read pass two calls for one name read the host once', function () {
+    var s = setup();
+    var calls = [];
+    installBuildingGroup(s.H, durationGroup({ BronzeMine: 180000 }, calls));
+    var C = s.S.core.construction;
+    var got = [];
+    s.S.kernel.hostRead.pass(function () {
+        got.push(C.buildDuration('BronzeMine'));
+        got.push(C.buildDuration('BronzeMine'));
+    });
+    assert.deepStrictEqual(got, [180000, 180000]);
+    assert.strictEqual(calls.length, 1);
+    s.restoreMode();
+});

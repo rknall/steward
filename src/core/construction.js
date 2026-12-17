@@ -18,6 +18,10 @@
  *   - the build queue: game.gi.mCurrentPlayer.mBuildQueue.GetTotalAvailableSlots()
  *     and .GetQueue_vector().length, and the licences GetMaxBuildingCount()
  *     and mCurrentBuildingsCountAll on the same player
+ *   - the construction duration of a building type:
+ *     game.def('global').buildingGroup.GetSpriteLibContainer(name)
+ *     .mConstructionDuration, read by buildDuration (unit not yet confirmed
+ *     live)
  * The upgrade state, level and permission of a building are read through
  * S.core.buildings (upgrading, levelOf, upgradeBlock, which gives the
  * permission and its reason). Whether an upgrade
@@ -297,6 +301,27 @@
         return R.get('construction.capacity', undefined, opts);
     }
 
+    // Construction duration of a building type, as the host states it, or null
+    // when it cannot be read. The client scales its own remaining-build time
+    // from this per-type value (walk time and time scale are the same for every
+    // type), so it orders types correctly. It is returned in host units,
+    // unconverted. Null means "unknown" on any failure and must never be a
+    // reason to block a caller.
+    function buildDuration(buildingName) {
+        if (typeof buildingName !== 'string' || buildingName === '') return null;
+        return S.kernel.hostRead.cached('construction.duration|' + buildingName, function () {
+            try {
+                var g = (typeof game !== 'undefined' && game) ? game.def('global') : null;
+                var group = g ? g.buildingGroup : null;
+                var c = S.kernel.hostRead.call(group, 'GetSpriteLibContainer', [buildingName], null);
+                var d = c ? c.mConstructionDuration : null;
+                return (typeof d === 'number' && isFinite(d) && d > 0) ? d : null;
+            } catch (e) {
+                return null;
+            }
+        });
+    }
+
     S.core.construction = {
         ACTION_SET_BUILDING: ACTION_SET_BUILDING,
         TIMEOUT_MS:          TIMEOUT_MS,
@@ -304,6 +329,7 @@
         place:               place,
         upgrade:             upgrade,
         capacity:            capacity,
+        buildDuration:       buildDuration,
         lastOrderAt:         function () { return lastOrder; }
     };
 

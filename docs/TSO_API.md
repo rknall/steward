@@ -220,9 +220,13 @@ p.mBuildQueue.GetTotalAvailableSlots();
 p.mBuildQueue.GetQueue_vector();     // .length = used slots
 p.GetMaxBuildingCount();
 p.mCurrentBuildingsCountAll;
+game.def('global').buildingGroup.GetSpriteLibContainer(name).mConstructionDuration;
 ```
 
-Steward reads them only through `Steward.core.construction.capacity()`.
+Steward reads the first four only through `Steward.core.construction.capacity()`.
+The last line is the construction duration of a building type; steward reads it only
+through `Steward.core.construction.buildDuration(name)` (not yet confirmed in steward
+logs; the unit is unverified).
 
 ### Quest accessors
 
