@@ -1145,6 +1145,36 @@ t.test('Position: fewer landing fields than star generals ends without a rounds 
     assert.ok(!settled(w), 'no Settle');
 });
 
+t.test('Position: a line grid on another player\'s landing field hops to an own field, then moves', function () {
+    var w = starWorld();
+    w.landing([500], [10]);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assertSupply(w);
+    assert.deepStrictEqual(moveText(w), ['1.1->500', '1.1->10', '1.2->500', '1.2->20']);
+    assert.ok(!settled(w), 'no Settle');
+    assert.ok(!logged(w, /code 4/), 'the client never refused a placement');
+});
+
+t.test('Position: a general on the map whose line grid is another player\'s landing field moves there directly, no retreat', function () {
+    var w = attackWorld();
+    w.g1.state.grid = 300;
+    w.landing([500], [10]);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assert.ok(moveText(w).indexOf('1.1->10') !== -1, 'moved straight to the foreign field: ' + moveText(w).join());
+    assert.deepStrictEqual(starsOf(w), []);
+});
+
+t.test('Position: the hop log lists only own landing fields', function () {
+    var w = starWorld();
+    w.landing([500], [10]);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assert.ok(logged(w, /landing fields 500;/), 'own fields only');
+    assert.ok(!logged(w, /landing fields[^;]*\b10\b/), 'no foreign grid listed');
+});
+
 t.test('Position: no free landing field at all goes to Settle and pauses NotPlaceable', function () {
     var w = starWorld();
     var wakes = [];

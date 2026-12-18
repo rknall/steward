@@ -316,30 +316,99 @@
         return false;
     }
 
-    // Grids of the landing fields: where the client lets a general be placed on
-    // an adventure map. An unreadable vector, or a zone view that is not ok,
-    // yields an empty list, so a caller finds no grid: while the zone loads or
-    // cannot be read, the street data may still belong to the previous zone.
+    // Causes already warned about, and the last filter note written, so a
+    // per-pass read does not repeat itself in the log.
+    var warned = {};
+    var lastLandingNote = null;
+
+    function landingFallback(why) {
+        if (S.kernel.is.has(warned, why)) return;
+        warned[why] = true;
+        S.kernel.warn('zone', 'landing fields: own zone unknown (' + why + '), listing all fields');
+    }
+
+    // The landing zone id of the player whose map is shown, read the way the
+    // client's star placement rule does: the field's mId must equal the
+    // mLandingZoneID of the player data found by the current player's id.
+    // No try here: the caller's try covers a throwing client call.
+    function ownLandingZoneId() {
+        var p = viewedPlayer();
+        var getId = S.kernel.hostRead.fn(p, 'GetPlayerId');
+        if (!getId) return { id: null, why: 'no current player id' };
+        var pid = getId.call(p);
+        var g = gi();
+        var find = S.kernel.hostRead.fn(g, 'FindPlayerFromId');
+        if (!find) return { id: null, why: 'no FindPlayerFromId' };
+        var pd = find.call(g, pid);
+        if (!pd || typeof pd !== 'object') return { id: null, why: 'player not on map' };
+        var z = pd.mLandingZoneID;
+        if (!S.kernel.is.finite(z)) return { id: null, why: 'landing zone id unreadable' };
+        return { id: z, why: null };
+    }
+
+    // Grids of the player's own landing zone: the only fields where the client
+    // places a general from the star (the field's mId equals the landing zone
+    // id of the current player's data). An unreadable vector, or a zone view
+    // that is not ok, yields an empty list, so a caller finds no grid: while
+    // the zone loads or cannot be read, the street data may still belong to the
+    // previous zone. When the own zone cannot be told apart, every field is
+    // listed with a one-time warn: an empty list would stall each star line,
+    // and the place code still refuses a foreign field.
     function landingGrids() {
-        var out = [];
-        if (!R.isOk(view())) return out;
+        if (!R.isOk(view())) return [];
         try {
-            if (typeof game === 'undefined' || !game || !game.zone) return out;
+            if (typeof game === 'undefined' || !game || !game.zone) return [];
             var sdm = game.zone.mStreetDataMap;
             var vec = S.kernel.hostRead.list(sdm ? sdm.mLandingFields_vector : null);
-            if (!vec) return out;
-            for (var i = 0; i < vec.length; i++) {
+            if (!vec) return [];
+            var grids = [];
+            var ids = [];
+            var i;
+            for (i = 0; i < vec.length; i++) {
                 var f = vec[i];
                 var getGrid = S.kernel.hostRead.fn(f, 'GetGrid');
                 if (!getGrid) continue;
                 var g = getGrid.call(f);
-                if (typeof g === 'number' && g > 0 && out.indexOf(g) < 0) out.push(g);
+                if (typeof g !== 'number' || !(g > 0)) continue;
+                var fid = f.mId;
+                grids.push(g);
+                ids.push(S.kernel.is.finite(fid) ? fid : null);
             }
+            if (grids.length === 0) return [];
+            var all = [];
+            for (i = 0; i < grids.length; i++) {
+                if (all.indexOf(grids[i]) < 0) all.push(grids[i]);
+            }
+            var own = ownLandingZoneId();
+            if (own.why) {
+                landingFallback(own.why);
+                return all;
+            }
+            for (i = 0; i < ids.length; i++) {
+                if (ids[i] === null) {
+                    landingFallback('field without zone id');
+                    return all;
+                }
+            }
+            var out = [];
+            for (i = 0; i < grids.length; i++) {
+                if (ids[i] === own.id && out.indexOf(grids[i]) < 0) out.push(grids[i]);
+            }
+            if (out.length === 0) {
+                landingFallback('no field of own zone ' + own.id);
+                return all;
+            }
+            var key = own.id + ':' + grids.length;
+            if (key !== lastLandingNote) {
+                lastLandingNote = key;
+                S.kernel.debug('zone', 'landing fields: own zone ' + own.id + ', ' +
+                    out.length + ' of ' + all.length);
+            }
+            return out;
         } catch (e) {
             S.kernel.warn('zone', 'landingGrids threw:', e);
             return [];
         }
-        return out;
     }
 
     // Width of the zone's street grid in cells (game.zone.mMapWidth), or null

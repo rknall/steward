@@ -103,6 +103,8 @@ var SP = require('./specialists');
 
 var HOME = 1;
 var ZONE = 7;
+var OWN_LZ = 1;
+var FOREIGN_LZ = 2;
 var RUN_FILE = 'C:/client/steward/adventures/run.json';
 var LOADOUT = 'C:/b/loadout.txt';
 var ADVENTURE_MANAGER = 'com.bluebyte.tso.adventure.logic::AdventureManager';
@@ -329,11 +331,14 @@ function homeStock(o, popName) {
 //     and the check fails. It does not model a server refusal.
 //
 // On either world:
-//   - w.landing(grids) fills the map's landing fields (none by default);
+//   - w.landing(grids, foreign) fills the map's landing fields (none by
+//     default): grids are the player's own, the optional foreign grids belong
+//     to another player's landing zone;
 //   - w.blocked[grid] = true makes the client refuse that grid for a placement;
 //   - the client's star rule holds on the adventure: a general at the star can
-//     only be placed on a landing field, a general on the map never on one,
-//     and a landing field an own fighter stands on is refused;
+//     only be placed on a landing field of his own zone (a foreign field is
+//     refused with code 4), a general on the map never on an own one, and a
+//     landing field an own fighter stands on is refused;
 //   - w.auto.taken (default off) makes the client refuse, with code 1, any grid
 //     an own fighter on the viewed zone stands on, as the live client does off a
 //     landing field; landing fields keep answering 9;
@@ -429,6 +434,10 @@ function world(o) {
     gi.mCurrentViewedZoneID = home ? HOME : ZONE;
     gi.mCurrentPlayer.mIsAdventureZone = !home;
     gi.isOnHomzone = function () { return gi.mCurrentViewedZoneID === HOME; };
+    gi.FindPlayerFromId = function (pid) {
+        var p = gi.mCurrentPlayer;
+        return p && p.GetPlayerId && pid === p.GetPlayerId() ? { mLandingZoneID: OWN_LZ } : null;
+    };
     H.host.game.zone.GetArmy = function () { return A.armyOf(w.free); };
     gi.mCurrentPlayer.getAvailableBuffs_vector = function () { return buffVector(w.stock, w.noUid); };
     gi.mMouseCursor.CheckIfGarrisonIsPlacableInGame = function (grid) {
@@ -436,11 +445,13 @@ function world(o) {
         var at = spec && spec.GetGarrisonGridIdx ? spec.GetGarrisonGridIdx() : 1;
         var map = H.host.game.zone.mStreetDataMap;
         var fields = (map && map.mLandingFields_vector) || [];
-        var landing = fields.some(function (f) { return f.GetGrid() === grid; });
+        var landing = fields.some(function (f) { return f.mId !== FOREIGN_LZ && f.GetGrid() === grid; });
+        var foreign = fields.some(function (f) { return f.mId === FOREIGN_LZ && f.GetGrid() === grid; });
         var taken = (w.lists[gi.mCurrentViewedZoneID] || []).some(function (g) {
             return typeof g.GetGarrisonGridIdx === 'function' && g.GetGarrisonGridIdx() === grid;
         });
         if (w.blocked[grid]) return 1;
+        if (!gi.isOnHomzone() && !(at > 0) && foreign) return 4;
         if (!gi.isOnHomzone() && !(at > 0) && !landing) return 7;
         if (!gi.isOnHomzone() && at > 0 && landing) return 8;
         if (landing && taken) return 9;
@@ -460,13 +471,20 @@ function world(o) {
     w.mapWidth = function (width) { H.host.game.zone.mMapWidth = width; };
 
     // Landing fields of the map: the grids the client lets a general be
-    // placed on. Without a call there is no vector to read.
-    w.landing = function (grids) {
+    // placed on. Without a call there is no vector to read. The optional
+    // foreign grids are other players' landing fields, listed in the same
+    // vector after the own ones.
+    w.landing = function (grids, foreign) {
         var zone = H.host.game.zone;
         if (!zone.mStreetDataMap) zone.mStreetDataMap = {};
+        function field(g, id) {
+            return { mId: id, GetGrid: function () { return g; } };
+        }
         zone.mStreetDataMap.mLandingFields_vector = grids.map(function (g) {
-            return { GetGrid: function () { return g; } };
-        });
+            return field(g, OWN_LZ);
+        }).concat((foreign || []).map(function (g) {
+            return field(g, FOREIGN_LZ);
+        }));
     };
 
     // Ends one walk: a general with a Move task stands on its target grid.

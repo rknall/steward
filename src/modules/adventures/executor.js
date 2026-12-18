@@ -9,9 +9,9 @@
  * queue reset) when the next step runs. Each step therefore observes the game
  * first and never relies on a callback having fired.
  *
- * A general at the star can only be placed on a free landing field, so
- * Position reaches a line grid off the landing fields in two steps, through
- * a landing field.
+ * A general at the star can only be placed on a free landing field of his own
+ * landing zone, so Position reaches any other line grid (a foreign landing
+ * field included) in two steps, through an own landing field.
  *
  * Lines that can act go first. A line whose grid is held by a field general
  * who is leaving it himself waits for him, and a swap or a ring of such waits
@@ -424,6 +424,8 @@
     // so a line the client refuses takes a detour: from the star it hops to a
     // landing field first, and on the map a landing line grid no own fighter
     // holds means a retreat to the star, from where the next pass places him.
+    // Here a landing field is a field of the player's own landing zone (see
+    // zone.landingGrids); a foreign landing field is an ordinary grid.
     // Neither state leads back to the other for the same line, so no counter
     // is needed: what still refuses after the detour is blocked. A hop never
     // takes a grid another field line of this wave needs. Partial results are

@@ -2231,6 +2231,17 @@ t.test('PackStar: an occupied grid and a grid the client refuses are skipped', f
     assert.deepStrictEqual(moveText(w), ['1.1->501', '1.2->502']);
 });
 
+t.test('PackStar: another player\'s landing field is never tried', function () {
+    var w = packWorld();
+    w.landing([30, 500], [501, 502]);
+    w.blocked[500] = true;
+    series(w, { step: w.S.RunStep.PackStar, zoneId: ZONE, keys: PACK_KEYS });
+    drive(w, { max: 60 });
+    var to = moveText(w).join();
+    assert.ok(!/->50[12]\b/.test(to), 'no move to a foreign field: ' + to);
+    assert.ok(!logged(w, /\b50[12]\b/), 'no foreign grid in the log');
+});
+
 t.test('PackStar: no placeable grid and nobody on the map waits PLACE_QUIET_MS, then NotPlaceable; no move and no raise', function () {
     var w = packWorld();
     w.sent.placeable = 1;

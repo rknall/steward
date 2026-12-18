@@ -272,6 +272,108 @@ t.test('landingGrids is empty while view is not ok', function () {
     assert.deepStrictEqual(JSON.parse(JSON.stringify(s.S.core.zone.landingGrids())), [12]);
 });
 
+// A field of landing zone `id`, as the client lists them in the street data.
+function zfield(grid, id) {
+    var f = { GetGrid: function () { return grid; } };
+    if (id !== undefined) f.mId = id;
+    return f;
+}
+
+// The current player's data answers with landing zone `zid`; call after readable().
+function lzPlayer(s, zid) {
+    s.game.gi.FindPlayerFromId = function (pid) {
+        return pid === s.game.gi.mCurrentPlayer.GetPlayerId() ? { mLandingZoneID: zid } : null;
+    };
+}
+
+function zoneWarns(s) {
+    return s.H.logs().filter(function (l) {
+        return l.category === 'zone' && l.level === 'warn';
+    });
+}
+
+function grids(s) { return JSON.parse(JSON.stringify(s.S.core.zone.landingGrids())); }
+
+t.test('landingGrids keeps only fields of the own landing zone, in vector order, deduped', function () {
+    var s = setup();
+    readable(s);
+    lzPlayer(s, 1);
+    s.game.zone.mStreetDataMap = { mLandingFields_vector: [zfield(12, 1), zfield(34, 2),
+        zfield(56, 1), zfield(12, 1), zfield(78, 2)] };
+    assert.deepStrictEqual(grids(s), [12, 56]);
+    assert.strictEqual(zoneWarns(s).length, 0);
+});
+
+t.test('landingGrids keeps a grid listed by both an own and a foreign field once', function () {
+    var s = setup();
+    readable(s);
+    lzPlayer(s, 1);
+    s.game.zone.mStreetDataMap = { mLandingFields_vector: [zfield(12, 2), zfield(12, 1),
+        zfield(34, 1)] };
+    assert.deepStrictEqual(grids(s), [12, 34]);
+});
+
+t.test('landingGrids lists all fields and warns once when the own zone cannot be read', function () {
+    var causes = {
+        'no FindPlayerFromId': function (s) { delete s.game.gi.FindPlayerFromId; },
+        'player not on map': function (s) {
+            s.game.gi.FindPlayerFromId = function () { return null; };
+        },
+        'NaN zone id': function (s) { lzPlayer(s, NaN); },
+        'string zone id': function (s) { lzPlayer(s, 'x'); },
+        'undefined zone id': function (s) { lzPlayer(s, undefined); }
+    };
+    Object.keys(causes).forEach(function (name) {
+        var s = setup();
+        readable(s);
+        causes[name](s);
+        s.game.zone.mStreetDataMap = { mLandingFields_vector: [zfield(12, 1), zfield(34, 2),
+            zfield(12, 2)] };
+        assert.deepStrictEqual(grids(s), [12, 34], name);
+        assert.deepStrictEqual(grids(s), [12, 34], name);
+        assert.strictEqual(zoneWarns(s).length, 1, name);
+    });
+});
+
+t.test('landingGrids lists all fields when a field has no zone id', function () {
+    var s = setup();
+    readable(s);
+    lzPlayer(s, 1);
+    s.game.zone.mStreetDataMap = { mLandingFields_vector: [zfield(12, 1), zfield(34),
+        zfield(56, 2)] };
+    assert.deepStrictEqual(grids(s), [12, 34, 56]);
+    assert.strictEqual(zoneWarns(s).length, 1);
+});
+
+t.test('landingGrids lists all fields when no field matches the own zone', function () {
+    var s = setup();
+    readable(s);
+    lzPlayer(s, 9);
+    s.game.zone.mStreetDataMap = { mLandingFields_vector: [zfield(12, 1), zfield(34, 2)] };
+    assert.deepStrictEqual(grids(s), [12, 34]);
+    assert.strictEqual(zoneWarns(s).length, 1);
+});
+
+t.test('landingGrids does not look up the own zone when the vector is empty', function () {
+    var s = setup();
+    readable(s);
+    var calls = 0;
+    s.game.gi.FindPlayerFromId = function () { calls++; return { mLandingZoneID: 1 }; };
+    s.game.zone.mStreetDataMap = { mLandingFields_vector: [] };
+    assert.deepStrictEqual(grids(s), []);
+    assert.strictEqual(calls, 0);
+    assert.strictEqual(zoneWarns(s).length, 0);
+});
+
+t.test('landingGrids returns [] and warns once when FindPlayerFromId throws', function () {
+    var s = setup();
+    readable(s);
+    s.game.gi.FindPlayerFromId = function () { throw new Error('boom'); };
+    s.game.zone.mStreetDataMap = { mLandingFields_vector: [zfield(12, 1)] };
+    assert.deepStrictEqual(grids(s), []);
+    assert.strictEqual(zoneWarns(s).length, 1);
+});
+
 // ---- mapWidth and garrison geometry -------------------------------------------
 
 function plain(v) { return JSON.parse(JSON.stringify(v)); }

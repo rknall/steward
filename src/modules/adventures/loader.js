@@ -439,9 +439,10 @@
     }
 
     // A free placeable grid for each key. Landing fields are the only grids a
-    // general at the star can be placed on, and the vector also lists other
-    // players' fields, so the client's own placeable test decides; the move's
-    // precheck runs it again before the packet. Never a grid an own fighter
+    // general at the star can be placed on, and the candidates are the own
+    // landing zone's fields (zone.landingGrids); the client's own placeable
+    // test still decides which is free, and the move's precheck runs it again
+    // before the packet. Never a grid an own fighter
     // stands on, one already chosen or one in the optional avoid array.
     // Returns { moves, missing, blocked, tried, refused }; missing or blocked
     // names the first key without a spec or without a grid, and moves holds
