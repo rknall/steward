@@ -49,13 +49,16 @@
  * After the last wave is confirmed the run hands over to the end of the
  * map (RunStep.PackStar); the series steps run elsewhere.
  *
- * Template steps (Unload, Send home, Pause, Pause x min) are entries of the
- * run's wave list between the battle files. They are no waves: plan() hands
+ * Template steps (Unload, Send home, Pause, Pause x min, Venture block) are
+ * entries of the run's wave list between the battle files. They are no waves: plan() hands
  * such an entry to the shared step driver (loader.runStep) with the contract
  * of its kind from the steps registry, and the kind's next hook moves on
  * through advance(), the same tail a confirmed wave takes. The start check
  * counts only the battle files as waves and has the registry check the step
- * rows in their place in the list.
+ * rows in their place in the list, a venture row against the template's map.
+ * A Venture block row leaves the island for home, so it first waits until
+ * every earlier wave has finished its fights, not only until its attacks
+ * were seen started; only then does its leg start.
  *
  * Bundle slot: module file; top level assigns S.modules.adventures.executor
  * and registers the pacer queue action; state, loader, steps, templates,
@@ -1446,7 +1449,8 @@
                 loadoutKeys: out.loadoutKeys,
                 names:       out.loadoutNames || {},
                 waveKeys:    function (i) { return has(keysAt, i) ? keysAt[i] : null; },
-                fileName:    fileNameOf
+                fileName:    fileNameOf,
+                adventure:   rec.adventure
             });
             for (var q = 0; q < seq.length; q++) sortProblems(out, steps.rowLabel(waves, seq[q].index), [seq[q]]);
         }

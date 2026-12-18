@@ -12,7 +12,8 @@
  *     { "step": "pause", "message": "Check the boss camp" },
  *     { "step": "home",  "generals": ["12.346"] },
  *     { "step": "wait",  "minutes": 5 },
- *     "C:/.../wave03.txt" ]
+ *     "C:/.../wave03.txt",
+ *     { "step": "venture", "block": "evil_queen_fisherman/fish_curse" } ]
  * `generals` holds loadout keys (uids), never names, because a name is not
  * unique and may change. The run copies the list into run.paths, and
  * run.waveIndex indexes the mixed list. Steps never sit inside a battle
@@ -37,7 +38,9 @@
  *   parse(raw)                    -> { ok, item, problems }; ok false when raw
  *                                 is not an entry of this kind
  *   validate(item, ctx)           start-check messages of one row in its
- *                                 sequence: [{ code, message, key }]
+ *                                 sequence: [{ code, message, key }];
+ *                                 ctx.adventure is the template's map ('' when
+ *                                 unknown)
  *   skip(r, item, inv)            optional; a text skips the step. No kind
  *                                 defines it yet. The optional wave flag is a
  *                                 property of a wave entry, read by the
@@ -50,8 +53,12 @@
  *   input                         the item field the Add-step card fills
  *   sendsHome                     the row sends its generals home, so no
  *                                 later row may use them
+ *   place                         optional; false = the Add-step card has no
+ *                                 Place field and appends the row at the end
  *   text(item, names)             { name, small } of the template window row
- *   subject(item, names)          what the row acts on: names or message
+ *   subject(item, names, r)       what the row acts on: names, message or
+ *                                 block label; r (optional) is the run, from
+ *                                 the run menu
  *   title(item)                   optional short name; label otherwise
  *   detail(r, item, idx, now)     optional run menu detail of the current row
  * Every per-kind rule is a column of its row; the functions below dispatch
@@ -59,7 +66,11 @@
  * There is no `where` and no `option`: a step entry only runs under a wave
  * step at its index, and wave steps always run on the run's island, so its
  * zone follows from the wave step; and a step is on by being in the
- * template, so nothing switches it off.
+ * template, so nothing switches it off. The one exception is the Venture
+ * block row: once every earlier wave is finished its blocked hook starts a
+ * series leg (home for the block's items, back, apply), which runs on the
+ * series steps, and the leg's end re-enters Gate at the same row, where the
+ * row reads done and moves on.
  *
  * Marks (persisted on run.marks, one map per run): PAUSE_PREFIX + index for
  * a Pause row (seen once it paused, so Resume goes on), WAIT_PREFIX + index
@@ -75,7 +86,7 @@
  * Bundle slot: module file, in name order after state.js and before
  * templates.js; top level fills S.TemplateStep and assigns
  * S.modules.adventures.steps; state, loader, executor and every core are
- * read at call time.
+ * read at call time; so is scenarios, which resolves a venture row's block.
  */
 
 (function (S) {
@@ -103,6 +114,10 @@
 
     function ld() {
         return S.modules.adventures.loader;
+    }
+
+    function sc() {
+        return S.modules.adventures.scenarios;
     }
 
     function advance(r, why) {
@@ -169,6 +184,17 @@
         return { ok: true, item: { step: 'wait', minutes: m }, problems: problems };
     }
 
+    // The item keeps the ref text even when it is bad, so the template
+    // window can show what to fix.
+    function parseVenture(raw) {
+        if (!isKind(raw, 'venture')) return { ok: false, item: null, problems: [] };
+        var ref = typeof raw.block === 'string' ? raw.block.replace(/^\s+|\s+$/g, '') : '';
+        var problems = [];
+        if (ref === '') problems.push('choose a block');
+        else if (!sc().parseRef(ref)) problems.push('bad venture block ' + ref + ' (expected <venture>/<block>)');
+        return { ok: true, item: { step: 'venture', block: ref }, problems: problems };
+    }
+
     // ---- Start check ------------------------------------------------------
 
     // Unload and Send home: every general must come with the loadout, and none
@@ -218,6 +244,19 @@
 
     function validateNone() {
         return [];
+    }
+
+    // A venture row names a block that must resolve, belong to this map and
+    // name only items the game knows. An empty or malformed ref was already
+    // reported by the parse, so it is not reported twice.
+    function validateVenture(item, ctx) {
+        if (!item.block || !sc().parseRef(item.block)) return [];
+        var ms = sc().blockProblems(item.block, ctx.adventure || '');
+        var out = [];
+        for (var i = 0; i < ms.length; i++) {
+            out.push({ code: S.BattleProblem.BadLine, message: ms[i], key: null });
+        }
+        return out;
     }
 
     // ---- Runtime hooks ----------------------------------------------------
@@ -357,6 +396,57 @@
         advance(r, minutesText(item) + ' over');
     }
 
+    // Venture block: the run copied the block's trips into r.trips at start
+    // and recorded its range in r.blocks, so the row reads only the run. The
+    // row is done once its leg has ended, which sets r.trip to the block's
+    // end; a leg in progress is never done.
+    function ventureDone(r) {
+        var b = st().blockAt(r, r.waveIndex);
+        return !!b && !st().inLeg(r) && r.trip >= b.to;
+    }
+
+    // The leg leaves the island for home, so it starts only once every
+    // earlier wave has finished its fights; wavesDone holds the row until
+    // then. The leg's result hands the run to the series steps.
+    function ventureBlocked(r, item, inv) {
+        var w = ld().wavesDone(r, inv);
+        if (w) return w;
+        return { leg: 'venture block ' + ventureSubject(item, null, r) + ': earlier waves finished' };
+    }
+
+    function ventureNext(r) {
+        advance(r, 'venture block done');
+    }
+
+    function ventureText(item) {
+        var v = sc().getBlock(item.block);
+        return { name: 'Venture block · ' + (v ? v.label : item.block),
+            small: v ? sc().blockSummary(v) : 'block not found' };
+    }
+
+    // With a run, the label the run copied at start: the run menu shows what
+    // runs, even when the venture file changed since. Without one, the
+    // file's label, else the ref.
+    function ventureSubject(item, names, r) {
+        if (r) {
+            var list = isArray(r.blocks) ? r.blocks : [];
+            for (var i = 0; i < list.length; i++) {
+                if (list[i] && list[i].ref === item.block) return list[i].label;
+            }
+            return item.block;
+        }
+        var v = sc().getBlock(item.block);
+        return v ? v.label : item.block;
+    }
+
+    // The leg's stage and trip on the row that started it; '' otherwise, so
+    // the run menu shows the wait text of the wave-finish gate as for any row.
+    function ventureDetail(r, item, idx) {
+        if (!st().inLeg(r) || r.leg !== idx) return '';
+        var t = st().legTrip(r);
+        return st().stepName(r.step) + (t ? ', trip ' + t.k + '/' + t.n : '');
+    }
+
     // ---- The table --------------------------------------------------------
 
     // The step kinds in menu order. The kind values are unprefixed on
@@ -395,6 +485,15 @@
             parse: parseWait, validate: validateNone, fail: null,
             done: waitDone, blocked: waitBlocked, next: waitNext,
             text: waitText, subject: waitSubject, title: waitTitle, detail: waitDetail
+        },
+        {
+            key: 'Venture', kind: 'venture', label: 'Venture block', addLabel: 'Venture block',
+            help: 'Waits until the earlier waves are finished, goes home for the block\'s items, ' +
+                'applies them on this map and waits for the quests, then the next wave',
+            inventory: true, longWait: true, input: 'block', sendsHome: false, place: false,
+            parse: parseVenture, validate: validateVenture, fail: null,
+            done: ventureDone, blocked: ventureBlocked, next: ventureNext,
+            text: ventureText, subject: ventureSubject, detail: ventureDetail
         }
     ];
 
@@ -582,10 +681,11 @@
     }
 
     // What a row acts on: its generals by name (names may be missing, then
-    // the keys), a pause message, or '' for a kind with no subject.
-    function subject(item, names) {
+    // the keys), a pause message, a venture block's label, or '' for a kind
+    // with no subject. r (optional) is the run, passed by the run menu.
+    function subject(item, names, r) {
         var row = item ? rowOf(item.step) : null;
-        return row && row.subject ? row.subject(item, names) : '';
+        return row && row.subject ? row.subject(item, names, r) : '';
     }
 
     // { key: row index } of the generals that a sendsHome row before entry
@@ -609,7 +709,7 @@
 
     // Start-check problems of the step entries in their sequence. Every entry
     // is fatal, so the start check files it as a problem and not a warning.
-    // ctx: { loadoutKeys, names, waveKeys(i), fileName(path) }.
+    // ctx: { loadoutKeys, names, waveKeys(i), fileName(path), adventure }.
     function checkSequence(list, ctx) {
         var out = [];
         ctx = ctx || {};
@@ -635,6 +735,7 @@
                 names:       ctx.names || {},
                 waveKeys:    ctx.waveKeys,
                 fileName:    ctx.fileName,
+                adventure:   ctx.adventure || '',
                 sentBefore:  sentBefore(list, i)
             });
             for (k = 0; k < ms.length; k++) push(i, ms[k].code, ms[k].message, ms[k].key);

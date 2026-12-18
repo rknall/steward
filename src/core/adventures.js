@@ -7,7 +7,9 @@
  * adventures only, sorted by label, matching autoTSO's template maker.
  * The folder rules (type, event, campaign, Other fallback) live here too, so
  * the menu and the diagnostics dump share one answer to where an adventure
- * belongs.
+ * belongs. isVenture() tells the venture adventures apart through the same
+ * type match, so it takes every spelling the Ventures folder takes; the host
+ * spelling is provisional like the folders'.
  */
 
 (function (S) {
@@ -46,11 +48,12 @@
     // data-type values, so they are provisional: 'Dump adventure and buff
     // definitions' lists the real ones. Keyed by host enum string, never by
     // adventure.
+    var VENTURES_FOLDER = 'Ventures';
     var TYPE_FOLDERS = [
         { label: 'Missions',      types: ['Mission'] },
         { label: 'Mini-missions', types: ['MiniMission'] },
         { label: 'Co-op missions', types: ['Coop', 'CoopMission'] },
-        { label: 'Ventures',      types: ['Venture'] }
+        { label: VENTURES_FOLDER, types: ['Venture'] }
     ];
     var EVENTS_FOLDER = 'Events';
     var OTHER_FOLDER = 'Other';
@@ -84,6 +87,11 @@
             }
         }
         return null;
+    }
+
+    // True for a venture adventure: the same type match the menu folders use.
+    function isVenture(def) {
+        return !!def && typeFolder(def.type) === VENTURES_FOLDER;
     }
 
     // The host's localised campaign name; an unknown key gives null, so the
@@ -311,12 +319,14 @@
     S.core.adventures = {
         HIDDEN_TYPES: HIDDEN_TYPES,
         TYPE_FOLDERS: TYPE_FOLDERS,
+        VENTURES_FOLDER: VENTURES_FOLDER,
         EVENTS_FOLDER: EVENTS_FOLDER,
         OTHER_FOLDER: OTHER_FOLDER,
         SCENARIOS_FOLDER: SCENARIOS_FOLDER,
         folderOrder:  folderOrder,
         campaignLabel: campaignLabel,
         folderPath:   folderPath,
+        isVenture:    isVenture,
         byName:       byName,
         hasCampaign:  hasCampaign,
         definitions:  definitions,

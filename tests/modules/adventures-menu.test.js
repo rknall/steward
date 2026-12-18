@@ -172,6 +172,8 @@ t.test('every built-in scenario is listed under its real name', function () {
         var id = f.replace(/\.json$/, '');
         text[id] = builtin(id);
         var rec = JSON.parse(text[id]);
+        // A venture file is no scenario: the menu never lists it.
+        if (rec.kind === 'venture') return;
         defs.push(def(rec.adventure, 'Mission'));
         expected.push(rec.label + ' ×0');
     });
@@ -181,6 +183,20 @@ t.test('every built-in scenario is listed under its real name', function () {
     assert.deepStrictEqual(folder.slice().sort(), expected.sort());
     assert.ok(folder.indexOf('A New Experience ×0') !== -1);
     assert.ok(folder.indexOf('Where Do Easter Eggs Come From? ×0') !== -1);
+});
+
+t.test('Scenarios menu lists no venture file, readable or broken', function () {
+    var rec = JSON.parse(builtin('twins'));
+    var venture = JSON.stringify({ version: 1, kind: 'venture', label: 'Queen blocks', adventure: rec.adventure,
+        blocks: [{ id: 'a', label: 'A', trips: [{ items: [] }] }] });
+    var s = setup({ scenarios: { twins: builtin('twins'), vq: venture },
+        defs: [def(rec.adventure, 'Mission', 'ArabianNights')] });
+    s.fs.disk[SCEN_DIR + '/zz_vbad.json'] = JSON.stringify({ version: 1, kind: 'venture', label: 'Bad', adventure: rec.adventure, blocks: [] });
+    var camp = s.S.core.adventures.campaignLabel('ArabianNights');
+    var sub = {};
+    sub[camp] = ['Twins \u00d70'];
+    var folder = tail(s)[2].Scenarios;
+    assert.deepStrictEqual(folder, [sub]);
 });
 
 // ---- maps ----------------------------------------------------------------------

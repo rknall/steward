@@ -394,13 +394,15 @@
         return rows;
     }
 
-    // Adventures then Scenarios, readable records only, from the stores.
+    // Adventures then Scenarios, readable records only, from the stores. Venture
+    // files are not scenarios: they run only through a template venture row, so
+    // the editor never offers them.
     function pickOptions() {
         var groups = [];
         var k = Q().KIND;
         var sources = [
             { kind: k.Template, label: 'Adventures', recs: T().list() },
-            { kind: k.Scenario, label: 'Scenarios',  recs: Sc().list() }
+            { kind: k.Scenario, label: 'Scenarios',  recs: Sc().listScenarios() }
         ];
         for (var g = 0; g < sources.length; g++) {
             var items = [];

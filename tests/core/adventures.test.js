@@ -452,6 +452,18 @@ t.test('close check reads live inside a read pass', function () {
 
 // ---- folders --------------------------------------------------------------------
 
+t.test('isVenture matches every Ventures folder spelling and nothing else', function () {
+    var a = setup().adv;
+    assert.strictEqual(a.VENTURES_FOLDER, 'Ventures');
+    ['Venture', 'Ventures', 'venture'].forEach(function (ty) {
+        assert.strictEqual(a.isVenture(def({ type: ty })), true, ty);
+    });
+    assert.strictEqual(a.isVenture(def({ type: 'Mission' })), false);
+    assert.strictEqual(a.isVenture(def({ type: '' })), false);
+    assert.strictEqual(a.isVenture(null), false);
+    assert.deepStrictEqual(plain(a.folderPath(def({ type: 'Venture' }), false)), ['Ventures']);
+});
+
 t.test('folderPath puts a typed adventure in its folder and a campaign in a sub-folder', function () {
     var s = setup();
     var a = s.adv;

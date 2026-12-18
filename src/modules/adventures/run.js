@@ -25,7 +25,11 @@
  * open a prompt asks for the start trip (default 1), so a series stopped
  * mid-map can carry on; otherwise the run starts at the first trip. Quest
  * objects are clicked by the collect module, so a scenario started while
- * collect does not pick up on adventures warns but still starts.
+ * collect does not pick up on adventures warns but still starts. A venture
+ * file is never started as a scenario: its id reads as missing here.
+ *
+ * A template with venture rows copies their blocks' trips into the run at
+ * start, so the run plays the blocks as they were when it began.
  *
  * Menu handlers only change state. They never enqueue: an entry added from
  * a menu callback carries no module tag, so cancelByModule could not remove
@@ -260,8 +264,10 @@
     }
 
     // A new run of the template, checked as chk. Without a step the store
-    // starts the run at Gate of the given wave.
+    // starts the run at Gate of the given wave. The venture rows' blocks are
+    // copied now, so a venture file edited during the run cannot change it.
     function runFromTemplate(rec, chk, zoneId, waveIndex, step) {
+        var lp = S.modules.adventures.scenarios.legPlan(rec.waves || []);
         return store().newRun({
             id:          store().now(),
             templateId:  rec.id,
@@ -276,7 +282,9 @@
             speedBuff:   S.modules.adventures.templates.speedBuffChoice(rec),
             startBuffs:  S.modules.adventures.templates.normStartBuffs(rec.startBuffs),
             // A template without the field sends everyone to the star.
-            starAll:     rec.starAll !== false
+            starAll:     rec.starAll !== false,
+            trips:       lp.trips,
+            blocks:      lp.blocks
         });
     }
 
@@ -407,24 +415,11 @@
         return startTemplate(p.rec, makeRequest(p.rec, p.count), p.advLabel, 'the template');
     }
 
-    // A scenario's items the game cannot produce, or null when the definitions
-    // cannot be read now.
-    function unknownItems(rec) {
-        var names = S.modules.adventures.scenarios.buffsOf(rec);
-        var out = [];
-        for (var i = 0; i < names.length; i++) {
-            var known = S.core.production.isProduceable(names[i]);
-            if (known === null || known === undefined) return null;
-            if (known === false) out.push('unknown item ' + names[i]);
-        }
-        return out;
-    }
-
     // The start check of a scenario, without telling the user: { ok,
     // problems, warnings }, with retry when the item definitions cannot be
     // read now. The warnings are logged here, once per check that passed.
     function scenarioCheck(rec) {
-        var unknown = unknownItems(rec);
+        var unknown = S.modules.adventures.scenarios.unknownItems(rec);
         if (unknown === null) return { ok: false, retry: true, problems: [], warnings: [] };
         if (unknown.length) return { ok: false, retry: false, problems: unknown, warnings: [] };
         var warnings = [];
@@ -522,7 +517,7 @@
     }
 
     function startScenario(id) {
-        var p = startPrompts(S.modules.adventures.scenarios.get(id), id, 'Scenario');
+        var p = startPrompts(S.modules.adventures.scenarios.getScenario(id), id, 'Scenario');
         if (!p) return false;
         var rec = p.rec;
         return startScenarioRun(rec, makeRequest({ id: '', label: rec.label, adventure: rec.adventure }, p.count),
@@ -563,7 +558,7 @@
                 S.RunStep.Muster) };
         }
         if (isScenarioEntry(entry)) {
-            rec = S.modules.adventures.scenarios.get(entry.id);
+            rec = S.modules.adventures.scenarios.getScenario(entry.id);
             if (!rec) return { ok: false, message: 'scenario ' + entry.id + ' is missing or unreadable' };
             var s = scenarioCheck(rec);
             if (s.retry) return { ok: false, retry: true, message: 'item definitions' };
