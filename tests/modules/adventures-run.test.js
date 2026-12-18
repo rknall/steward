@@ -2718,6 +2718,82 @@ t.test('Population: a joint resource shortage pauses RetrainShort with the full 
     assert.strictEqual(w.productionOrders.length, 0);
 });
 
+// A world whose Rifle costs 1 Population and 2 Coins, 10 lost; o.settings and
+// o.resources as the caller sets them.
+function coinWorld(o) {
+    var w = homeWorld({ free: { Rifle: 10 }, pop: o.pop === undefined ? 4 : o.pop, population: o.population,
+        resources: o.resources, settings: o.settings });
+    w.costs.Rifle = [{ name_string: 'Population', amount: 1 }, { name_string: 'Coins', amount: 2 }];
+    series(w, { step: w.S.RunStep.Population, run: { snapshot: { Rifle: 20 } } });
+    return w;
+}
+
+t.test('resources only: a short resource skips retraining with the resource list; no buff, no order', function () {
+    var w = coinWorld({ resources: { Coins: 5 }, settings: { retrain: true, retrainResourcesOnly: true } });
+    tick(w);
+    play(w);
+    assertStep(w, 'Next');
+    assert.ok(logged(w, /retraining skipped: not enough resources: Coins 20\/5/));
+    assert.ok(!logged(w, /retraining skipped: .*Population/));
+    assert.ok(logged(w, /Population -> Next \(retrain skipped\)/));
+    assert.strictEqual(popBuffs(w).length, 0);
+    assert.strictEqual(w.productionOrders.length, 0);
+});
+
+t.test('resources only: enough resources and short settlers keeps the buff path', function () {
+    var w = coinWorld({ resources: { Coins: 100 }, settings: { retrain: true, retrainResourcesOnly: true } });
+    drive(w, { until: at('Next') });
+    assertStep(w, 'Next');
+    assert.deepStrictEqual(popBuffs(w), [6]);
+    assert.ok(!logged(w, /retraining skipped/));
+});
+
+t.test('resources only: an unreadable amount waits, then skips once read', function () {
+    var w = coinWorld({ resources: {}, settings: { retrain: true, retrainResourcesOnly: true } });
+    tick(w);
+    play(w);
+    assertStep(w, 'Population');
+    assert.strictEqual(w.st.run().pause, null);
+    waiting(w, /resources not readable/);
+    assert.strictEqual(popBuffs(w).length, 0);
+    w.resources.Coins = 5;
+    tick(w);
+    play(w);
+    assertStep(w, 'Next');
+    assert.ok(logged(w, /retraining skipped: not enough resources: Coins 20\/5/));
+});
+
+t.test('resources only off: an unreadable amount still pauses RetrainShort', function () {
+    var w = coinWorld({ resources: {}, settings: { retrain: true } });
+    tick(w);
+    play(w);
+    assertPaused(w, w.S.RunPause.RetrainShort, /Coins 20\/\?/);
+});
+
+t.test('both switches: a resource shortage skips at once without a buff; a settler shortage skips as settlers only', function () {
+    var both = { retrain: true, retrainSettlersOnly: true, retrainResourcesOnly: true };
+    var w = coinWorld({ resources: { Coins: 5 }, settings: both });
+    tick(w);
+    play(w);
+    assertStep(w, 'Next');
+    assert.ok(logged(w, /retraining skipped: not enough resources/));
+    assert.strictEqual(popBuffs(w).length, 0);
+
+    w = coinWorld({ resources: { Coins: 100 }, pop: 0, population: 0, settings: both });
+    tick(w);
+    play(w);
+    assertStep(w, 'Next');
+    assert.ok(logged(w, /retraining skipped: not enough settlers/));
+    assert.strictEqual(popBuffs(w).length, 0);
+});
+
+t.test('settlers only and a resource shortage still pauses RetrainShort', function () {
+    var w = coinWorld({ resources: { Coins: 5 }, settings: { retrain: true, retrainSettlersOnly: true } });
+    tick(w);
+    play(w);
+    assertPaused(w, w.S.RunPause.RetrainShort, /Coins 20\/5/);
+});
+
 // ---- 17. Retrain --------------------------------------------------------------------
 
 function retrainWorld() {
@@ -3258,6 +3334,7 @@ t.test('retrain setting: nothing stored reads off; Snapshot skips the count', fu
     var w = homeWorld({ settings: {} });
     assert.strictEqual(w.S.modules.adventures.retrainOn(), false);
     assert.strictEqual(w.S.modules.adventures.retrainSettlersOnly(), false);
+    assert.strictEqual(w.S.modules.adventures.retrainResourcesOnly(), false);
     series(w, { step: w.S.RunStep.Snapshot });
     tick(w);
     assertStep(w, 'Supply');
@@ -3489,7 +3566,31 @@ t.test('series stop: run 1 short still pauses TroopsShort; run 2 with settlers o
     tick(w);
     assert.strictEqual(w.st.run().status, w.S.RunStatus.Done);
     assert.ok(/lack of settlers/.test(w.st.run().stopReason), w.st.run().stopReason);
+    assert.ok(/"Only with enough settlers"/.test(w.st.run().stopReason), w.st.run().stopReason);
 });
+
+t.test('series stop: run 2 with resources only gives the resources hint; with both the combined hint', function () {
+    var w = homeWorld({ free: { Rifle: 4 }, settings: { retrain: true, retrainResourcesOnly: true } });
+    series(w, { step: w.S.RunStep.Supply, finished: 1, count: 2, run: { snapshot: { Rifle: 4 } } });
+    tick(w);
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    tick(w);
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Done);
+    assert.ok(/lack of resources/.test(w.st.run().stopReason), w.st.run().stopReason);
+    assert.ok(/"Only with enough resources"/.test(w.st.run().stopReason), w.st.run().stopReason);
+    assert.ok(!/settlers/.test(w.st.run().stopReason), w.st.run().stopReason);
+
+    w = homeWorld({ free: { Rifle: 4 }, settings: { retrain: true, retrainSettlersOnly: true, retrainResourcesOnly: true } });
+    series(w, { step: w.S.RunStep.Supply, finished: 1, count: 2, run: { snapshot: { Rifle: 4 } } });
+    tick(w);
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    tick(w);
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Done);
+    assert.ok(/lack of settlers or resources/.test(w.st.run().stopReason), w.st.run().stopReason);
+    assert.ok(/"Only with enough settlers"/.test(w.st.run().stopReason), w.st.run().stopReason);
+    assert.ok(/"Only with enough resources"/.test(w.st.run().stopReason), w.st.run().stopReason);
+});
+
 
 t.test('series stop: an unreadable free pool or short queue at run 2 Supply waits for the read, then stops', function () {
     var w = homeWorld({ free: { Rifle: 4 }, settings: { retrain: false } });

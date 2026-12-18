@@ -187,6 +187,11 @@
         return typeof a.retrainSettlersOnly === 'function' && a.retrainSettlersOnly() === true;
     }
 
+    function resourcesOnly() {
+        var a = S.modules.adventures;
+        return typeof a.retrainResourcesOnly === 'function' && a.retrainResourcesOnly() === true;
+    }
+
     // ---- Troops on the way home ---------------------------------------------
 
     function pendingTransit(r) {
@@ -682,9 +687,20 @@
             }
             return 'turn on "Retrain lost troops" in Settings > Adventures, then start the run again';
         }
-        if (settlersOnly()) {
+        var settlers = settlersOnly();
+        var resources = resourcesOnly();
+        if (settlers && resources) {
+            return 'lost troops were not retrained for lack of settlers or resources; add settlers, ' +
+                'population buffs or the missing resources, or turn off "Only with enough settlers" and ' +
+                '"Only with enough resources", then start the run again';
+        }
+        if (settlers) {
             return 'lost troops were not retrained for lack of settlers; add settlers or population buffs, ' +
-                'or turn off "Only retrain with enough settlers", then start the run again';
+                'or turn off "Only with enough settlers", then start the run again';
+        }
+        if (resources) {
+            return 'lost troops were not retrained for lack of resources; add the missing resources to the ' +
+                'home island, or turn off "Only with enough resources", then start the run again';
         }
         return 'the lost troops were not all replaced (barracks, or the population limit); check the barracks ' +
             'and free settlers, then start the run again';
@@ -1232,8 +1248,9 @@
         st().go(S.RunStep.Population, 'troops counted');
     }
 
-    // Moves on without retraining, for the settlers-only setting: the user
-    // chose to skip a retrain that free settlers cannot pay for.
+    // Moves on without retraining, for the settlers-only and resources-only
+    // settings: the user chose to skip a retrain the free settlers or the
+    // home stock cannot pay for.
     function skipRetrain(r, why) {
         ld().dropMark(r, 'population');
         log('retraining skipped: ' + why);
@@ -1341,7 +1358,9 @@
     // is skipped, otherwise only the unit types the free settlers cover are
     // retrained and the rest is skipped and logged. A failed buff and a stock
     // too small for the shortfall keep their skip or pause, and a shortage of
-    // any other cost still pauses before anything is spent. Accepted risks:
+    // any other cost still pauses before anything is spent or, with the
+    // resources-only setting, skips the retrain once every amount was read.
+    // Accepted risks:
     // a packet that never reached the game reads exactly like a zero rise,
     // and free population that drops for another reason between popBase and
     // the judgement makes a full buff look short; both are judged as the
@@ -1385,7 +1404,19 @@
         }
         // Any other shortage stops the series before anything is spent: the
         // orders are paid from one stock, so a partial retrain helps nobody.
+        // With "only with enough resources" the retrain is skipped instead,
+        // after every amount was read: an unread amount is never judged short.
         if (others.length) {
+            if (resourcesOnly()) {
+                for (var k = 0; k < others.length; k++) {
+                    if (others[k].have === null) {
+                        ld().waitRead(r, 'resources');
+                        return;
+                    }
+                }
+                skipRetrain(r, 'not enough resources: ' + shortText(others));
+                return;
+            }
             st().pause(S.RunPause.RetrainShort, 'cannot retrain: ' + shortText(j));
             return;
         }

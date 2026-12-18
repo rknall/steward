@@ -4,13 +4,14 @@
  * Stored under steward.adventures. Shape:
  *
  *   {
- *     lastDir:             '',
- *     stuckMinutes:        45,
- *     busyRefreshMinutes:  5,
- *     mapGapSeconds:       180,
- *     retrain:             false,
- *     retrainSettlersOnly: false,
- *     pauseHome:           true
+ *     lastDir:              '',
+ *     stuckMinutes:         45,
+ *     busyRefreshMinutes:   5,
+ *     mapGapSeconds:        180,
+ *     retrain:              false,
+ *     retrainSettlersOnly:  false,
+ *     retrainResourcesOnly: false,
+ *     pauseHome:            true
  *   }
  *
  * `lastDir` is the folder the battle-file picker last opened from, so the
@@ -48,10 +49,16 @@
  * `retrainSettlersOnly`, while retraining is on, skips retraining and moves
  * on instead of pausing when free settlers cannot cover the orders and
  * cannot be topped up with a population buff. `retrainSettlersOnly()` is its
- * reader. Both switches default to off, and any stored value that is not
- * exactly `true` reads as off, so a hand-edited file never turns them on.
- * On the Settings screen the second switch is greyed out while the first
- * is off, since it has no effect then; its stored value is kept.
+ * reader. `retrainResourcesOnly`, while retraining is on, skips retraining
+ * and moves on instead of pausing when the home island lacks any other cost
+ * of the orders; an amount that cannot be read is waited for, never judged
+ * short. `retrainResourcesOnly()` is its reader. The two sub-switches are
+ * independent: with both on, a retrain needs enough settlers and enough
+ * resources. All three switches default to off, and any stored value that
+ * is not exactly `true` reads as off, so a hand-edited file never turns
+ * them on. On the Settings screen the two sub-switches are greyed out while
+ * `retrain` is off, since they have no effect then; their stored values are
+ * kept.
  *
  * `pauseHome`, when a run pauses on a problem (any pause but the user's own
  * Pause and a template Pause step) while the client is away from home, sends
@@ -90,13 +97,14 @@
     if (!S.modules.adventures) S.modules.adventures = {};
 
     S.modules.adventures.defaultSettings = {
-        lastDir:             '',
-        stuckMinutes:        45,
-        busyRefreshMinutes:  5,
-        mapGapSeconds:       180,
-        retrain:             false,
-        retrainSettlersOnly: false,
-        pauseHome:           true
+        lastDir:              '',
+        stuckMinutes:         45,
+        busyRefreshMinutes:   5,
+        mapGapSeconds:        180,
+        retrain:              false,
+        retrainSettlersOnly:  false,
+        retrainResourcesOnly: false,
+        pauseHome:            true
     };
 
     // The stored settings with the defaults filled in. templates.js owns the
@@ -173,11 +181,40 @@
         return gapInRange(n) ? n : null;
     }
 
+    var RETRAIN_LABEL = 'Retrain lost troops';
+    var SETTLERS_LABEL = 'Only with enough settlers';
     var SETTLERS_HELP = 'With too few settlers and no population buff, skip retraining instead of pausing the series';
-    var SETTLERS_NEEDS = 'Needs Retrain lost troops';
+    var RESOURCES_LABEL = 'Only with enough resources';
+    var RESOURCES_HELP = 'With too few resources on the home island for the lost troops, skip retraining ' +
+        'instead of pausing the series';
+    var RETRAIN_NEEDS = 'Needs ' + RETRAIN_LABEL;
     var PAUSE_HOME_LABEL = 'Go home on a problem pause';
     var PAUSE_HOME_HELP = 'When a run pauses on a problem, go to the home island once so home ' +
         'modules keep working; the run stays paused';
+
+    // One switch under Retrain lost troops, greyed out with a pointer to
+    // that switch while it is off. The stored value is shown either way.
+    function retrainSub(h, s, path, label, help, enabled) {
+        var $toggle = h.toggle({
+            ns:       'adventures',
+            path:     path,
+            checked:  s[path] === true,
+            disabled: !enabled,
+            label:    label
+        });
+        var $field = h.field(label, enabled ? help : RETRAIN_NEEDS, $toggle,
+            { sub: true, disabled: !enabled });
+        return { $toggle: $toggle, $field: $field, help: help };
+    }
+
+    // Greys a sub-switch out or back in where it stands, without a redraw.
+    function enableSub(sub, enable) {
+        sub.$field.toggleClass('steward-dis', !enable);
+        sub.$field.children('.steward-field-lbl').children('.steward-field-help')
+            .text(enable ? sub.help : RETRAIN_NEEDS);
+        sub.$toggle.toggleClass('steward-disabled', !enable);
+        sub.$toggle.children('input').prop('disabled', !enable);
+    }
 
     // The Adventures group of the Settings screen. Reads and writes go
     // through the shared settings buffer, so Save and Close on the screen
@@ -218,37 +255,27 @@
             })));
         $main.append($run);
 
-        // The settlers switch only means something while retraining is on,
-        // so it follows the buffered retrain switch in place: a redraw here
+        // The two sub-switches only mean something while retraining is on,
+        // so they follow the buffered retrain switch in place: a redraw here
         // would run at the blur of another field and swallow a Save click.
         var retrainOn = s.retrain === true;
-        var $settlers = h.toggle({
-            ns:       'adventures',
-            path:     'retrainSettlersOnly',
-            checked:  s.retrainSettlersOnly === true,
-            disabled: !retrainOn,
-            label:    'Only with enough settlers'
-        });
-        var $settlersField = h.field('Only with enough settlers',
-            retrainOn ? SETTLERS_HELP : SETTLERS_NEEDS, $settlers,
-            { sub: true, disabled: !retrainOn });
+        var subs = [
+            retrainSub(h, s, 'retrainSettlersOnly', SETTLERS_LABEL, SETTLERS_HELP, retrainOn),
+            retrainSub(h, s, 'retrainResourcesOnly', RESOURCES_LABEL, RESOURCES_HELP, retrainOn)
+        ];
 
         var $after = h.card({ title: 'After each map' });
-        $after.append(h.field('Retrain lost troops', 'Order the troops lost on the map', h.toggle({
+        $after.append(h.field(RETRAIN_LABEL, 'Order the troops lost on the map', h.toggle({
             ns:       'adventures',
             path:     'retrain',
             checked:  retrainOn,
-            label:    'Retrain lost troops',
+            label:    RETRAIN_LABEL,
             onChange: function (on) {
-                var enable = on === true;
-                $settlersField.toggleClass('steward-dis', !enable);
-                $settlersField.children('.steward-field-lbl').children('.steward-field-help')
-                    .text(enable ? SETTLERS_HELP : SETTLERS_NEEDS);
-                $settlers.toggleClass('steward-disabled', !enable);
-                $settlers.children('input').prop('disabled', !enable);
+                var i;
+                for (i = 0; i < subs.length; i++) enableSub(subs[i], on === true);
             }
         })));
-        $after.append($settlersField);
+        for (var i = 0; i < subs.length; i++) $after.append(subs[i].$field);
         $after.append(h.field(PAUSE_HOME_LABEL, PAUSE_HOME_HELP, h.toggle({
             ns:      'adventures',
             path:    'pauseHome',
@@ -299,6 +326,11 @@
         return settingsNow().retrainSettlersOnly === true;
     };
 
+    // Whether a resource shortage skips retraining instead of pausing the run.
+    S.modules.adventures.retrainResourcesOnly = function () {
+        return settingsNow().retrainResourcesOnly === true;
+    };
+
     // Whether a problem pause away from home sends the client home once.
     // The pause trip and the summary read it here; only a stored `true`
     // switches it on.
@@ -314,7 +346,11 @@
         var g = a.busyRefreshMinutes();
         text += g > 0 ? ', gate refresh ' + g + ' min' : ', gate refresh off';
         if (!a.retrainOn()) text += ', retrain off';
-        else text += a.retrainSettlersOnly() ? ', retrain on, settlers only' : ', retrain on';
+        else {
+            text += ', retrain on';
+            if (a.retrainSettlersOnly()) text += ', settlers only';
+            if (a.retrainResourcesOnly()) text += ', resources only';
+        }
         // Only named when on, so the summary of an untouched setup is unchanged.
         if (a.pauseHomeOn()) text += ', home on pause';
         return text;

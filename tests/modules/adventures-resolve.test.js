@@ -336,6 +336,10 @@ t.test('setting: default 45 over an old stored file, a misc section and its summ
     assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, home on pause');
     w.S.kernel.settings.write('adventures', { stuckMinutes: 45, retrain: true, retrainSettlersOnly: true });
     assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, settlers only, home on pause');
+    w.S.kernel.settings.write('adventures', { stuckMinutes: 45, retrain: true, retrainResourcesOnly: true });
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, resources only, home on pause');
+    w.S.kernel.settings.write('adventures', { stuckMinutes: 45, retrain: true, retrainSettlersOnly: true, retrainResourcesOnly: true });
+    assert.strictEqual(a.settingsSummary(), 'stuck limit 45 min, gate refresh 5 min, retrain on, settlers only, resources only, home on pause');
 });
 
 // ---- the busy gate refresh --------------------------------------------------
