@@ -258,3 +258,46 @@ t.test('listRead is unreadable when the resource vector is not array-like', func
     t.assert.strictEqual(r.why, 'no resource list');
     t.assert.strictEqual(R.list(), null);
 });
+
+// The bridge can report a member as a function while its own call and apply
+// read undefined; own properties shadow Function.prototype the same way.
+function bridged(impl) {
+    Object.defineProperty(impl, 'call', { value: undefined });
+    Object.defineProperty(impl, 'apply', { value: undefined });
+    return impl;
+}
+
+t.test('list reads a resource vector whose call and apply are undefined', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var method = bridged(function () {
+        return [{ name_string: 'Wood', amount: 5 }];
+    });
+    t.assert.strictEqual(method.call, undefined);
+    t.assert.strictEqual(method.apply, undefined);
+    withResources(H, { GetPlayerResources_vector: method });
+
+    var R = H.Steward.core.resources;
+    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(R.list())), [{ name: 'Wood', amount: 5 }]);
+    t.assert.strictEqual(R.listRead().state, 'ok');
+    t.assert.strictEqual(warnsFor(H, 'resources').length, 0);
+});
+
+t.test('uncategorized reads a default definition whose call and apply are undefined', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    withInventory(H, [
+        ['CollectibleWineBarrel', 7515, ''],
+        ['Wood', 448126, 'Intermediates']
+    ]);
+    var def = H.host.game.def('ServerState::gEconomics').GetResourcesDefaultDefinition;
+    var econ = { GetResourcesDefaultDefinition: bridged(def) };
+    H.host.game.def = function (name) {
+        return name === 'ServerState::gEconomics' ? econ : null;
+    };
+    H.host.loca.GetText = function () { return ''; };
+
+    var list = H.Steward.core.resources.uncategorized();
+    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(list)), [
+        { name: 'CollectibleWineBarrel', label: 'CollectibleWineBarrel', amount: 7515 }
+    ]);
+    t.assert.strictEqual(warnsFor(H, 'resources').length, 0);
+});

@@ -1766,12 +1766,13 @@ t.test('the re-call is counted and a junk second value still leaves the entry ui
 });
 
 // Replaces entry.GetUniqueId with a getter that counts its reads: the first read
-// hands back a function that has lost its .call (it fails at the call itself), later
-// reads hand back second (a function, or undefined when the member is gone).
+// hands back a function that throws at the call, as the bridge does; later reads hand
+// back second (a function, or undefined when the member is gone).
 function brokenFirst(entry, second) {
     var ctl = { reads: 0 };
-    var broken = function () {};
-    broken.call = undefined;
+    var broken = function () {
+        throw new TypeError("Result of expression 'f.call' [undefined] is not a function");
+    };
     Object.defineProperty(entry, 'GetUniqueId', {
         configurable: true,
         enumerable: true,

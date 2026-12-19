@@ -91,8 +91,8 @@
             }
             var resources = game.getResources();
             if (!resources) return S.kernel.read.unreadable('no resources');
-            var fn = resources.GetPlayerResources_vector;
-            if (typeof fn !== 'function') return S.kernel.read.unreadable('no resource list method');
+            var fn = S.kernel.hostRead.fn(resources, 'GetPlayerResources_vector');
+            if (!fn) return S.kernel.read.unreadable('no resource list method');
             var vec = S.kernel.hostRead.list(fn.call(resources, ''));
             if (!vec) return S.kernel.read.unreadable('no resource list');
             var out = [];
@@ -137,8 +137,8 @@
             if (typeof game === 'undefined' || !game || typeof game.def !== 'function') return null;
             var econ = game.def('ServerState::gEconomics');
             if (!econ) return null;
-            var fn = econ.GetResourcesDefaultDefinition;
-            if (typeof fn !== 'function') return null;
+            var fn = S.kernel.hostRead.fn(econ, 'GetResourcesDefaultDefinition');
+            if (!fn) return null;
             return fn.call(econ, resName) || null;
         } catch (e) {
             if (!warnedThrow) {

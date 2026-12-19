@@ -15,6 +15,14 @@
  * and the call are lines apart, where a send must not happen on a missing
  * member, and for chains and loops that read one member many times.
  *
+ * The bridge can also fail the lookup of `.call` or `.apply` on a member that
+ * typeof still reports as a function and that is still callable, so
+ * `f.call(o)` throws "'f.call' [undefined] is not a function". Both call() and
+ * fn() therefore invoke the member through the native Function.prototype.apply
+ * captured at load, which never reads a property of the host function. fn()
+ * returns a plain wrapper around the member, not the member itself, so its
+ * result is never identical to the host function.
+ *
  * list(vec) copies a host vector into a plain array, or returns null when it
  * is not array-like. It is the one read here that catches, and only a throwing
  * toArray, because the index walk is a complete fallback; an index read that
@@ -52,20 +60,41 @@
     // Whether a read of the open pass came back incomplete.
     var unsettledFlag = false;
 
-    // The member as a function, read once, or null when o is falsy or the
-    // member is not a function.
-    function fn(o, m) {
+    // Captured once so invoking a host member never looks up `.call` or
+    // `.apply` on the host function object itself.
+    var fapply = Function.prototype.apply;
+
+    // The member read once: the raw value when it is a function, else null.
+    // Null as well when o is falsy.
+    function read(o, m) {
         if (!o) return null;
         var f = o[m];
         return typeof f === 'function' ? f : null;
     }
 
+    // Invokes f on o through the captured native apply. No try: a throw from
+    // the member reaches the caller unchanged.
+    function invoke(f, o, args) {
+        return fapply.call(f, o, args || []);
+    }
+
+    // The member as a callable wrapper, read once, or null when o is falsy or
+    // the member is not a function. The wrapper is a kernel function, so a
+    // caller's own .call/.apply on it are safe; `this` is the owner it passes.
+    function fn(o, m) {
+        var f = read(o, m);
+        if (f === null) return null;
+        return function () {
+            return invoke(f, this, arguments);
+        };
+    }
+
     // One read, then the call. args is an optional array; without it the call
     // has no arguments. missing is returned when the member is not a function.
     function call(o, m, args, missing) {
-        var f = fn(o, m);
+        var f = read(o, m);
         if (f === null) return missing;
-        return args ? f.apply(o, args) : f.call(o);
+        return invoke(f, o, args);
     }
 
     // Plain array copy of a host vector, or null when it is not array-like.

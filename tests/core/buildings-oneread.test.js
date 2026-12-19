@@ -165,9 +165,11 @@ t.test('byType: a lookup gone from the start throws the unavailable error', func
 t.test('byType: the retry re-reads the lookup member', function () {
     var s = depSetup();
     var real = s.sdm.getDeposits_vectorByType;
-    // A function that has lost its .call: the first try throws on it.
-    var broken = function () {};
-    broken.call = undefined;
+    // The first read hands back a member that throws at the call, as the bridge
+    // does, so the first try fails and the retry re-reads the lookup member.
+    var broken = function () {
+        throw new TypeError("Result of expression 'f.call' [undefined] is not a function");
+    };
     var reads = 0;
     Object.defineProperty(s.sdm, 'getDeposits_vectorByType', {
         configurable: true,
