@@ -1280,9 +1280,11 @@
         var names = Array.isArray(name) ? name : [name];
         var label = names.join(', ');
         // shown names what the log lines print when the marks are not what a
-        // reader would recognise (a general's key mark).
+        // reader would recognise (a general's key mark). It is a function, or
+        // a fixed string (a def's own label) when the caller has the text
+        // ready and no closure is needed.
         function text() {
-            var t = typeof shown === 'function' ? shown() : '';
+            var t = typeof shown === 'function' ? shown() : shown;
             return typeof t === 'string' && t ? t : label;
         }
         def.send = function (b) {

@@ -495,7 +495,7 @@
     // by the stock dropping below the baseline.
     function zoneWide(name, kind, allowed, refusal) {
         return {
-            label:     kind + ' ' + name,
+            label:     kind + ' ' + S.core.locale.resNamed(name),
             category:  'buffs',
             timeoutMs: BUFF_TIMEOUT_MS,
             precheck: function () {
@@ -536,7 +536,7 @@
     function camp(name, grid) {
         var found = null;
         return {
-            label:     'camp buff ' + name + ' -> ' + grid,
+            label:     'camp buff ' + S.core.locale.resNamed(name) + ' -> ' + grid,
             category:  'buffs',
             timeoutMs: CAMP_TIMEOUT_MS,
             retries:   0,
@@ -752,7 +752,8 @@
     // the first one applied without being seen.
     function building(name, grid, buildingName, workyard) {
         return {
-            label:     'building buff ' + name + ' -> ' + buildingName + ' ' + grid,
+            label:     'building buff ' + S.core.locale.resNamed(name) + ' -> ' +
+                       S.core.locale.buiNamed(buildingName) + ' ' + grid,
             category:  'buffs',
             timeoutMs: BUFF_TIMEOUT_MS,
             retries:   0,
@@ -852,6 +853,8 @@
     // not be sent is a failure, and the burst stops at that grid, so no later
     // grid is sent.
     function adventureBurst(name, grids, amount, opts) {
+        // Shown in labels and log lines only; stock and entry reads keep the raw name.
+        var shown = S.core.locale.resNamed(name);
         var drop = null;
         var found = null;
         var moved = null;
@@ -860,7 +863,7 @@
         var expected = opts && isArray(opts.buildings) ? opts.buildings : null;
         var quietMs = opts && isNum(opts.quietMs) && opts.quietMs > 0 ? opts.quietMs : 0;
         var def = {
-            label:     'item ' + name + ' x' + amount + ' -> ' + gridsText(grids),
+            label:     'item ' + shown + ' x' + amount + ' -> ' + gridsText(grids),
             category:  'buffs',
             timeoutMs: quietMs + BUFF_TIMEOUT_MS,
             precheck: function () {
@@ -909,13 +912,13 @@
                 moved = null;
                 var why = m || (!e ? 'no star-menu entry' : null);
                 if (why) {
-                    S.kernel.warn('buffs', 'item ' + name + ' -> ' + gridsText(grids) + ': not sent, ' + why);
+                    S.kernel.warn('buffs', 'item ' + shown + ' -> ' + gridsText(grids) + ': not sent, ' + why);
                     return S.core.actions.NOT_SENT;
                 }
                 // Parts read once before the loop, so a bad uid writes one
                 // warning and no packet of the burst goes out; each send still
                 // gets its own fresh id built from them.
-                var parts = uidUsable(e, 'item ' + name + ' -> ' + gridsText(grids));
+                var parts = uidUsable(e, 'item ' + shown + ' -> ' + gridsText(grids));
                 if (!parts) return S.core.actions.NOT_SENT;
                 var t0 = new Date().getTime();
                 var went = [];
@@ -930,7 +933,7 @@
                     went.push(grids[i] + '@+' + (new Date().getTime() - t0));
                 }
                 // Written after the loop, so no log call delays a packet.
-                var text = 'item ' + name + ' burst x' + amount + ' -> ' + grids.length + ' grid(s): ' +
+                var text = 'item ' + shown + ' burst x' + amount + ' -> ' + grids.length + ' grid(s): ' +
                     (went.length ? went.join(', ') : 'none');
                 if (failed >= 0) {
                     text += '; ' + grids[failed] + ' failed';
@@ -1093,7 +1096,7 @@
     function map(name) {
         var found = null;
         return {
-            label:     'start map ' + name,
+            label:     'start map ' + S.core.locale.named('ADN', name),
             category:  'buffs',
             timeoutMs: MAP_TIMEOUT_MS,
             heldByForeign: S.ForeignHold.MapStart,
@@ -1120,7 +1123,7 @@
                 var e = found;
                 found = null;
                 if (!e) {
-                    S.kernel.warn('buffs', 'start map ' + name + ': not sent, no usable star-menu entry');
+                    S.kernel.warn('buffs', 'start map ' + S.core.locale.named('ADN', name) + ': not sent, no usable star-menu entry');
                     return S.core.actions.NOT_SENT;
                 }
                 return sendEntry(e, PLAYER_GRID, 0);

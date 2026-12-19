@@ -69,25 +69,28 @@
         // Sends one verified apply. onResult(r) gets the action result after
         // the engine has judged it. False when the attempt could not start.
         function apply(grid, bName, buffName, workyard, onResult) {
+            // Display text for log lines; the def and grids keep the raw keys.
+            var bShown = S.core.locale.buiNamed(bName);
+            var fShown = S.core.locale.resNamed(buffName);
             function onDone(r) {
                 var R = S.ActionResult;
                 if (r.status === R.Verified && r.sends > 0) {
                     delete holds[grid];
-                    breaker.verify(bName + ' grid ' + grid);
-                    S.kernel.log(category, 'buffed', bName, 'on grid', grid, 'with', buffName);
+                    breaker.verify(bShown + ' grid ' + grid);
+                    S.kernel.log(category, 'buffed', bShown, 'on grid', grid, 'with', fShown);
                 } else if (r.status === R.Failed && r.unseen) {
                     holds[grid] = breaker.clock() + holdMs;
                     breaker.miss();
-                    S.kernel.warn(category, buffName, 'on', bName, 'grid', grid,
+                    S.kernel.warn(category, fShown, 'on', bShown, 'grid', grid,
                                   'was not seen to apply — holding the grid');
                 } else if (r.status === R.Failed) {
                     // The send itself failed: hold the grid, but only an
                     // unseen apply counts towards the breaker.
                     holds[grid] = breaker.clock() + holdMs;
-                    S.kernel.warn(category, buffName, 'on', bName, 'grid', grid,
+                    S.kernel.warn(category, fShown, 'on', bShown, 'grid', grid,
                                   'failed:', r.reason, '— holding the grid');
                 } else if (r.status === R.Refused) {
-                    S.kernel.debug(category, buffName, 'on', bName, 'grid', grid,
+                    S.kernel.debug(category, fShown, 'on', bShown, 'grid', grid,
                                    'refused:', r.reason);
                 }
                 if (typeof onResult === 'function') onResult(r);
@@ -95,7 +98,7 @@
 
             if (!S.core.actions.attempt(
                     S.core.buffs.building(buffName, grid, bName, workyard), onDone)) {
-                S.kernel.error(category, 'could not start buff', buffName, 'on', bName,
+                S.kernel.error(category, 'could not start buff', fShown, 'on', bShown,
                                'grid', grid);
                 return false;
             }
