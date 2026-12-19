@@ -16,7 +16,7 @@
  * Template views: the list shows every template file, broken ones included so
  * they can be deleted, with Edit and a two-step Delete. The edit view holds
  * the template card (label, adventure, loadout), the speed card (horseshoe),
- * the arrival card (send all to the star) and the list of waves and steps,
+ * the arrival card (who goes to the star) and the list of waves and steps,
  * which a drag or the arrow buttons reorder. Steps (unload, send home,
  * pause) are rows of the same list between the battle files; the Add-step
  * card under the list builds one from the step registry. A step is changed
@@ -1021,15 +1021,27 @@
     function arrivalCard(draft) {
         var h = H();
         var $card = h.card({ title: 'On arrival' });
-        $card.append(h.field('Send all to the star on arrival',
-            'Every general walks to the star first, then each wave sends him to his grid', h.toggle({
-                checked:  draft.starAll !== false,
-                label:    'Send all to the star on arrival',
-                onChange: function (on) {
-                    draft.starAll = !!on;
-                    render();
-                }
-            })));
+        // The choice only maps onto the two stored booleans: starAll (is the star
+        // used at all) and starCarriers (who goes). Nothing else keeps the mode.
+        var mode = draft.starAll === false ? 'none' : (draft.starCarriers === true ? 'carriers' : 'all');
+        var helps = {
+            all:      'Every general walks to the star first, then each wave sends him to his grid.',
+            carriers: 'Carriers go to the star empty; every other general hands his troops back and waits on the map for his wave.',
+            none:     'Nobody goes to the star; each general walks to his grid from where he arrived.'
+        };
+        var choices = [
+            { label: 'Every general', value: 'all' },
+            { label: 'Carriers only', value: 'carriers' },
+            { label: 'Nobody',        value: 'none' }
+        ];
+        $card.append(h.field('Send to the star on arrival', helps[mode], h.dropdown(choices, {
+            selected: mode,
+            onChange: function (v) {
+                draft.starAll = v !== 'none';
+                draft.starCarriers = v === 'carriers';
+                render();
+            }
+        }), { wide: true }));
         var buffs = S.core.buffs.startBuffs();
         for (var i = 0; i < buffs.length; i++) {
             $card.append(startBuffField(draft, buffs[i]));

@@ -98,7 +98,8 @@ function series(w, o) {
         id: 42, templateId: 't1', label: 'Black Knights', adventure: 'BlackKnights',
         zoneId: o.zoneId === undefined ? ZONE : o.zoneId,
         paths: o.paths || [W1], loadoutPath: LOADOUT, loadoutKeys: { '1.1': true, '1.2': true },
-        waveIndex: o.waveIndex || 0, speedBuff: '', starAll: o.starAll, step: o.step
+        waveIndex: o.waveIndex || 0, speedBuff: '', starAll: o.starAll,
+        starCarriers: o.starCarriers, step: o.step
     });
     var k;
     for (k in (o.run || {})) if (Object.prototype.hasOwnProperty.call(o.run, k)) r[k] = o.run[k];
@@ -560,7 +561,7 @@ t.test('StarAll: off goes to Horseshoe with no star order, and optionOff reports
     assertRunning(w, 'Horseshoe');
     assert.strictEqual(w.orders.filter(function (o) { return o.code === w.code.star; }).length, 0);
     assert.ok(logged(w, /send all to the star not used/));
-    var row = w.st.stepRows().filter(function (x) { return x.label === 'Send all to the star'; })[0];
+    var row = w.st.stepRows().filter(function (x) { return x.label === 'Send to the star'; })[0];
     assert.ok(row, 'the StarAll row');
     assert.strictEqual(w.st.optionOff(w.st.run(), row.option), true);
     var on = homeIsland();
@@ -579,6 +580,43 @@ t.test('StarAll: the next run of a series keeps starAll false', function () {
     var r = w.st.run();
     assert.strictEqual(r.step, w.S.RunStep.Muster, 'the next run begins');
     assert.strictEqual(r.starAll, false);
+});
+
+t.test('StarAll: the next run of a series keeps starCarriers true', function () {
+    var w = homeIsland();
+    w.adventures = [];
+    w.lists[ZONE].length = 0;
+    w.lists[HOME].push(w.g1, w.g2);
+    w.gi.visitZone(HOME);
+    series(w, { step: w.S.RunStep.Next, count: 2, starCarriers: true, zoneId: null });
+    tick(w);
+    var r = w.st.run();
+    assert.strictEqual(r.step, w.S.RunStep.Muster, 'the next run begins');
+    assert.strictEqual(r.starAll, true);
+    assert.strictEqual(r.starCarriers, true);
+});
+
+t.test('StarAll: starCarriers does not switch the row on while starAll is off', function () {
+    var w = homeIsland();
+    var r = series(w, { step: w.S.RunStep.StarAll, starAll: false, starCarriers: true });
+    assert.strictEqual(r.starCarriers, true);
+    var row = w.st.stepRows().filter(function (x) { return x.label === 'Send to the star'; })[0];
+    assert.ok(row, 'the StarAll row');
+    assert.strictEqual(w.st.optionOff(r, row.option), true);
+    var on = homeIsland();
+    var none = series(on, { step: on.S.RunStep.StarAll });
+    assert.strictEqual(none.starCarriers, false, 'a run without the field sends every general');
+});
+
+t.test('normRun: starCarriers reads back from the run file', function () {
+    var w = islandWorld();
+    // The template's value as run.js copies it on at start.
+    W.startRun(w, [W1], { step: w.S.WaveStep.Gate }).starCarriers = true;
+    w.st.save();
+    var w2 = islandWorld({ fs: w.fs });
+    w2.mod.boot();
+    assert.strictEqual(w2.st.run().starCarriers, true);
+    assert.strictEqual(w2.st.run().starAll, true);
 });
 
 // ---- Start at wave -------------------------------------------------------------------

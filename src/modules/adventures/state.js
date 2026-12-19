@@ -178,8 +178,9 @@
     var ANY = 3;        // any zone; the step itself handles where it is
 
     // The options that switch a row off, as named in the table below. A
-    // template switches off the horseshoe, retraining and sending all to the
-    // star on arrival (its starAll switch); with no startBuffs the start buffs
+    // template switches off the horseshoe, retraining and sending to the
+    // star on arrival (its starAll switch decides whether the star is used at
+    // all; starCarriers only decides who goes); with no startBuffs the start buffs
     // row is off too. The run kind switches off the
     // rest: a scenario run sends no generals, so it skips the OPT_GENERALS
     // rows (and the horseshoe, the star and retraining, which need generals),
@@ -229,7 +230,7 @@
         ['Arrive',     'RunArrive',     ADVENTURE, 'Travel',     'Wait for all generals',      OPT_GENERALS,  true],
         ['Apply',      'RunApply',      ADVENTURE, 'Travel',     'Apply items',                OPT_SCENARIO],
         ['Pickups',    'RunPickups',    ADVENTURE, 'Travel',     'Pick up items',              OPT_GENERALS],
-        ['StarAll',    'RunStarAll',    ADVENTURE, 'Travel',     'Send all to the star',       OPT_STARALL],
+        ['StarAll',    'RunStarAll',    ADVENTURE, 'Travel',     'Send to the star',           OPT_STARALL],
         ['Trip',       'RunTrip',       ADVENTURE, 'Travel',     'Quests and pick-ups',        OPT_SCENARIO],
         ['Horseshoe',  'RunHorseshoe',  ADVENTURE, 'Travel',     'Horseshoe',                  OPT_HORSESHOE],
         ['PackStar',   'RunPackStar',   ADVENTURE, 'End of map', 'Place carriers',             OPT_GENERALS],
@@ -568,7 +569,8 @@
 
     // Whether this run skips the stage of an option: first the run kind, then
     // the template's choices. StarAll is off when the template's switch is
-    // off; a run without the field sends to the star. Retraining follows the module setting, read now
+    // off; a run without the field sends to the star. starCarriers only
+    // narrows who goes, so it never switches the row off. Retraining follows the module setting, read now
     // so a change shows at once; a bundle without the settings reader reads as
     // off. A run started on an open map took no snapshot once it is past that
     // step, so it retrains nothing.
@@ -1073,7 +1075,7 @@
 
     // The only literal of the run object. start holds the facts fixed at
     // start: { id, templateId, label, adventure, zoneId, paths, loadoutPath,
-    // generals, waveIndex, speedBuff, startBuffs, starAll } and
+    // generals, waveIndex, speedBuff, startBuffs, starAll, starCarriers } and
     // optionally the first step (Gate when it is no step); every progress
     // field takes its start value. start may be omitted for the default shape.
     //
@@ -1085,6 +1087,10 @@
     // and not running ([]: none). starAll is the template's switch for sending all generals to the star on arrival; only an explicit
     // false turns it off, so a template or run file without it keeps the old
     // behaviour, and every later run of the series copies it on.
+    // starCarriers narrows who goes once starAll is on: only an explicit true
+    // sends the carriers alone while the others unload on the map; without
+    // it every general goes. It means nothing while starAll is off, and every
+    // later run of the series copies it on as well.
     //
     // generals is the run's loadout generals, one { key, name, homeGrid } per
     // general, sorted by key. key is the loadout key the run sends by; name is
@@ -1142,6 +1148,7 @@
             speedBuff:   str(s.speedBuff),
             startBuffs:  strList(s.startBuffs),
             starAll:     s.starAll !== false,
+            starCarriers: s.starCarriers === true,
             scenarioId:  str(s.scenarioId),
             trips:       isArray(s.trips) ? s.trips.slice(0) : [],
             trip:        count(s.trip),
@@ -1594,6 +1601,7 @@
             speedBuff:   str(v.speedBuff),
             startBuffs:  strList(v.startBuffs),
             starAll:     v.starAll !== false,
+            starCarriers: v.starCarriers === true,
             scenarioId:  scenarioId,
             trips:       trips,
             trip:        count(v.trip)

@@ -1704,6 +1704,7 @@
             // A series keeps the start's switch, so a template edit mid-series
             // does not change the remaining runs.
             starAll:     r.starAll,
+            starCarriers: r.starCarriers,
             transit:     carried,
             transitBase: base,
             // Every map of a scenario series starts again at its first trip.

@@ -245,6 +245,40 @@ t.test('templates: a file without starAll reads true, unknown kinds are dropped'
     same(rec.waves, ['w.txt', { step: 'wait', minutes: 1 }]);
 });
 
+t.test('templates: a file without starCarriers reads false', function () {
+    var s = setup();
+    var text = JSON.stringify({ version: 1, label: 'L', adventure: 'a', loadout: 'l', waves: ['w.txt'] });
+    var rec = s.tpl.fromFile('t3', 'p', text);
+    assert.strictEqual(rec.starCarriers, false);
+    assert.strictEqual(rec.starAll, true);
+});
+
+t.test('templates: starCarriers true round trips through toFile and fromFile', function () {
+    var s = setup();
+    var rec = s.tpl.normalize({ label: 'L', adventure: 'adv', loadout: 'l', waves: ['w.txt'], starCarriers: true });
+    assert.strictEqual(rec.starCarriers, true);
+    var back = s.tpl.fromFile('t1', 'p', s.tpl.toFile(rec));
+    assert.strictEqual(back.starCarriers, true);
+    assert.strictEqual(back.starAll, true);
+});
+
+t.test('templates: a non-boolean starCarriers reads false', function () {
+    var s = setup();
+    var text = JSON.stringify({ version: 1, label: 'L', adventure: 'a', loadout: 'l', waves: ['w.txt'],
+        starCarriers: 'yes' });
+    assert.strictEqual(s.tpl.fromFile('t4', 'p', text).starCarriers, false);
+    assert.strictEqual(s.tpl.normalize({ starCarriers: 1 }).starCarriers, false);
+});
+
+t.test('templates: starAll false with starCarriers true round trips both', function () {
+    var s = setup();
+    var rec = s.tpl.normalize({ label: 'L', adventure: 'adv', loadout: 'l', waves: ['w.txt'],
+        starAll: false, starCarriers: true });
+    var back = s.tpl.fromFile('t1', 'p', s.tpl.toFile(rec));
+    assert.strictEqual(back.starAll, false);
+    assert.strictEqual(back.starCarriers, true);
+});
+
 t.test('templates: validate files steps under their own field', function () {
     var s = setup();
     var base = { label: 'L', adventure: 'a', loadout: 'l', speedBuff: s.S.SpeedBuffChoice.Default };

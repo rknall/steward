@@ -248,7 +248,7 @@
     function unloadOpts() {
         return {
             keys:       generalsOf,
-            isDone:     function (g) { return !!g.armyOk && S.core.army.total(g.army) === 0; },
+            isDone:     function (g) { return ld().emptyArmy(g); },
             absentDone: false,
             mark:       '',
             sendBusy:   false,

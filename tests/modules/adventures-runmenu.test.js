@@ -664,10 +664,10 @@ t.test('a planned pause row says its sound played', function () {
 
 t.test('the StarAll row reads not used when the template switch is off, and is a plain row when on', function () {
     var w = setup({ waves: 2 });
-    var on = row(w, 'Send all to the star');
+    var on = row(w, 'Send to the star');
     assert.notStrictEqual(on.detail, 'not used');
     w = setup({ waves: 2, run: { starAll: false } });
-    var off = row(w, 'Send all to the star');
+    var off = row(w, 'Send to the star');
     assert.strictEqual(off.mark, 'skip');
     assert.strictEqual(off.detail, 'not used');
 });

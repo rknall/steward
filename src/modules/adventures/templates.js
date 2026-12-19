@@ -14,7 +14,7 @@
  * EXT is a template, so a file shared by someone else can simply be dropped
  * in. File format: JSON.stringify of
  *   { version, label, adventure, loadout, waves, speedBuff, startBuffs, starAll,
- *     saved }
+ *     starCarriers, saved }
  * indented, so it stays readable and shareable. An older file may carry a
  * `retrain` key; it is ignored, because retraining is a module setting.
  * `startBuffs` lists the zone buffs (S.core.buffs.startBuffs, e.g. the Black
@@ -30,8 +30,11 @@
  * { "file": path, "optional": true }; an unflagged wave stays a plain path,
  * so files without the flag read and write as before. `starAll` switches
  * the send-all-to-the-star step on arrival; a file without it reads as on,
- * so templates written before the switch keep their behaviour. The format
- * stays version 1 because all these additions are additive.
+ * so templates written before the switch keep their behaviour.
+ * `starCarriers` narrows it to the carriers, the other generals unload on
+ * the map; a file without it reads as false, and an older build ignores it
+ * and sends all. The format stays version 1 because all these additions
+ * are additive.
  *
  * A file that cannot be read or parsed is listed as a broken entry
  * { id, path, error } instead of being skipped, so the user sees it and can
@@ -214,6 +217,7 @@
             speedBuff: speedBuffChoice(rec),
             startBuffs: normStartBuffs(rec.startBuffs),
             starAll:   rec.starAll !== false,
+            starCarriers: rec.starCarriers === true,
             saved:     typeof rec.saved === 'number' ? rec.saved : null
         };
     }
@@ -239,6 +243,7 @@
             speedBuff: data.speedBuff,
             startBuffs: data.startBuffs,
             starAll:   data.starAll,
+            starCarriers: data.starCarriers,
             saved:     data.saved
         });
         rec.id = id;
@@ -256,6 +261,7 @@
             speedBuff: rec.speedBuff,
             startBuffs: rec.startBuffs,
             starAll:   rec.starAll,
+            starCarriers: rec.starCarriers,
             saved:     rec.saved
         }, null, 2);
     }

@@ -123,6 +123,12 @@
         return !!g && g.idle && !g.travelling;
     }
 
+    // A general whose army was read and holds nothing: the one rule for
+    // "unloaded", so an unreadable army never counts as empty.
+    function emptyArmy(g) {
+        return !!g && g.armyOk === true && S.core.army.total(g.army) === 0;
+    }
+
     // Key of the first general or carrier of this read that is not ready, in
     // key order, or null. inv.byKey is every own fighter on the viewed zone,
     // whether the loadout holds him or not and whatever he carries.
@@ -1343,7 +1349,9 @@
 
     // The pause a failed round of def raises: the general is the order whose
     // round key failed (a marked order's key is its mark name), and the text
-    // is fail.text(f, key) when given, else '<what> of <who> failed: ...'.
+    // is fail.text(f, key, inv) when given, else '<what> of <who> failed: ...'.
+    // fail.reason may be a function of (key, inv), for a step whose generals
+    // get different orders and so fail with different reasons.
     function pauseWith(fail, os, inv) {
         return function (f) {
             var key = f.key;
@@ -1353,9 +1361,10 @@
                     break;
                 }
             }
-            var text = typeof fail.text === 'function' ? fail.text(f, key) :
+            var reason = typeof fail.reason === 'function' ? fail.reason(key, inv) : fail.reason;
+            var text = typeof fail.text === 'function' ? fail.text(f, key, inv) :
                 fail.what + ' of ' + who(inv, key) + ' failed: ' + f.reason;
-            st().pause(fail.reason, text, { general: key });
+            st().pause(reason, text, { general: key });
         };
     }
 
@@ -1415,7 +1424,8 @@
     //   blocked(r, item, inv) optional; null, or a blocked result (see apply);
     //   orders(r, item, inv)  optional; [{ key, mark, def }], mark '' or absent
     //                         for an order that may go out again;
-    //   fail                  { reason, what, text(f, key)? }, needed with orders;
+    //   fail                  { reason, what, text(f, key, inv)? }, needed with
+    //                         orders; reason may be a function of (key, inv);
     //   next(r, item)         moves the run on.
     // A marked order sent but not seen waits ORDER_WAIT_MS and then pauses
     // NotObserved; it never goes out twice. The rest is the shared round:
@@ -1475,15 +1485,20 @@
     //   isDone(g, key, rec)    a listed general needs nothing more;
     //   absentDone             a general a good read lacks counts as done;
     //   mark                   mark prefix of each order, '' for none;
-    //   sendBusy               a busy general is sent anyway;
+    //   sendBusy               a busy general is sent anyway; may be a function
+    //                          of (g, key) when only some orders take a busy one;
     //   need(r, item, inv)     optional; a blocked result ahead of every send;
-    //   def(key, r, item)      the action def of one order;
+    //   def(key, r, item, inv) the action def of one order; inv lets it pick
+    //                          the order by the general it reads;
     //   fail, next             as in runStep.
     // Ready generals are sent while busy ones keep waiting; the step waits on
     // the first busy or absent general only once nobody is left to send.
     function orderEach(opts) {
         // Few generals, so each hook classifies again; that keeps the hooks
         // free of state shared between them.
+        function sendsBusy(g, key) {
+            return typeof opts.sendBusy === 'function' ? !!opts.sendBusy(g, key) : !!opts.sendBusy;
+        }
         function classify(r, item, inv) {
             var keys = opts.keys(r, item);
             var c = { done: 0, total: keys.length, unread: false, send: [], busy: [], absent: [] };
@@ -1517,7 +1532,7 @@
                         dirty = true;
                     }
                     c.done++;
-                } else if (!ready(g) && !opts.sendBusy) {
+                } else if (!ready(g) && !sendsBusy(g, key)) {
                     c.busy.push(key);
                 } else {
                     c.send.push(key);
@@ -1550,7 +1565,7 @@
                 var os = [];
                 for (var i = 0; i < c.send.length; i++) {
                     os.push({ key: c.send[i], mark: opts.mark ? opts.mark + c.send[i] : '',
-                        def: opts.def(c.send[i], r, item) });
+                        def: opts.def(c.send[i], r, item, inv) });
                 }
                 return os;
             },
@@ -1573,6 +1588,7 @@
         now:               now,
         gen:               gen,
         ready:             ready,
+        emptyArmy:         emptyArmy,
         firstBusy:         firstBusy,
         waitRead:          waitRead,
         hold:              hold,

@@ -326,14 +326,32 @@ t.test('Add step puts the step at the chosen place and marks the draft changed',
     assert.strictEqual(s.dialog.hasEdits(), true);
 });
 
-t.test('the On arrival switch sets starAll false and Save writes it', function () {
+t.test('the On arrival choice sets starAll and starCarriers and Save writes them', function () {
     var s = setup();
     editSaved(s, ['C:/b/w1.txt']);
     assert.strictEqual(s.tpl.list()[0].starAll, true);
-    toggleByTitle(s, 'Send all to the star on arrival');
+    assert.strictEqual(s.tpl.list()[0].starCarriers, false);
+    choose(s, 'carriers', 'carriers');
     assert.strictEqual(s.dialog.hasEdits(), true);
     click(footer(s), s.$, 'Save template');
+    assert.strictEqual(s.tpl.list()[0].starAll, true);
+    assert.strictEqual(s.tpl.list()[0].starCarriers, true);
+    click(body(s), s.$, 'Edit');
+    choose(s, 'none', 'none');
+    click(footer(s), s.$, 'Save template');
     assert.strictEqual(s.tpl.list()[0].starAll, false);
+    assert.strictEqual(s.tpl.list()[0].starCarriers, false);
+});
+
+t.test('a template with starCarriers opens with the carriers choice', function () {
+    var s = setup();
+    editSaved(s, ['C:/b/w1.txt'], { starCarriers: true });
+    var picked = null;
+    body(s).find('select').each(function () {
+        var $sel = s.$(this);
+        if ($sel.find('option[value="carriers"]').length) picked = $sel.val();
+    });
+    assert.strictEqual(picked, 'carriers');
 });
 
 // ---- Picker follows the start check, Pause x min ----------------------------

@@ -6,9 +6,10 @@
  * back at PackStar -> Pack -> Clear -> LastQuest -> Close -> JumpHome, and
  * the home steps take over at ArriveHome. Closing the map returns the generals
  * home by itself, so no step sends them; ArriveHome waits until each is listed
- * home and idle. StarAll is a template switch (default on) and runs on the
- * shared step driver, loader.runStep, like the template steps between the
- * waves. A general a Send home step sent off the map is left out of the
+ * home and idle. StarAll is a template switch (default on) that sends every
+ * general, or only the carriers while the others unload on the map, to the
+ * star; it runs on the shared step driver, loader.runStep, like the template
+ * steps between the waves. A general a Send home step sent off the map is left out of the
  * island steps (Arrive, StarAll, PackStar, Pack, Clear) through
  * loader.fieldKeys; ArriveHome still waits for him. A holder of free
  * troops is placed on a map grid before its raise, because the client has no
@@ -273,7 +274,7 @@
     // At the star with a readable, empty army; the same end state the star
     // order checks.
     function atStar(g) {
-        return typeof g.grid === 'number' && g.grid <= 0 && g.armyOk === true && S.core.army.total(g.army) === 0;
+        return typeof g.grid === 'number' && g.grid <= 0 && ld().emptyArmy(g);
     }
 
     // The step contract of StarAll for the shared step driver. Built per call
@@ -298,15 +299,63 @@
         });
     }
 
-    // Every general goes to the star empty before the waves, so each wave
-    // loads it from a known state. The template can switch this off; the
-    // generals then walk from wherever they arrived to their wave grids.
+    // The carriers mode of StarAll: a carrier goes to the star, which empties
+    // him from anywhere on the map, so a busy one is still sent. Every other
+    // general unloads where he arrived and stays on the map, so wave 1 moves
+    // him straight to his grid; he is done once his army reads empty,
+    // wherever he stands, which also covers one a Resume finds at the star.
+    // A busy fighter waits, as the unload order refuses him. A general whose
+    // class is not read yet could be either, so the whole pass waits on that
+    // read before anyone is sent, rather than guess his order; at the star
+    // empty he is done either way. A refusal or failure pauses StarFailed for
+    // a carrier and UnloadFailed for any other general.
+    function carrierDef() {
+        function isDone(g) {
+            return isCarrier(g) || g.cls === null ? atStar(g) : ld().emptyArmy(g);
+        }
+        return ld().orderEach({
+            keys: function (r) { return ld().fieldKeys(r); },
+            isDone: isDone,
+            absentDone: true,
+            sendBusy: function (g) { return isCarrier(g); },
+            need: function (r, item, inv) {
+                var keys = ld().fieldKeys(r);
+                for (var i = 0; i < keys.length; i++) {
+                    var g = ld().gen(inv, keys[i]);
+                    if (g && g.cls === null && !isDone(g)) return { read: 'class of ' + ld().who(inv, keys[i]) };
+                }
+                return null;
+            },
+            def: function (key, r, item, inv) {
+                return isCarrier(ld().gen(inv, key)) ? S.core.specialists.orders.star(key) : S.core.army.unload(key);
+            },
+            fail: {
+                reason: function (key, inv) {
+                    var g = ld().gen(inv, key);
+                    return !g || isCarrier(g) ? S.RunPause.StarFailed : S.RunPause.UnloadFailed;
+                },
+                what: 'star or unload',
+                text: function (f, key, inv) {
+                    var g = ld().gen(inv, key);
+                    return (!g || isCarrier(g) ? 'star ' : 'unload ') + ld().who(null, key) + ' failed: ' + f.reason;
+                }
+            },
+            next: function () { st().go(S.RunStep.Horseshoe, 'carriers at the star, the others unloaded'); }
+        });
+    }
+
+    // Three modes. By default every general goes to the star empty before
+    // the waves, so each wave loads it from a known state. With starCarriers
+    // only the carriers go there and the others unload on the map, which
+    // spares wave 1 the trip back from the star. The template can also switch
+    // the step off; the generals then walk from wherever they arrived to
+    // their wave grids.
     function starAll(r, inv) {
         if (r.starAll === false) {
             st().go(S.RunStep.Horseshoe, 'send all to the star not used');
             return;
         }
-        ld().runStep(r, S.RunStep.StarAll, starDef(), null, inv);
+        ld().runStep(r, S.RunStep.StarAll, r.starCarriers === true ? carrierDef() : starDef(), null, inv);
     }
 
     // ---- Horseshoe ----------------------------------------------------------

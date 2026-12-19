@@ -275,8 +275,10 @@
             step:        step,
             speedBuff:   S.modules.adventures.templates.speedBuffChoice(rec),
             startBuffs:  S.modules.adventures.templates.normStartBuffs(rec.startBuffs),
-            // A template without the field sends everyone to the star.
-            starAll:     rec.starAll !== false
+            // A template without the field sends everyone to the star. Only an
+            // explicit true sends carriers alone.
+            starAll:     rec.starAll !== false,
+            starCarriers: rec.starCarriers === true
         });
     }
 
