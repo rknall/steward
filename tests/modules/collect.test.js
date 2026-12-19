@@ -1,7 +1,7 @@
 'use strict';
 
 // Collect clicks map pickups through S.core.pickups and S.core.actions.attempt,
-// one target per plan(). Each test builds a viewed zone of fake map objects and
+// up to CLICK_BATCH_MAX targets per plan() (one on a scenario island). Each test builds a viewed zone of fake map objects and
 // plays the queued attempt entries with AC.drive, changing the zone between
 // polls the way the host would after a click.
 //
@@ -96,6 +96,18 @@ function queuedAttempts(w) {
     return w.H.queued().filter(function (q) { return q.name === 'core.attempt'; });
 }
 
+// Plays the queued entries and removes every selected object that is still
+// present after each step, as the host does after a successful click.
+function settleAll(w) {
+    AC.drive(w.H, {
+        onStep: function () {
+            for (var i = 0; i < w.selected.length; i++) {
+                if (w.buildings.indexOf(w.selected[i]) > -1) remove(w, w.selected[i]);
+            }
+        }
+    });
+}
+
 // Plays the queued entries; the object is removed after the first poll when
 // gone is given, as the host does after a successful click.
 function settle(w, gone) {
@@ -134,17 +146,24 @@ t.test('home clicks only a collectible that matches a pattern, verified once it 
     t.assert.strictEqual(queuedAttempts(w).length, 0);
 });
 
-t.test('home plans one target per plan', function () {
-    var w = boot({
-        objects: [egg(1), egg(2)],
-        collectibles: ['BuildingStripedEggs']
-    });
+t.test('home plans up to CLICK_BATCH_MAX targets per plan, in list order', function () {
+    var w0 = boot({ objects: [] });
+    var cap = w0.S.modules.collect.CLICK_BATCH_MAX;
+    var objs = [];
+    for (var i = 0; i < cap + 2; i++) objs.push(egg(i + 1));
+    var w = boot({ objects: objs, collectibles: ['BuildingStripedEggs'] });
     settings(w);
     w.mod.plan(HOME);
-    t.assert.strictEqual(queuedAttempts(w).length, 1);
-    settle(w, w.made[0]);
-    t.assert.strictEqual(w.selected.length, 1);
-    t.assert.strictEqual(w.selected[0], w.made[0]);
+    t.assert.strictEqual(queuedAttempts(w).length, cap);
+    settleAll(w);
+    t.assert.strictEqual(w.selected.length, cap);
+    for (var k = 0; k < cap; k++) t.assert.strictEqual(w.selected[k], w.made[k]);
+    t.assert.strictEqual(collectLogs(w, 'picked up Building').length, cap);
+
+    w.selected.length = 0;
+    w.H.clearQueued();
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, 2);
 });
 
 t.test('home plans nothing when no pattern matches', function () {
@@ -170,7 +189,7 @@ t.test('plan does nothing on an unreadable building list', function () {
 
 // ---- adventures -----------------------------------------------------------------
 
-t.test('an adventure zone clicks a quest object, one per plan', function () {
+t.test('an adventure zone clicks its quest objects in one plan', function () {
     var w = boot({
         adventure: true,
         quests: [quest(['crate'])],
@@ -180,12 +199,17 @@ t.test('an adventure zone clicks a quest object, one per plan', function () {
 
     t.assert.strictEqual(w.mod.isReady(ADVENTURE), true);
     w.mod.plan(ADVENTURE);
-    t.assert.strictEqual(queuedAttempts(w).length, 1);
+    t.assert.strictEqual(queuedAttempts(w).length, 2);
 
     // Selectable going false verifies the click.
-    AC.drive(w.H, { onStep: function () { w.made[0].mIsSelectable = false; } });
-    t.assert.strictEqual(w.selected.length, 1);
+    AC.drive(w.H, {
+        onStep: function () {
+            for (var i = 0; i < w.selected.length; i++) w.selected[i].mIsSelectable = false;
+        }
+    });
+    t.assert.strictEqual(w.selected.length, 2);
     t.assert.strictEqual(w.selected[0], w.made[0]);
+    t.assert.strictEqual(w.selected[1], w.made[1]);
 });
 
 // ---- scenario island ------------------------------------------------------------
@@ -268,6 +292,22 @@ t.test('a scenario island clicks a collectible a running quest counts and still 
     t.assert.strictEqual(w.selected[0], w.made[1]);
 });
 
+t.test('a scenario island clicks one target per plan', function () {
+    var w = boot({
+        adventure: true,
+        quests: [destroyQuest(['BuildingBucket'], 3)],
+        objects: [
+            { name: 'BuildingBucket', grid: 8, selectable: false, attackable: false, playerId: ZONE },
+            { name: 'BuildingBucket', grid: 9, selectable: false, attackable: false, playerId: ZONE }
+        ],
+        collectibles: ['BuildingBucket']
+    });
+    settings(w, { adventureZones: true });
+    scenarioRun(w);
+    w.mod.plan(ADVENTURE);
+    t.assert.strictEqual(queuedAttempts(w).length, 1);
+});
+
 t.test('a scenario island does not click a named collectible of an unread quest', function () {
     var w = bucketIsland(2);
     scenarioRun(w);
@@ -288,7 +328,8 @@ t.test('a scenario island clicks a quest object once its quest is running (mode 
 
 t.test('outside a scenario island collect behaves as before', function () {
     // A template run, a scenario run on another zone, a finished scenario
-    // run and no run at all: the egg goes first as the first target.
+    // run and no run at all: the egg goes first, then the barrel of the
+    // mode-1 quest; the crate of the unread quest is not clicked.
     var cases = [{ template: true }, { zoneId: ZONE + 1 }, { status: 'done' }, null];
     for (var i = 0; i < cases.length; i++) {
         var w = scenarioIsland();
@@ -299,9 +340,11 @@ t.test('outside a scenario island collect behaves as before', function () {
         }
         t.assert.strictEqual(w.S.modules.adventures.trips.scenarioViewed(), false, 'case ' + i);
         w.mod.plan(ADVENTURE);
-        t.assert.strictEqual(queuedAttempts(w).length, 1, 'case ' + i);
-        AC.drive(w.H, { onStep: function () { remove(w, w.made[0]); } });
+        t.assert.strictEqual(queuedAttempts(w).length, 2, 'case ' + i);
+        settleAll(w);
+        t.assert.strictEqual(w.selected.length, 2, 'case ' + i);
         t.assert.strictEqual(w.selected[0], w.made[0], 'case ' + i);
+        t.assert.strictEqual(w.selected[1], w.made[2], 'case ' + i);
     }
 });
 
@@ -381,14 +424,52 @@ t.test('a failed target does not hold back the next one', function () {
     var w = boot({ objects: [egg(1), egg(2)], collectibles: ['BuildingStripedEggs'] });
     settings(w);
     w.mod.plan(HOME);
-    settle(w, null);
+    t.assert.strictEqual(queuedAttempts(w).length, 2);
+    // Egg 1 never leaves its grid; egg 2 does once selected.
+    AC.drive(w.H, {
+        onStep: function () {
+            if (w.selected.indexOf(w.made[1]) > -1 && w.buildings.indexOf(w.made[1]) > -1) remove(w, w.made[1]);
+        }
+    });
     t.assert.strictEqual(w.selected[0], w.made[0]);
+    t.assert.strictEqual(w.selected[1], w.made[1]);
+    t.assert.strictEqual(collectLogs(w, 'picked up Building').length, 1);
 
     w.selected.length = 0;
     w.H.clearQueued();
     w.mod.plan(HOME);
-    settle(w, w.made[1]);
-    t.assert.strictEqual(w.selected[0], w.made[1]);
+    t.assert.strictEqual(queuedAttempts(w).length, 0);
+});
+
+t.test('retry-waiting targets do not use up the cap', function () {
+    var w0 = boot({ objects: [] });
+    var cap = w0.S.modules.collect.CLICK_BATCH_MAX;
+    var objs = [];
+    for (var i = 0; i < 2 * cap; i++) objs.push(egg(i + 1));
+    var w = boot({ objects: objs, collectibles: ['BuildingStripedEggs'] });
+    settings(w);
+
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, cap);
+    // Egg 0 never leaves its grid, so its click fails and it waits for a retry.
+    AC.drive(w.H, {
+        onStep: function () {
+            for (var j = 0; j < w.selected.length; j++) {
+                if (w.selected[j] !== w.made[0] && w.buildings.indexOf(w.selected[j]) > -1) {
+                    remove(w, w.selected[j]);
+                }
+            }
+        }
+    });
+
+    w.selected.length = 0;
+    w.H.clearQueued();
+    w.mod.plan(HOME);
+    t.assert.strictEqual(queuedAttempts(w).length, cap);
+    settleAll(w);
+    t.assert.strictEqual(w.selected.length, cap);
+    t.assert.strictEqual(w.selected[0], w.made[cap]);
+    t.assert.strictEqual(w.selected.indexOf(w.made[0]), -1);
 });
 
 // ---- tributes -------------------------------------------------------------------
@@ -509,12 +590,12 @@ t.test('a pattern pickup goes before a tribute', function () {
 });
 
 t.test('a pickup that fails to start does not fall through to a tribute', function () {
-    var w = tribBoot({ extra: [egg(2)], collectibles: ['BuildingStripedEggs'] });
+    var w = tribBoot({ extra: [egg(2), egg(3)], collectibles: ['BuildingStripedEggs'] });
     tribSettings(w, { namePatterns: ['StripedEggs'] });
     var calls = 0;
     w.S.core.actions.attempt = function () { calls++; return false; };
     w.mod.plan(HOME);
-    t.assert.strictEqual(calls, 1);
+    t.assert.strictEqual(calls, 2);
     t.assert.strictEqual(w.H.queued().length, 0);
 });
 
