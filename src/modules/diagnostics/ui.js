@@ -309,8 +309,8 @@
 
     function dumpSkillVector(spec, accessorName, label, cat) {
         try {
-            var fn = spec[accessorName];
-            if (typeof fn !== 'function') {
+            var fn = S.kernel.hostRead.fn(spec, accessorName);
+            if (!fn) {
                 // Some hosts expose `spec.skills` as a property holding a
                 // skill collection rather than a method on the spec.
                 if (accessorName === 'skills' && spec.skills &&

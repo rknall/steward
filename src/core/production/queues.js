@@ -509,8 +509,8 @@
         var cls = staticClass(className);
         if (!cls) return null;
         try {
-            var f = cls[member];
-            if (typeof f !== 'function') return null;
+            var f = S.kernel.hostRead.fn(cls, member);
+            if (!f) return null;
             var v = f.apply(cls, args);
             return typeof v === 'boolean' ? v : null;
         } catch (e) {
@@ -541,8 +541,8 @@
             if (!lock) return true;
             var sk = skills();
             if (sk === null) return null;
-            var f = lock.isFulfilledForSkillList;
-            if (typeof f !== 'function') return null;
+            var f = S.kernel.hostRead.fn(lock, 'isFulfilledForSkillList');
+            if (!f) return null;
             var v = f.call(lock, sk);
             return typeof v === 'boolean' ? v : null;
         } catch (e) {
