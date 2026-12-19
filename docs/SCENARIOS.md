@@ -169,7 +169,7 @@ right before the map start, and the time survives Stop, a new start and a client
 restart.
 
 Skipped for a scenario run: check and load generals, send generals, wait for
-generals, pick up items, send all to the star, horseshoe, waves, pack, retrain.
+generals, pick up items, send to the star, horseshoe, waves, pack, retrain.
 The step list is the one run table; the run menu greys rows that do not apply.
 
 ## In-game checks

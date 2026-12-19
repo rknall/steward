@@ -57,7 +57,8 @@ entries; an older build drops the step entries when it loads the template.
   { "step": "wait",  "minutes": 5 },
   "C:/.../wave03.txt"
 ],
-"starAll": true
+"starAll": true,
+"starCarriers": false
 ```
 
 `generals` holds loadout keys (uids), not names, because a name is not unique.
@@ -71,7 +72,7 @@ Kinds:
   stays on his grid. A busy general is waited for; one missing from the island
   pauses GeneralMissing after the usual grace.
 - **Send home**: the named generals travel home now. Later waves and the
-  end-of-map steps leave them out (Arrive, Send all to the star, pack plan,
+  end-of-map steps leave them out (Arrive, Send to the star, pack plan,
   Clear). Arrive home still waits for them to be listed home and idle.
 - **Pause**: the run pauses here with the pause sound. Resume run goes on with
   the next entry. It is one-shot: a resumed Pause counts as done.
@@ -97,10 +98,18 @@ session already sent home has no mark in the new run, so the island steps
 still list him; they tolerate a loadout general that is not on the island, and
 nothing seeds the mark.
 
-## Send all to the star
+## Send to the star
 
-After arrival every general goes to the star empty, so each wave loads from a
-known state. The template has a switch for this, default on (a template
-without the key reads as on). When it is off the step moves on at once and the
-run menu shows `Send all to the star   not used`; the generals then walk from
-wherever they arrived to their wave grids. A scenario run never uses it.
+After arrival the generals go to the star empty, so each wave loads from a
+known state. Two template keys decide who goes. `starAll` (default true; a
+template without the key reads as on) switches the step on or off.
+`starCarriers` (default false, true only when set explicitly) narrows it once
+`starAll` is on: only carriers go to the star and every other general is
+unloaded where he landed and waits on the map, so wave 1 moves him straight
+to his grid. A general whose class is not known yet holds the pass until it is
+read. A fighter whose wave grid overlaps his arrival field is not moved away,
+and fighters left on the map can crowd targets or landing fields. When
+`starAll` is false the step moves on at once and the run menu shows
+`Send to the star   not used`; the generals then walk from wherever they
+arrived to their wave grids. An older bundle reads a carriers file as all, never
+as nobody. A scenario run never uses it.
