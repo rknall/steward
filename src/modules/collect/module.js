@@ -1,7 +1,7 @@
 /*
  * Collect module.
  *
- * Clicks map pickups, one target per plan(). The targets come from
+ * Clicks map pickups, up to CLICK_BATCH_MAX per plan(). The targets come from
  * S.core.pickups.targets(): on the home island the collectibles whose name
  * matches the pattern list, on an adventure zone also the quest objects an
  * open quest still waits to have clicked. Every other zone is left alone.
@@ -9,13 +9,19 @@
  * its click-trigger objects and the host collectibles its end conditions
  * count, as S.core.pickups.targets() lists them. Pattern collectibles are not
  * clicked, because the scenario's quests count each pick-up and one taken
- * early is lost to them.
+ * early is lost to them. For the same reason a scenario island gets one
+ * click per plan(): its quests carry no remaining counts, so a batch chosen
+ * from one read could overshoot a quest.
  *
  * Each click runs as S.core.pickups.click(target) through
  * S.core.actions.attempt, so it counts only once the object is seen gone
- * from its grid or no longer selectable. The attempt's queue entries keep
- * this module busy, so the next plan() comes only after the click settled;
- * a verified click wakes the module at once for the next target.
+ * from its grid or no longer selectable. One plan() starts a batch of these
+ * attempts; the queue keeps its send gap between the selects, and each
+ * check then runs after the whole batch's selects, by which time the object
+ * has usually left its grid. All the batch's queue entries keep this module
+ * busy, so the next plan() comes only after every click of the batch
+ * settled and no target is clicked twice at once; a verified click wakes the
+ * module for the next batch.
  *
  * On adventures the setting adventureZones switches clicking on or off, and
  * isReady() holds while the adventures module has queue work in flight, so a
@@ -47,6 +53,12 @@
 
     // How long a failed click waits before the same target is tried again.
     var CLICK_RETRY_MS = 60000;
+
+    // Up to this many clicks start per plan(). Each check then runs this many
+    // queue gaps after its select, long enough for the object to leave its
+    // grid so it verifies on its first poll; more would add no speed and only
+    // make other modules' queue work wait behind the batch.
+    var CLICK_BATCH_MAX = 5;
 
     // Module-private state. Persists across ticks but not across reboots.
     var state = {
@@ -183,19 +195,20 @@
         return ready;
     }
 
-    // First entry of list whose retry wait has passed, as { t, key }, or null.
-    // An expired wait is dropped from the table.
-    function firstDue(list) {
+    // Up to max entries of list whose retry wait has passed, as [{ t, key }]
+    // in list order. An expired wait is dropped from the table.
+    function dueTargets(list, max) {
         var at = now();
-        for (var i = 0; i < list.length; i++) {
+        var out = [];
+        for (var i = 0; i < list.length && out.length < max; i++) {
             var k = retryKey(list[i]);
             if (state.retries.hasOwnProperty(k)) {
                 if (state.retries[k] > at) continue;
                 delete state.retries[k];
             }
-            return { t: list[i], key: k };
+            out.push({ t: list[i], key: k });
         }
-        return null;
+        return out;
     }
 
     // Starts one click attempt; a def that throws or does not start puts the
@@ -213,12 +226,18 @@
         }
     }
 
+    // Starts the pickup click of one due entry. A function of its own, so the
+    // click closure binds this entry and not a loop variable.
+    function startPickup(d) {
+        start(d.t, d.key, function () { return S.core.pickups.click(d.t); }, false);
+    }
+
     // Takes at most one ready, switched-on tribute that is not waiting out a
     // retry.
     function planTribute(s) {
         var rows = readyTributes(s);
         if (!rows) return;
-        var due = firstDue(rows);
+        var due = dueTargets(rows, 1)[0];
         if (!due) return;
         start(due.t, due.key, function () { return S.core.tributes.click(due.t); }, true);
     }
@@ -243,11 +262,14 @@
                 : { patterns: patterns, quests: adventure });
             if (list === null) return;
 
-            var due = firstDue(list);
-            if (due) {
-                // One attempt per plan: a pickup that fails to start does not
-                // hand the turn to a tribute.
-                start(due.t, due.key, function () { return S.core.pickups.click(due.t); }, false);
+            // A batch of attempts per plan, so the checks of earlier clicks
+            // run while later selects go out; a scenario island takes one,
+            // since its quests have no counts to size a batch against. A
+            // chosen pickup never hands the turn to a tribute, even when
+            // none of its clicks started.
+            var dues = dueTargets(list, scenario ? 1 : CLICK_BATCH_MAX);
+            if (dues.length > 0) {
+                for (var i = 0; i < dues.length; i++) startPickup(dues[i]);
                 return;
             }
             if (list.length === 0 && !scenario) noteUnmatched(patterns);
@@ -278,6 +300,7 @@
     }
 
     S.modules.collect.CLICK_RETRY_MS = CLICK_RETRY_MS;
+    S.modules.collect.CLICK_BATCH_MAX = CLICK_BATCH_MAX;
     S.modules.collect.readyTributes = readyTributes;
     S.modules.collect.now = function () { return S.kernel.now(); };
 
