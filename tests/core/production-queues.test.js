@@ -789,3 +789,10 @@ t.test('cooldownMs reads the cooldown member once', function () {
     present = false;
     assert.strictEqual(b.P.cooldownMs(20), null);
 });
+
+t.test('order labels print the host name with the key', function () {
+    var b = setup();
+    b.H.host.loca.GetText = function (c, k) { return 'T:' + k; };
+    assert.strictEqual(b.P.order('Rifleman', 5).label, 'order 5 T:Rifleman (Rifleman)');
+    assert.strictEqual(b.P.orderIn(30, 'SteelSword', 2).label, 'order 2 T:SteelSword (SteelSword) (queue 30)');
+});

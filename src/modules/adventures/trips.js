@@ -165,6 +165,17 @@
         S.kernel.log(CATEGORY, st().label() + ': ' + text);
     }
 
+    // A buff or item and a building as a log or pause line prints them:
+    // the name the player sees and the key, or the bare key without a text.
+    // Marks, mark keys and every call into core keep the raw key.
+    function itemName(buff) {
+        return S.core.locale.resNamed(buff);
+    }
+
+    function buildingName(b) {
+        return S.core.locale.buiNamed(b);
+    }
+
     // A verified effect may read late; the quests after the last send get
     // the same time.
     function tripSettleMs() {
@@ -194,7 +205,7 @@
         var key = r.id + ':' + r.trip + ':' + buff;
         if (rs.bindNotes[key]) return;
         rs.bindNotes[key] = true;
-        log('quest ' + quest + ' names no condition for ' + buff + '; applying by the scenario binding');
+        log('quest ' + quest + ' names no condition for ' + itemName(buff) + '; applying by the scenario binding');
     }
 
     // ---- Marks --------------------------------------------------------------
@@ -340,7 +351,7 @@
             var b = list[i].unit;
             var runs = list[i].count;
             var name = MAKE + b;
-            log('producing: ' + b + ' x' + (runs * info[b].y) + ' (' + runs + ' run(s))');
+            log('producing: ' + itemName(b) + ' x' + (runs * info[b].y) + ' (' + runs + ' run(s))');
             // Ordering more while an order is on its way merges both into one
             // record against the new read: what is still on its way plus this
             // order, with the earlier order's entries still queued kept
@@ -348,7 +359,7 @@
             var def = S.core.production.order(b, runs);
             trackOrder(r, name, def, { count: info[b].way + runs * info[b].y,
                 stock: info[b].stock, queued: info[b].q });
-            ld().attempt(round, name, ld().wrapSend(r, name, def), ld().seenOnVerified(name));
+            ld().attempt(round, name, ld().wrapSend(r, name, def, def.label), ld().seenOnVerified(name));
         }
     }
 
@@ -375,7 +386,7 @@
         var out = [];
         for (var k = 0; k < buffs.length; k++) {
             var b = buffs[k];
-            var t = has(thisNeed, b) ? b + ' ' + info[b].stock + '/' + thisNeed[b] : b + ' next';
+            var t = has(thisNeed, b) ? itemName(b) + ' ' + info[b].stock + '/' + thisNeed[b] : itemName(b) + ' next';
             if (info[b].q > 0) t += ' queued ' + info[b].q;
             if (info[b].way > 0) t += ' on the way ' + info[b].way;
             out.push(t);
@@ -476,7 +487,7 @@
             }
             if (info[mb].q > 0 || typeof mm.at !== 'number') mm.at = now();
             if (w > 0 && now() - mm.at >= MAKE_LOST_MS) {
-                log('order of ' + mb + ' not seen in the queue or the star menu for ' +
+                log('order of ' + itemName(mb) + ' not seen in the queue or the star menu for ' +
                     S.kernel.text.minText(MAKE_LOST_MS) + ', planning it again');
                 ld().dropMark(r, name);
                 return;
@@ -488,12 +499,12 @@
             b = all[k].unit;
             var lm = ld().marked(r, MAKE + b);
             if (!lm || onTheWay(lm, info[b]) !== null) continue;
-            var s = ld().staleMark(r, MAKE + b, 'order of ' + b, { seen: true });
+            var s = ld().staleMark(r, MAKE + b, 'order of ' + itemName(b), { seen: true });
             if (s === 'wait') return;
             if (s === 'stale') {
                 // The queue limits of a production building are not known, so
                 // an order that never showed is planned again, never paused on.
-                log('order of ' + b + ' not seen in the queue after ' +
+                log('order of ' + itemName(b) + ' not seen in the queue after ' +
                     S.kernel.text.minText(ld().ORDER_WAIT_MS) + ', ordering again');
                 ld().dropMark(r, MAKE + b);
                 return;
@@ -660,10 +671,10 @@
         var targets = tgt && tgt.targets && tgt.targets.length ? tgt.targets.join(',') : 'none';
         var group = tgt && tgt.group ? tgt.group : 'none';
         var via = !tgt ? '?' : (!s.cur ? '-' : (tgt.via || 'no'));
-        return 'item ' + b + ' -> ' + grid + ': entries ' +
+        return 'item ' + itemName(b) + ' -> ' + grid + ': entries ' +
             (ents.length ? ents.join(',') : (invRead ? 'none' : 'unreadable')) +
-            '; building ' + (s.cur || 'none') +
-            (s.first && s.first !== s.cur ? ' (first seen ' + s.first + ')' : '') +
+            '; building ' + (s.cur ? buildingName(s.cur) : 'none') +
+            (s.first && s.first !== s.cur ? ' (first seen ' + buildingName(s.first) + ')' : '') +
             ' grid ' + (own === null ? '?' : own) +
             ', buffs ' + (typeof nb === 'number' ? nb : '?') +
             ', in destruction ' + (des === true ? 'true' : (des === false ? 'false' : '?')) +
@@ -796,7 +807,7 @@
             if (typeof took === 'number' && typeof q0 === 'number' && typeof q1 === 'number' && q1 < q0) {
                 took += q0 - q1;
             }
-            var where = b + ' burst x' + offer + ' -> ' + grids.join(',');
+            var where = itemName(b) + ' burst x' + offer + ' -> ' + grids.join(',');
             var i;
             if (took === null || !(took > 0)) {
                 for (i = 0; i < names.length; i++) ld().markSeen(cur, names[i]);
@@ -885,7 +896,7 @@
         for (i = 0; i < pending.length; i++) {
             var pp = parseApply(pending[i]);
             var it = itemOf(items, pp.key);
-            var s = ld().staleMark(r, pending[i], 'item ' + it.buff + ' -> ' + pp.grid);
+            var s = ld().staleMark(r, pending[i], 'item ' + itemName(it.buff) + ' -> ' + pp.grid);
             if (s === 'wait') return;
             if (s === 'stale') {
                 var w = want(r, it, Number(pp.grid), null);
@@ -895,10 +906,10 @@
                 }
                 if (w === 'done') {
                     ld().markSeen(r, pending[i]);
-                    log('quest no longer wants ' + it.buff + '; send to ' + pp.grid + ' counted');
+                    log('quest no longer wants ' + itemName(it.buff) + '; send to ' + pp.grid + ' counted');
                     return;
                 }
-                st().pause(S.RunPause.NotObserved, 'item ' + it.buff + ' sent to ' + pp.grid +
+                st().pause(S.RunPause.NotObserved, 'item ' + itemName(it.buff) + ' sent to ' + pp.grid +
                     ' but not seen; check the star menu, then Resume');
                 return;
             }
@@ -906,7 +917,7 @@
 
         var next = ld().settleRound(r, RS.Apply, function (f) {
             var fp = f.key.indexOf(APPLY) === 0 ? parseApply(f.key) : null;
-            var ft = fp ? itemOf(items, fp.key).buff + ' to ' + burstGrids(r, fp.key, fp.grid) : f.key + ' to ?';
+            var ft = fp ? itemName(itemOf(items, fp.key).buff) + ' to ' + burstGrids(r, fp.key, fp.grid) : f.key + ' to ?';
             st().pause(S.RunPause.BuffFailed, 'apply ' + ft + ' failed: ' + f.reason);
         }, 'item apply');
         if (next !== 'new') return;
@@ -975,7 +986,7 @@
             for (g = 0; g < openOf[i].length; g++) {
                 if (!has(doneHere, openOf[i][g])) owed[buff + ':' + openOf[i][g]] = true;
             }
-            if (skipped) log('quest no longer wants ' + buff + '; ' + skipped + ' grid(s) skipped');
+            if (skipped) log('quest no longer wants ' + itemName(buff) + '; ' + skipped + ' grid(s) skipped');
             if (!burst.length) {
                 if (later.length && waitItem === null) waitItem = items[i];
                 continue;
@@ -994,13 +1005,13 @@
                 var remaining = stillNeeded(r, items[i], key, burst[0]);
                 if (remaining <= 0) {
                     for (g = 0; g < burst.length; g++) ld().markSeen(r, applyMark(r, key, burst[g]));
-                    log(buff + ': amount already taken; ' + burst.length + ' grid(s) done');
+                    log(itemName(buff) + ': amount already taken; ' + burst.length + ' grid(s) done');
                     return;
                 }
                 if (sk.total < remaining) {
                     isShort = true;
                 } else if (largest < remaining) {
-                    st().pause(S.RunPause.BuffFailed, 'apply ' + buff + ' to ' + burst.join(',') +
+                    st().pause(S.RunPause.BuffFailed, 'apply ' + itemName(buff) + ' to ' + burst.join(',') +
                         ' failed: no single stack of ' + remaining + ' (largest ' + largest + ', stock ' +
                         sk.total + '); a burst sends from one stack');
                     return;
@@ -1021,7 +1032,7 @@
                     full++;
                 }
                 if (full) {
-                    log(buff + ': ' + full + ' grid(s) already took theirs; grid(s) done');
+                    log(itemName(buff) + ': ' + full + ' grid(s) already took theirs; grid(s) done');
                     return;
                 }
                 if (!(largest > 0)) {
@@ -1051,16 +1062,16 @@
         // since a held item's quest may never run before that item is applied.
         if (!target && shorts.length) {
             for (i = 0; i < shorts.length; i++) {
-                log('out of ' + shorts[i].buff + ' with ' + shorts[i].left + ' grid(s) left; going home for more');
+                log('out of ' + itemName(shorts[i].buff) + ' with ' + shorts[i].left + ' grid(s) left; going home for more');
             }
             newLeg(r);
-            st().go(RS.JumpHome, 'out of ' + shorts[0].buff);
+            st().go(RS.JumpHome, 'out of ' + itemName(shorts[0].buff));
             return;
         }
         if (target && shorts.length) {
             var sb = [];
             for (i = 0; i < shorts.length; i++) sb.push(shorts[i].buff);
-            noteOnce(r, 'short:' + sb.join(','), 'out of ' + sb.join(', ') +
+            noteOnce(r, 'short:' + sb.join(','), 'out of ' + sb.map(itemName).join(', ') +
                 '; continuing with the other items first');
         }
 
@@ -1072,20 +1083,20 @@
             // The watcher reads unread quests meanwhile, so they come to run.
             if (held.length) {
                 var ht = heldText(held);
-                noteOnce(r, 'held:' + ht, waitItem.buff + ': ' + ht);
+                noteOnce(r, 'held:' + ht, itemName(waitItem.buff) + ': ' + ht);
             }
             var q = ld().quietClock(r, questsQuiet(), 'applyClock');
             var wq = waitItem.quest || null;
             var qt = S.modules.adventures.away.quietText(q, APPLY_QUIET_MS);
             ld().waitBusy(r, null, wq ?
-                'waiting for quest ' + wq + ' for ' + waitItem.buff + ', ' + qt :
-                'waiting for a quest that wants ' + waitItem.buff + ', ' + qt);
+                'waiting for quest ' + wq + ' for ' + itemName(waitItem.buff) + ', ' + qt :
+                'waiting for a quest that wants ' + itemName(waitItem.buff) + ', ' + qt);
             if (q.ms < APPLY_QUIET_MS) return;
             var mins = S.kernel.text.minutes(APPLY_QUIET_MS);
             st().pause(S.RunPause.NotObserved, wq ?
-                'quest ' + wq + ' does not want ' + waitItem.buff + ' after ' + mins +
+                'quest ' + wq + ' does not want ' + itemName(waitItem.buff) + ' after ' + mins +
                     ' min; check the quest book, then Resume' :
-                'no open quest wants ' + waitItem.buff + ' after ' + mins +
+                'no open quest wants ' + itemName(waitItem.buff) + ' after ' + mins +
                     ' min; check the quest book, then Resume');
             return;
         }
@@ -1111,12 +1122,12 @@
                 if (rm) rm.notSent = 0;
             }
             st().save();
-            st().pause(S.RunPause.BuffFailed, 'apply ' + b + ' to ' + tg.join(',') + ' failed: nothing sent after ' +
+            st().pause(S.RunPause.BuffFailed, 'apply ' + itemName(b) + ' to ' + tg.join(',') + ' failed: nothing sent after ' +
                 NOT_SENT_MAX + ' tries; see the log for the reason');
             return;
         }
         if (recent) {
-            ld().waitBusy(r, null, 'item ' + b + ' -> ' + tg.join(',') + ' not sent, trying again');
+            ld().waitBusy(r, null, 'item ' + itemName(b) + ' -> ' + tg.join(',') + ' not sent, trying again');
             return;
         }
         var q0 = S.core.production.queuedItems(b);
@@ -1130,7 +1141,7 @@
             cur.push(seen.cur);
             log(sendNote(b, tg[g], seen));
         }
-        log('apply ' + b + ' x' + target.offer + ' -> ' + tg.join(',') + ' (stock ' + target.stock +
+        log('apply ' + itemName(b) + ' x' + target.offer + ' -> ' + tg.join(',') + ' (stock ' + target.stock +
             ', need ' + target.need +
             (target.largest < target.stock ? ', largest ' + target.largest : '') +
             (target.cut !== null ? ', cut to ' + tg.length + ' of ' + target.cut + ' grids' : '') +
@@ -1140,7 +1151,7 @@
         var def = S.core.buffs.adventureBurst(b, tg, target.offer,
             { need: target.need, buildings: cur, quietMs: BURST_GAP_MS });
         var round = ld().startRound(r, RS.Apply, []);
-        ld().attempt(round, names, ld().wrapSend(r, names, def),
+        ld().attempt(round, names, ld().wrapSend(r, names, def, def.label),
             burstApplied(names, b, tg, target.offer, target.need, partMark(r, k, tg[0]),
                 gridTaken(r, k, tg[0]), q0, def));
     }
@@ -1164,7 +1175,7 @@
             }
             if (item.amount !== null && !busy && tripTaken(r, item, key) >= item.amount) {
                 for (g = 0; g < grids.length; g++) ld().markSeen(r, applyMark(r, key, grids[g]));
-                log(item.buff + ': trip total ' + item.amount + ' taken; ' + grids.length + ' grid(s) done');
+                log(itemName(item.buff) + ': trip total ' + item.amount + ' taken; ' + grids.length + ' grid(s) done');
                 openOf[i] = [];
                 continue;
             }
@@ -1174,7 +1185,7 @@
                 var taken = gridTaken(r, key, grids[g]);
                 if (pending.indexOf(an) === -1 && taken > 0 && buildingGone(r, grids[g])) {
                     ld().markSeen(r, an);
-                    log(item.buff + ' -> ' + grids[g] + ': building gone after ' + taken + '; grid done');
+                    log(itemName(item.buff) + ' -> ' + grids[g] + ': building gone after ' + taken + '; grid done');
                     continue;
                 }
                 keep.push(grids[g]);

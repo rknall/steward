@@ -434,7 +434,7 @@
     // confirmed live is never retried.
     function orderIn(type, item, n, opts) {
         opts = opts || {};
-        var label = 'order ' + n + ' ' + item + ' (queue ' + type + ')';
+        var label = 'order ' + n + ' ' + S.core.locale.resNamed(item) + ' (queue ' + type + ')';
         var pr = S.core.production.profile(type);
 
         function gridOf(q) {
@@ -559,7 +559,7 @@
     // Order n items (production runs for a buff) into the item's own queue;
     // see orderIn. The label keeps the short form callers log.
     function order(unit, n) {
-        var label = 'order ' + n + ' ' + unit;
+        var label = 'order ' + n + ' ' + S.core.locale.resNamed(unit);
         var id = queueIdFor(unit);
         if (id === null) {
             return {

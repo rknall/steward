@@ -2103,3 +2103,19 @@ t.test('buffs: building buff refuses not on the home island on player mismatch',
     assert.strictEqual(res.reason, s.S.core.zone.NOT_HOME);
     assert.strictEqual(s.sent.actions.length, 0);
 });
+
+t.test('labels and the burst log print the host name with the key', function () {
+    var s = burstWorld(10, [4, 3, 2, 1]);
+    s.H.host.loca.GetText = function (c, k) { return 'T:' + k; };
+    s.H.clearLogs();
+    var def = s.buffs.adventureBurst('ItemA', [7], 10, { need: 10 });
+    assert.strictEqual(def.label, 'item T:ItemA (ItemA) x10 -> 7');
+    assert.strictEqual(s.buffs.adventureItem('ItemA', 7, 10).label, 'item T:ItemA (ItemA) x10 -> 7');
+    assert.strictEqual(s.buffs.building('MineBuff', 12, 'IronMine', true).label,
+        'building buff T:MineBuff (MineBuff) -> T:IronMine (IronMine) 12');
+    assert.strictEqual(s.buffs.map('AdvA').label, 'start map T:AdvA (AdvA)');
+    def.retries = 0;
+    run(s, def);
+    var text = JSON.stringify(bursts(s)[0]);
+    assert.ok(text.indexOf('item T:ItemA (ItemA) burst x') !== -1, text);
+});

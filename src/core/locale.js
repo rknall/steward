@@ -5,6 +5,8 @@
  * ('BUI', 'RES', …) so a typo doesn't ship, and provides a string formatter
  * that survives the AIR-32 ban on template literals. `known` returns the host
  * text or null, to tell an untranslated key apart from a translated one.
+ * `named` prints 'Text (key)' for a log or pause line, so a player sees the
+ * name and the key stays findable.
  */
 
 (function (S) {
@@ -29,6 +31,19 @@
         return (v && v !== key) ? v : null;
     }
 
+    // How a host key is printed in a log or pause line: 'Text (key)' when the
+    // host has a text for it, the bare key otherwise (no text, loca not ready,
+    // text equal to the key). Loca text may carry markup, so it is cleaned with
+    // S.kernel.text.plain. Nothing is cached: a locale that becomes ready later
+    // shows on the next print.
+    function named(category, key) {
+        var k = (key === null || key === undefined) ? '' : String(key);
+        var v = known(category, k);
+        if (v === null) return k;
+        var p = S.kernel.text.plain(v);
+        return (p && p !== k) ? p + ' (' + k + ')' : k;
+    }
+
     function format(template, args) {
         if (typeof template !== 'string') return '';
         if (!args || !args.length) return template;
@@ -48,8 +63,11 @@
     S.core.locale = {
         text:   safeText,
         known:  known,
+        named:  named,
         bui:    function (k) { return safeText('BUI', k); },
         res:    function (k) { return safeText('RES', k); },
+        buiNamed: function (k) { return named('BUI', k); },
+        resNamed: function (k) { return named('RES', k); },
         lab:    function (k) { return safeText('LAB', k); },
         adn:    function (k) { return safeText('ADN', k); },
         qul:    function (k) { return safeText('QUL', k); },

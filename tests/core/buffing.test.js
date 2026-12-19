@@ -156,3 +156,14 @@ t.test('apply returns false and logs an error when attempt does not start', func
     t.assert.strictEqual(env.e.apply(3, 'Bakery', 'Fish', false), false);
     t.assert.strictEqual(lines(env, 'error').length, 1);
 });
+
+t.test('a verified apply logs the host names with their keys', function () {
+    var env = setup();
+    env.H.host.loca.GetText = function (c, k) { return 'T:' + k; };
+    applyAndFinish(env, 4, { status: R(env).Verified, sends: 1 });
+    t.assert.deepStrictEqual(env.attempts[0].def.bName, 'Bakery');
+    t.assert.deepStrictEqual(env.attempts[0].def.buff, 'Fish');
+    var l = lines(env, 'log');
+    t.assert.deepStrictEqual(l[0].args.slice(0, 6),
+        ['buffed', 'T:Bakery (Bakery)', 'on grid', 4, 'with', 'T:Fish (Fish)']);
+});

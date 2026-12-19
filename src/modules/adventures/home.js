@@ -776,7 +776,7 @@
             var rec = ld().marked(r, 'start:' + list[i]);
             if (rec && (rec.sentOnce || rec.seen)) continue;
             if (S.core.buffs.isRunning(list[i]) === true) {
-                log(list[i] + ' already running');
+                log(S.core.locale.resNamed(list[i]) + ' already running');
                 continue;
             }
             names.push(list[i]);
@@ -790,7 +790,8 @@
         round = ld().startRound(r, RS.StartBuffs, []);
         for (var j = 0; j < names.length; j++) {
             var key = 'start:' + names[j];
-            ld().attempt(round, key, ld().wrapSend(r, key, S.core.buffs.startBuff(names[j])));
+            var sdef = S.core.buffs.startBuff(names[j]);
+            ld().attempt(round, key, ld().wrapSend(r, key, sdef, sdef.label));
         }
     }
 

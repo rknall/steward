@@ -935,6 +935,28 @@ t.test('Apply: a quest whose trigger names the building at the grid takes the it
     assert.ok(!logged(w, /run paused/), 'no pause');
 });
 
+t.test('Apply: log and diag lines print the display name with the key, marks and sends keep the raw key', function () {
+    var w = sabotage();
+    w.H.host.loca.GetText = function (c, k) {
+        if (c === 'RES' && k === SPLASH) return 'Water Splash';
+        if (c === 'BUI' && k === 'buffad_sabotage') return 'Sabotage Site';
+        return k;
+    };
+    drive(w, { until: at('Trip') });
+    assertStep(w, 'Trip');
+    assert.ok(logged(w, /Water Splash \(BattleBuffHurt_BuffAd_WaterSplash\) burst x10 -> 2631: took 9 of 10/),
+        logLines(w).join('\n'));
+    assert.ok(logged(w, /item Water Splash \(BattleBuffHurt_BuffAd_WaterSplash\) -> 2631: .*building Sabotage Site \(buffad_sabotage\)/),
+        logLines(w).join('\n'));
+    assert.ok(logged(w, /item Water Splash \(BattleBuffHurt_BuffAd_WaterSplash\) x10 -> 2631 sent/),
+        logLines(w).join('\n'));
+    var keys = Object.keys(w.st.run().marks);
+    assert.ok(keys.some(function (k) { return k.indexOf('apply:') === 0 && k.indexOf(SPLASH) >= 0; }), keys.join(','));
+    assert.ok(!keys.some(function (k) { return k.indexOf('Water Splash') >= 0; }), 'no display name in a mark key');
+    assert.deepStrictEqual(itemSends(w), [[GLUE, 1, 1], [SPLASH, 10, 9], [BLAST, 1, 1], [EXPERT, 1, 1]],
+        JSON.stringify(itemSends(w)));
+});
+
 t.test('Apply: a grid that needs less than the amount takes it in one burst, no second send', function () {
     var w = sabotage({ splash: 9, cap: 20 });
     drive(w, { until: at('Trip') });
