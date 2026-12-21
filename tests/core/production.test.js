@@ -376,6 +376,18 @@ t.test('the queue entry line is logged once per buff and never for a unit', func
     assert.strictEqual(lines[1].args[0], 'queue entry BB_Fish: GetAmount 1, yield 2');
 });
 
+t.test('the queue entry line prints the buff by its host name with the key', function () {
+    var b = setup();
+    b.world.queues[1].entries.push({ type: 'BB_Plank', amount: 4 });
+    b.H.host.loca.GetText = function (c, k) { return c === 'RES' ? 'T:' + k : k; };
+    b.H.clearLogs();
+    assert.strictEqual(b.P.queued('BB_Plank'), 4);
+    assert.strictEqual(b.P.queued('BB_Plank'), 4);
+    var lines = entryLogs(b);
+    assert.strictEqual(lines.length, 1);
+    assert.strictEqual(lines[0].args[0], 'queue entry T:BB_Plank (BB_Plank): GetAmount 4, yield 3');
+});
+
 t.test('costs of a buff come from its definition, per run', function () {
     var b = setup();
     assert.strictEqual(JSON.stringify(b.P.costs('BB_Fish')), '[{"name":"Gold","amount":7}]');

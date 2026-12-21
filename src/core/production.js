@@ -199,7 +199,7 @@
     function logEntry(name, amount) {
         if (entryLogged[name] || S.core.army.unitBase(name)) return;
         entryLogged[name] = true;
-        S.kernel.log('production', 'queue entry ' + name + ': GetAmount ' + amount + ', yield ' + yieldOf(name));
+        S.kernel.log('production', 'queue entry ' + S.core.locale.resNamed(name) + ': GetAmount ' + amount + ', yield ' + yieldOf(name));
     }
 
     // Amount of this item waiting in the queue of a production type (runs
