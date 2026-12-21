@@ -18,7 +18,10 @@
  * sends one member to the star, from where he hops back like any star
  * general. Each Position round that shows re-enters Position, so a chain of
  * waits costs no round count; only a grid held by something that does not
- * leave goes to Settle.
+ * leave goes to Settle. A grid refused because a general of the run's
+ * loadout with no line in this wave stands on it or next to it sends him to
+ * the star in the same round. A general outside the loadout, or a line of
+ * this wave on its own grid, is a blocker and goes to Settle.
  *
  * Every order runs through S.core.actions.attempt with the existing core
  * defs. The round handling (results kept in memory on runState.round, late
@@ -320,6 +323,25 @@
         return !!s && S.core.specialists.orders.taskKind(s) === S.GeneralTask.Attack;
     }
 
+    // A general walking or on his way to the star frees the grid he holds
+    // without an order, and any order to him would be refused.
+    function onTheWay(key) {
+        var s = spec(key);
+        if (!s) return false;
+        var kind = S.core.specialists.orders.taskKind(s);
+        return kind === S.GeneralTask.Move || kind === S.GeneralTask.ToStar;
+    }
+
+    // The place codes an own garrison can cause: one standing on the grid
+    // (also the client's unnamed error for it), a footprint on the map
+    // reaching the grid, and one reaching it from the star.
+    function generalCode(code) {
+        var C = S.core.specialists.orders.PLACE_CODES;
+        return code === C.BUILDING_PLACED_BUILDING_IS_ALREADY_THERE ||
+            code === C.BUILDING_PLACED_BLOCKED_BY_BLOCKING ||
+            code === C.BUILDING_PLACED_BUILDING_IS_IN_LIST_SNH;
+    }
+
     // ---- Pause helpers --------------------------------------------------------
 
     function pause(reason, message, line, inv) {
@@ -481,13 +503,34 @@
     // footprint is in the way. He steps back to the star and returns by the
     // hop. That is bounded too: a parked general never takes this retreat,
     // so from the landing field he reaches his grid or is blocked.
-    function placePlan(w, inv) {
+    //
+    // Any other refusal the client gives for an own garrison (one on the
+    // grid, or one whose footprint reaches it) is matched to the generals
+    // that stand there; with the map width unknown only one on the grid
+    // counts. One who is leaving is waited for like an exact holder, so a
+    // cycle of such waits steps aside the same way. A field line of this
+    // wave on his own grid is a template conflict and a general outside the
+    // run's loadout is never moved: both are blockers and named. A loadout
+    // general with no line here who is ready goes to the star in this round,
+    // since he can come back by the hop when a later wave needs him; one
+    // already moving or on his way to the star gets no second order and
+    // counts as acting; any other busy one is named. A general at the star
+    // reads off the map and blocks nothing, so each is sent at most once per
+    // wave without any stored state, and a reload while he travels sends
+    // nothing twice. Every ready one goes even when another blocker of the
+    // same line cannot move, as each trip frees a grid for good. When the
+    // serial hop finds no free landing field, a ready loadout general with
+    // no line in this wave standing on an own landing field goes to the star
+    // the same way, one per pass.
+    function placePlan(r, w, inv) {
         var o = S.core.specialists.orders;
         var landing = S.core.zone.landingGrids();
         var width = S.core.zone.mapWidth();
         var stars = openStars(w, inv);
+        var loadout = ld().fieldKeys(r);
         var out = { direct: [], hops: [], retreats: [], asides: [], selfBlocked: [], blocked: null,
-            missing: null, landing: landing, width: width, hopScores: {}, walking: [] };
+            missing: null, landing: landing, width: width, hopScores: {}, walking: [], clears: [], away: [] };
+        var clearing = {};
         var parked = null;
         var hopper = null;
         var hop = [];
@@ -502,6 +545,68 @@
         var codes = {};
         var flying = [];
         var i, l, g, t;
+        // The generals in the way of a refused line: waits on those leaving,
+        // star orders for the ready loadout ones, and the reason text of the
+        // first that stays. waited says the line now waits like on an exact
+        // holder, whose chain the waiter loop below names.
+        function blockerWhy(line) {
+            var b = ld().blockersOf(inv, line.grid, width);
+            var why = null;
+            var waited = false;
+            for (var n = 0; n < b.length; n++) {
+                var k = b[n];
+                var kl = lineOf(w.field, k);
+                if (k === line.key) continue;
+                if (has(leaving, k)) {
+                    if (!has(waits, line.key)) {
+                        waits[line.key] = k;
+                        waiters.push(line);
+                    }
+                    waited = true;
+                } else if (kl !== null) {
+                    if (why === null) why = ', too close to ' + who(kl, inv) + ' on his own grid ' + gen(inv, k).grid;
+                } else if (loadout.indexOf(k) < 0) {
+                    if (why === null) why = ', held by ' + ld().who(inv, k) + ' outside the loadout';
+                } else if (ld().ready(gen(inv, k)) && ld().moveTarget(k) === null) {
+                    if (!has(clearing, k)) {
+                        clearing[k] = true;
+                        out.clears.push(k);
+                    }
+                } else if (onTheWay(k)) {
+                    if (!has(clearing, k)) {
+                        clearing[k] = true;
+                        out.away.push(k);
+                    }
+                } else if (why === null) {
+                    why = ', held by ' + ld().who(inv, k) + ' who cannot move';
+                }
+            }
+            return { why: why, waited: waited };
+        }
+        // A ready loadout general with no line in this wave on an own landing
+        // field goes to the star so the hop can land there. Fields the hop
+        // may not take are skipped, as freeing them would not help it.
+        function clearLanding(avoid) {
+            for (var n = 0; n < landing.length; n++) {
+                if (avoid.indexOf(landing[n]) >= 0) continue;
+                var k = ld().holderOf(inv, landing[n]);
+                // Already sent away for a refused line: the field frees
+                // itself, so nobody else goes for it.
+                if (k !== null && has(clearing, k)) return;
+                if (k === null || loadout.indexOf(k) < 0 ||
+                        lineOf(w.field, k) !== null || lineOf(w.stars, k) !== null) continue;
+                if (ld().ready(gen(inv, k)) && ld().moveTarget(k) === null) {
+                    clearing[k] = true;
+                    out.clears.push(k);
+                    return;
+                }
+                if (onTheWay(k)) {
+                    clearing[k] = true;
+                    out.away.push(k);
+                    return;
+                }
+            }
+        }
         for (i = 0; i < w.field.length; i++) {
             l = w.field[i];
             grids.push(l.grid);
@@ -554,9 +659,13 @@
                 out.retreats.push(l);
                 out.selfBlocked.push(l.key);
                 acting[l.key] = true;
-            } else if (!candidate) {
-                candidate = { key: l.key, general: who(l, inv), target: l.grid,
-                    reason: 'not placeable at ' + l.grid + ' (code ' + o.placeCodeText(code) + ')' };
+            } else {
+                var bw = generalCode(code) ? blockerWhy(l) : { why: null, waited: false };
+                if (!candidate && (bw.why !== null || !bw.waited)) {
+                    candidate = { key: l.key, general: who(l, inv), target: l.grid,
+                        reason: 'not placeable at ' + l.grid + ' (code ' + o.placeCodeText(code) + ')' +
+                            (bw.why !== null ? bw.why : '') };
+                }
             }
         }
         // Safe hops first, each judged against the fields chosen before it.
@@ -602,6 +711,7 @@
             out.hops = c.moves;
             out.missing = c.missing;
             for (i = 0; i < c.moves.length; i++) out.hopScores[c.moves[i].key] = score(c.moves[i].grid);
+            if (!c.moves.length && c.missing === null) clearLanding(grids.concat(chosen));
         }
         var asided = {};
         for (i = 0; i < waiters.length; i++) {
@@ -636,7 +746,7 @@
         }
         // A walk that ends can free a grid, so nothing is blocked while one runs.
         var acts = out.direct.length || out.hops.length || out.retreats.length ||
-            out.asides.length || stars.length || out.walking.length;
+            out.asides.length || stars.length || out.walking.length || out.clears.length || out.away.length;
         if (!acts) {
             if (candidate) out.blocked = candidate;
             else if (hopper && c.missing === null) {
@@ -776,7 +886,7 @@
         }
         // Before placePlan, so no place code toggles the cursor meanwhile.
         if (ld().reloadHold(r)) return;
-        var p = placePlan(w, inv);
+        var p = placePlan(r, w, inv);
         if (p.missing !== null) {
             if (!ld().missingLong(r, p.missing)) return;
             l = lineOf(w.field, p.missing);
@@ -797,12 +907,17 @@
             st().go(S.WaveStep.Settle, p.blocked.general + ' ' + p.blocked.reason);
             return;
         }
-        // Only walks left: wait for them rather than start an empty round.
+        // Only walks left, or generals already leaving a grid this wave
+        // needs: wait for them rather than start an empty round.
         if (!p.direct.length && !p.hops.length && !p.retreats.length && !p.asides.length &&
-                !stars.length && p.walking.length) {
-            var target = ld().moveTarget(p.walking[0].key);
-            ld().waitBusy(r, p.walking[0].key, who(p.walking[0], inv) +
-                (target === null || target === p.walking[0].grid ? ' walking to its grid' : ' moving to ' + target));
+                !p.clears.length && !stars.length && (p.walking.length || p.away.length)) {
+            if (p.walking.length) {
+                var target = ld().moveTarget(p.walking[0].key);
+                ld().waitBusy(r, p.walking[0].key, who(p.walking[0], inv) +
+                    (target === null || target === p.walking[0].grid ? ' walking to its grid' : ' moving to ' + target));
+            } else {
+                ld().waitBusy(r, p.away[0], ld().who(inv, p.away[0]) + ' moving aside');
+            }
             return;
         }
         var o = S.core.specialists.orders;
@@ -818,7 +933,9 @@
         var at = {};
         var aside = [];
         var own = [];
+        var moved = [];
         for (i = 0; i < p.selfBlocked.length; i++) own.push(ld().who(null, p.selfBlocked[i]));
+        for (i = 0; i < p.clears.length; i++) moved.push(ld().who(null, p.clears[i]));
         for (i = 0; i < p.hops.length; i++) via[p.hops[i].key] = true;
         for (i = 0; i < p.retreats.length; i++) via[p.retreats[i].key] = false;
         for (i = 0; i < p.asides.length; i++) {
@@ -826,8 +943,9 @@
             aside.push(p.asides[i].key);
         }
         for (i = 0; i < stars.length; i++) via[stars[i].key] = false;
+        for (i = 0; i < p.clears.length; i++) via[p.clears[i]] = false;
         for (i = 0; i < p.direct.length; i++) at[p.direct[i].key] = p.direct[i].grid;
-        if (p.hops.length || p.retreats.length || p.asides.length || stars.length) round.via = via;
+        if (p.hops.length || p.retreats.length || p.asides.length || p.clears.length || stars.length) round.via = via;
         if (p.direct.length) round.at = at;
         for (i = 0; i < p.direct.length; i++) {
             ld().attempt(round, p.direct[i].key, o.move(p.direct[i].key, p.direct[i].grid));
@@ -841,12 +959,16 @@
         for (i = 0; i < p.asides.length; i++) {
             ld().attempt(round, p.asides[i].key, o.star(p.asides[i].key));
         }
+        for (i = 0; i < p.clears.length; i++) {
+            ld().attempt(round, p.clears[i], o.star(p.clears[i]));
+        }
         for (i = 0; i < stars.length; i++) {
             ld().attempt(round, stars[i].key, o.star(stars[i].key));
         }
         S.kernel.log(CATEGORY, st().waveLabel() + ': positioning, ' + p.direct.length + ' move(s), ' +
-            (stars.length + p.retreats.length + p.asides.length) + ' star(s)' + hopText(p) +
+            (stars.length + p.retreats.length + p.asides.length + p.clears.length) + ' star(s)' + hopText(p) +
             (aside.length ? ', step aside: ' + aside.join(', ') : '') +
+            (moved.length ? ', move aside: ' + moved.join(', ') : '') +
             (own.length ? ', own footprint: ' + own.join(', ') : ''));
     }
 
@@ -964,7 +1086,7 @@
         var fromPosition = r.settleFrom === S.WaveStep.Position;
         var back = fromPosition ? S.WaveStep.Position : S.WaveStep.Reach;
         var was = r.blocker;
-        var p = fromPosition ? placePlan(w, inv) : null;
+        var p = fromPosition ? placePlan(r, w, inv) : null;
         var blocked = p ? p.blocked : reachBlock(r, w, inv);
         if (!blocked) {
             r.settleFrom = null;

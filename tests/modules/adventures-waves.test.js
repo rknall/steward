@@ -833,9 +833,13 @@ function nearness(w, g1, g2) { return w.S.core.zone.latticeDistance(g1, g2, GEO_
 // One wave over lines [{ name, line, at }] (at 0: at the star), keys 1.1,
 // 1.2, ... in field order, with the map width set and the given landing
 // fields. The generals are w.gens in the same order.
-function geoWorld(lines, landing) {
+function geoWorld(lines, landing, extra) {
     var gens = lines.map(function (l, i) {
         return AC.general({ uid: '1.' + (i + 1), name: l.name, grid: l.at || 0, army: { Rifle: 1 } });
+    });
+    // Generals with no line in the wave: { name, at }, keys after the lines'.
+    (extra || []).forEach(function (e, i) {
+        gens.push(AC.general({ uid: '1.' + (lines.length + i + 1), name: e.name, grid: e.at || 0 }));
     });
     var w = world({ generals: gens });
     var wave = {};
@@ -847,6 +851,7 @@ function geoWorld(lines, landing) {
     if (landing) w.landing(landing);
     var grids = (landing || []).slice();
     lines.forEach(function (l) { grids.push(l.line); if (l.at) grids.push(l.at); });
+    (extra || []).forEach(function (e) { if (e.at) grids.push(e.at); });
     grids.forEach(function (g) {
         var c = w.S.core.zone.latticeOf(g, GEO_WIDTH);
         assert.ok(c && Math.round(c.a) === c.a && Math.round(c.b) === c.b, 'grid ' + g + ' reads a cell');
@@ -1519,6 +1524,199 @@ t.test('Position: a Star line general standing on a line grid is sent to the sta
     assert.deepStrictEqual(starsOf(w), ['1.3']);
     assert.deepStrictEqual(moveText(w), ['1.1->10']);
     assert.ok(!settled(w), 'no Settle');
+});
+
+// ---- Position: a general of the loadout stands where a line must go ---------
+
+// Anna's line is 10 and Bert's 20; both stand away from them, Cleo (1.3, in the
+// loadout, no line in this wave) holds `at`.
+function blockerWorld(at) {
+    var g3 = AC.general({ uid: '1.3', name: 'Cleo', grid: at });
+    var w = attackWorld({ extra: [g3] });
+    w.cleo = g3;
+    w.auto.taken = true;
+    w.auto.starKeep = true;
+    w.g1.state.grid = 55;
+    w.g2.state.grid = 65;
+    return w;
+}
+
+t.test('Position: a loadout general with no line in this wave on a line grid is sent to the star, then the line moves', function () {
+    var w = blockerWorld(10);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    pass(w);
+    assert.deepStrictEqual(starsOf(w), ['1.3'], 'the blocker goes to the star in the first round');
+    assert.deepStrictEqual(moveText(w), ['1.2->20'], 'the free line moves with him');
+    assert.ok(logged(w, /move aside: Cleo \(1\.3\)/), 'the log names him');
+    throughPosition(w);
+    assertSupply(w);
+    assert.deepStrictEqual(starsOf(w), ['1.3'], 'one order only');
+    assert.deepStrictEqual(moveText(w), ['1.2->20', '1.1->10']);
+    assert.ok(!settled(w), 'no Settle');
+});
+
+t.test('Position: an overlapping (not exact) loadout general is sent to the star', function () {
+    var la = cell(0, 0), lb = cell(12, 0), near = cell(2, 0);
+    var w = geoWorld([{ name: 'Anna', line: la, at: cell(0, 8) }, { name: 'Bert', line: lb, at: cell(12, 8) }], null,
+        [{ name: 'Cleo', at: near }]);
+    w.reach = true;
+    w.auto.starKeep = true;
+    assert.strictEqual(overlaps(w, near, la), true, 'Cleo overlaps Anna\'s line grid');
+    assert.notStrictEqual(near, la);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    pass(w);
+    assert.deepStrictEqual(starsOf(w), ['1.3']);
+    assert.deepStrictEqual(moveText(w), ['1.2->' + lb], 'the free line moves with him');
+    assert.ok(logged(w, /move aside: Cleo \(1\.3\)/));
+    throughPosition(w);
+    assertSupply(w);
+    assert.deepStrictEqual(starsOf(w), ['1.3']);
+    assert.deepStrictEqual(moveText(w), ['1.2->' + lb, '1.1->' + la]);
+    assert.ok(!settled(w), 'no Settle');
+});
+
+t.test('Position: a loadout general whose only line is in a later wave, on a line grid, is sent to the star', function () {
+    var w = blockerWorld(10);
+    writeJson(w.fs, 'C:/b/w2.txt', {
+        '1.3': { grid: 30, target: 300, army: { Rifle: 1 }, order: 1, name: 'Cleo' }
+    });
+    startRun(w, ['C:/b/w1.txt', 'C:/b/w2.txt'], { step: w.S.WaveStep.Position });
+    pass(w);
+    assert.deepStrictEqual(starsOf(w), ['1.3']);
+    throughPosition(w);
+    assertSupply(w);
+    assert.deepStrictEqual(moveText(w), ['1.2->20', '1.1->10']);
+    assert.ok(!settled(w), 'no Settle');
+});
+
+t.test('Position: a holder outside the loadout overlapping a line grid is a blocker, named in the reason', function () {
+    var la = cell(0, 0), lb = cell(12, 0), near = cell(2, 0);
+    var w = geoWorld([{ name: 'Anna', line: la, at: cell(0, 8) }, { name: 'Bert', line: lb, at: cell(12, 8) }], null,
+        [{ name: 'Cleo', at: near }]);
+    w.reach = true;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position, loadoutKeys: { '1.1': true, '1.2': true } });
+    throughPosition(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    assert.deepStrictEqual(starsOf(w), []);
+    assertNotPlaceable(w, /held by Cleo \(1\.3\) outside the loadout/);
+});
+
+t.test('Position: a busy loadout blocker is not moved and is named', function () {
+    var w = blockerWorld(10);
+    w.cleo.state.task = { type: w.code.attack };
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    assert.deepStrictEqual(starsOf(w), []);
+    assert.ok(/held by Cleo \(1\.3\) who cannot move/.test(w.st.run().blocker.reason), w.st.run().blocker.reason);
+});
+
+t.test('Position: a loadout blocker already on his way to the star gets no second order', function () {
+    var w = blockerWorld(10);
+    w.cleo.state.task = { type: w.code.star };
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    pass(w);
+    pass(w);
+    assert.deepStrictEqual(starsOf(w), [], 'no order to 1.3');
+    assert.deepStrictEqual(moveText(w), ['1.2->20']);
+    assertPositionRunning(w, 'he is only waited for');
+    assert.ok(!settled(w), 'no Settle');
+});
+
+t.test('Position: two lines of this wave too close is a template conflict, nobody moves', function () {
+    var la = cell(0, 0), lb = cell(2, 0);
+    var w = geoWorld([{ name: 'Anna', line: la, at: cell(0, 8) }, { name: 'Bert', line: lb, at: lb }], null);
+    w.reach = true;
+    assert.strictEqual(overlaps(w, la, lb), true, 'the two line grids overlap');
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    assert.deepStrictEqual(starsOf(w), []);
+    assertNotPlaceable(w, /too close to Bert \(1\.2\) on his own grid/);
+});
+
+t.test('Position: with the map width unknown only an exact holder is moved', function () {
+    var w = blockerWorld(11);
+    w.auto.taken = false;
+    w.blocked[10] = true;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    assert.deepStrictEqual(starsOf(w), []);
+    assertNotPlaceable(w, /not placeable at 10/);
+});
+
+t.test('Position: a code 7 refusal moves nobody', function () {
+    var w = blockerWorld(10);
+    w.auto.taken = false;
+    w.sent.placeable = 7;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    throughPosition(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    assert.deepStrictEqual(starsOf(w), []);
+    assert.ok(/code 7/.test(w.st.run().blocker.reason), w.st.run().blocker.reason);
+});
+
+t.test('Position: a loadout general on the only landing field is starred so the hop can land', function () {
+    var g3 = AC.general({ uid: '1.3', name: 'Cleo', grid: 500 });
+    var w = attackWorld({ extra: [g3] });
+    w.g1.state.grid = 0;
+    w.g2.state.grid = 0;
+    w.landing([500]);
+    w.auto.starKeep = true;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    pass(w);
+    assert.deepStrictEqual(starsOf(w), ['1.3'], 'Cleo leaves the field first');
+    throughPosition(w);
+    assertSupply(w);
+    assert.ok(moveText(w).indexOf('1.1->500') >= 0 || moveText(w).indexOf('1.2->500') >= 0, 'a hop lands on 500: ' + moveText(w));
+    assert.ok(!logged(w, /no free landing field/), 'no Settle on the landing field');
+});
+
+t.test('Position: a holder of the only landing field outside the loadout keeps the no-free-field reason', function () {
+    var g3 = AC.general({ uid: '1.3', name: 'Cleo', grid: 500 });
+    var w = attackWorld({ extra: [g3] });
+    w.g1.state.grid = 0;
+    w.g2.state.grid = 0;
+    w.landing([500]);
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position, loadoutKeys: { '1.1': true, '1.2': true } });
+    throughPosition(w);
+    assert.strictEqual(stepName(w), 'Settle');
+    assert.deepStrictEqual(starsOf(w), []);
+    assertNotPlaceable(w, /no free landing field/);
+});
+
+t.test('Position: two lines whose grids overlap each other\'s general close a ring and one steps aside', function () {
+    var la = cell(0, 0), lb = cell(6, 0), xa = cell(4, 0), xb = cell(2, 0), f = cell(0, 10);
+    var w = geoWorld([{ name: 'Anna', line: la, at: xa }, { name: 'Bert', line: lb, at: xb }], [f]);
+    w.reach = true;
+    w.auto.starKeep = true;
+    assert.strictEqual(overlaps(w, xa, lb), true, 'Anna overlaps Bert\'s line grid');
+    assert.strictEqual(overlaps(w, xb, la), true, 'Bert overlaps Anna\'s line grid');
+    assert.strictEqual(overlaps(w, xa, la), false, 'Anna is clear of her own grid');
+    assert.strictEqual(overlaps(w, xb, lb), false, 'Bert is clear of his own grid');
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    pass(w);
+    assert.deepStrictEqual(starsOf(w), ['1.1'], 'the lower-index line steps aside');
+    assert.ok(logged(w, /step aside/), 'logged as a step aside');
+    throughPosition(w);
+    assertSupply(w);
+    assert.ok(!settled(w), 'no Settle');
+});
+
+t.test('Position: the landing walk skips a field a line grid already takes', function () {
+    var g3 = AC.general({ uid: '1.3', name: 'Cleo', grid: 10 });
+    var g4 = AC.general({ uid: '1.4', name: 'Dora', grid: 500 });
+    var w = attackWorld({ extra: [g3, g4] });
+    w.g1.state.grid = 0;
+    w.g2.state.grid = 0;
+    w.landing([10, 500]);
+    w.auto.starKeep = true;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    pass(w);
+    assert.ok(starsOf(w).indexOf('1.4') >= 0, 'Dora, who holds the field the hop can take, is starred: ' + starsOf(w));
+    throughPosition(w);
+    assert.ok(moveText(w).indexOf('1.1->500') >= 0 || moveText(w).indexOf('1.2->500') >= 0, 'a hop lands on 500: ' + moveText(w));
 });
 
 t.test('Gate: a recovering field general waits and is logged by name, not as a raw code', function () {

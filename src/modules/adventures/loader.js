@@ -397,15 +397,33 @@
         return !!g && typeof g.grid === 'number' && g.grid > 0;
     }
 
-    // The key of the first listed general standing on the grid, or null.
-    // Occupancy is read from the inventory only: a placeable code says the
-    // client refuses a grid, not who is in the way.
-    function holderOf(inv, grid) {
-        if (!inv || !inv.byKey) return null;
-        for (var k in inv.byKey) {
-            if (has(inv.byKey, k) && inv.byKey[k] && inv.byKey[k].grid === grid) return k;
+    // The keys of the generals in the way of a garrison on the grid: the
+    // exact holders first, in list order, then every general on the map
+    // whose footprint reaches the grid. A null width leaves the footprints
+    // out, since the reach cannot be read without it. Occupancy is read from
+    // the inventory only: a placeable code says the client refuses a grid,
+    // not who is in the way.
+    function blockersOf(inv, grid, width) {
+        var out = [];
+        if (!inv || !inv.byKey) return out;
+        var k, g;
+        for (k in inv.byKey) {
+            if (has(inv.byKey, k) && inv.byKey[k] && inv.byKey[k].grid === grid) out.push(k);
         }
-        return null;
+        if (width === null) return out;
+        for (k in inv.byKey) {
+            if (!has(inv.byKey, k)) continue;
+            g = inv.byKey[k];
+            if (!g || g.grid === grid || !onMap(g)) continue;
+            if (S.core.zone.garrisonsOverlap(g.grid, grid, width) === true) out.push(k);
+        }
+        return out;
+    }
+
+    // The key of the first listed general standing on the grid, or null.
+    function holderOf(inv, grid) {
+        var b = blockersOf(inv, grid, null);
+        return b.length ? b[0] : null;
     }
 
     // The first loadout key whose general is walking to a grid, or null. A
@@ -1657,6 +1675,7 @@
         seenOnVerified:    seenOnVerified,
         leaving:           leaving,
         onMap:             onMap,
+        blockersOf:        blockersOf,
         holderOf:          holderOf,
         movingKey:         movingKey,
         moveTarget:        moveTarget,
