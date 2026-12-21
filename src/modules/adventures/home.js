@@ -36,7 +36,11 @@
  * out twice (map start, each departure, the population buff, each training
  * order) carries a persisted send marker, so a reload or a kernel Pause
  * right after a send waits for the effect and then pauses instead of
- * sending again. A failed read holds the step, with no limit: an unreadable
+ * sending again. A departure whose send failed is sent again, a bounded
+ * number of times and spaced, only once the general reads idle at home; no
+ * general counts as departed until his send was seen, he left while nothing
+ * of ours went out, or he stays gone from home after a send that was asked
+ * for. A failed read holds the step, with no limit: an unreadable
  * source is never taken for an empty one.
  *
  * The map start is also gated by the persisted map record of the run state:
@@ -978,17 +982,21 @@
     }
 
     // Sends every loadout general to the island once. A general counts as
-    // departed while it travels, or once it left the home list after a send
-    // of ours; a general that left without one is not where the run thinks.
+    // departed only when his send was seen, when he leaves while nothing of
+    // ours went out, or when he stays gone from home after a send that was
+    // asked for. A failed send goes out again, bounded and spaced, once he
+    // stands idle at home; the run never moves on while one is owed.
     function depart(r, inv) {
         var RS = S.RunStep;
         if (typeof r.zoneId !== 'number') {
             st().go(RS.StartMap, 'no island zone id');
             return;
         }
+        noteFailedSends(r);
         var keys = ld().keysOf(r);
         var toSend = [];
         var busy = null;
+        var unsure = null;
         var travelling = [];
         var open = [];
         var i;
@@ -997,14 +1005,35 @@
             var name = DEPART + k;
             var m = ld().marked(r, name);
             var g = ld().gen(inv, k);
+            var who = ld().who(inv, k);
             if (!g) {
-                if (m && (m.sentOnce || m.seen)) {
-                    if (!m.seen) ld().markSeen(r, name);
+                if (m && m.seen) continue;
+                if (owed(m)) {
+                    if (!ld().missingLong(r, k)) {
+                        if (unsure === null) {
+                            unsure = { key: k, text: who + ' gone from home; his departure is counted once he stays gone' };
+                        }
+                        continue;
+                    }
+                    ld().markSeen(r, name);
+                    log(who + ' left home after a send that was not confirmed; counted as departed');
                     continue;
                 }
                 if (!ld().missingLong(r, k)) return;
-                st().pause(S.RunPause.GeneralMissing, ld().who(inv, k) + ' left home without being sent', { general: k });
+                st().pause(S.RunPause.GeneralMissing, who + ' left home without being sent', { general: k });
                 return;
+            }
+            if (ld().leaving(g, k) && unconfirmed(m)) {
+                if (travelStill(r, k)) {
+                    st().pause(S.RunPause.NotObserved, 'departure of ' + who + ' not confirmed: he reads ' +
+                        'travelling but is still listed at home and his travel time stands still; ' +
+                        'check the general, then Resume', { general: k });
+                    return;
+                }
+                if (unsure === null) {
+                    unsure = { key: k, text: who + ' reads travelling; his departure is counted once he has left home' };
+                }
+                continue;
             }
             if (ld().leaving(g, k)) {
                 if (!m || !m.seen) ld().markSeen(r, name);
@@ -1016,11 +1045,12 @@
             else if (busy === null) busy = k;
         }
 
-        if (!toSend.length && busy === null) {
+        if (!toSend.length && busy === null && unsure === null) {
             departed(r, travelling, keys.length);
             return;
         }
         if (busy !== null) ld().waitBusy(r, busy, ld().who(inv, busy) + ' busy and cannot leave yet');
+        else if (unsure !== null) ld().waitBusy(r, unsure.key, unsure.text);
         if (!toSend.length) return;
 
         for (i = 0; i < toSend.length; i++) {
@@ -1035,11 +1065,30 @@
         ld().dropShown(r, RS.Depart, open);
         var next = ld().settleRound(r, RS.Depart, function (f) {
             var key = f.key.indexOf(DEPART) === 0 ? f.key.substring(DEPART.length) : f.key;
-            st().pause(S.RunPause.DepartFailed, 'send ' + ld().who(null, key) + ' failed: ' + f.reason, { general: key });
+            var fm = ld().marked(r, f.key);
+            var tries = fm && fm.failSince === r.since && fm.failures > 1 ? ' (' + fm.failures + ' tries)' : '';
+            st().pause(S.RunPause.DepartFailed, 'send ' + ld().who(null, key) + ' failed: ' + f.reason + tries,
+                { general: key });
         }, 'departure', open);
         if (next !== 'new') return;
+        // A general whose send just failed waits a little longer after each
+        // failure before he is sent again; the others go out now. He stays
+        // in open, so the round he is left out of still counts him as here.
+        var ready = [];
+        var held = null;
+        for (i = 0; i < toSend.length; i++) {
+            if (spaced(r, ld().marked(r, DEPART + toSend[i]))) {
+                if (held === null) held = toSend[i];
+                continue;
+            }
+            ready.push(toSend[i]);
+        }
+        if (!ready.length) {
+            ld().waitSent(r, 'departure of ' + ld().who(inv, held));
+            return;
+        }
         var round = ld().startRound(r, RS.Depart, []);
-        for (i = 0; i < toSend.length; i++) sendOne(r, round, toSend[i]);
+        for (i = 0; i < ready.length; i++) sendOne(r, round, ready[i]);
     }
 
     function sendOne(r, round, key) {
@@ -1047,6 +1096,114 @@
         var shown = function () { return 'depart ' + ld().who(null, key); };
         ld().attempt(round, name, ld().wrapSend(r, name, S.core.specialists.orders.sendToZone(key, r.zoneId), shown),
             ld().seenOnVerified(name));
+    }
+
+    // A send that went out is no evidence that he left. sendToZone's own
+    // check may trust a local travel task, because it runs only after a host
+    // call that returned; this step may not after one that threw, failed or
+    // went unseen, since the client can show a travel task for a call that
+    // then failed. Only the persisted mark fields are read, so a reload, a
+    // restart and an older run file all decide the same way.
+    function unconfirmed(m) {
+        return !!m && m.sentOnce === true && m.seen !== true;
+    }
+
+    // Whether the run asked for his departure: a send went out, or every try
+    // made no host call. Either way, once he stays gone from home it can only
+    // be that send or the user's own one during the pause that followed, so
+    // he is owed a departure rather than missing.
+    function owed(m) {
+        return unconfirmed(m) || ld().notSentOnly(m);
+    }
+
+    // Whether the travel reading of a general who reads travelling but is
+    // still listed at home has stood still for ORDER_WAIT_MS. Only a change of
+    // the reading counts, never its value, because the game's remaining time
+    // runs short. Memory only: a script reload may lack the map and a restart
+    // starts the window again. It is not cleared between runs, which is safe
+    // because r.since of a new run or step is later than any old reading.
+    function travelStill(r, k) {
+        var rs = st().current();
+        if (!rs.departTravel) rs.departTravel = {};
+        var rem = S.core.specialists.orders.remaining(specOf(k));
+        var t = now();
+        var rec = has(rs.departTravel, k) ? rs.departTravel[k] : null;
+        if (!rec || rec.rem !== rem) {
+            rec = { rem: rem, at: t };
+            rs.departTravel[k] = rec;
+        }
+        return t - Math.max(rec.at, r.since) >= ld().ORDER_WAIT_MS;
+    }
+
+    // Tries a run allows for a departure whose send failed, read at call time
+    // like the loader's bound for sends that made no host call.
+    function sendTries() {
+        var trips = S.modules.adventures.trips;
+        return trips ? trips.NOT_SENT_MAX : 1;
+    }
+
+    // Whether a general whose send failed in this step is still inside the
+    // spacing before his next try: READ_LAG_MS after the first failure, twice
+    // that after the second.
+    function spaced(r, m) {
+        return !!m && typeof m.failedAt === 'number' && m.failSince === r.since && m.seen !== true &&
+            now() - m.failedAt < ld().READ_LAG_MS * m.failures;
+    }
+
+    // Counts, once per finished Depart round, every departure whose send
+    // failed (the host call was made and threw or reported a failure). Only
+    // an exact SEND_FAILED is sent again: a precheck refusal or a 'retry
+    // refused:' result is another failure and pauses as before. sentAt is
+    // cleared (sentOnce stays), so the stale-mark wait does not hold the
+    // resend: from here the step decides from the game, and he is sent again
+    // only once he reads idle at home. While every failed general is under
+    // sendTries() the round is dropped and the step sends again; the try that
+    // reaches it keeps the round, which then pauses. A NOT_SENT key in the
+    // same round is dropped with it and misses one of the loader's read
+    // counts; the failed key's own bound still ends the retries. failures,
+    // failSince and failedAt are not among the mark fields a restart keeps,
+    // so a client restart only starts the count again; the credit rules read
+    // sentOnce, seen and notSent, which it keeps. A Resume moves r.since and
+    // so restarts the count too.
+    function noteFailedSends(r) {
+        var round = ld().currentRound(r, S.RunStep.Depart);
+        if (!round || round.failNoted || !ld().complete(round)) return;
+        round.failNoted = true;
+        var max = sendTries();
+        var noted = 0;
+        var other = false;
+        var under = true;
+        for (var k in round.expected) {
+            if (!has(round.expected, k)) continue;
+            var res = ld().resultOf(round, k);
+            if (!res || res.status === S.ActionResult.Verified) continue;
+            if (ld().unreadable(res, round) || res.unseen) continue;
+            if (res.status !== S.ActionResult.Failed || res.reason !== S.core.actions.SEND_FAILED ||
+                    k.indexOf(DEPART) !== 0) {
+                other = true;
+                continue;
+            }
+            var m = ld().mark(r, k);
+            if (m.failSince !== r.since) {
+                m.failures = 0;
+                m.failSince = r.since;
+            }
+            m.failures++;
+            m.failedAt = now();
+            m.sentAt = null;
+            noted++;
+            var who = ld().who(null, k.substring(DEPART.length));
+            if (m.failures < max) {
+                log('departure of ' + who + ': send failed (try ' + m.failures + ' of ' + max +
+                    '); sent again once he stands idle at home');
+            } else {
+                under = false;
+                log('departure of ' + who + ': send failed (try ' + m.failures + ' of ' + max + ')');
+            }
+        }
+        if (!noted) return;
+        st().save();
+        if (!other && under) st().dropRound('departure send failed');
     }
 
     // Every general is on its way. The game's remaining time is logged only: it

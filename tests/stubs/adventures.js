@@ -88,6 +88,17 @@
  *   - w.buffSendThrows = true makes every action 61 throw before it is sent or
  *     recorded, a real packet failure (packets.js catches it and reports false).
  *
+ * Home world send knobs (the service manager serves every zone of the home world):
+ *   - w.zoneSendThrows = n (default 0): the next n sendToZone calls are recorded
+ *     in w.zoneSends with threw: true and throw, leaving the general where he is;
+ *   - w.zoneSendLocal = true: a throwing call first puts the general on the local
+ *     travel state (travelling, a travel task of w.travelMs) while he stays on
+ *     his list, as a send that reached the client but not the caller does;
+ *   - w.noSpecialist = true: the service manager has no specialist service
+ *     (getInstance() returns { specialist: null });
+ *   - w.handSend(g, zoneId): a send the user made in the client; it moves the
+ *     general like sendToZone but records no w.zoneSends entry.
+ *
  * Nothing here edits the shared stubs; host fakes are installed on the booted
  * harness only.
  */
@@ -837,12 +848,26 @@ function installHome(w, o, gi, units) {
     };
     gi.visitZone(HOME);
 
+    w.zoneSendThrows = 0;
+    w.zoneSendLocal = false;
+    w.noSpecialist = false;
+
     w.sent.registerDef(SERVICE_MANAGER, {
         getInstance: function () {
+            if (w.noSpecialist) return { specialist: null };
             return {
                 specialist: {
                     sendToZone: function (spec, zoneId) {
                         var key = keyOf(spec);
+                        if (w.zoneSendThrows > 0) {
+                            w.zoneSendThrows--;
+                            w.zoneSends.push({ key: key, zoneId: zoneId, t: w.t, threw: true });
+                            if (w.zoneSendLocal) {
+                                spec.state.task = { type: w.code.travel, remaining: w.travelMs };
+                                spec.state.travelling = true;
+                            }
+                            throw new Error('sendToZone');
+                        }
                         w.zoneSends.push({ key: key, zoneId: zoneId, t: w.t });
                         if (!w.auto.travel) return;
                         moveTo(w, spec, zoneId);
@@ -885,6 +910,12 @@ function installHome(w, o, gi, units) {
         if (!w.lists[zoneId]) w.lists[zoneId] = [];
         w.lists[zoneId].push(g);
         return g;
+    };
+
+    // A send the user made in the client: the general travels, but the
+    // steward's own send log stays untouched.
+    w.handSend = function (g, zoneId) {
+        moveTo(w, g, zoneId);
     };
 }
 

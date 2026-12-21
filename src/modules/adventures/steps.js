@@ -259,11 +259,15 @@
     }
 
     // Send home: the order is marked per general, so it never goes out twice;
-    // a sent general counts as done once he is seen leaving or is gone.
+    // a sent general counts as done once he is seen leaving or is gone. After
+    // tries that made no host call, he counts as sent once he is seen leaving
+    // or stays gone, since only the user can have sent him.
     function homeOpts() {
         return {
             keys:       generalsOf,
-            isDone:     function (g, key, rec) { return !!(rec && rec.sentOnce) && ld().leaving(g, key); },
+            isDone:     function (g, key, rec) {
+                return !!rec && (rec.sentOnce === true || ld().notSentOnly(rec)) && ld().leaving(g, key);
+            },
             absentDone: false,
             mark:       ld().HOME_PREFIX,
             sendBusy:   false,

@@ -1218,15 +1218,19 @@ t.test('Depart: a verified send that never shows stays one send and pauses NotOb
     assert.strictEqual(sendsOf(w, '1.2').length, 1);
 });
 
-t.test('Depart: a failed send still pauses DepartFailed while another general is ready', function () {
+t.test('Depart: a failed send is resent, spaced, while another general departs, then pauses DepartFailed after NOT_SENT_MAX tries', function () {
     var w = homeWorld({ mapOpen: true });
     var orders = w.S.core.specialists.orders;
     var send = orders.sendToZone;
+    var tries = 0;
+    var max = w.S.modules.adventures.trips.NOT_SENT_MAX;
+    // 1.1 never gets through; 1.2 is busy on the first pass and then departs
+    // on its own, not held by 1.1's spacing.
     orders.sendToZone = function (key) {
         var def = send.apply(orders, arguments);
         if (key !== '1.1') return def;
         return { label: def.label, timeoutMs: 15000,
-            send: function () { return false; }, check: function () { return false; } };
+            send: function () { tries++; return false; }, check: function () { return false; } };
     };
     w.g2.state.task = { type: w.code.move };
     series(w, { step: w.S.RunStep.Depart, zoneId: ZONE });
@@ -1235,8 +1239,16 @@ t.test('Depart: a failed send still pauses DepartFailed while another general is
     w.g2.state.task = null;
     tick(w);
     play(w);
-    assertPaused(w, w.S.RunPause.DepartFailed, /send Anna \(1\.1\) failed/);
-    assert.strictEqual(sendsOf(w, '1.2').length, 0);
+    assert.strictEqual(sendsOf(w, '1.2').length, 1);
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Running);
+    for (var n = 0; n < 200 && w.st.run().status === w.S.RunStatus.Running; n++) {
+        assert.notStrictEqual(stepName(w), 'Jump');
+        passesFor(w, PASS_MS);
+    }
+    assertPaused(w, w.S.RunPause.DepartFailed, /send Anna \(1\.1\) failed: send failed \(\d+ tries\)/);
+    assert.ok(w.st.run().pause.message.indexOf('(' + max + ' tries)') >= 0, w.st.run().pause.message);
+    assert.strictEqual(tries, max);
+    assert.notStrictEqual(stepName(w), 'Jump');
 });
 
 // The bridge sometimes lists the specialists for one read with a general

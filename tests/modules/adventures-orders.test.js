@@ -231,6 +231,16 @@ function busyText(w) {
 
 // ---- the sites ---------------------------------------------------------------
 
+// The Depart effect: g1 leaves the home list for the zone and travels, as a
+// send does in the stub.
+function leaves(w) {
+    var list = w.lists[HOME];
+    list.splice(list.indexOf(w.g1), 1);
+    w.place(w.g1, ZONE);
+    w.g1.state.task = { type: w.code.travel, remaining: 1000 };
+    w.g1.state.travelling = true;
+}
+
 function travel(w) {
     w.g1.state.task = { type: w.code.travel, remaining: 1000 };
     w.g1.state.travelling = true;
@@ -287,7 +297,13 @@ var SITES = [
             return w;
         },
         sends: function (w) { return w.zoneSends.length; },
-        effect: travel,
+        // A send that was not seen is counted only once the general has left
+        // home and stayed gone for the missing grace, because local travel after
+        // an unconfirmed send is no proof he left; the other sites show their
+        // effect on the next read.
+        effect: leaves,
+        effectMs: function (w) { return w.S.modules.adventures.loader.MISSING_GRACE_MS; },
+        failTries: function (S) { return S.modules.adventures.trips.NOT_SENT_MAX; },
         seen: { reason: 'NotObserved', text: /departure of Anna \(1\.1\) sent but not seen/, resends: true }
     },
     {
@@ -406,7 +422,7 @@ SITES.filter(function (s) { return !s.judged; }).forEach(function (site) {
         passTo(w, sentAt + orderWait(w) - 1000);
         assertStep(w, site.step);
         site.effect(w);
-        drive(w, { until: at(site.next), max: 5 });
+        drive(w, { until: at(site.next), max: 5 + Math.ceil((site.effectMs ? site.effectMs(w) : 0) / 1000) });
         assertStep(w, site.next);
         assert.strictEqual(site.sends(w), 1);
     });
@@ -468,10 +484,12 @@ SITES.forEach(function (site) {
         assert.ok(w.t - from < orderWait(w), 'no wait before the pause');
     });
 
-    var tries = site.failTries || 1;
-    t.test(site.name + ': a send that fails pauses ' +
-            (tries > 1 ? 'after ' + tries + ' tries' : 'at once, with no second try'), function () {
+    var triesOf = site.failTries || 1;
+    var tryName = typeof triesOf === 'function' ? 'after its bounded tries' :
+        (triesOf > 1 ? 'after ' + triesOf + ' tries' : 'at once, with no second try');
+    t.test(site.name + ': a send that fails pauses ' + tryName, function () {
         var w = site.make();
+        var tries = typeof triesOf === 'function' ? triesOf(w.S) : triesOf;
         sendFails(w, site);
         var from = w.t;
         drive(w, { max: 60 });

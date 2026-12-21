@@ -550,6 +550,99 @@ t.test('Send home: ArriveHome waits for him until he is listed home and idle, th
     assertRunning(w, 'Regroup');
 });
 
+// The Send home of Bert at the Gate of wave 1 with no specialist service: every
+// try makes no host call, so the run pauses DepartFailed once the tries and the
+// read bound are used up.
+function homeUnsent() {
+    var w = homeIsland();
+    var ld = w.S.modules.adventures.loader;
+    w.noSpecialist = true;
+    series(w, { step: w.S.WaveStep.Gate, paths: [W1, HOME_BERT, W2], waveIndex: 1 });
+    var paused = passUntil(w, function () {
+        return w.st.run().status === w.S.RunStatus.Paused;
+    }, ld.READ_MAX_MS / 1000 + 30);
+    assert.ok(paused, 'the run paused: ' + stepName(w));
+    return w;
+}
+
+// Resumes and drives until the wave moves on, noting when that happened.
+function resumeAndDrive(w) {
+    var ld = w.S.modules.adventures.loader;
+    var from = w.t;
+    assert.strictEqual(w.st.resume(), true);
+    var done = passUntil(w, function () {
+        var r = w.st.run();
+        assert.notStrictEqual(r.status, w.S.RunStatus.Paused, 'never paused again: ' + (r.pause ? r.pause.message : ''));
+        return r.waveIndex === 2;
+    }, ld.MISSING_GRACE_MS / 1000 + 30);
+    return { done: done, from: from };
+}
+
+t.test('Send home: a send with the specialist service missing pauses DepartFailed after its tries and sends nothing', function () {
+    var w = homeUnsent();
+    assertPaused(w, w.S.RunPause.DepartFailed, /send home/);
+    assert.strictEqual(w.zoneSends.length, 0, 'no host call');
+    var m = w.st.run().marks['home:1.2'];
+    assert.ok(m, 'the mark stays');
+    assert.ok(m.sentOnce !== true, 'never sent');
+    assert.ok(m.notSent >= 1, 'tries counted: ' + m.notSent);
+});
+
+t.test('Send home: after that pause, a hand send home of a general gone from the island is counted once he stays gone', function () {
+    var w = homeUnsent();
+    var ld = w.S.modules.adventures.loader;
+    w.handSend(w.g2, HOME);
+    var res = resumeAndDrive(w);
+    assert.ok(res.done, 'the wave moved on');
+    assert.ok(w.t - res.from >= ld.MISSING_GRACE_MS, 'not before the grace: ' + (w.t - res.from));
+    assertRunning(w, 'Gate');
+    assert.strictEqual(w.st.run().marks['home:1.2'].seen, true);
+    assert.strictEqual(w.zoneSends.length, 0, 'nothing sent by the run');
+    assert.ok(logged(w, /Bert \(1\.2\) gone after .* no host call; counted as done/), 'the credit line');
+});
+
+t.test('Send home: after that pause, a hand-sent general listed and travelling is counted at once', function () {
+    var w = homeUnsent();
+    var ld = w.S.modules.adventures.loader;
+    w.g2.state.task = { type: w.code.travel, remaining: 600000 };
+    w.g2.state.travelling = true;
+    var res = resumeAndDrive(w);
+    assert.ok(res.done, 'the wave moved on');
+    assert.ok(w.t - res.from < ld.MISSING_GRACE_MS, 'well before the grace: ' + (w.t - res.from));
+    assert.strictEqual(w.zoneSends.length, 0, 'nothing sent by the run');
+});
+
+t.test('Send home: a run file whose mark made no host call counts the general gone past the grace', function () {
+    var w = homeIsland();
+    var ld = w.S.modules.adventures.loader;
+    series(w, { step: w.S.WaveStep.Gate, paths: [W1, HOME_BERT, W2], waveIndex: 1,
+        run: { marks: { 'home:1.2': { sentAt: null, seen: false, sentOnce: false,
+            notSent: w.S.modules.adventures.trips.NOT_SENT_MAX, notSentAt: 5 } } } });
+    w.handSend(w.g2, HOME);
+    var from = w.t;
+    var done = passUntil(w, function () {
+        var r = w.st.run();
+        assert.notStrictEqual(r.status, w.S.RunStatus.Paused, 'never paused: ' + (r.pause ? r.pause.message : ''));
+        return r.waveIndex === 2;
+    }, ld.MISSING_GRACE_MS / 1000 + 30);
+    assert.ok(done, 'the wave moved on');
+    assert.ok(w.t - from >= ld.MISSING_GRACE_MS, 'not before the grace: ' + (w.t - from));
+    assert.strictEqual(w.st.run().marks['home:1.2'].seen, true);
+    assert.strictEqual(w.zoneSends.length, 0);
+});
+
+t.test('Send home: with no mark, a general gone from the island still pauses GeneralMissing after the grace', function () {
+    var w = homeIsland();
+    var ld = w.S.modules.adventures.loader;
+    series(w, { step: w.S.WaveStep.Gate, paths: [W1, HOME_BERT, W2], waveIndex: 1 });
+    w.handSend(w.g2, HOME);
+    var paused = passUntil(w, function () {
+        return w.st.run().status === w.S.RunStatus.Paused;
+    }, ld.MISSING_GRACE_MS / 1000 + 30);
+    assert.ok(paused, 'the run paused');
+    assertPaused(w, w.S.RunPause.GeneralMissing, /^(Bert \(1\.2\)|1\.2) is not on the island$/);
+});
+
 // ---- StarAll switch -----------------------------------------------------------------
 
 t.test('StarAll: off goes to Horseshoe with no star order, and optionOff reports the row off', function () {

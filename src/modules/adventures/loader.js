@@ -67,7 +67,9 @@
  * those hooks for the common "each general once" shape and sends nothing
  * itself. A Send home step marks each general HOME_PREFIX + key; fieldKeys()
  * leaves a general with a seen mark out of the island steps, while the home
- * steps keep keysOf() and wait for him to arrive.
+ * steps keep keysOf() and wait for him to arrive. A marked order whose tries
+ * all made no host call counts as done once its general is seen leaving or
+ * stays gone past the missing grace: only the user can have sent him.
  *
  * Bundle slot: module file; top level only assigns
  * S.modules.adventures.loader; state and every core are read at call time.
@@ -1326,6 +1328,16 @@
         return def;
     }
 
+    // A marked order the run asked for whose every try made no host call
+    // (wrapSend gave the mark back each time). The user may have done it by
+    // hand during the pause that followed, so a step credits him on evidence
+    // (seen leaving, or gone past the missing grace) instead of pausing him
+    // as missing. Reads only fields normLines keeps, so a restart agrees.
+    function notSentOnly(rec) {
+        return !!rec && rec.seen !== true && rec.sentOnce !== true &&
+            typeof rec.notSent === 'number' && rec.notSent > 0;
+    }
+
     // Whether a mark sent but not seen blocks a new send: null when there is
     // nothing to wait for (no mark, not sent, seen, or the round that expects
     // it failed and decides through settleRound), 'wait' for ORDER_WAIT_MS from
@@ -1495,6 +1507,8 @@
     //   fail, next             as in runStep.
     // Ready generals are sent while busy ones keep waiting; the step waits on
     // the first busy or absent general only once nobody is left to send.
+    // A general gone whose mark made no host call (notSentOnly) is owed, not
+    // absent: blocked credits him once he stays gone past the missing grace.
     function orderEach(opts) {
         // Few generals, so each hook classifies again; that keeps the hooks
         // free of state shared between them.
@@ -1503,14 +1517,15 @@
         }
         function classify(r, item, inv) {
             var keys = opts.keys(r, item);
-            var c = { done: 0, total: keys.length, unread: false, send: [], busy: [], absent: [] };
+            var c = { done: 0, total: keys.length, unread: false, send: [], busy: [], absent: [], owed: [] };
             var dirty = false;
             for (var i = 0; i < keys.length; i++) {
                 var key = keys[i];
                 var g = gen(inv, key);
                 var rec = opts.mark ? marked(r, opts.mark + key) : null;
                 if (!g) {
-                    // A marked order that went out explains why he left the list.
+                    // A marked order that went out explains why he left the list;
+                    // one that only ever made no host call is owed (see blocked).
                     if (rec && (rec.seen || rec.sentOnce)) {
                         if (!rec.seen) {
                             rec.seen = true;
@@ -1521,6 +1536,8 @@
                         c.unread = true;
                     } else if (opts.absentDone) {
                         c.done++;
+                    } else if (notSentOnly(rec)) {
+                        c.owed.push(key);
                     } else {
                         c.absent.push(key);
                     }
@@ -1559,6 +1576,29 @@
                 if (c.busy.length) return { key: c.busy[0], text: who(inv, c.busy[0]) + ' busy' };
                 if (c.absent.length) {
                     return { key: c.absent[0], text: who(inv, c.absent[0]) + ' is not on the island', absent: true };
+                }
+                // An owed general was asked for and nothing of ours went out,
+                // so his absence can only be the user's own order. He is
+                // credited once he stays gone past the missing grace, so a
+                // one-read list glitch does not count; missingLong is called
+                // only here because it keeps the pass busy, and classify also
+                // runs on passes that send.
+                var first = null;
+                var credited = false;
+                for (var i = 0; i < c.owed.length; i++) {
+                    var key = c.owed[i];
+                    if (missingLong(r, key)) {
+                        marked(r, opts.mark + key).seen = true;
+                        credited = true;
+                        S.kernel.log(CATEGORY, st().label() + ': ' + who(inv, key) + ' gone after a ' +
+                            opts.fail.what + ' that made no host call; counted as done');
+                    } else if (first === null) {
+                        first = key;
+                    }
+                }
+                if (credited) st().save();
+                if (first !== null) {
+                    return { key: first, text: who(inv, first) + ' gone; counted as done once he stays gone' };
                 }
                 return null;
             },
@@ -1649,6 +1689,7 @@
         wrapSend:          wrapSend,
         staleMark:         staleMark,
         runStep:           runStep,
+        notSentOnly:       notSentOnly,
         orderEach:         orderEach
     };
 

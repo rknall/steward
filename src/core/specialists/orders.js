@@ -484,7 +484,9 @@
     // (zoneId from S.core.adventures.zoneIdOf), or an adventure back home. The
     // client's battle window uses the same call for Return home. Seen as sent
     // when it left the viewed list, carries the travel task or reports
-    // travelling.
+    // travelling. A send that made no host call reports NOT_SENT, so the caller
+    // may try again with no risk of a double send; a host call that threw
+    // reports a failed send, since whether it went out is not known.
     function sendToZone(key, zoneId) {
         var found = null;
         return {
@@ -509,7 +511,7 @@
             send: function () {
                 if (!found) {
                     S.kernel.warn(CATEGORY, 'sendToZone: send without a found general');
-                    return false;
+                    return S.core.actions.NOT_SENT;
                 }
                 try {
                     var sm = game.def('com.bluebyte.tso.service::ServiceManager');
@@ -518,7 +520,7 @@
                     var sendToZone = S.kernel.hostRead.fn(specService, 'sendToZone');
                     if (!sendToZone) {
                         S.kernel.warn(CATEGORY, 'sendToZone: ServiceManager.specialist unavailable');
-                        return false;
+                        return S.core.actions.NOT_SENT;
                     }
                     // The host call bypasses packets.js, so the packet record and
                     // the journal are told here, once the call is certain.

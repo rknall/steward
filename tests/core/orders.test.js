@@ -32,6 +32,7 @@ function setup(o) {
     var zoneCalls = [];
     sent.registerDef('com.bluebyte.tso.service::ServiceManager', {
         getInstance: function () {
+            if (o.noSpecialist) return { specialist: null };
             return {
                 specialist: {
                     sendToZone: function (spec, zoneId) {
@@ -531,6 +532,23 @@ t.test('sendToZone does not verify a missing general after the viewed zone chang
     assert.notStrictEqual(r.status, s.S.ActionResult.Verified);
 });
 
+t.test('sendToZone with the specialist service missing is refused NOT_SENT and makes no host call', function () {
+    var s = setup({ generals: [AC.general({ uid: 'g1' })], noSpecialist: true });
+    var r = run(s, s.orders.sendToZone('g1', 4711));
+    assert.strictEqual(r.status, s.S.ActionResult.Refused);
+    assert.strictEqual(r.reason, s.S.core.actions.NOT_SENT);
+    assert.strictEqual(s.zoneCalls.length, 0);
+    var e = s.S.core.packets.journalEntries().filter(function (x) { return x.kind === s.S.SendKind.ToZone; });
+    assert.strictEqual(e.length, 0);
+});
+
+t.test('sendToZone whose host call throws fails SEND_FAILED', function () {
+    var s = setup({ generals: [AC.general({ uid: 'g1' })], onSendToZone: function () { throw new Error('boom'); } });
+    var r = run(s, s.orders.sendToZone('g1', 4711));
+    assert.strictEqual(r.status, s.S.ActionResult.Failed);
+    assert.strictEqual(r.reason, s.S.core.actions.SEND_FAILED);
+});
+
 t.test('sendToZone is allowed from an adventure back to the home id', function () {
     var g = AC.general({ uid: 'g1' });
     var s = setup({ generals: [g], home: false, onSendToZone: function () { g.state.travelling = true; } });
@@ -780,7 +798,7 @@ t.test('send reads no list: it uses the general its precheck found', function ()
     });
 });
 
-t.test('send without a found general returns false, sends nothing and warns', function () {
+t.test('send without a found general sends nothing and warns (false, NOT_SENT for sendToZone)', function () {
     var names = ['move', 'attack', 'star', 'sendToZone'];
     names.forEach(function (name) {
         var g = AC.general({ uid: 'g1', grid: 5, army: { Rifle: 3 } });
@@ -791,7 +809,7 @@ t.test('send without a found general returns false, sends nothing and warns', fu
             star:       function () { return s.orders.star('g1'); },
             sendToZone: function () { return s.orders.sendToZone('g1', 5); }
         }[name]();
-        assert.strictEqual(def.send(), false, name);
+        assert.strictEqual(def.send(), name === 'sendToZone' ? s.S.core.actions.NOT_SENT : false, name);
         assert.strictEqual(s.sent.actions.length, 0, name);
         assert.strictEqual(s.zoneCalls.length, 0, name);
         assert.strictEqual(warnLines(s, /send without a found general/).length, 1, name);

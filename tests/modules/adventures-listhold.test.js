@@ -841,6 +841,11 @@ t.test('Depart: two ghosts in a row on one general do not pause; each general de
         assert.strictEqual(w.st.run().status, w.S.RunStatus.Running, 'pass ' + i + ': ' +
             (w.st.run().pause ? w.st.run().pause.message : ''));
     }
+    // A send that ended unseen is counted only once the general has stayed
+    // gone for the missing grace, so the drive runs past it.
+    W.ticksFor(w, ld(w).MISSING_GRACE_MS + 5000);
+    play(w);
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Running, w.st.run().pause ? w.st.run().pause.message : '');
     assert.notStrictEqual(stepName(w), 'Depart');
     assert.strictEqual(zoneSendsOf(w, '1.1'), 1);
     assert.strictEqual(zoneSendsOf(w, '1.2'), 1);
