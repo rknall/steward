@@ -470,7 +470,11 @@
     // refused, or cross the first one after a reload, and its place code
     // would toggle the cursor), his destination is taken for the hops of
     // this round, he counts as acting, so nothing is blocked while he moves
-    // (his arrival can free a grid), and the other lines go meanwhile.
+    // (his arrival can free a grid), and the other lines go meanwhile. A
+    // general off his grid whom the inventory reads busy is in flight as
+    // well, even when his task read fails this once: an order to him would
+    // only be refused. His target is unknown, so it is not taken for the
+    // hops.
     //
     // A general on the map, off a landing field, whose grid overlaps his own
     // line grid is refused there with code 2 and no holder, since his own
@@ -505,11 +509,11 @@
             g = gen(inv, l.key);
             if (g && g.grid !== l.grid) leaving[l.key] = true;
             t = g ? ld().moveTarget(l.key) : null;
-            if (t !== null) {
+            if (t !== null || (g && g.grid !== l.grid && !(g.idle && !g.travelling))) {
                 out.walking.push(l);
                 walks[l.key] = true;
                 acting[l.key] = true;
-                if (t !== l.grid && landing.indexOf(t) >= 0) flying.push(t);
+                if (t !== null && t !== l.grid && landing.indexOf(t) >= 0) flying.push(t);
                 continue;
             }
             if (!parked && g && g.grid !== l.grid && ld().onMap(g) && landing.indexOf(g.grid) >= 0 &&
@@ -656,26 +660,34 @@
     // a direct move. A general sent to the star who left the list is there,
     // as starDone reads it. A general walking to the grid of his direct
     // move shows it too: his grid read stays at the origin until he arrives,
-    // and holding the round for the walk would stop the other lines.
+    // and holding the round for the walk would stop the other lines. A key
+    // refused before any send had no effect to show and is skipped; a round
+    // with nothing judged is left to the round count.
     function roundShown(round, inv) {
         var k, g;
+        var judged = 0;
         for (k in round.via || {}) {
             if (!has(round.via, k)) continue;
+            if (ld().unreadable(ld().resultOf(round, k), round)) continue;
+            judged++;
             g = gen(inv, k);
             if (!g && round.via[k] === false) continue;
             if (!g || ld().onMap(g) !== round.via[k]) return false;
         }
         for (k in round.at || {}) {
             if (!has(round.at, k)) continue;
+            if (ld().unreadable(ld().resultOf(round, k), round)) continue;
+            judged++;
             g = gen(inv, k);
             if (!g || (g.grid !== round.at[k] && !ld().walksTo(k, round.at[k]))) return false;
         }
-        return true;
+        return judged > 0;
     }
 
     function anyVia(round) {
         for (var k in round.via || {}) {
-            if (has(round.via, k) && round.via[k] === true) return true;
+            if (!has(round.via, k) || ld().unreadable(ld().resultOf(round, k), round)) continue;
+            if (round.via[k] === true) return true;
         }
         return false;
     }
@@ -795,6 +807,10 @@
         }
         var o = S.core.specialists.orders;
         var round = ld().startRound(r, S.WaveStep.Position, []);
+        // A general who reads idle to this pass but busy to the move's
+        // precheck was sent nothing; the next pass waits for him and plans
+        // again, bounded like a failed read.
+        round.busyRetry = true;
         // Memory only, like the round: where each general of this round
         // should read once it shows. via: on the map (true) or off it
         // (false), for detours and stars; at: the grid of a direct move.

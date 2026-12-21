@@ -610,6 +610,97 @@ function assertNotPlaceable(w, re) {
     });
 });
 
+// Anna's walk to her line grid as the inventory shows it, with a task whose
+// type reads as a Move only for its first read: the planner's own read then
+// sees a walk and placePlan's reads see none, as when the client hiccups.
+function moveTaskReadOnce(w, g, grid) {
+    var reads = 0;
+    g.state.task = {
+        newGrid: grid,
+        get type() { return reads++ === 0 ? w.code.move : null; }
+    };
+}
+
+t.test('Position: a star general the inventory reads busy gets no order when his task read fails', function () {
+    var w = starWorld([500, 501]);
+    w.g1.state.task = { type: w.code.move, newGrid: 10 };
+    w.afterRead(function () { moveTaskReadOnce(w, w.g1, 10); });
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    play(w);
+    assert.deepStrictEqual(moveText(w).filter(function (m) { return m.indexOf('1.1->') === 0; }), [],
+        'no second order for the walking general');
+    assert.strictEqual(stepName(w), 'Position');
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Running);
+    assert.ok(!logged(w, /PositionFailed|not idle/), 'no failure');
+    w.g1.state.task = null;                      // the walk ends
+    w.g1.state.grid = 10;
+    throughPosition(w, function () { w.endWalks(); });
+    assertSupply(w);
+    assert.deepStrictEqual(moveText(w).filter(function (m) { return m.indexOf('1.1->') === 0; }), [],
+        'Anna only ever walked');
+});
+
+t.test('Position: a hop refused because the general turned busy re-plans instead of pausing', function () {
+    var w = starWorld([500, 501]);
+    w.afterRead(function () { w.g1.state.inUse = true; });
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    play(w);
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Running);
+    assert.strictEqual(stepName(w), 'Position');
+    assert.deepStrictEqual(moveText(w), [], 'the precheck refused, nothing was sent');
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    tick(w);
+    play(w);
+    assert.strictEqual(w.st.run().status, w.S.RunStatus.Running);
+    assert.deepStrictEqual(moveText(w), [], 'the pass waits for the busy general');
+    assert.ok(logged(w, /Anna \(1\.1\) walking to its grid/), 'the wait is logged');
+    w.g1.state.inUse = false;
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    throughPosition(w, function () { w.endWalks(); });
+    assertSupply(w);
+    assert.strictEqual(moveText(w).filter(function (m) { return m === '1.1->500'; }).length, 1);
+});
+
+t.test('Position: a mixed round with one busy refusal reads as shown and is not counted', function () {
+    var w = starWorld([500, 501]);
+    w.g2.state.grid = 55;
+    w.afterRead(function () { w.g1.state.inUse = true; });
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    tick(w);
+    play(w);
+    assert.deepStrictEqual(moveText(w), ['1.2->20'], 'Bert moved, Anna was refused unsent');
+    w.g1.state.inUse = false;
+    w.t += w.S.modules.adventures.loader.READ_LAG_MS;
+    tick(w);
+    assert.ok(logged(w, /Position -> Position \(round shown\)/), 'the round reads as shown');
+    assert.ok(!logged(w, /on the landing field/));
+    assert.strictEqual(w.st.run().rounds, 0, 'a refused key is not counted');
+    play(w);
+    throughPosition(w, function () { w.endWalks(); });
+    assertSupply(w);
+    assert.ok(!logged(w, /NotObserved|PositionFailed/));
+});
+
+t.test('Position: a busy refusal that never clears pauses on the unread bound', function () {
+    var w = starWorld([500, 501]);
+    var lag = w.S.modules.adventures.loader.READ_LAG_MS;
+    startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
+    for (var i = 0; i < 400 && w.st.run().status === w.S.RunStatus.Running; i++) {
+        w.g1.state.inUse = false;                  // idle to the inventory ...
+        w.afterRead(function () { w.g1.state.inUse = true; });   // ... busy to the precheck
+        tick(w);
+        play(w);
+        w.t += lag;
+    }
+    var r = w.st.run();
+    assert.strictEqual(r.status, w.S.RunStatus.Paused);
+    assert.strictEqual(r.pause.reason, w.S.RunPause.PositionFailed);
+    assert.ok(/not idle; refused/.test(r.pause.message), r.pause.message);
+    assert.deepStrictEqual(moveText(w), [], 'nothing was ever sent');
+});
+
 // With the map width unknown no field is safe, so hops stay serial.
 t.test('Position: star generals hop one at a time, the next only once the parked one stands on his grid', function () {
     var w = starWorld([500, 501]);

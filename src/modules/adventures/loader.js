@@ -12,7 +12,9 @@
  * result only while that round is still the current one of the same run
  * and that zone is still viewed, so a pause, a step change, a newer run or
  * a zone change turns a late callback into a no-op. On the island this is
- * the run's zone; at home it is the home zone.
+ * the run's zone; at home it is the home zone. A step may mark its round
+ * busyRetry, so a move refused before any send because its general turned
+ * busy is retried like a failed read instead of counted (see unreadable()).
  *
  * The load steps take their step values from the caller ({ supply, unload,
  * load, verify, done }), built at call time, so the waves move through the
@@ -646,10 +648,16 @@
     // discarded by record() (its zone differs from the round's), so this branch
     // is a defence for a result that still arrives. Only this exact form counts. A Failed 'retry
     // refused: ...' went out once, and taking it for no effect would send a
-    // marked order again.
-    function unreadable(res) {
+    // marked order again. A round may set busyRetry (memory only) to take a
+    // precheck refusal for a busy general (NOT_IDLE) as one that sent
+    // nothing too: the precheck stopped it before the first send, and the
+    // next pass waits for the general and plans again. Only the Refused form
+    // counts there as well.
+    function unreadable(res, round) {
         return readRefused(res) || (!!res && res.status === S.ActionResult.Refused &&
-            (res.reason === ZONE_CHANGED || res.reason === S.core.actions.NOT_SENT));
+            (res.reason === ZONE_CHANGED || res.reason === S.core.actions.NOT_SENT)) ||
+            (!!round && round.busyRetry === true && !!res && res.status === S.ActionResult.Refused &&
+                res.reason === S.core.specialists.NOT_IDLE);
     }
 
     // First Refused or Failed result: { key, status, reason } or null. A
@@ -661,7 +669,7 @@
     function firstFailure(round) {
         for (var k in round.expected) {
             if (!has(round.expected, k) || !has(round.results, k)) continue;
-            if (unreadable(round.results[k]) || round.results[k].unseen) continue;
+            if (unreadable(round.results[k], round) || round.results[k].unseen) continue;
             if (round.results[k].status !== S.ActionResult.Verified) {
                 return { key: k, status: round.results[k].status, reason: round.results[k].reason };
             }
@@ -776,7 +784,7 @@
         var any = false;
         for (var k in round.expected) {
             if (!has(round.expected, k)) continue;
-            if (unreadable(resultOf(round, k))) {
+            if (unreadable(resultOf(round, k), round)) {
                 any = true;
                 continue;
             }
@@ -817,7 +825,7 @@
             if (!has(round.expected, k)) continue;
             var res = resultOf(round, k);
             if (!res) continue;
-            if (!unreadable(res)) {
+            if (!unreadable(res, round)) {
                 delete keys[k];
                 continue;
             }

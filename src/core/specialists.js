@@ -781,6 +781,10 @@
     // could not be read, and nothing went out.
     var UNREADABLE = R.readRefusal('specialist unreadable');
 
+    // The precheck refusal for a general who is busy. A plain refusal, not a
+    // read refusal: nothing was sent, and each caller decides whether to retry.
+    var NOT_IDLE = 'not idle';
+
     // Every one of these is declared on cSpecialist itself, so a live object
     // has them. An entry that reads one as undefined is a passing fault of the
     // AS3 bridge, not a different kind of object.
@@ -1356,6 +1360,7 @@
     S.core.specialists.byTypeRead       = byTypeRead;
     S.core.specialists.dropped          = dropped;
     S.core.specialists.UNREADABLE       = UNREADABLE;
+    S.core.specialists.NOT_IDLE         = NOT_IDLE;
     S.core.specialists.memberGone       = memberGone;
     S.core.specialists.specTask         = specTask;
     S.core.specialists.specUid          = specUid;

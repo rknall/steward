@@ -268,7 +268,7 @@
         // Unknown means the task could not be read, which is a passing bridge
         // fault and not proof that the general is busy, so the caller retries.
         if (st === S.SpecialistStatus.Unknown) return { spec: null, reason: S.core.specialists.UNREADABLE };
-        if (st !== S.SpecialistStatus.Idle) return { spec: null, reason: 'not idle' };
+        if (st !== S.SpecialistStatus.Idle) return { spec: null, reason: S.core.specialists.NOT_IDLE };
         return f;
     }
 

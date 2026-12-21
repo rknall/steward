@@ -735,7 +735,7 @@
                 // instead of treating the general as busy or unlimited.
                 var st = S.core.specialists.status(spec);
                 if (st === S.SpecialistStatus.Unknown) return S.core.specialists.UNREADABLE;
-                if (st !== S.SpecialistStatus.Idle) return 'not idle';
+                if (st !== S.SpecialistStatus.Idle) return S.core.specialists.NOT_IDLE;
                 var garrison = hasGarrison(spec);
                 if (garrison === null) return S.core.specialists.UNREADABLE;
                 if (!garrison) return 'no garrison';
