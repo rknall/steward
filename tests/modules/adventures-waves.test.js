@@ -1492,7 +1492,7 @@ t.test('Position: a holder outside the wave is a real blocker; the free line sti
     throughPosition(w);
     assert.strictEqual(stepName(w), 'Settle');
     assert.deepStrictEqual(moveText(w), ['1.2->20']);
-    assertNotPlaceable(w, /not placeable at 10/);
+    assertNotPlaceable(w, /^(?=[\s\S]*not placeable at 10)(?=[\s\S]*held by Cleo \(1\.3\) outside the loadout)/);
 });
 
 t.test('Position: a grid the client refuses with no holder pauses NotPlaceable after the free line moved', function () {
@@ -1617,9 +1617,11 @@ t.test('Position: a loadout blocker already on his way to the star gets no secon
     startRun(w, ['C:/b/w1.txt'], { step: w.S.WaveStep.Position });
     pass(w);
     pass(w);
+    pass(w);
     assert.deepStrictEqual(starsOf(w), [], 'no order to 1.3');
     assert.deepStrictEqual(moveText(w), ['1.2->20']);
     assertPositionRunning(w, 'he is only waited for');
+    assert.ok(/moving aside/.test(busyText(w)), 'busy: ' + busyText(w));
     assert.ok(!settled(w), 'no Settle');
 });
 
