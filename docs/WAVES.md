@@ -113,3 +113,16 @@ and fighters left on the map can crowd targets or landing fields. When
 `Send to the star   not used`; the generals then walk from wherever they
 arrived to their wave grids. An older bundle reads a carriers file as all, never
 as nobody. A scenario run never uses it.
+
+### Blocking generals
+
+When a wave general's grid is refused because another own general holds it
+or stands close enough that the garrisons overlap (`blockersOf` in
+`loader.js`: exact holder first, then overlapping footprints; exact only when
+the map width is unknown), `placePlan` sorts the blockers. An idle general of
+the running adventure's loadout is sent to the star in the same Position round
+and the line is placed on a later pass (`move aside: Name (1.3)` in the log); one
+already walking is left alone (`moving aside`). A holder outside the loadout,
+a busy general, or a second line of the wave too close to a general's own grid
+pauses `NotPlaceable` with a reason naming him. A loadout general with no line
+in the wave idling on the only own landing field is starred too.
