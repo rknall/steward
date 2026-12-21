@@ -222,7 +222,7 @@ first, then the burst line, then this one.
 - Clear (after the last trip) still counts quest objects with the looser gate.
   An object of a quest in a mode other than 2 or 3 is not clicked on a scenario
   island, so Clear waits for it and pauses after its pick-up limit.
-- The 'production' log line "queue entry <buff>: GetAmount n, yield y" shows
+- The 'production' log line "queue entry <in-game name> (<key>): GetAmount n, yield y" shows
   whether the queue counts runs or items. Compare it with the ordered runs on
   the first scenario run.
 - A stuckMinutes setting below 10 lets the stuck zone trip fire during the
