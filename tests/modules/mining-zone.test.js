@@ -719,3 +719,52 @@ t.test('away drops every chain (degraded)', function () {
         assert.deepStrictEqual(plain(vacancy(s).entries()), {}, 'chains dropped away');
     } finally { restore(); }
 });
+
+// A BronzeMine on GRID whose name can be made unreadable; nameIs sets what
+// the host answers from then on.
+function namedMine(s) {
+    var mine = Z.building({ name: 'BronzeMine', grid: GRID });
+    s.z.building(mine);
+    return {
+        nameIs: function (name) {
+            mine.GetBuildingName_string = function () { return name; };
+        }
+    };
+}
+
+// One plan that must queue no build and leave the guard with the given name.
+function guardedPlan(s, name) {
+    assert.strictEqual(buildsOf(next(s)).length, 0, 'no buildMine queued');
+    assert.strictEqual(s.builds.guardName(GRID), name);
+}
+
+t.test('degraded: unreadable names between readable plans keep the guard name', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        var mine = namedMine(s);
+        guardedPlan(s, 'BronzeMine');
+        mine.nameIs('');
+        for (var i = 0; i < 3; i++) guardedPlan(s, 'BronzeMine');
+        mine.nameIs('BronzeMine');
+        guardedPlan(s, 'BronzeMine');
+        assert.strictEqual(logged(s, 'log', /^grid 6775: build guard set for BronzeMine$/).length, 1);
+        assert.strictEqual(logged(s, 'log', /^grid 6775: build guard set for unnamed building$/).length, 0);
+    } finally { restore(); }
+});
+
+t.test('degraded: a building unreadable from the start is named once it reads', function () {
+    var s = setup();
+    var restore = ZG.degraded(s.S);
+    try {
+        var mine = namedMine(s);
+        mine.nameIs('');
+        for (var i = 0; i < 3; i++) guardedPlan(s, 'unnamed building');
+        mine.nameIs('BronzeMine');
+        guardedPlan(s, 'BronzeMine');
+        mine.nameIs('');
+        guardedPlan(s, 'BronzeMine');
+        assert.strictEqual(logged(s, 'log', /^grid 6775: build guard set for unnamed building$/).length, 1);
+        assert.strictEqual(logged(s, 'log', /^grid 6775: build guard set for BronzeMine$/).length, 1);
+    } finally { restore(); }
+});

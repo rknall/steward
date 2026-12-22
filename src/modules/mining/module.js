@@ -481,9 +481,8 @@
             if (occName === info.mineName) {
                 builds.seen(builds.buildKey(grid), info.mineName + ' grid ' + grid);
             }
-            // The guard file keeps only string names; an unnamed
-            // building still guards the grid.
-            builds.markBuilt(grid, occName || 'unnamed building');
+            // A building without a readable name still guards the grid.
+            builds.markBuilt(grid, occName);
             return false;
         }
         return true;

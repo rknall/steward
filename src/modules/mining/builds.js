@@ -84,6 +84,10 @@
     // passing read error neither blocks sends for good nor floods the log.
     var UNREAD_RETRY_MS = 10000;
 
+    // Guard name for a building whose name cannot be read; the guard file
+    // keeps only string names.
+    var UNNAMED = 'unnamed building';
+
     // One partition per home player id: { holds, built }, where holds maps
     // key -> { until, sent, name } (ms on api.clock()) and built maps
     // String(grid) -> { name, seen }, the build guards.
@@ -466,10 +470,13 @@
     // memory, because a build onto a standing mine is what it prevents.
     // False only while the store or the home player cannot be read
     // (guarded() then holds every grid anyway, and the next plan sets it
-    // again).
+    // again). A name that cannot be read (empty) keeps the name of a
+    // standing guard and only names a new guard with the placeholder, which
+    // the next readable name replaces.
     function markBuilt(grid, name) {
         if (!select()) return false;
-        return markIn(parts[cur], grid, name);
+        if (!name && has(parts[cur].built, String(grid))) return true;
+        return markIn(parts[cur], grid, name || UNNAMED);
     }
 
     // Whether no build may go to grid. An unread store, or no readable home

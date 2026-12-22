@@ -869,3 +869,50 @@ t.test('mining-builds: a failed send after a player switch restores the guard in
     switchPlayer(s, 1);
     assert.strictEqual(s.builds.guarded(12), true);
 });
+
+var GUARD_LINE = /^grid 12: build guard set for /;
+
+t.test('mining-builds: an unreadable name leaves a standing guard alone', function () {
+    var s = setup();
+    s.builds.markBuilt(12, 'IronMine');
+    var before = plain(s.builds.builtEntries());
+    s.clock.now += 60000;
+    delete s.fs.disk[s.path];                        // any rewrite would show
+    assert.strictEqual(s.builds.markBuilt(12, ''), true);
+    assert.strictEqual(s.builds.markBuilt(12, null), true);
+    assert.deepStrictEqual(plain(s.builds.builtEntries()), before, 'name and seen unchanged');
+    assert.strictEqual(logged(s, 'log', GUARD_LINE).length, 1);
+    assert.strictEqual(holdFile(s), null, 'nothing written');
+});
+
+t.test('mining-builds: an unreadable name guards a new grid with the placeholder', function () {
+    var s = setup();
+    assert.strictEqual(s.builds.markBuilt(12, ''), true);
+    assert.strictEqual(s.builds.guardName(12), 'unnamed building');
+    assert.strictEqual(fileBuilt(s)['12'].name, 'unnamed building');
+    assert.strictEqual(logged(s, 'log', GUARD_LINE).length, 1);
+    delete s.fs.disk[s.path];
+    assert.strictEqual(s.builds.markBuilt(12, ''), true);
+    assert.strictEqual(logged(s, 'log', GUARD_LINE).length, 1, 'no second line');
+    assert.strictEqual(holdFile(s), null, 'no second write');
+});
+
+t.test('mining-builds: a stored placeholder is renamed once by the next readable name', function () {
+    var s = withFile({
+        version: 3,
+        players: { '1': {
+            holds: {},
+            built: { '12': { name: 'unnamed building', seen: T0 - 1000 } }
+        } }
+    });
+    s.builds.markBuilt(12, '');
+    assert.strictEqual(s.builds.guardName(12), 'unnamed building');
+    assert.strictEqual(logged(s, 'log', GUARD_LINE).length, 0);
+    s.builds.markBuilt(12, 'IronMine');
+    assert.strictEqual(s.builds.guardName(12), 'IronMine');
+    assert.strictEqual(fileBuilt(s)['12'].name, 'IronMine');
+    assert.strictEqual(logged(s, 'log', GUARD_LINE).length, 1);
+    s.builds.markBuilt(12, '');
+    assert.strictEqual(s.builds.guardName(12), 'IronMine');
+    assert.strictEqual(logged(s, 'log', GUARD_LINE).length, 1);
+});
