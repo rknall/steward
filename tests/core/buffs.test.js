@@ -920,6 +920,15 @@ t.test('stock is unreadable while an entry type cannot be read', function () {
     assert.strictEqual(s.buffs.stock('A', ''), null);
 });
 
+t.test('a star menu that is no list is unreadable, an empty one reads 0', function () {
+    var s = setup({ buffs: [] });
+    rawMenu(s, { odd: true });
+    assert.strictEqual(s.buffs.stock('A', ''), null);
+    assert.strictEqual(s.buffs.inventory(), null);
+    rawMenu(s, []);
+    assert.strictEqual(s.buffs.stock('A', ''), 0);
+});
+
 t.test('a bad entry of another type does not hide this stock', function () {
     var s = setup({ buffs: [] });
     rawMenu(s, [rawEntry('A', 3), rawEntry('B', 'x')]);

@@ -429,13 +429,18 @@
     // by n over the total read just before the first send, or, for a buff
     // ordered into a queue with none of it queued, once that growth plus the
     // star-menu stock rise (in runs) reaches n: a fast order can reach the
-    // star menu before any poll sees it in the queue. A retry orders only
-    // what neither shows, so a late first order is never doubled; a type not
-    // confirmed live is never retried.
+    // star menu before any poll sees it in the queue. A stock unreadable
+    // before the send is read once more. A retry orders only what neither
+    // shows, so a late first order is never doubled; a buff ordered into a
+    // queue with none of it queued is not retried while its stock is
+    // unreadable, and a type not confirmed live is never retried.
     function orderIn(type, item, n, opts) {
         opts = opts || {};
         var label = 'order ' + n + ' ' + S.core.locale.resNamed(item) + ' (queue ' + type + ')';
         var pr = S.core.production.profile(type);
+        var isBuff = !!pr && pr.kind === S.ProductionKind.Buffs;
+        // True once this attempt has issued an order: the next send is a retry.
+        var ordered = false;
 
         function gridOf(q) {
             return typeof opts.grid === 'number' ? opts.grid : buildingGrid(q);
@@ -453,8 +458,21 @@
         // are left out: the economy moves resource amounts, so a rise there
         // proves nothing about this order.
         function stockNow() {
-            if (!pr || pr.kind !== S.ProductionKind.Buffs) return null;
+            if (!isBuff) return null;
             return S.core.production.stockOf(type, item);
+        }
+
+        // The stock before the send. The bridge can drop a member for one read and
+        // serve it on the next, and without this number a run delivered before any
+        // poll could never be verified, so a failed read is tried once more. Null
+        // stays null: taking it as 0 would count stock already there as delivered.
+        function stockBefore() {
+            var first = stockNow();
+            if (first !== null || !isBuff) return first;
+            var second = stockNow();
+            S.kernel.log('production', label + ': stock unreadable before the send, read again:',
+                second === null ? 'still unreadable' : second);
+            return second;
         }
 
         // Runs of this order visible now, or null when the queue is
@@ -462,16 +480,20 @@
         // queued before the order: a run delivered from an older entry would
         // raise the stock too and fake a sign of this one. A stock fall only
         // hides a rise, so it counts as none; an unreadable stock adds
-        // nothing.
-        function shownRuns(base) {
+        // nothing. With needStock (a retry) an unreadable stock gives null
+        // instead: a delivered run could not be told from a lost one, and
+        // ordering again could double it.
+        function shownRuns(base, needStock) {
             var q = queuedIn(type, item);
             if (!base || typeof q !== 'number' || typeof base.queued !== 'number') return null;
             var runs = q - base.queued;
-            if (base.queued === 0 && typeof base.stock === 'number') {
+            if (isBuff && base.queued === 0) {
                 var now = stockNow();
                 var y = S.core.production.yieldIn(type, item);
-                if (typeof now === 'number' && typeof y === 'number' && y > 0) {
+                if (typeof base.stock === 'number' && typeof now === 'number' && typeof y === 'number' && y > 0) {
                     runs += Math.floor(Math.max(0, now - base.stock) / y);
+                } else if (needStock) {
+                    return null;
                 }
             }
             return runs;
@@ -526,16 +548,18 @@
             },
 
             baseline: function () {
-                return { queued: queuedIn(type, item), stock: stockNow() };
+                ordered = false;
+                return { queued: queuedIn(type, item), stock: stockBefore() };
             },
 
             send: function (base) {
-                var shown = shownRuns(base);
-                if (shown === null) return false;
+                var shown = shownRuns(base, ordered);
+                if (shown === null) return ordered ? S.core.actions.NOT_SENT : false;
                 var remaining = n - shown;
                 if (!(remaining > 0)) return false;
                 var q = S.core.production.queueOf(type);
                 if (!q) return false;
+                ordered = true;
                 return sendShapes(q, remaining);
             },
 

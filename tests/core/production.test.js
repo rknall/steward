@@ -465,6 +465,89 @@ t.test('an unreadable star menu verifies on the queue only', function () {
     fakeStock(c, {});
     var f = run(c, c.P.order('BB_Plank', 2));
     assert.strictEqual(f.results[0].status, c.S.ActionResult.Failed);
+    assert.strictEqual(c.sent.messages.length, 1);
+});
+
+// As fakeStock, but the first calls return the values of reads in order, to
+// drop single reads the way the live bridge does.
+function fakeStockReads(b, reads, map) {
+    var left = reads.slice();
+    fakeStock(b, map);
+    var fromMap = b.S.core.buffs.stock;
+    b.S.core.buffs.stock = function (item) {
+        return left.length ? left.shift() : fromMap(item);
+    };
+}
+
+t.test('a null first stock read is read again and the delivery verifies', function () {
+    var b = setup();
+    var stock = { BB_Plank: 0 };
+    fakeStockReads(b, [null, 0], stock);
+    var r = run(b, b.P.order('BB_Plank', 2), function (n) {
+        if (n === 1) stock.BB_Plank = 6;
+    });
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(r.results[0].sends, 1);
+    assert.strictEqual(b.sent.messages.length, 1);
+});
+
+t.test('stock already there before the send does not verify the order', function () {
+    var b = setup();
+    fakeStockReads(b, [null, 5], { BB_Plank: 5 });
+    var r = run(b, b.P.order('BB_Plank', 1));
+    assert.notStrictEqual(r.results[0].status, b.S.ActionResult.Verified);
+});
+
+t.test('a stock first read after the send is no baseline and is not sent again', function () {
+    var b = setup();
+    var stock = { BB_Plank: 0 };
+    fakeStockReads(b, [null, null], stock);
+    var r = run(b, b.P.order('BB_Plank', 2), function (n) {
+        if (n === 1) stock.BB_Plank = 6;
+    });
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Failed);
+    assert.ok(r.results[0].reason.indexOf('retry refused') !== -1, r.results[0].reason);
+    assert.strictEqual(b.sent.messages.length, 1);
+});
+
+t.test('a buff order is not retried once its stock turns unreadable', function () {
+    var b = setup();
+    var stock = { BB_Plank: 0 };
+    fakeStock(b, stock);
+    var r = run(b, b.P.order('BB_Plank', 2), function (n) {
+        if (n === 1) delete stock.BB_Plank;
+    });
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Failed);
+    assert.strictEqual(b.sent.messages.length, 1);
+});
+
+t.test('a reread stock does not count while the item was already queued', function () {
+    var b = setup();
+    var stock = { BB_Plank: 0 };
+    fakeStockReads(b, [null, 0], stock);
+    b.world.queues[1].entries.push({ type: 'BB_Plank', amount: 1 });
+    var r = run(b, b.P.order('BB_Plank', 2), function (n) {
+        if (n === 1) stock.BB_Plank = 6;
+    });
+    assert.notStrictEqual(r.results[0].status, b.S.ActionResult.Verified);
+});
+
+t.test('a unit order is still retried: the stock guard is for buffs only', function () {
+    var b = setup();
+    var r = run(b, b.P.order('Rifleman', 1));
+    assert.strictEqual(r.results[0].sends, 2);
+});
+
+t.test('a stock read again before the send is logged and used', function () {
+    var b = setup();
+    fakeStockReads(b, [null, 0], { BB_Plank: 0 });
+    var def = b.P.order('BB_Plank', 2);
+    b.H.clearLogs();
+    assert.strictEqual(def.baseline().stock, 0);
+    var lines = b.H.logs().filter(function (l) {
+        return l.category === 'production' && l.args.join(' ').indexOf('read again') !== -1;
+    });
+    assert.strictEqual(lines.length, 1);
 });
 
 t.test('a stock rise does not count while the item was already queued', function () {

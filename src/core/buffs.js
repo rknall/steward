@@ -130,7 +130,10 @@
             var vec = S.kernel.hostRead.call(game.gi.mCurrentPlayer, 'getAvailableBuffs_vector');
             if (!vec) return null;
             var out = [];
-            var arr = S.kernel.hostRead.list(vec) || [];
+            var arr = S.kernel.hostRead.list(vec);
+            // A value that is no list is unreadable, not an empty menu: an empty
+            // menu would read as a stock of 0.
+            if (!arr) return null;
             var firstBad = null;
             var badCount = 0;
             for (var i = 0; i < arr.length; i++) {
