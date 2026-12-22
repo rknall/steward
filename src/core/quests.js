@@ -82,9 +82,18 @@
  * nor the grid's building it counts by the binding (opts.unnamed, an array,
  * then gets its name).
  *
+ * stepsOf() is the one reader of what a quest asks for: one step per trigger
+ * with its kind (S.QuestStep), item, amount and whether it is still open.
+ * state() finds a quest by name and adds where it stands. Both answer null for
+ * what cannot be read, and a problem text instead of an empty step list, so an
+ * unreadable quest never passes for one with nothing to do. A trigger that fits
+ * no known shape is Unknown; its kind is never guessed from a name. The status
+ * entry's deltaStart is passed on raw and is not progress: a completed trigger
+ * and an untouched one can both show 1.
+ *
  * Bundle slot: core, after production.js and before resources.js (core files
  * load in name order). Everything here runs at call time; the top level only
- * assigns S.core.quests.
+ * assigns S.core.quests and builds the step tables from the kernel's enums.
  */
 
 (function (S) {
@@ -653,6 +662,251 @@
         return null;
     }
 
+    // What a trigger asks for by its type and condition; a row without a
+    // condition fits every condition of the type.
+    var TRIGGER_STEPS = [
+        { type: CLICK_TRIGGER_TYPE, condition: CLICK_TRIGGER_CONDITION, kind: S.QuestStep.ClickObject },
+        { type: 2, condition: 14, kind: S.QuestStep.ResourceGathered },
+        { type: 2, condition: 15, kind: S.QuestStep.ResourceProduced },
+        { type: 2, condition: 17, kind: S.QuestStep.GoodsBought },
+        { type: 2, condition: 18, kind: S.QuestStep.GoodsSold },
+        { type: 7, kind: S.QuestStep.UnitOwned },
+        { type: 16, kind: S.QuestStep.FriendBuffed }
+    ];
+
+    // The payment trigger, and the trigger that only points at its end
+    // condition. What both ask for is in that condition's action.
+    var PAY_TRIGGER_TYPE = 18;
+    var END_TRIGGER_TYPE = 45;
+
+    // What an end condition asks for by its action. paid marks the actions
+    // that can name what a payment trigger takes.
+    var ACTION_STEPS = [
+        { action: 'resourcegathered', kind: S.QuestStep.ResourceGathered },
+        { action: 'resourceproduced', kind: S.QuestStep.ResourceProduced },
+        { action: 'resourcepaid', kind: S.QuestStep.ResourcePaid, paid: true },
+        { action: 'unitowned', kind: S.QuestStep.UnitOwned },
+        { action: 'unitpaid', kind: S.QuestStep.UnitPaid, paid: true },
+        { action: 'buffapplied', kind: S.QuestStep.BuffApplied },
+        { action: 'buffproduced', kind: S.QuestStep.BuffProduced },
+        { action: 'buffowned', kind: S.QuestStep.BuffOwned },
+        { action: 'buffpaid', kind: S.QuestStep.BuffPaid, paid: true },
+        { action: 'produceditemlist', kind: S.QuestStep.ItemsProduced },
+        { action: 'buffappliedonfriend', kind: S.QuestStep.FriendBuffed },
+        { action: 'specialisttaskfinished', kind: S.QuestStep.SpecialistTask },
+        { action: DESTROY_ACTION, kind: S.QuestStep.BuildingDestroyed },
+        { action: 'questcomplete', kind: S.QuestStep.SubQuest }
+    ];
+
+    // The kind for an end condition (stepsOf's plain copy, or null), or null
+    // when its action is not known. paidOnly asks for payment actions only.
+    function actionKind(end, paidOnly) {
+        if (!end) return null;
+        for (var i = 0; i < ACTION_STEPS.length; i++) {
+            var row = ACTION_STEPS[i];
+            if (row.action === end.action && (!paidOnly || row.paid === true)) return row.kind;
+        }
+        return null;
+    }
+
+    function stepKind(trigger, end) {
+        if (trigger.type === END_TRIGGER_TYPE) return actionKind(end, false) || S.QuestStep.Unknown;
+        if (trigger.type === PAY_TRIGGER_TYPE) return actionKind(end, true) || S.QuestStep.Paid;
+        for (var i = 0; i < TRIGGER_STEPS.length; i++) {
+            var row = TRIGGER_STEPS[i];
+            if (row.type === trigger.type &&
+                (row.condition === undefined || row.condition === trigger.condition)) return row.kind;
+        }
+        return S.QuestStep.Unknown;
+    }
+
+    // One host member as it reads, null when it is missing. May throw.
+    function rawOf(o, key) {
+        var v = o[key];
+        return v === undefined ? null : v;
+    }
+
+    // toList for a vector member of o, null also when a read throws.
+    function vectorOf(o, key) {
+        try {
+            return toList(o[key]);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // The end condition of the trigger with this index as plain values, or
+    // null. The two vectors are matched by triggerIdx, not by position. A
+    // condition that throws is passed over: its trigger then has none and
+    // reads as Unknown or Paid.
+    function endOf(ends, idx) {
+        if (!ends || typeof idx !== 'number') return null;
+        for (var i = 0; i < ends.length; i++) {
+            try {
+                var en = ends[i];
+                if (!en || en.triggerIdx !== idx) continue;
+                return {
+                    action: rawOf(en, 'action_string'), item: rawOf(en, 'item_string'),
+                    name: rawOf(en, 'name_string'), amount: rawOf(en, 'amount'),
+                    min: rawOf(en, 'min'), type: rawOf(en, 'type'), target: rawOf(en, 'target_string')
+                };
+            } catch (e) {
+                S.kernel.debug('quests', 'end condition ' + i + ' threw:', e);
+            }
+        }
+        return null;
+    }
+
+    function firstText(list) {
+        for (var i = 0; i < list.length; i++) {
+            if (typeof list[i] === 'string' && list[i].length > 0) return list[i];
+        }
+        return null;
+    }
+
+    function firstCount(list) {
+        for (var i = 0; i < list.length; i++) {
+            if (S.kernel.is.finite(list[i]) && list[i] > 0) return list[i];
+        }
+        return null;
+    }
+
+    // One of the host's own counts for a trigger: its raw answer, 'absent'
+    // without the member, 'threw' when the read or the call throws.
+    function hostCount(member, q, idx) {
+        try {
+            var f = S.kernel.hostRead.fn(game.quests, member);
+            if (!f) return 'absent';
+            return f.call(game.quests, game.player, q, idx);
+        } catch (e) {
+            return 'threw';
+        }
+    }
+
+    // Fills open, status and delta from the finished vector. open stays null
+    // when the vector or the entry's status cannot be read: unlike the pick-up
+    // names, a step may cost an item, so it must not read as open by default.
+    // A missing entry in a readable vector does count as open.
+    function readStatus(step, statuses) {
+        if (!statuses || typeof step.idx !== 'number') return;
+        try {
+            var st = statuses[step.idx];
+            if (st) {
+                step.status = rawOf(st, 'status');
+                step.delta = rawOf(st, 'deltaStart');
+                if (typeof step.status !== 'number') return;
+            }
+            step.open = isTriggerOpen(statuses, { triggerIdx: step.idx });
+        } catch (e) {
+            step.open = null;
+        }
+    }
+
+    // The step of one trigger. A trigger that throws gives an Unknown step
+    // that is neither open nor done, so it still shows that something is asked.
+    function stepOf(t, ends, statuses) {
+        var step = {
+            idx: null, kind: S.QuestStep.Unknown, open: null, item: null, amount: null,
+            trigger: null, end: null, status: null, delta: null, total: null, remaining: null
+        };
+        var trigger;
+        try {
+            step.idx = rawOf(t, 'triggerIdx');
+            trigger = {
+                type: rawOf(t, 'type'), condition: rawOf(t, 'condition'),
+                name: rawOf(t, 'name_string'), amount: rawOf(t, 'amount'), min: rawOf(t, 'min'),
+                item: rawOf(t, 'item_string'), typeString: rawOf(t, 'type_string'),
+                target: rawOf(t, 'target_string')
+            };
+        } catch (e) {
+            S.kernel.debug('quests', 'quest trigger threw:', e);
+            return step;
+        }
+        var end = endOf(ends, step.idx);
+        step.trigger = trigger;
+        step.end = end;
+        step.kind = stepKind(trigger, end);
+        step.item = firstText([
+            trigger.type === END_TRIGGER_TYPE && end ? end.item : null,
+            trigger.item, trigger.name, trigger.typeString
+        ]);
+        // An end condition carries its count in min; its amount reads 0.
+        step.amount = firstCount([trigger.amount, end ? end.min : null, trigger.min]);
+        readStatus(step, statuses);
+        return step;
+    }
+
+    // What a live host quest asks for: { steps, problem }, one step per trigger
+    // in the definition's order. A step is { idx, kind, open, item, amount,
+    // trigger, end, status, delta, total, remaining }: trigger and end are plain
+    // copies of the trigger and of its end condition, open is null when it
+    // cannot be told. problem is a text, with no steps, when the definition or
+    // its triggers cannot be read. opts.host also asks the host for total and
+    // remaining. Those are for dumps only: what the host counts there is not
+    // confirmed, so nothing may decide on them.
+    function stepsOf(q, opts) {
+        var def = definition(q).def;
+        if (!def) return { steps: [], problem: 'quest definition missing' };
+        var triggers = vectorOf(def, 'questTriggers_vector');
+        if (!triggers) return { steps: [], problem: 'quest steps unreadable' };
+        var ends = vectorOf(def, 'endConditions_vector');
+        var statuses = vectorOf(q, 'mQuestTriggersFinished_vector');
+        var out = [];
+        for (var i = 0; i < triggers.length; i++) {
+            var step = stepOf(triggers[i], ends, statuses);
+            if (opts && opts.host === true && typeof step.idx === 'number') {
+                step.total = hostCount('GetTotalValuesForQuestTrigger', q, step.idx);
+                step.remaining = hostCount('GetRemainingValuesForQuestTrigger', q, step.idx);
+            }
+            out.push(step);
+        }
+        return { steps: out, problem: null };
+    }
+
+    // Where the quest with this name stands. present is named()'s answer: false
+    // only when the quest is surely not there, null when that cannot be told.
+    // The other fields come from its pool entry and are null without one;
+    // problem then says why, unless the quest is surely absent. running is the
+    // strict gate of isRunning: the client's own IsRunning() is also true for a
+    // quest that still waits to be read.
+    function state(name) {
+        var out = {
+            present: named([name]), key: null, name: null, mode: null, unread: null,
+            running: null, finished: null, last: null, steps: null, problem: null
+        };
+        if (out.present === false) return out;
+        if (out.present === null) {
+            out.problem = UNREADABLE;
+            return out;
+        }
+        var r = pool();
+        var all = R.has(r) ? r.value : [];
+        var entry = null;
+        for (var i = 0; i < all.length && entry === null; i++) {
+            if (all[i].name === name) entry = all[i];
+        }
+        var q = entry ? findQuest(entry.key) : null;
+        if (!q) {
+            out.problem = 'quest not found in the pool';
+            return out;
+        }
+        out.key = entry.key;
+        out.name = entry.name;
+        out.mode = modeOf(q);
+        out.unread = entry.unread;
+        out.finished = entry.finished;
+        out.last = entry.last;
+        var read = stepsOf(q);
+        out.steps = read.steps;
+        out.problem = read.problem;
+        try {
+            out.running = isRunning(q);
+        } catch (e) {
+            out.problem = 'quest state unreadable';
+        }
+        return out;
+    }
+
     // Sets the quest's mode on the client and sends message 100 with the
     // given server-action type and the quest uid, as the client does. False
     // when the quest or the server action is missing or the send fails.
@@ -816,5 +1070,7 @@
     S.core.quests.destroyNames = destroyNames;
     S.core.quests.openDestroyNames = openDestroyNames;
     S.core.quests.itemWant = itemWant;
+    S.core.quests.stepsOf  = stepsOf;
+    S.core.quests.state    = state;
 
 }(Steward));

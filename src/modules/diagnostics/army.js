@@ -4,7 +4,8 @@
  * Read-only dumps of what an adventure attack needs to know before anything
  * is ever sent: each own general's task and squads, the free troop pool, the
  * quest pool with each quest's triggers, finished status and end
- * conditions, the buildings of the viewed zone (written as JSON under
+ * conditions (the quest dump also writes quests.js's JSON document), the
+ * buildings of the viewed zone (written as JSON under
  * steward/dumps/), the active adventures and the adventure, buff and unit
  * definitions. Every other line goes to the standard log so the open questions
  * (is an injury a task, does a raise reuse the general's own troops, can the
@@ -267,8 +268,17 @@
     // Quests and active adventures
     // ---------------------------------------------------------------
 
-    // Total the host counts for one trigger; a failed read is a value, not an abort.
-    function triggerTotal(q, idx) {
+    // The host's total as log text: the reader answers 'absent' and 'threw'
+    // for a failed read, and null without a numeric trigger index.
+    function totalText(total, idx) {
+        if (typeof idx !== 'number') return '?';
+        if (total === 'threw') return '[threw]';
+        return total === 'absent' ? total : fmt(total);
+    }
+
+    // The same text for an end condition without a trigger, which the step
+    // reader does not cover.
+    function endTotal(q, idx) {
         if (typeof idx !== 'number') return '?';
         try {
             if (typeof game.quests.GetTotalValuesForQuestTrigger !== 'function') return 'absent';
@@ -276,31 +286,35 @@
         } catch (e) { return '[threw]'; }
     }
 
+    function triggerLine(step, pos) {
+        var t = step.trigger;
+        if (!t) return '    trigger pos=' + pos + ' idx=' + fmt(step.idx) + ' unreadable';
+        var seen = step.status !== null || step.delta !== null;
+        return '    trigger pos=' + pos + ' idx=' + fmt(step.idx) +
+            ' type=' + fmt(t.type) + ' condition=' + fmt(t.condition) +
+            ' name=' + fmt(t.name) + ' amount=' + fmt(t.amount) +
+            ' min=' + fmt(t.min) + ' item=' + fmt(t.item) +
+            ' typeString=' + fmt(t.typeString) + ' target=' + fmt(t.target) +
+            ' status=' + (seen ? fmt(step.status) : '?') +
+            ' deltaStart=' + (seen ? fmt(step.delta) : '?') +
+            ' total=' + totalText(step.total, step.idx);
+    }
+
     function questDetail(cat, q, def) {
         var fin = [];
         try { fin = list(q.mQuestTriggersFinished_vector); }
         catch (e) { S.kernel.warn(cat, 'finished vector threw:', e); }
 
+        // Totals already read for the triggers, by triggerIdx.
+        var totals = {};
         try {
-            var trig = list(def ? def.questTriggers_vector : null);
-            S.kernel.log(cat, '    triggers: ' + trig.length);
-            for (var k = 0; k < trig.length; k++) {
-                try {
-                    var t = trig[k];
-                    var idx = t.triggerIdx;
-                    // The finished list is indexed by triggerIdx, not by
-                    // position in the trigger vector.
-                    var st = (typeof idx === 'number') ? fin[idx] : null;
-                    S.kernel.log(cat, '    trigger pos=' + k + ' idx=' + field(t, 'triggerIdx') +
-                        ' type=' + field(t, 'type') + ' condition=' + field(t, 'condition') +
-                        ' name=' + field(t, 'name_string') + ' amount=' + field(t, 'amount') +
-                        ' min=' + field(t, 'min') + ' item=' + field(t, 'item_string') +
-                        ' typeString=' + field(t, 'type_string') +
-                        ' target=' + field(t, 'target_string') +
-                        ' status=' + (st ? field(st, 'status') : '?') +
-                        ' deltaStart=' + (st ? field(st, 'deltaStart') : '?') +
-                        ' total=' + triggerTotal(q, idx));
-                } catch (e1) { S.kernel.warn(cat, '    trigger ' + k + ' threw:', e1); }
+            var read = S.core.quests.stepsOf(q, { host: true });
+            S.kernel.log(cat, '    triggers: ' + read.steps.length);
+            if (read.problem) S.kernel.log(cat, '    steps: ' + read.problem);
+            for (var k = 0; k < read.steps.length; k++) {
+                var step = read.steps[k];
+                if (typeof step.idx === 'number') totals[step.idx] = totalText(step.total, step.idx);
+                S.kernel.log(cat, triggerLine(step, k));
             }
         } catch (e2) { S.kernel.warn(cat, 'triggers threw:', e2); }
 
@@ -319,7 +333,7 @@
                         ' type=' + field(en, 'type') + ' min=' + field(en, 'min') +
                         ' target=' + field(en, 'target_string') +
                         ' status=' + (est ? field(est, 'status') : '?') +
-                        ' total=' + triggerTotal(q, eidx));
+                        ' total=' + (has(totals, eidx) ? totals[eidx] : endTotal(q, eidx)));
                 } catch (e3) { S.kernel.warn(cat, '    end ' + m + ' threw:', e3); }
             }
         } catch (e4) { S.kernel.warn(cat, 'end conditions threw:', e4); }
@@ -365,6 +379,8 @@
         } catch (e) { S.kernel.error(cat, 'quest pool unavailable:', e); }
         S.kernel.log(cat, '--- end quests ---');
         S.kernel.ui.notify('Quests dumped to log (category ' + cat + ').');
+        try { S.modules.diagnostics.quests.dump(); }
+        catch (eq) { S.kernel.error(cat, 'quest JSON dump threw:', eq); }
     }
 
     function dumpAdventures() {

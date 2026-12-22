@@ -13,8 +13,10 @@
  *   docs/userguide/guide.css, guide.js, img/*   copied to the output (img/README.md
  *                      is not)
  *   docs/userguide/<slug>.html    the general pages listed in SECTIONS
- *   src/modules/<id>/guide/page.html   one page per module directory; a module
- *                      without one fails the build
+ *   src/modules/<id>/guide/page.html   one page per module with a surface. A
+ *                      title without a page, or a page without a title, fails
+ *                      the build; a module with neither is left out, since it
+ *                      has nothing on screen to describe
  *   src/modules/<id>/guide/img/*  that module's screenshots, copied flat
  *
  * A general fragment is body content only and starts with one <h1>, whose
@@ -380,8 +382,12 @@ function build(opts) {
 
 	const layout = readFragment(path.join(srcDir, "_layout.html"));
 	const slugs = generalSlugs();
-	const moduleIds = listDirs(modulesDir);
+	const moduleDirs = listDirs(modulesDir);
 	const titles = opts.moduleTitles || moduleTitles();
+	// A module with neither a title nor a page has no surface yet.
+	const moduleIds = moduleDirs.filter(function (id) {
+		return titles[id] || fs.existsSync(path.join(modulesDir, id, MODULE_GUIDE));
+	});
 
 	const found = [];
 	slugs.forEach(function (slug) {
@@ -401,7 +407,7 @@ function build(opts) {
 	listHtml(srcDir)
 		.filter(function (n) { return n !== "_layout"; })
 		.map(function (n) { return path.join(srcDir, n + ".html"); })
-		.concat(moduleIds.reduce(function (acc, id) {
+		.concat(moduleDirs.reduce(function (acc, id) {
 			return acc.concat(listHtml(path.join(modulesDir, id, "guide")).map(function (n) {
 				return path.join(modulesDir, id, "guide", n + ".html");
 			}));

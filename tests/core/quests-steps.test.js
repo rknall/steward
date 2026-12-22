@@ -1,0 +1,337 @@
+'use strict';
+
+// The quest step reader: which kind of step each trigger maps to, what counts
+// as open, and that nothing unreadable ever passes for done, open or absent.
+
+var t = require('../runner');
+var harness = require('../harness');
+var hostStubs = require('../stubs/host');
+
+function boot(list, quests) {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    H.host.game.gi.mCurrentViewedZoneID = 5;
+    H.host.game.quests = quests || {};
+    H.host.game.quests.GetQuestPool = function () {
+        return { GetQuest_vector: function () { return list; } };
+    };
+    return { H: H, S: H.Steward, Q: H.Steward.core.quests };
+}
+
+// opts: key, name, mode, finished, active, triggers, ends, statuses, noDef.
+function quest(opts) {
+    var q = {
+        GetUniqueId:         function () { return hostStubs.uid(opts.key || 'k'); },
+        getQuestName_string: function () { return opts.name || 'Quest'; },
+        isFinished:          function () { return opts.finished === true; },
+        IsActive:            function () { return opts.active !== false; },
+        IsQuestActive:       function () { return opts.active !== false; },
+        IsRunning:           function () { return true; },
+        mQuestMode:          opts.mode === undefined ? 3 : opts.mode
+    };
+    if (opts.statuses !== undefined) q.mQuestTriggersFinished_vector = opts.statuses;
+    if (!opts.noDef) {
+        q.mQuestDefinition = {
+            specialType_string: '',
+            questTriggers_vector: opts.triggers,
+            endConditions_vector: opts.ends
+        };
+    }
+    return q;
+}
+
+function stepsOf(opts, call) {
+    return boot([]).Q.stepsOf(quest(opts), call);
+}
+
+function thrower(key, idx) {
+    var o = { triggerIdx: idx };
+    Object.defineProperty(o, key, { get: function () { throw new Error(key + ' failed'); } });
+    return o;
+}
+
+// One field of every step as text: the arrays come from another realm.
+function column(r, key) {
+    return JSON.stringify(r.steps.map(function (s) { return s[key]; }));
+}
+
+// ---- mapping -----------------------------------------------------------------
+
+[
+    [1, 9, 'ClickObject'],
+    [2, 14, 'ResourceGathered'],
+    [2, 15, 'ResourceProduced'],
+    [2, 17, 'GoodsBought'],
+    [2, 18, 'GoodsSold'],
+    [7, 0, 'UnitOwned'],
+    [16, 3, 'FriendBuffed'],
+    [18, 0, 'Paid'],
+    [1, 12, 'Unknown'],
+    [2, 99, 'Unknown'],
+    [99, 9, 'Unknown']
+].forEach(function (row) {
+    t.test('trigger type ' + row[0] + ' condition ' + row[1] + ' is ' + row[2], function () {
+        var b = boot([]);
+        var r = b.Q.stepsOf(quest({
+            triggers: [{ triggerIdx: 0, type: row[0], condition: row[1], name_string: 'Thing', amount: 4 }],
+            statuses: [{ status: 0, deltaStart: 1 }]
+        }));
+        t.assert.strictEqual(r.problem, null);
+        t.assert.strictEqual(r.steps.length, 1);
+        t.assert.ok(b.S.QuestStep[row[2]]);
+        t.assert.strictEqual(r.steps[0].kind, b.S.QuestStep[row[2]]);
+        t.assert.strictEqual(r.steps[0].item, 'Thing');
+        t.assert.strictEqual(r.steps[0].amount, 4);
+        t.assert.strictEqual(r.steps[0].open, true);
+    });
+});
+
+[
+    ['resourcegathered', 'ResourceGathered'],
+    ['resourceproduced', 'ResourceProduced'],
+    ['resourcepaid', 'ResourcePaid'],
+    ['unitowned', 'UnitOwned'],
+    ['unitpaid', 'UnitPaid'],
+    ['buffapplied', 'BuffApplied'],
+    ['buffproduced', 'BuffProduced'],
+    ['buffowned', 'BuffOwned'],
+    ['buffpaid', 'BuffPaid'],
+    ['produceditemlist', 'ItemsProduced'],
+    ['buffappliedonfriend', 'FriendBuffed'],
+    ['specialisttaskfinished', 'SpecialistTask'],
+    ['buildingdestroyed', 'BuildingDestroyed'],
+    ['questcomplete', 'SubQuest'],
+    ['somethingnew', 'Unknown'],
+    ['', 'Unknown']
+].forEach(function (row) {
+    t.test('type 45 with action "' + row[0] + '" is ' + row[1] + ', item and count from the end condition', function () {
+        var b = boot([]);
+        // The end condition sits at another position: only triggerIdx matches it.
+        var r = b.Q.stepsOf(quest({
+            triggers: [{ triggerIdx: 1, type: 45, condition: 0, name_string: 'Text', amount: 0, min: 9 }],
+            ends: [
+                { triggerIdx: 0, action_string: 'buffowned', item_string: 'Wrong', amount: 0, min: 7 },
+                { triggerIdx: 1, action_string: row[0], item_string: 'Cake', amount: 0, min: 3 }
+            ],
+            statuses: [{ status: 1, deltaStart: 0 }, { status: 0, deltaStart: 0 }]
+        }));
+        t.assert.ok(b.S.QuestStep[row[1]]);
+        t.assert.strictEqual(r.steps[0].kind, b.S.QuestStep[row[1]]);
+        t.assert.strictEqual(r.steps[0].item, 'Cake');
+        t.assert.strictEqual(r.steps[0].amount, 3);
+        t.assert.strictEqual(r.steps[0].open, true);
+        t.assert.strictEqual(r.steps[0].end.action, row[0]);
+    });
+});
+
+t.test('type 18 takes its kind from a pay action only', function () {
+    var b = boot([]);
+    [['unitpaid', 'UnitPaid'], ['resourcepaid', 'ResourcePaid'], ['buffpaid', 'BuffPaid'],
+        ['buffapplied', 'Paid']].forEach(function (row) {
+        var r = b.Q.stepsOf(quest({
+            triggers: [{ triggerIdx: 0, type: 18, item_string: 'Bread', amount: 5 }],
+            ends: [{ triggerIdx: 0, action_string: row[0], item_string: 'Other', min: 2 }],
+            statuses: []
+        }));
+        t.assert.strictEqual(r.steps[0].kind, b.S.QuestStep[row[1]]);
+        t.assert.strictEqual(r.steps[0].item, 'Bread');
+        t.assert.strictEqual(r.steps[0].amount, 5);
+    });
+});
+
+t.test('a type 45 trigger without a matching or readable end condition is Unknown', function () {
+    var b = boot([]);
+    [undefined, [], [{ triggerIdx: 4, action_string: 'buffapplied', item_string: 'Cake', min: 1 }],
+        [null, thrower('action_string', 0)]].forEach(function (ends) {
+        var r = b.Q.stepsOf(quest({
+            triggers: [{ triggerIdx: 0, type: 45, name_string: 'buffapplied' }], ends: ends, statuses: []
+        }));
+        t.assert.strictEqual(r.steps[0].kind, b.S.QuestStep.Unknown);
+        t.assert.strictEqual(r.steps[0].end, null);
+    });
+});
+
+t.test('item takes the first non-empty trigger text, amount falls back to min, then null', function () {
+    var r = stepsOf({
+        triggers: [
+            { triggerIdx: 0, type: 7, item_string: 'I', name_string: 'N', type_string: 'T', amount: 0, min: 6 },
+            { triggerIdx: 1, type: 7, item_string: '', name_string: 'N', type_string: 'T', amount: 0, min: 0 },
+            { triggerIdx: 2, type: 7, item_string: '', name_string: '', type_string: 'T' },
+            { triggerIdx: 3, type: 7 }
+        ],
+        statuses: []
+    });
+    t.assert.strictEqual(column(r, 'item'), JSON.stringify(['I', 'N', 'T', null]));
+    t.assert.strictEqual(column(r, 'amount'), JSON.stringify([6, null, null, null]));
+});
+
+t.test('a step carries the plain values of its trigger, end condition and status', function () {
+    var b = boot([]);
+    var r = b.Q.stepsOf(quest({
+        triggers: [{ triggerIdx: 0, type: 45, condition: 2, name_string: 'n', amount: 0, min: 1,
+            item_string: 'i', type_string: 'ts', target_string: 'tg' }],
+        ends: [{ triggerIdx: 0, action_string: 'buffapplied', item_string: 'Cake', name_string: 'en',
+            amount: 0, min: 2, type: 8, target_string: 'et' }],
+        statuses: [{ status: 0, deltaStart: 5 }]
+    }));
+    t.assert.strictEqual(JSON.stringify(r.steps[0]), JSON.stringify({
+        idx: 0, kind: b.S.QuestStep.BuffApplied, open: true, item: 'Cake', amount: 2,
+        trigger: { type: 45, condition: 2, name: 'n', amount: 0, min: 1, item: 'i', typeString: 'ts', target: 'tg' },
+        end: { action: 'buffapplied', item: 'Cake', name: 'en', amount: 0, min: 2, type: 8, target: 'et' },
+        status: 0, delta: 5, total: null, remaining: null
+    }));
+});
+
+// ---- open --------------------------------------------------------------------
+
+t.test('open follows the status by triggerIdx and a missing entry counts as open', function () {
+    var r = stepsOf({
+        triggers: [{ triggerIdx: 1, type: 7 }, { triggerIdx: 0, type: 7 }, { triggerIdx: 5, type: 7 }],
+        statuses: [{ status: 1, deltaStart: 1 }, { status: 0, deltaStart: 2 }]
+    });
+    t.assert.strictEqual(column(r, 'open'), JSON.stringify([true, false, true]));
+    t.assert.strictEqual(column(r, 'delta'), JSON.stringify([2, 1, null]));
+});
+
+t.test('open is null when the finished vector, a status or the index is unreadable', function () {
+    var trig = [{ triggerIdx: 0, type: 7 }];
+    t.assert.strictEqual(stepsOf({ triggers: trig }).steps[0].open, null);
+    t.assert.strictEqual(stepsOf({ triggers: trig, statuses: null }).steps[0].open, null);
+    t.assert.strictEqual(stepsOf({ triggers: trig, statuses: [{}] }).steps[0].open, null);
+    t.assert.strictEqual(stepsOf({ triggers: trig, statuses: [thrower('status')] }).steps[0].open, null);
+    t.assert.strictEqual(stepsOf({ triggers: [{ type: 7 }], statuses: [] }).steps[0].open, null);
+    var q = quest({ triggers: trig });
+    Object.defineProperty(q, 'mQuestTriggersFinished_vector', { get: function () { throw new Error('x'); } });
+    var r = boot([]).Q.stepsOf(q);
+    t.assert.strictEqual(r.steps[0].open, null);
+    t.assert.strictEqual(r.problem, null);
+});
+
+// ---- unreadable quests ---------------------------------------------------------
+
+t.test('a missing definition or trigger vector is a problem, an empty vector is not', function () {
+    var r = stepsOf({ noDef: true });
+    t.assert.ok(r.problem);
+    t.assert.strictEqual(r.steps.length, 0);
+    r = stepsOf({ triggers: undefined });
+    t.assert.ok(r.problem);
+    t.assert.strictEqual(r.steps.length, 0);
+    t.assert.ok(boot([]).Q.stepsOf(null).problem);
+    var bad = {};
+    Object.defineProperty(bad, 'questTriggers_vector', { get: function () { throw new Error('x'); } });
+    t.assert.ok(boot([]).Q.stepsOf({ mQuestDefinition: bad }).problem);
+    r = stepsOf({ triggers: [], statuses: [] });
+    t.assert.strictEqual(r.problem, null);
+    t.assert.strictEqual(r.steps.length, 0);
+});
+
+t.test('a throwing or empty trigger gives an Unknown step and keeps the others', function () {
+    var b = boot([]);
+    var r = b.Q.stepsOf(quest({
+        triggers: [thrower('type', 0), null, { triggerIdx: 2, type: 7, name_string: 'Bowman', amount: 1 }],
+        statuses: []
+    }));
+    t.assert.strictEqual(r.problem, null);
+    t.assert.strictEqual(r.steps.length, 3);
+    t.assert.strictEqual(r.steps[0].kind, b.S.QuestStep.Unknown);
+    t.assert.strictEqual(r.steps[0].open, null);
+    t.assert.strictEqual(r.steps[1].kind, b.S.QuestStep.Unknown);
+    t.assert.strictEqual(r.steps[1].open, null);
+    t.assert.strictEqual(r.steps[2].kind, b.S.QuestStep.UnitOwned);
+});
+
+// ---- host counts ---------------------------------------------------------------
+
+t.test('host counts are read only on request, each on its own', function () {
+    var calls = [];
+    var b = boot([], {
+        GetTotalValuesForQuestTrigger: function (player, q, idx) {
+            calls.push([player, q, idx, this]);
+            return 4;
+        },
+        GetRemainingValuesForQuestTrigger: function () { throw new Error('x'); }
+    });
+    var q = quest({ triggers: [{ triggerIdx: 2, type: 7 }], statuses: [] });
+    var s = b.Q.stepsOf(q).steps[0];
+    t.assert.strictEqual(calls.length, 0);
+    t.assert.strictEqual(s.total, null);
+    t.assert.strictEqual(s.remaining, null);
+    s = b.Q.stepsOf(q, { host: true }).steps[0];
+    t.assert.strictEqual(s.total, 4);
+    t.assert.strictEqual(s.remaining, 'threw');
+    t.assert.strictEqual(calls.length, 1);
+    t.assert.ok(calls[0][0] === b.H.host.game.player);
+    t.assert.ok(calls[0][1] === q);
+    t.assert.strictEqual(calls[0][2], 2);
+    t.assert.ok(calls[0][3] === b.H.host.game.quests);
+    delete b.H.host.game.quests.GetTotalValuesForQuestTrigger;
+    t.assert.strictEqual(b.Q.stepsOf(q, { host: true }).steps[0].total, 'absent');
+});
+
+// ---- state ---------------------------------------------------------------------
+
+t.test('state of a running quest carries its entry and steps', function () {
+    var b = boot([
+        quest({ key: 'x', name: 'Other', triggers: [] }),
+        quest({ key: 'a', name: 'Wedding', triggers: [{ triggerIdx: 0, type: 7 }], statuses: [{ status: 0 }] })
+    ]);
+    var s = b.Q.state('Wedding');
+    t.assert.strictEqual(s.present, true);
+    t.assert.strictEqual(s.key, 'a');
+    t.assert.strictEqual(s.name, 'Wedding');
+    t.assert.strictEqual(s.mode, 3);
+    t.assert.strictEqual(s.running, true);
+    t.assert.strictEqual(s.unread, false);
+    t.assert.strictEqual(s.finished, false);
+    t.assert.strictEqual(s.last, false);
+    t.assert.strictEqual(s.steps.length, 1);
+    t.assert.strictEqual(s.problem, null);
+});
+
+t.test('a mode 2 quest is unread and not running although IsRunning is true', function () {
+    var s = boot([quest({ name: 'Wedding', mode: 2, triggers: [] })]).Q.state('Wedding');
+    t.assert.strictEqual(s.unread, true);
+    t.assert.strictEqual(s.running, false);
+});
+
+t.test('a finished quest is finished and not running', function () {
+    var s = boot([quest({ name: 'Wedding', finished: true, triggers: [] })]).Q.state('Wedding');
+    t.assert.strictEqual(s.finished, true);
+    t.assert.strictEqual(s.running, false);
+});
+
+t.test('state tells absent from unknown', function () {
+    var s = boot([quest({ name: 'Other', triggers: [] })]).Q.state('Wedding');
+    t.assert.strictEqual(s.present, false);
+    t.assert.strictEqual(s.steps, null);
+    t.assert.strictEqual(s.problem, null);
+    // A lost entry may be the one asked for.
+    s = boot([null, quest({ name: 'Other', triggers: [] })]).Q.state('Wedding');
+    t.assert.strictEqual(s.present, null);
+    t.assert.strictEqual(s.steps, null);
+    t.assert.ok(s.problem);
+});
+
+t.test('state names the problem when only the client lookup knows the quest', function () {
+    var b = boot([], { getQuest: function (n) { return n === 'Wedding' ? {} : null; } });
+    var s = b.Q.state('Wedding');
+    t.assert.strictEqual(s.present, true);
+    t.assert.strictEqual(s.key, null);
+    t.assert.strictEqual(s.running, null);
+    t.assert.strictEqual(s.finished, null);
+    t.assert.strictEqual(s.steps, null);
+    t.assert.ok(s.problem);
+});
+
+t.test('state passes on an unreadable definition and a throwing activity read', function () {
+    var s = boot([quest({ name: 'Wedding', noDef: true })]).Q.state('Wedding');
+    t.assert.strictEqual(s.present, true);
+    t.assert.strictEqual(s.running, true);
+    t.assert.strictEqual(s.steps.length, 0);
+    t.assert.ok(s.problem);
+    var q = quest({ name: 'Wedding', triggers: [] });
+    q.IsQuestActive = function () { throw new Error('x'); };
+    s = boot([q]).Q.state('Wedding');
+    t.assert.strictEqual(s.present, true);
+    t.assert.strictEqual(s.running, null);
+    t.assert.ok(s.problem);
+});

@@ -3,10 +3,11 @@
  *
  * Reads the star-menu buff stock (including adventure maps) and the buff
  * definitions, and builds the action defs that apply a buff (speed, camp,
- * population, building production buffs) or start an adventure map. A def is run with
- * S.core.actions.attempt. Adventure items (a buff applied to a grid on the
- * island) and the quest targets of a buff are here too. Every reader reports an unreadable host as null, and
- * a def treats null as not observed: an unreadable stock never counts as
+ * population, building production buffs) or start an adventure map or a quest.
+ * A def is run with S.core.actions.attempt. Adventure items (a buff applied
+ * to a grid on the island) and the quest targets of a buff are here too. Every
+ * reader reports an unreadable host as null, and a def treats null as not
+ * observed: an unreadable stock never counts as
  * "the stock dropped". Inside a host-read pass (S.kernel.hostRead) the star
  * menu and the target table are read once; buildingBuffCandidates and
  * speedBuffs read them once per call even outside a pass, and the action defs
@@ -38,6 +39,10 @@
     // Star-menu type of adventure maps; the entry's resource is the adventure
     // name. The only place this type name exists.
     var ADVENTURE_MAP_TYPE = 'Adventure';
+
+    // Star-menu type prefix of the items that start a quest; the rest of the
+    // name is the quest's own. The only place this prefix exists.
+    var QUEST_START_PREFIX = 'QuestStart_';
 
     // Wire values of the buff action (61): the player's own island grid and the
     // zone-wide target of a speed buff. 8825 and 0 are what the client's own buff
@@ -1147,8 +1152,54 @@
         };
     }
 
+    // Starts a quest from its start item in the star menu; only on the home
+    // island. 8825 is the grid autoTSO sends for a quest item and the one map()
+    // uses; it has not been seen live for a quest item yet. A start spends the
+    // item, so it is never sent twice. Verified by the stock of the item falling
+    // below a readable baseline: which quest an item starts is the caller's
+    // knowledge, so the quest pool is not read here. The entry is read once, in
+    // the precheck, and the send uses it (see map). heldByForeign: autoTSO
+    // starts quests on its own.
+    function questStart(item) {
+        var found = null;
+        return {
+            label:     'start quest item ' + S.core.locale.resNamed(item),
+            category:  'buffs',
+            timeoutMs: MAP_TIMEOUT_MS,
+            retries:   0,
+            heldByForeign: S.ForeignHold.Quests,
+            precheck: function () {
+                found = null;
+                var off = S.core.zone.homeRefusal();
+                if (off) return off;
+                if (typeof item !== 'string' || item.indexOf(QUEST_START_PREFIX) !== 0) return 'not a quest start item';
+                var raw = readEntries();
+                var n = raw ? stockIn(raw, item, '') : null;
+                if (!isNum(n)) return STOCK_UNREADABLE;
+                if (!(n > 0)) return 'no start item in stock';
+                found = pickIn(raw, item, '', 0);
+                return null;
+            },
+            baseline: function () { return { stock: stock(item, '') }; },
+            send: function () {
+                var e = found;
+                found = null;
+                return sendEntry(e, PLAYER_GRID, 0);
+            },
+            check: function (base) {
+                var n = stock(item, '');
+                return !!base && isNum(base.stock) && isNum(n) && n < base.stock;
+            },
+            describe: function (base) {
+                var n = stock(item, '');
+                return 'stock ' + (base && isNum(base.stock) ? base.stock : '?') + ' -> ' + (isNum(n) ? n : '?');
+            }
+        };
+    }
+
     S.core.buffs = {
         SPEED_BUFF_PREFIX: SPEED_BUFF_PREFIX,
+        QUEST_START_PREFIX: QUEST_START_PREFIX,
         BUFF_TIMEOUT_MS: BUFF_TIMEOUT_MS,
         PLAYER_GRID:   PLAYER_GRID,
         ZONE_GRID:     ZONE_GRID,
@@ -1177,6 +1228,7 @@
         population:    population,
         populationStock: populationStock,
         map:           map,
+        questStart:    questStart,
         mapStock:      mapStock,
         mapReadRefusal: mapReadRefusal,
         mapCounts:     mapCounts,

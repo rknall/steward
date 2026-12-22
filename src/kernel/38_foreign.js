@@ -2,9 +2,9 @@
  * Other scripts in this client: detection of the known ones and the one gate.
  *
  * Two other userscripts can run in the same AIR page and do part of steward's
- * work on their own. autoTSO (user_auto.js) starts maps, builds and tears down
- * deposits; drunkenMiner builds and upgrades mines and switches their
- * production off. Steward doing the same at the same time doubles sends and
+ * work on their own. autoTSO (user_auto.js) starts maps, builds, tears down
+ * deposits and runs quests; drunkenMiner builds and upgrades mines and switches
+ * their production off. Steward doing the same at the same time doubles sends and
  * fights over the island, so this file notices each in-process and offers one
  * gate that the affected sends ask before they go out. SCRIPTS below is the
  * one list of known scripts: each entry carries its setting key, the scopes
@@ -271,11 +271,13 @@
             id: 'autoTSO',
             name: 'autoTSO',
             key: 'allowAutoTSO',
-            holds: [S.ForeignHold.MapStart, S.ForeignHold.Building, S.ForeignHold.DepositRemoval],
+            holds: [S.ForeignHold.MapStart, S.ForeignHold.Building, S.ForeignHold.DepositRemoval,
+                S.ForeignHold.Quests],
             runWord: 'running',
-            heldText: 'map starts, building and deposit removal held',
+            heldText: 'map starts, building, deposit removal and quests held',
             statusHeld: 'map starts and building held',
-            hint: 'Off: while autoTSO runs in this client, steward holds map starts, building and deposit removal',
+            hint: 'Off: while autoTSO runs in this client, steward holds map starts, building, deposit removal ' +
+                'and quests',
             empty: function () {
                 return { state: S.ForeignState.Absent, version: null, features: [], lastActiveAt: null };
             },
@@ -291,7 +293,7 @@
             alert: function (ok) {
                 return ok
                     ? 'autoTSO is running in this client; both are allowed in Settings > General.'
-                    : 'autoTSO is running in this client: map starts, building and deposit removal wait. ' +
+                    : 'autoTSO is running in this client: map starts, building, deposit removal and quests wait. ' +
                       'Settings > General can allow both.';
             },
             stopped: function (s, now) {

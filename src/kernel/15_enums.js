@@ -270,14 +270,15 @@
 
     // What a send asks the foreign gate about. Each known script holds only
     // the scopes it does itself (autoTSO: map start, building, deposit
-    // removal; drunkenMiner: building, production switches). A value that is
-    // not one of these means every scope.
+    // removal, quests; drunkenMiner: building, production switches). A value
+    // that is not one of these means every scope.
     // Users: kernel/38_foreign.js, core/actions.js and the sends it gates.
     S.ForeignHold = {
         MapStart:       'HoldMapStart',
         Building:       'HoldBuilding',
         DepositRemoval: 'HoldDepositRemoval',
-        Production:     'HoldProduction'
+        Production:     'HoldProduction',
+        Quests:         'HoldQuests'
     };
 
     // How the explorers and geologists modules pick tasks. Auto: the module's
@@ -310,6 +311,48 @@
         Override: 'SourceOverride',
         Template: 'SourceTemplate',
         Auto:     'SourceAuto'
+    };
+
+    // What one quest step asks for. Paid is a payment step where what is paid
+    // (units, resources, buffs) cannot be told. Unknown is a step that matches
+    // no known shape, so nothing acts on it.
+    // Users: core/quests.js (step reader), modules/quests.
+    S.QuestStep = {
+        ResourceGathered:  'QuestStepResourceGathered',
+        ResourceProduced:  'QuestStepResourceProduced',
+        GoodsBought:       'QuestStepGoodsBought',
+        GoodsSold:         'QuestStepGoodsSold',
+        UnitOwned:         'QuestStepUnitOwned',
+        UnitPaid:          'QuestStepUnitPaid',
+        ResourcePaid:      'QuestStepResourcePaid',
+        BuffApplied:       'QuestStepBuffApplied',
+        BuffProduced:      'QuestStepBuffProduced',
+        BuffOwned:         'QuestStepBuffOwned',
+        BuffPaid:          'QuestStepBuffPaid',
+        ItemsProduced:     'QuestStepItemsProduced',
+        FriendBuffed:      'QuestStepFriendBuffed',
+        SpecialistTask:    'QuestStepSpecialistTask',
+        BuildingDestroyed: 'QuestStepBuildingDestroyed',
+        SubQuest:          'QuestStepSubQuest',
+        ClickObject:       'QuestStepClickObject',
+        Paid:              'QuestStepPaid',
+        Unknown:           'QuestStepUnknown'
+    };
+
+    // Where one listed quest stands. Unread: in the quest pool but not yet
+    // read in the game, so its steps do not count. Starting: the start item
+    // was used and the quest has not been seen yet. Unknown: the pool could
+    // not be read, which must never pass for NotStarted.
+    // Users: modules/quests.
+    S.QuestState = {
+        NotStarted:  'QuestStateNotStarted',
+        NoStartItem: 'QuestStateNoStartItem',
+        Starting:    'QuestStateStarting',
+        Unread:      'QuestStateUnread',
+        Running:     'QuestStateRunning',
+        Blocked:     'QuestStateBlocked',
+        Finished:    'QuestStateFinished',
+        Unknown:     'QuestStateUnknown'
     };
 
 }(Steward));
