@@ -98,6 +98,13 @@ function plan(b) {
     drive(b);
 }
 
+// Two plans far enough apart for an absent quest to count as gone.
+function planGone(b) {
+    plan(b);
+    b.clock.t += b.api.ABSENT_MS;
+    plan(b);
+}
+
 function starts(b) {
     return b.sent.actions.filter(function (a) { return a.id === START_ACTION; })
         .map(function (a) { return a.data.toKeyString(); });
@@ -129,6 +136,13 @@ function remove(b, key) {
 function set(b, id, on) {
     var s = JSON.parse(JSON.stringify(b.H.settings.read('quests')));
     s.quests[id] = on;
+    b.H.settings.write('quests', s);
+    b.api.applySettings();
+}
+
+function enable(b, on) {
+    var s = JSON.parse(JSON.stringify(b.H.settings.read('quests')));
+    s.enabled = on;
     b.H.settings.write('quests', s);
     b.api.applySettings();
 }
@@ -246,7 +260,7 @@ t.test('quests that are not switched on are left alone', function () {
 t.test('an absent quest is started once with its own item', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
     startsWell(b, { key: 'e1', name: WEDDING_QUEST });
-    plan(b);
+    planGone(b);
     assert.strictEqual(starts(b).join(','), itemOf(WEDDING));
     var log = lines(b, 'log').filter(function (l) { return l.indexOf('start done') >= 0; });
     assert.strictEqual(log.length, 1);
@@ -257,29 +271,146 @@ t.test('an absent quest is started once with its own item', function () {
     assert.strictEqual(row(b, WEDDING).startStock, 2);
 });
 
+t.test('at the normal tick a start comes a minute after the first absent reading, also after a reload', function () {
+    // A fresh boot has no memory of an earlier start, as after a reload.
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+    var tick = b.S.kernel.TIMEOUTS.TICK_INTERVAL_MS;
+    var from = b.clock.t;
+    startsWell(b, { key: 'p1', name: WEDDING_QUEST });
+    while (starts(b).length === 0 && b.clock.t < from + 2 * b.api.ABSENT_MS) {
+        plan(b);
+        if (starts(b).length === 0) b.clock.t += tick;
+    }
+    assert.strictEqual(starts(b).length, 1);
+    assert.strictEqual(b.clock.t - from, b.api.ABSENT_MS);
+});
+
+t.test('a present or unreadable reading starts the wait for absence again', function () {
+    [function (b) { b.quests = [{ key: 'q1', name: WEDDING_QUEST }]; },
+     function (b) { b.broken = true; }].forEach(function (spoil) {
+        var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+        plan(b);
+        b.clock.t += b.api.ABSENT_MS / 2;
+        spoil(b);
+        plan(b);
+        b.quests = [];
+        b.broken = false;
+        b.clock.t += b.api.ABSENT_MS / 2;
+        plan(b);
+        assert.strictEqual(starts(b).length, 0);
+        b.clock.t += b.api.ABSENT_MS;
+        plan(b);
+        assert.strictEqual(starts(b).length, 1);
+    });
+});
+
+t.test('a running quest that one plan misses is not started again', function () {
+    // Once started by this module, once already running after a reload.
+    [true, false].forEach(function (own) {
+        var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+        var q = { key: 'r1', name: WEDDING_QUEST };
+        if (own) {
+            startsWell(b, q);
+            planGone(b);
+        } else {
+            b.quests = [q];
+        }
+        plan(b);
+        var n = starts(b).length;
+        assert.strictEqual(n, own ? 1 : 0);
+        b.clock.t += 2 * b.api.RETRY_MS;
+        b.quests = [];
+        plan(b);
+        assert.strictEqual(starts(b).length, n);
+        b.quests = [q];
+        b.clock.t += b.api.ABSENT_MS;
+        plan(b);
+        assert.strictEqual(starts(b).length, n);
+        assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Running);
+        assert.strictEqual(lines(b, 'warn').length, 0);
+    });
+});
+
+t.test('a started quest that leaves without being seen finished is blocked', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    startsWell(b, { key: 's1', name: WEDDING_QUEST });
+    planGone(b);
+    plan(b);
+    remove(b, 's1');
+    plan(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Unknown);
+    b.clock.t += b.api.ABSENT_MS;
+    plan(b);
+    plan(b);
+    assert.strictEqual(starts(b).length, 1);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+    assert.strictEqual(row(b, WEDDING).reason, b.api.REASON.EndNotSeen);
+    assert.strictEqual(lines(b, 'warn').length, 1);
+    set(b, WEDDING, false);
+    set(b, WEDDING, true);
+    b.onStart = null;
+    planGone(b);
+    assert.strictEqual(starts(b).length, 2);
+});
+
+t.test('switching the module off and on does not allow another start', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    startsWell(b, null);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    enable(b, false);
+    enable(b, true);
+    b.clock.t += 2 * b.api.RETRY_MS;
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+    // The quest's own switch counts also while the module is off.
+    enable(b, false);
+    set(b, WEDDING, false);
+    set(b, WEDDING, true);
+    enable(b, true);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 2);
+});
+
+t.test('settings that cannot be read do not clear the start note', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    planGone(b);
+    var stored = b.H.settings.read('quests');
+    b.H.settings.write('quests', null);
+    b.api.applySettings();
+    b.H.settings.write('quests', stored);
+    b.api.applySettings();
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+});
+
 t.test('a present quest is not started', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 }, quests: [{ key: 'f1', name: WEDDING_QUEST }] });
-    plan(b);
+    planGone(b);
     assert.strictEqual(sends(b), 0);
 });
 
 t.test('an unreadable or partial pool starts nothing and reads as Unknown', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
     b.broken = true;
-    plan(b);
+    planGone(b);
     assert.strictEqual(sends(b), 0);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Unknown);
     assert.strictEqual(row(b, WEDDING).reason, b.S.core.quests.UNREADABLE);
     b.broken = false;
     b.quests = [null];
-    plan(b);
+    planGone(b);
     assert.strictEqual(sends(b), 0);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Unknown);
 });
 
 t.test('a quest that appears between plan and send costs no item', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+    plan(b);
+    b.clock.t += b.api.ABSENT_MS;
     b.mod.plan();
+    assert.strictEqual(b.H.queued().length, 1);
     b.quests.push({ key: 'g1', name: WEDDING_QUEST });
     drive(b);
     assert.strictEqual(sends(b), 0);
@@ -287,7 +418,10 @@ t.test('a quest that appears between plan and send costs no item', function () {
 
 t.test('a pool that turns unreadable before the send waits half a minute', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+    plan(b);
+    b.clock.t += b.api.ABSENT_MS;
     b.mod.plan();
+    assert.strictEqual(b.H.queued().length, 1);
     b.broken = true;
     drive(b);
     b.broken = false;
@@ -302,11 +436,11 @@ t.test('a pool that turns unreadable before the send waits half a minute', funct
 
 t.test('no start item and an unreadable star menu start nothing', function () {
     var b = boot({ on: [WEDDING] });
-    plan(b);
+    planGone(b);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NoStartItem);
     assert.strictEqual(row(b, WEDDING).startStock, 0);
     b.H.host.game.gi.mCurrentPlayer.getAvailableBuffs_vector = function () { throw new Error('boom'); };
-    plan(b);
+    planGone(b);
     assert.strictEqual(row(b, WEDDING).startStock, null);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NotStarted);
     assert.strictEqual(row(b, WEDDING).reason, b.api.REASON.StockUnreadable);
@@ -316,7 +450,7 @@ t.test('no start item and an unreadable star menu start nothing', function () {
 t.test('a start whose quest never shows is reported once and costs one item', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
     startsWell(b, null);
-    plan(b);
+    planGone(b);
     plan(b);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Starting);
     b.clock.t += b.api.START_SEEN_MS;
@@ -330,13 +464,13 @@ t.test('a start whose quest never shows is reported once and costs one item', fu
     assert.strictEqual(starts(b).length, 1);
     set(b, WEDDING, false);
     set(b, WEDDING, true);
-    plan(b);
+    planGone(b);
     assert.strictEqual(starts(b).length, 2, 'switching off and on allows another start');
 });
 
 t.test('a start not confirmed by the stock is not repeated', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
-    plan(b);
+    planGone(b);
     b.clock.t += 2 * b.api.RETRY_MS;
     plan(b);
     assert.strictEqual(starts(b).length, 1);
@@ -344,6 +478,8 @@ t.test('a start not confirmed by the stock is not repeated', function () {
 
 t.test('a start dropped after its send, by a cancel or by leaving home, is not repeated', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    plan(b);
+    b.clock.t += b.api.ABSENT_MS;
     b.mod.plan();
     drive(b, { max: 1 });
     assert.strictEqual(starts(b).length, 1);
@@ -359,7 +495,7 @@ t.test('a start dropped after its send, by a cancel or by leaving home, is not r
 t.test('a start whose host call throws is not repeated until switched off and on', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
     b.onStart = function () { throw new Error('host failed'); };
-    plan(b);
+    planGone(b);
     b.onStart = null;
     assert.strictEqual(starts(b).length, 1, 'the packet went out before the throw');
     plan(b);
@@ -371,7 +507,7 @@ t.test('a start whose host call throws is not repeated until switched off and on
     assert.strictEqual(row(b, WEDDING).reason, b.api.REASON.StartNotSeen);
     set(b, WEDDING, false);
     set(b, WEDDING, true);
-    plan(b);
+    planGone(b);
     assert.strictEqual(starts(b).length, 2);
 });
 
@@ -384,7 +520,7 @@ t.test('a start whose send itself throws is not repeated', function () {
         def.send = function () { calls++; throw new Error('send failed'); };
         return def;
     };
-    plan(b);
+    planGone(b);
     b.clock.t += 2 * b.api.RETRY_MS;
     plan(b);
     assert.strictEqual(calls, 1);
@@ -400,7 +536,7 @@ t.test('a start that sent nothing is tried again later', function () {
         for (var i = 0; i < vec.length; i++) vec[i].GetUniqueId = function () { return 'junk'; };
         return vec;
     };
-    plan(b);
+    planGone(b);
     player.getAvailableBuffs_vector = menu;
     assert.strictEqual(sends(b), 0);
     plan(b);
@@ -433,7 +569,7 @@ t.test('a claimed quest still in the pool is not claimed again, and the next sta
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
     var q = { key: 'i1', name: WEDDING_QUEST };
     startsWell(b, q);
-    plan(b);
+    planGone(b);
     plan(b);
     q.finished = true;
     b.mod.plan();
@@ -450,6 +586,9 @@ t.test('a claimed quest still in the pool is not claimed again, and the next sta
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Finished);
     remove(b, 'i1');
     b.onStart = null;
+    plan(b);
+    assert.strictEqual(starts(b).length, 1, 'not on the first absent reading');
+    b.clock.t += b.api.ABSENT_MS;
     plan(b);
     assert.strictEqual(starts(b).length, 2);
 });
@@ -517,6 +656,8 @@ t.test('switching a quest off cancels its queued work and drops its needs and ro
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
     var dropped = [];
     b.S.core.production.demand.dropOwner = function (owner) { dropped.push(owner); };
+    plan(b);
+    b.clock.t += b.api.ABSENT_MS;
     b.mod.plan();
     assert.strictEqual(b.H.queued().length, 1);
     b.H.settings.write('quests', { enabled: true, quests: { WeddingInvitation: false } });

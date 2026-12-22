@@ -13,14 +13,17 @@
  * of that due, S.modules.quests.work (when present) does the quest's steps.
  *
  * A start spends an item, so it is guarded twice. It happens only when the
- * quest is surely absent (an unreadable pool is never "absent"), checked again
- * right before the send. And from the moment a start goes out the quest is
- * awaited: it is not started again until it was seen in the pool and has left
- * it. A quest that never shows up is reported as blocked instead of costing a
- * second item. The note is written by the send itself, so it also holds when
- * the action is cancelled or dropped and never reports back. Only a send that
- * says it made no host call takes the note back: a host call that failed or
- * threw may still have spent the item.
+ * quest is surely absent (an unreadable pool is never "absent"): two plans at
+ * least ABSENT_MS apart read it as absent with no other reading in between, as
+ * a single pool read may miss a running quest, and it is checked again right
+ * before the send. And from the moment a start goes out the quest is awaited:
+ * it is not started again until it was seen finished and has left the pool. A
+ * quest that never shows up, or leaves without having been seen finished, is
+ * reported as blocked instead of costing a second item; switching that quest
+ * off and on clears it, switching the module off does not. The note is written
+ * by the send itself, so it also holds when the action is cancelled or dropped
+ * and never reports back. Only a send that says it made no host call takes the
+ * note back: a host call that failed or threw may still have spent the item.
  *
  * A failed action waits RETRY_MS. A refusal that only means a read failed
  * waits HOLD_MS and is logged at debug level only. All of this is memory only:
@@ -51,6 +54,8 @@
     var HOLD_MS = 30000;
     // How long a started quest may take to show in the quest pool.
     var START_SEEN_MS = 120000;
+    // How long a quest must read as absent before it counts as gone.
+    var ABSENT_MS = 60000;
 
     // The texts a row or a step gives as its reason; the only copy.
     var REASON = {
@@ -58,6 +63,7 @@
         UnknownStep:      'Unknown step',
         StepUnreadable:   'Step status unreadable',
         StartNotSeen:     'Start sent, quest not seen',
+        EndNotSeen:       'Quest gone, end not seen',
         StockUnreadable:  'Start items unreadable',
         NotRunning:       'Quest is not running',
         StateUnreadable:  'Quest state unreadable'
@@ -72,8 +78,11 @@
     var state = {
         // Retry key -> { until, reason }.
         retries: {},
-        // Quest id -> { at, seen, warned } from the start sent for it.
+        // Quest id -> { at, seen, over, warned } from the start sent for it:
+        // seen once it was in the pool, over once it was finished there.
         awaiting: {},
+        // Quest id -> when the current run of absent readings began.
+        absentSince: {},
         // Quest id -> uid key of its claimed quest while that is in the pool.
         claimed: {},
         rows: []
@@ -175,7 +184,7 @@
             return precheck();
         };
         def.send = function (base) {
-            state.awaiting[entry.id] = { at: S.kernel.now(), seen: false, warned: false };
+            state.awaiting[entry.id] = { at: S.kernel.now(), seen: false, over: false, warned: false };
             var sent = send(base);
             // Any other answer, or a throw, leaves open whether the packet went out.
             if (sent === S.core.actions.NOT_SENT) delete state.awaiting[entry.id];
@@ -217,33 +226,63 @@
         return first;
     }
 
+    // True once the quest has read as absent for ABSENT_MS.
+    function isGone(entry) {
+        return has(state.absentSince, entry.id) &&
+            S.kernel.now() - state.absentSince[entry.id] >= ABSENT_MS;
+    }
+
     // Brings the memory of one quest in line with what the pool shows.
     function track(entry, s) {
         var wait = has(state.awaiting, entry.id) ? state.awaiting[entry.id] : null;
-        if (s.present === true && wait) wait.seen = true;
-        if (s.present !== false) return;
-        // Gone after it was seen: that run is over and the next may start.
-        if (wait && wait.seen) delete state.awaiting[entry.id];
+        if (s.present === true && wait) {
+            wait.seen = true;
+            // A claim needs a finished quest, so this covers claimed ones too.
+            if (s.finished === true) wait.over = true;
+        }
+        if (s.present !== false) {
+            delete state.absentSince[entry.id];
+            return;
+        }
+        if (!has(state.absentSince, entry.id)) state.absentSince[entry.id] = S.kernel.now();
+        // Gone after it was finished: that run is over and the next may start.
+        if (wait && wait.over && isGone(entry)) delete state.awaiting[entry.id];
         delete state.claimed[entry.id];
         dropRetries(entry.id + ':' + CLAIM + ':');
         dropRetries(entry.id + ':' + READ + ':');
     }
 
-    // State and reason of a quest that is surely not in the pool.
-    function absentState(entry, row) {
-        if (has(state.awaiting, entry.id)) {
-            var wait = state.awaiting[entry.id];
-            if (S.kernel.now() - wait.at < START_SEEN_MS) {
-                row.state = S.QuestState.Starting;
-                return;
-            }
+    // Reports once that an awaited quest is not started again by itself.
+    function warnBlocked(entry, wait, what) {
+        if (wait.warned) return;
+        wait.warned = true;
+        S.kernel.warn('quests', 'quest ' + nameOf(entry) + ': ' + what +
+            '; not started again until it is switched off and on');
+    }
+
+    // State and reason of an awaited quest that reads as absent.
+    function awaitedState(entry, wait, row) {
+        if (wait.over) {
+            row.state = S.QuestState.Finished;
+        } else if (wait.seen) {
+            row.reason = REASON.EndNotSeen;
+            // Until it is surely gone this may be a pool read that missed it.
+            if (!isGone(entry)) return;
+            row.state = S.QuestState.Blocked;
+            warnBlocked(entry, wait, 'left the quest pool, but was not seen finished');
+        } else if (S.kernel.now() - wait.at < START_SEEN_MS) {
+            row.state = S.QuestState.Starting;
+        } else {
             row.state = S.QuestState.Blocked;
             row.reason = REASON.StartNotSeen;
-            if (!wait.warned) {
-                wait.warned = true;
-                S.kernel.warn('quests', 'quest ' + nameOf(entry) + ': start sent, but the quest was not seen in ' +
-                    (START_SEEN_MS / 1000) + ' s; not started again until it is switched off and on');
-            }
+            warnBlocked(entry, wait, 'start sent, but the quest was not seen in ' + (START_SEEN_MS / 1000) + ' s');
+        }
+    }
+
+    // State and reason of a quest that is not in the pool.
+    function absentState(entry, row) {
+        if (has(state.awaiting, entry.id)) {
+            awaitedState(entry, state.awaiting[entry.id], row);
             return;
         }
         if (row.startStock === 0) {
@@ -306,7 +345,7 @@
     }
 
     function startDue(look) {
-        return look.s.present === false && look.row.startStock > 0 &&
+        return look.s.present === false && isGone(look.entry) && look.row.startStock > 0 &&
             !has(state.awaiting, look.entry.id) && !parked(retryKey(look.entry, START));
     }
 
@@ -364,9 +403,17 @@
         return { hold: held(), rows: state.rows.slice() };
     }
 
+    // True when the quest's own switch is stored as off, whatever the module's
+    // switch says. Settings that cannot be read say nothing.
+    function isSwitchedOff(id) {
+        var stored = S.kernel.settings.read('quests');
+        return !!stored && !(stored.quests && stored.quests[id] === true);
+    }
+
     // Any settings change drops queued work and the module's production needs;
-    // plan() derives both again. A quest that is now off also loses its start
-    // note, its waits and its row.
+    // plan() derives both again. A quest that no longer runs also loses its
+    // waits, its absent readings and its row. Its start note goes only with its
+    // own switch: the module being off does not tell what became of a start.
     function applySettings() {
         S.kernel.queue.cancelByModule('quests');
         S.core.production.demand.dropOwner('quests');
@@ -377,7 +424,8 @@
         var list = S.modules.quests.LIST;
         for (i = 0; i < list.length; i++) {
             if (has(keep, list[i].id)) continue;
-            delete state.awaiting[list[i].id];
+            if (isSwitchedOff(list[i].id)) delete state.awaiting[list[i].id];
+            delete state.absentSince[list[i].id];
             dropRetries(list[i].id + ':');
         }
         var rows = [];
@@ -401,6 +449,7 @@
     S.modules.quests.RETRY_MS      = RETRY_MS;
     S.modules.quests.HOLD_MS       = HOLD_MS;
     S.modules.quests.START_SEEN_MS = START_SEEN_MS;
+    S.modules.quests.ABSENT_MS     = ABSENT_MS;
     S.modules.quests.REASON        = REASON;
     S.modules.quests.status        = status;
     S.modules.quests.applySettings = applySettings;
