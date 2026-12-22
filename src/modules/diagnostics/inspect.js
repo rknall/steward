@@ -9,6 +9,9 @@
  * Defensive throughout — every property access is wrapped, because game
  * objects sometimes throw on getters when the underlying state is not what
  * the engine expects.
+ *
+ * Also holds what the JSON dumps share: the guarded read and the chunked log of
+ * a document that cannot be written to a file.
  */
 
 (function (S) {
@@ -16,6 +19,7 @@
     if (!S.modules.diagnostics) S.modules.diagnostics = {};
 
     var MAX_VALUE_LEN = 240;     // per-property string truncation
+    var CHUNK_LEN = 1500;        // longest log line of a logged document
     var SKIP_PROP_PATTERNS = [   // case-insensitive; matched as substrings
         '__proto__',
         'constructor',
@@ -209,13 +213,40 @@
         for (var i = 0; i < lines.length; i++) S.kernel.log(category, lines[i]);
     }
 
+    // One part per own key of a document, in key order.
+    function sectionsOf(doc) {
+        var parts = [];
+        for (var key in doc) {
+            if (S.kernel.is.has(doc, key)) parts.push([key, doc[key]]);
+        }
+        return parts;
+    }
+
+    // Logs [name, value] parts as JSON in numbered pieces, for a dump that has
+    // no file to go to. A part that cannot be printed still gets its line.
+    function logChunks(cat, parts) {
+        for (var p = 0; p < parts.length; p++) {
+            var text;
+            try { text = JSON.stringify(parts[p][1]); }
+            catch (e) { text = '[unprintable]'; }
+            if (text === undefined) text = 'undefined';
+            var n = Math.max(1, Math.ceil(text.length / CHUNK_LEN));
+            for (var c = 0; c < n; c++) {
+                S.kernel.log(cat, parts[p][0] + ' ' + (c + 1) + '/' + n + ': ' +
+                                  text.substr(c * CHUNK_LEN, CHUNK_LEN));
+            }
+        }
+    }
+
     S.modules.diagnostics.inspect = {
         TASK_GETTERS: TASK_GETTERS,
         callerOf: callerOf,
         describe: describe,
         gridOrder: gridOrder,
         guard: guard,
+        logChunks: logChunks,
         logLines: logLines,
+        sectionsOf: sectionsOf,
         shortValue: shortValue
     };
 

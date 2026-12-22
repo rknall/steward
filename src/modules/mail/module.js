@@ -50,9 +50,6 @@
     // Ids per dismiss; core's own cap still applies.
     var BATCH_MAX = 10;
 
-    // core/actions.js wraps a refusal on a retry's precheck in this prefix.
-    var RETRY_REFUSED = 'retry refused: ';
-
     // Module-private state. Persists across ticks but not across reboots.
     var state = {
         // Mail id -> time from which it may be tried again.
@@ -80,12 +77,8 @@
 
     // The hold reason behind a refusal, or null when it is no hold.
     function holdOf(reason) {
-        if (S.core.mail.isHold(reason)) return reason;
-        if (typeof reason === 'string' && reason.indexOf(RETRY_REFUSED) === 0) {
-            var rest = reason.substring(RETRY_REFUSED.length);
-            if (S.core.mail.isHold(rest)) return rest;
-        }
-        return null;
+        var refusal = S.core.actions.refusalOf(reason);
+        return S.core.mail.isHold(refusal) ? refusal : null;
     }
 
     function setHold(why) {
@@ -218,25 +211,10 @@
         S.kernel.lifecycle.applySettings.mail = applySettings;
     }
 
-    // Writes the defaults when nothing is stored or a default key is
-    // missing, so the stored settings carry `enabled` and the kernel shows
-    // the tile switch and quick toggle. A stored value always wins.
-    function seedSettings() {
-        var defaults = S.modules.mail.defaultSettings;
-        var stored = S.kernel.settings.read('mail');
-        if (!stored) {
-            S.kernel.settings.write('mail', S.modules.mail.readSettings());
-            return;
-        }
-        var missing = false;
-        for (var key in defaults) {
-            if (defaults.hasOwnProperty(key) && !stored.hasOwnProperty(key)) missing = true;
-        }
-        if (missing) S.kernel.settings.write('mail', S.modules.mail.readSettings());
-    }
-
+    // Seeded so the stored settings carry `enabled` and the kernel shows the
+    // tile switch and quick toggle.
     function boot() {
-        seedSettings();
+        S.kernel.settings.seed('mail', S.modules.mail.defaultSettings);
     }
 
     S.modules.mail.POLL_MS       = POLL_MS;

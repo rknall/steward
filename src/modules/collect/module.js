@@ -278,25 +278,10 @@
         if (home && s.tributes === true) planTribute(s);
     }
 
-    // Seeds every default key the stored settings lack, so readers of the raw
-    // stored object (the adventure run reads adventureZones) see them. A
-    // stored value always wins; nothing is written when no key was missing.
-    function seedSettings() {
-        var defaults = S.modules.collect.defaultSettings;
-        var stored = S.kernel.settings.read('collect');
-        if (!stored) {
-            S.kernel.settings.write('collect', defaults);
-            return;
-        }
-        var missing = false;
-        for (var key in defaults) {
-            if (defaults.hasOwnProperty(key) && !stored.hasOwnProperty(key)) missing = true;
-        }
-        if (missing) S.kernel.settings.write('collect', readSettings());
-    }
-
+    // Seeded because the adventure run reads adventureZones from the raw
+    // stored object, which must therefore carry every default key.
     function boot() {
-        seedSettings();
+        S.kernel.settings.seed('collect', S.modules.collect.defaultSettings);
     }
 
     S.modules.collect.CLICK_RETRY_MS = CLICK_RETRY_MS;

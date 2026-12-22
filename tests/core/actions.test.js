@@ -826,3 +826,30 @@ t.test('a function label is evaluated after the precheck, not at creation', func
     var r = run(b, d);
     assert.strictEqual(r.results[0].label, 'send Hans (1.1)');
 });
+
+t.test('refusalOf takes the retry prefix off and passes anything else through', function () {
+    var A = boot().A;
+    assert.strictEqual(A.refusalOf('retry refused: target gone'), 'target gone');
+    assert.strictEqual(A.refusalOf('target gone'), 'target gone');
+    assert.strictEqual(A.refusalOf('x retry refused: target gone'), 'x retry refused: target gone');
+    assert.strictEqual(A.refusalOf(null), null);
+    assert.strictEqual(A.refusalOf(undefined), undefined);
+});
+
+t.test('refusalOf gives the refusal of a real refused retry', function () {
+    var b = boot();
+    var world = { sends: 0, done: false };
+    var r = run(b, def(world, {
+        timeoutMs: gap(b),
+        precheck:  function () { return world.sends > 0 ? 'target gone' : null; }
+    }));
+    assert.strictEqual(b.A.refusalOf(r.results[0].reason), 'target gone');
+
+    var calls = 0;
+    r = run(b, def(world, {
+        timeoutMs: gap(b),
+        send:      function () { calls++; return calls > 1 ? b.A.NOT_SENT : true; }
+    }));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Failed);
+    assert.strictEqual(b.A.refusalOf(r.results[0].reason), b.A.NOT_SENT);
+});

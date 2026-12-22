@@ -52,9 +52,6 @@
     // How long a started quest may take to show in the quest pool.
     var START_SEEN_MS = 120000;
 
-    // core/actions.js wraps a refusal on a retry's precheck in this prefix.
-    var RETRY_REFUSED = 'retry refused: ';
-
     // The texts a row or a step gives as its reason; the only copy.
     var REASON = {
         NotSupported:     'Not supported yet',
@@ -120,9 +117,7 @@
 
     // True when a refusal only means that a read failed.
     function isReadRefusal(reason) {
-        if (typeof reason !== 'string') return false;
-        if (reason.indexOf(RETRY_REFUSED) === 0) reason = reason.substring(RETRY_REFUSED.length);
-        return S.kernel.read.isReadRefusal(reason);
+        return S.kernel.read.isReadRefusal(S.core.actions.refusalOf(reason));
     }
 
     function onDone(entry, action, key) {
@@ -396,17 +391,9 @@
         S.kernel.lifecycle.applySettings.quests = applySettings;
     }
 
-    // Writes the defaults when nothing is stored or a default key is missing,
-    // so the stored settings carry every switch. A stored value always wins.
+    // The stored settings carry every switch from the first run on.
     function boot() {
-        var defaults = S.modules.quests.defaultSettings;
-        var stored = S.kernel.settings.read('quests') || {};
-        for (var key in defaults) {
-            if (has(defaults, key) && !has(stored, key)) {
-                S.kernel.settings.write('quests', S.modules.quests.readSettings());
-                return;
-            }
-        }
+        S.kernel.settings.seed('quests', S.modules.quests.defaultSettings);
     }
 
     var surface = S.modules.quests.surface || {};

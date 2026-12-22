@@ -23,9 +23,6 @@
 
     if (!S.modules.diagnostics) S.modules.diagnostics = {};
 
-    // Longest log line when the dump cannot be written to a file.
-    var CHUNK_LEN = 1500;
-
     // A category of its own, so the JSON never mixes into the quest log lines.
     var CAT = 'diag:questdump';
 
@@ -262,21 +259,6 @@
         });
     }
 
-    // Logs the document in pieces, one header per section, for a dump that
-    // has no file to go to.
-    function logChunks(doc) {
-        for (var key in doc) {
-            if (!S.kernel.is.has(doc, key)) continue;
-            var text = JSON.stringify(doc[key]);
-            if (text === undefined) text = 'undefined';
-            var n = Math.max(1, Math.ceil(text.length / CHUNK_LEN));
-            for (var c = 0; c < n; c++) {
-                S.kernel.log(CAT, key + ' ' + (c + 1) + '/' + n + ': ' +
-                                  text.substr(c * CHUNK_LEN, CHUNK_LEN));
-            }
-        }
-    }
-
     function dump() {
         var doc = record();
         var text = null;
@@ -291,7 +273,8 @@
         } else {
             S.kernel.warn(CAT, w.path ? 'write failed: ' + w.message
                                       : 'no writable dumps folder, logging the document');
-            logChunks(doc);
+            var inspect = S.modules.diagnostics.inspect;
+            inspect.logChunks(CAT, inspect.sectionsOf(doc));
         }
     }
 

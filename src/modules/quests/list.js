@@ -1,14 +1,13 @@
 /*
  * The home-island quests the quests module knows.
  *
- * The one list behind the settings, the start items, the names and the rows.
- * An entry is { id, group, quest, start, items, ready }:
+ * The one list behind the settings, the start item names, the names and the rows.
+ * An entry is { id, group, quest, start, ready }:
  *   id      the quest's own key; the settings key and the end of the start
  *           item's name
  *   group   'letter', 'mini' or 'repeatable'
  *   quest   the name the quest has in the quest pool
  *   start   the star-menu item that starts it
- *   items   the items that can be produced only while this quest is active
  *   ready   true when the module may act on it; every other entry is listed
  *           only, whatever the settings say
  * A repeatable entry stands for a family of quests the game starts itself, so
@@ -29,40 +28,40 @@
         return S.core.buffs.QUEST_START_PREFIX + id;
     }
 
-    function letter(id, items) {
+    function letter(id) {
         return {
             id: id, group: 'letter', quest: 'BuffQuest' + id + 'Main', start: startItem(id),
-            items: items, ready: false
+            ready: false
         };
     }
 
     // alias: the key inside the quest's name where it differs from the id.
-    function mini(id, items, ready, alias) {
+    function mini(id, ready, alias) {
         return {
             id: id, group: 'mini', quest: 'BuffQuest' + (alias || id), start: startItem(id),
-            items: items, ready: ready === true
+            ready: ready === true
         };
     }
 
     function family(id, match) {
-        return { id: id, group: 'repeatable', match: match, items: [], ready: false };
+        return { id: id, group: 'repeatable', match: match, ready: false };
     }
 
     var LIST = [
-        letter('SharpClaw', ['EffectBuffArmoredCage']),
-        letter('Annoholics', ['EffectBuffLiveStage', 'EffectBuffLute', 'EffectBuffFlute', 'EffectBuffDrum']),
-        letter('SilkCat', ['EffectBuffTentDecoration', 'EffectBuffCatChow', 'EffectBuffScratchingPost']),
-        letter('Miranda', ['EffectBuffMessengerPigeon', 'EffectBuffVitaminRemedy']),
-        letter('Vigilante', ['EffectBuffFakeCoins', 'EffectBuffFlimsyProp']),
-        letter('SettlersBandits', ['EffectBuffRulebook', 'EffectBuffDice']),
-        letter('LostCompass', ['EffectBuffChestKey']),
-        letter('AThreat', ['EffectBuffSpyglass']),
-        mini('TheLittlePanda', ['EffectBuffPandaCage'], true),
-        mini('MysteriousCoin', []),
-        mini('WeddingInvitation', ['EffectBuffWeddingCake'], true),
-        mini('ANewStone', [], false, 'NewStone'),
-        mini('SaveTheDeers', []),
-        mini('WolfPuppy', []),
+        letter('SharpClaw'),
+        letter('Annoholics'),
+        letter('SilkCat'),
+        letter('Miranda'),
+        letter('Vigilante'),
+        letter('SettlersBandits'),
+        letter('LostCompass'),
+        letter('AThreat'),
+        mini('TheLittlePanda', true),
+        mini('MysteriousCoin'),
+        mini('WeddingInvitation', true),
+        mini('ANewStone', false, 'NewStone'),
+        mini('SaveTheDeers'),
+        mini('WolfPuppy'),
         family('Daily', /^Dai[A-Z]/),
         family('GuildDaily', /^GuiDai[A-Z]/),
         family('WeeklyChallenge', /WeeklyChallenge.*Main/),
