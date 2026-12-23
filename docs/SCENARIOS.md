@@ -78,53 +78,69 @@ then repeats maps like a template series.
 ## Venture files (kind "venture")
 
 A venture file holds the predefined blocks of one venture map (the Evil Queen
-adventures). It is a scenario-format file with `"kind": "venture"`, a
+adventures). It uses the scenario file format, with `"kind": "venture"`, a
 `blocks` list instead of `trips`, and the host map in `adventure`:
 
 ```json
 { "version": 1, "kind": "venture", "label": "Evil Queen - Fisherman and wife",
   "adventure": "BuffAdventures_Evil_Queen_Fisherman",
   "blocks": [ { "id": "fish_curse", "label": "Fish curse lifter (Sub3)",
-                "trips": [ { "items": [ { "buff": "BattleBuffHurt_BuffAd_FishCurseLifter",
+                "trips": [ {},
+                           { "items": [ { "buff": "BattleBuffHurt_BuffAd_FishCurseLifter",
                                           "grids": [1030],
                                           "quest": "BuffAdv_Evil_Queen_Fisherman_Sub3" } ] } ] } ] }
 ```
 
-- `kind` is absent or `"scenario"` for a scenario, `"venture"` for a venture
+- `kind` is absent or `"scenario"` for a scenario, and `"venture"` for a venture
   file. Any other value is a broken entry ("needs a newer steward"). One table
   (`scenarios.KIND`) holds the values.
-- A block has an `id` (same rule as a file id, unique inside its file), a
-  `label` and `trips` in the v1 trip shape above (items, `grids`, `amount`,
-  `quest`). A venture file with `trips`, or a scenario file with `blocks`, is a
-  broken entry. A venture file with no usable block is broken too.
-- Reserved: `clicks` (map clicks, planned for a later format) on a block or on
-  a trip makes the file broken ("map clicks need a newer steward"), so a later
-  format never runs half.
-- Same store as scenarios: repo `scenarios/<id>.json` embedded in the bundle,
-  overridden by `<steward>/adventures/scenarios/<id>.json`. A user file replaces
-  the whole venture file of its id; built-in blocks it does not copy are gone.
-- Venture files never show in the Scenarios menu or the queue editor and cannot
-  be started as a scenario run.
-- A template references a block with a `{ "step": "venture", "block":
-  "<venture id>/<block id>" }` row. The editor offers the block rows only for
-  the template's map, and a template for a venture map cannot be saved without
-  one.
-- At run start the trips of every venture row are copied into the run
-  (`trips`, `blocks`, `leg`; older run files load with defaults), so a later
-  edit of the file does not change a run under way. A hand-edited leg that names
-  a missing block pauses the run.
-- Block run: the row first waits until every earlier wave is finished (every
-  loadout general still on the island idle or recovering, no attack running),
-  held for a continuous read window; a busy read restarts it. Then the leg
-  walks: jump home, Produce, start-map view, jump back, Apply, Trip, for each
-  trip of the block, and the next wave follows. When the star menu already
-  holds every item of a trip the home trip is skipped (log: `items in the star
-  menu; home trip skipped`). The map is never closed in a leg. Apply, quest
-  gating and the Trip pick-up wait are the scenario rules above.
+- A block has an `id`, a `label` and `trips`. The `id` follows the rule of a file
+  id and is unique inside its file. The `trips` use the v1 trip shape above
+  (items, `grids`, `amount`, `quest`).
+- A venture file with `trips`, or a scenario file with `blocks`, is a broken
+  entry. A venture file with no usable block is also broken.
+- If the items of a block are made from quest pick-ups, start its `trips` with an
+  empty trip `{}`. The run then collects the pick-ups before it goes home. Your
+  own venture file needs this trip too.
+- `clicks` is reserved for map clicks in a later format. On a block or on a trip,
+  it makes the file broken ("map clicks need a newer steward"). Because of this,
+  a later format never runs only in part.
+- Venture files use the same store as scenarios. The build embeds the repo file
+  `scenarios/<id>.json`, and `<steward>/adventures/scenarios/<id>.json` overrides
+  it. A user file replaces the whole venture file of its id. Built-in blocks that
+  the user file does not copy are gone.
+- The Scenarios menu and the queue editor do not show venture files. You cannot
+  start a venture file as a scenario run.
+- A template refers to a block with a `{ "step": "venture", "block":
+  "<venture id>/<block id>" }` row. The editor offers only the blocks of the
+  template's map. Steward does not save a template for a venture map without a
+  block row.
+- At run start, steward copies the trips of every venture row into the run
+  (`trips`, `blocks`, `leg`). Older run files load with defaults. A later edit of
+  the file does not change a run that is under way. If a hand-edited leg names a
+  missing block, the run pauses.
+- Block run: the row first waits until every earlier wave is finished. Each
+  loadout general on the island must be idle or recovering, and no attack can be
+  running. This must stay true for a continuous read window. A busy read restarts
+  the window.
+- Then the leg runs each trip of the block in turn: jump home, Produce, start-map
+  view, jump back, Apply, Trip. The next wave follows. The map is never closed in
+  a leg.
+- An empty first trip changes the order to Apply (visit only), Trip, jump home
+  and Produce. The Trip waits for the quests and the pick-ups. The item trip then
+  follows.
+- If the star menu already holds every item of a trip, the run skips the home
+  trip (log: `items in the star menu; home trip skipped`). It also skips the
+  empty trips before that trip.
+- If pick-ups stay on the island and the star menu lacks items of the next trip,
+  Trip re-visits the island as in a scenario. After TRIP_REVISITS (2) re-visits,
+  it pauses. If Produce can make the items at home, the run does not pause.
+- Apply and the Trip wait follow the scenario rules below. Collect uses the gate
+  of a template run, not the strict scenario gate. It must be on for adventure
+  maps, or Trip does not wait for pick-ups.
 - Shipped: `evil_queen_fisherman` (block `fish_curse`, grid 1030) and
   `evil_queen_hansel_gretel` (block `white_stones`, seven white stone detector
-  grids). The grids are inferred from building data and unconfirmed in a real
-  run.
+  grids). The grids were confirmed in the client on 2026-12-23.
 
 ## Rules
 
