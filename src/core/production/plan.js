@@ -75,10 +75,10 @@
     }
 
     function defaultHeld(actFor) {
-        return function (kind, item) {
+        return function (kind, item, type) {
             var demand = S.core.production.demand;
             if (!demand || typeof demand.isHeld !== 'function') return null;
-            return demand.isHeld(kind, item, actFor);
+            return demand.isHeld(kind, item, actFor, type);
         };
     }
 
@@ -164,7 +164,7 @@
         // queue. The amount test and the entry limit do not apply, because a
         // queue holding anything already reads Covered.
         function idleOrder(need, r, p, n) {
-            if (isHeld(p.kind, need.item)) { r.status = Status.Held; return; }
+            if (isHeld(p.kind, need.item, need.type)) { r.status = Status.Held; return; }
             // The claim is checked before the entry read, so it costs no read.
             if (idleClaimed[need.type] === true) { r.status = Status.Covered; return; }
             var count = read.entryCount(need.type);
@@ -237,7 +237,7 @@
                 continue;
             }
 
-            if (isHeld(p.kind, need.item)) { r.status = Status.Held; continue; }
+            if (isHeld(p.kind, need.item, need.type)) { r.status = Status.Held; continue; }
 
             if (p.maxEntries !== null && p.maxEntries !== undefined) {
                 var count = read.entryCount(need.type);

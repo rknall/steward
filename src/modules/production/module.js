@@ -63,8 +63,11 @@
  *
  * Automatic queues are priced by the planner against every other owner's
  * needs in priority order, so an adventure run's RunNow need keeps its
- * resources and an automatic queue waits. A kind or item another owner
- * holds (adventure troops while a run is active) is not ordered here.
+ * resources and an automatic queue waits. A kind, item or production type
+ * another owner holds (adventure troops while a run is active) is not
+ * ordered here. The hold is asked again when a queued order runs, so an
+ * order planned just before the hold does not go out; an entry already in
+ * the host queue is never touched.
  *
  * Guards: an order not seen in its queue holds that building for 30 min
  * and counts a miss on the order breaker. The hold is a planner hold, so a
@@ -506,6 +509,12 @@
         unproducible = stillOut;
     }
 
+    // The hold another owner has on this kind, item or production type, or
+    // null.
+    function foreignHold(kind, item, type) {
+        return S.core.production.demand.isHeld(kind, item, OWNER, type);
+    }
+
     // An order hold is a planner hold, so a held name reads Held and is
     // neither priced nor counted against maxOrders. The planner's hook is
     // keyed by item, so two names standing on the same item are both held
@@ -524,8 +533,8 @@
             actFor:    OWNER,
             maxOrders: s.ordersPerPass > 0 ? s.ordersPerPass : 0,
             orderRuns: function (n) { return n.owner === OWNER ? itemsFor(cfgs[n.key], n.type) : null; },
-            isHeld:    function (kind, it) {
-                return S.core.production.demand.isHeld(kind, it, OWNER) ||
+            isHeld:    function (kind, it, type) {
+                return foreignHold(kind, it, type) ||
                     (has(heldItems, it) ? { owner: OWNER, label: UNSEEN_HOLD } : null);
             }
         };
@@ -669,6 +678,15 @@
         var b = highest(name);
         if (!b) {
             S.kernel.log('production', 'no', name, 'left — skipping order of', item);
+            return;
+        }
+        // Re-check: another owner may have put a hold since plan() queued,
+        // and this order would then take the queue ahead of it.
+        var pr = S.core.production.profile(type);
+        var held = foreignHold(pr ? pr.kind : null, item, type);
+        if (held) {
+            S.kernel.log('production', name, 'is held for', held.label || held.owner,
+                         '— skipping order of', item);
             return;
         }
         var grid = S.core.buildings.grid(b);

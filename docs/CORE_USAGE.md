@@ -13,13 +13,14 @@
 | `Steward.core.packets`     | `SendServerAction` and `SendMessagetoServer` wrappers. |
 | `Steward.core.locale`      | `loca.GetText` shorthand + safe formatter.            |
 | `Steward.core.events`      | Active events and their per-task modifiers.           |
-| `Steward.core.adventures`  | Adventure definitions, grouped for the template maker, and the player's own open adventures. |
+| `Steward.core.adventures`  | Adventure definitions, grouped for the template maker, the player's own open adventures, and whether an adventure counts for a quest step. |
 | `Steward.core.army`        | Free troop pool, squads, composition checks, supply plan. |
 | `Steward.core.battles`     | Battle-file loader and validator against the army.    |
-| `Steward.core.buffs`       | Star-menu buff stock (including adventure maps), buff definitions and building production buffs. |
+| `Steward.core.buffs`       | Star-menu buff stock (including adventure maps), buff definitions, building production buffs and the start of a quest from its start item. |
+| `Steward.core.effectbuffs` | Items that act at once on a building: which buildings an item can go to, and the apply action. |
 | `Steward.core.breaker`     | Run counter and probe cooldown; named instances for the send guard and mining buffs. |
 | `Steward.core.actions`     | Runs write actions: send, verify by observation, retry once. |
-| `Steward.core.quests`      | Quest pool reads, `named()` (does a quest of one of these names exist, null when unreadable), click-trigger and pick-up names and the claim action. |
+| `Steward.core.quests`      | Quest pool reads, `named()` (does a quest of one of these names exist, null when unreadable), click-trigger and pick-up names, quest steps and chains, and the read, claim and payment actions. |
 | `Steward.core.pickups`     | Clickable quest objects and collectibles of the viewed zone, and the click action. |
 | `Steward.core.tributes`    | Tribute buildings of the home island (Christmas Tree, Balloon Market, Flying House, Ghost Ship), their ready / cooling / unknown state and the click that takes one. |
 | `Steward.core.production`  | Queue profiles and entries per production type, item info, generic order and complete actions, the on/off action, the planner and the demand ledger. |
@@ -165,7 +166,7 @@ var model = Steward.kernel.hostRead.pass(function () {
 - Never wrap an action def, a send or `actions.attempt` in a pass; their reads stay live.
 - Every non-static Result also carries `epoch`, the zone epoch (`Steward.core.zone.epoch()`, bumped on each map jump) it was read in; `null` when no epoch provider exists. Zone-scope memo keys include it, so a read never answers across a jump. `read.fresh(r)` is true when the Result is from the current epoch, and `read.inEpoch(ep)` checks an epoch stamp kept in your own cross-tick state (a pending send, a queued action). Reject, or re-judge, anything not fresh before it drives a send.
 - Never conclude "this grid is free" from `buildings.byGrid` returning null: a map that is still filling can miss an existing building. `buildings.occupantRead(grid)` is the only proof: `ok` only when the building list is readable and non-empty and the host grid lookup agrees with it. `deposits.byTypeRead` goes through the read engine, so it is memoized and epoch-stamped like the others.
-- A refusal that only means "a read failed" is registered with `readRefusal(reason)` (`Steward.core.zone.UNREADABLE`, `Steward.core.buffs.STOCK_UNREADABLE`, `Steward.core.army.FREE_POOL_UNREADABLE` (raise precheck, free pool unreadable), the specialist, quest and construction ones). Test `isReadRefusal(reason)`: it is not a real refusal, so wait and try again instead of counting a failure.
+- A refusal that only means "a read failed" is registered with `readRefusal(reason)` (`Steward.core.zone.UNREADABLE`, `Steward.core.buffs.STOCK_UNREADABLE`, `Steward.core.army.FREE_POOL_UNREADABLE` (raise precheck, free pool unreadable), `Steward.core.buffs.UID_UNREADABLE`, `Steward.core.effectbuffs.TYPE_UNREADABLE` and `TARGET_UNREADABLE`, the specialist, quest and construction ones). Test `isReadRefusal(reason)`: it is not a real refusal, so wait and try again instead of counting a failure.
 - `buildings.upgrading(b)`, `buildings.isUpgradable(b)` and `buildings.levelOf(b)` answer null for a failed read; test `=== true` / `=== false` or `!== null`, never truthiness. `buildings.upgradeBlock(b)` answers `false` when the upgrade is allowed now, a reason string when it is not (`UPGRADE_COST_REASON` when only the cost blocks, `UPGRADE_REFUSED_REASON` otherwise), or null for a failed read; test `=== false`, a string, or `=== null`.
 - `wait(owner, key, r, opts)` returns `'go'`, `'wait'` (the module is woken after `TIMEOUTS.READ_RETRY_MS`) or `'expired'` once per window, after `LIMITS.READ_WAIT_TRIES` tries and `TIMEOUTS.READ_MAX_MS`. Skip your work on `'wait'`, warn on `'expired'`, and `clearWait` when you stop caring.
 - A specialist status that could not be read is `S.SpecialistStatus.Unknown`. Views show it as `reading...` (`h.unknown`), never as busy or idle, and redraw once the pass settles.
@@ -213,6 +214,14 @@ var label = shown || builtInLabel;   // null means the host has no text for this
 ```
 
 Alerts go through `Steward.kernel.ui.notify(text)`, which adds the `Steward:` prefix and shows nothing for empty text. Modules never call `showGameAlert` themselves.
+
+## Rule 4.5: quests
+
+- Ask `S.core.quests.state(name)` or `chain(name)` for where a quest stands. A payment can be out while the client calls the quest finished. Thus ask `state()` before you claim.
+- `stepsOf` gives the steps. `adventureRule(step)` gives what an adventure step accepts, and `S.core.adventures.counts(rule, definition)` compares the two. `tasksLeft(step)` gives the number of specialist tasks that a step surely still needs. null is never yes.
+- `S.core.quests.read`, `claim` and `pay`, `S.core.buffs.questStart` and `S.core.effectbuffs.apply` are action defs. `pay`, `questStart` and `apply` spend goods and are never sent twice.
+- A precheck that does not find the quest in a complete pool answers `S.core.quests.NOT_FOUND`. It is not a read refusal.
+- A refused retry has a prefix. Pass the reason through `S.core.actions.refusalOf(reason)` before you compare it.
 
 ## Rule 5: `pickTask` and `pickDeposits` are the source of truth
 
@@ -265,13 +274,16 @@ its open and close transitions once. Production orders and production buffs hold
 
 Several owners order into the same host queues, so none of them spends the warehouse on its own. Each declares what it wants in `Steward.core.production.demand` and one planner prices all of it.
 
-- Declare through `put(owner, key, need)` (items wanted), `hold(owner, key, {kind|item})` (other owners must not order that kind or item) or `provide(owner, fn)` (a function pulled on every read, for state kept elsewhere, such as a paused run).
+- Declare through `put(owner, key, need)` (items wanted), `hold(owner, key, {kind|item|type})` (other owners must not order that kind, item or production type; `type` is the number of one host queue), `release(owner, key)` (end one hold early) or `provide(owner, fn)` (a function pulled on every read, for state kept elsewhere, such as a paused run).
 - A need is `{ label, type, item, items, basis, priority }`: `items` is a positive integer, `basis` is `Steward.DemandBasis.Queue` (keep N queued) or `Steward.DemandBasis.Stock` (have N in stock), and a module never writes the string. `priority` is one value of `Steward.ProductionPriority`. Never write a number.
 - A `put` or `hold` lives 2 minutes. Re-put every pass; an owner that stops running stops reserving.
 - `Steward.core.production.plan(needs, { actFor })` returns `{ rows, orders }`. Every need reserves its missing runs in priority order, but only the rows of the `actFor` owner produce orders. Another owner's needs reduce what is left to spend and nothing more. Feed it `demand.list()`.
 - `plan` also takes `opts.orderRuns(need)`. For an own need it returns the runs to order: the planner then orders exactly that many runs (capped by the type's per-order limit), only into an empty queue, and reads the need Covered while the queue holds any entry. One order per type is placed per call, so two names that share a queue never both order. Anything but a positive whole number takes the normal path. The per-order ceiling is `Steward.core.production.orderMax(type)` (the Bookbinder 1, every other type `maxProductionAmount()`).
 - `Steward.core.production.itemsOf(type)` entries are `{ name, label, producible, why, page, pageLabel }`. `isProducible(type, item)` answers true, false or null for one item without building the whole list. null means a check could not be read and never hides an item.
 - Send each order with `Steward.core.production.orderIn`. The planner sends nothing.
+- `Steward.core.production.isQuestItem(item, quest)` answers true if the item is the quest's own item, false if it is not, and null if that cannot be read. It does not tell where the item is made. `order` picks the queue, as for every buff.
+- `Steward.core.production.provisionPage(item)` answers the page of an item in the Provision House as text (its buff group). It answers false if the Provision House does not offer the item, and null if the page cannot be read. Compare the page, never its title. The title is a text in the language of the player.
+- `Steward.core.production.onTheWay(rec, queued, stock)` counts ordered items that show in neither the queue nor the star menu. Use it, and `ORDER_LOST_MS`, to decide that an order is lost. Do not write a second formula.
 - `Steward.core.production.producer(name)` is the building a name's queue runs at (highest level, then lowest grid). Order into and buff only that one.
 - `Steward.core.production.isActive(b)` reads the on/off state and returns null when unknown.
 - `Steward.core.production.producing(b)` says whether a queue building is producing: true (unfinished head, queue runs at this building), false (empty queue, finished head, or the queue runs at another building of the type), null when unreadable. Queue buildings only. `Steward.core.buildings.buffBlock(b)` uses it for a building with a `productionQueue` and no ResourceCreation; never compare a queue building against `productionState`.
@@ -351,6 +363,30 @@ The fourth runs from eventcalc to explorers: `eventcalc/ui.js` calls
 estimate counts each explorer on the task that dispatch would send. Absence of
 the explorers module falls back to `chooseTask`. Renaming `pick` or changing its
 `{ task, idle }` result must update eventcalc.
+
+The fifth runs from quests to adventures, all at call time:
+
+- `S.modules.adventures.queues`: `options()`, `pickText`, `parsePick`, `entryRecord` and `KIND`, for the template picker.
+- `S.modules.adventures.run`: `canStart(pick)` and `questRun(tag)` only read. `startOne(pick, tag)` acts: it starts one run for a quest step and asks no question.
+- `S.modules.adventures.dialog.open()`, from a button on the Quests card.
+
+`startOne` refuses in these conditions:
+
+- The template is missing or cannot be used.
+- The island is not the home island.
+- Another run or request is there. Only a finished run with no stop reason gives way.
+- An adventure of your own is open, or the list cannot be read.
+- The foreign gate holds map starts.
+- There is no map in the Star, or the Star cannot be read.
+
+A refusal is `{ ok: false, wait, noMap, message }`, and nothing is stored. Renaming these names or changing these results must update quests.
+
+The sixth runs both ways between geologists and quests, at call time and read-only:
+
+- `S.modules.quests.work.openSearches(busyOn)` answers how many more geologists the open quest steps need for each deposit type. `busyOn(name)` gives who is out for a type as `{ searching, sent }`: the unique IDs of the geologists that search, and the number of sends that are not confirmed yet. The geologists module calls it one time in each `plan()` and does all sends. Absence, a throw or `{}` means no quest search.
+- `S.modules.geologists.searchState(name)` answers `{ enabled, searched, searching }` for the quest rows.
+
+If you rename one of them or change its result, update the other module.
 
 ## When to extend core
 

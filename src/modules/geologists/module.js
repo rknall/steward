@@ -24,6 +24,11 @@
  *            pending sends and the template picks of this pass.
  *      With `ignoreMax` off, template geologists of the type fill wanted
  *      slots first.
+ *      Before all of this, the types an open quest step still needs searches
+ *      of get their slots, whatever max and the on-map count say, but only
+ *      with Search on. The quests module answers how many are missing
+ *      (S.modules.quests.work.openSearches). These picks count as on task in
+ *      the walk, so a type gets the larger of the two needs, never the sum.
  *   3. For each remaining wanted slot, pick the best idle geologist of the
  *      auto pool via
  *      S.core.specialists.bestGeologistForDeposit (capacity primary,
@@ -73,11 +78,11 @@
         return true;
     }
 
-    // Count busy geologists currently searching the given depositIndex
+    // The busy geologists currently searching the given depositIndex
     // (their task sub type matches). autoTSO counts the same way.
-    function busyOnDeposit(geos, depositIndex) {
+    function searchersOf(geos, depositIndex) {
         var c = S.core.specialists;
-        var count = 0;
+        var out = [];
         for (var i = 0; i < geos.length; i++) {
             var g = geos[i];
             if (!g) continue;
@@ -87,9 +92,58 @@
             // An Unknown geologist's task could not be read, so it is not
             // known to be searching this deposit and is not counted here.
             if (st === S.SpecialistStatus.Idle || st === S.SpecialistStatus.Unknown) continue;
-            if (c.searchingIndex(g) === depositIndex) count++;
+            if (c.searchingIndex(g) === depositIndex) out.push(g);
         }
-        return count;
+        return out;
+    }
+
+    function busyOnDeposit(geos, depositIndex) {
+        return searchersOf(geos, depositIndex).length;
+    }
+
+    // How many geologists are out for the deposit type: busy on it, or sent and
+    // not confirmed yet.
+    function onTaskFor(geos, depositName, pendingTags) {
+        return busyOnDeposit(geos, S.core.deposits.indexOf(depositName)) + countTag(pendingTags, depositName);
+    }
+
+    function isSearched(s, depositName) {
+        var row = ((s && s.deposits) || {})[depositName];
+        return !!(row && row.enabled);
+    }
+
+    // For the quest rows: { enabled, searched, searching }, whether the module and
+    // the Search switch of the deposit type are on, and whether a geologist is out
+    // for it. An unreadable list reads as none.
+    function searchState(depositName) {
+        var s = readSettings();
+        var r = S.core.specialists.byTypeRead(S.SpecialistType.Geologist);
+        return {
+            enabled:   !!(s && s.enabled),
+            searched:  isSearched(s, depositName),
+            searching: S.kernel.read.isOk(r) &&
+                onTaskFor(r.value, depositName, S.core.specialists.sendGuard.pendingTags('geologists')) > 0
+        };
+    }
+
+    // Deposit type -> how many more searches open quest steps need, {} when none
+    // or when the quests cannot tell. A fault there must not stop the normal
+    // searches. The quests module gets the searching geologists by uid, not by
+    // number: a send since its last look would make up for one that came back.
+    function questNeeds(geos, pendingTags) {
+        var work = S.modules.quests && S.modules.quests.work;
+        if (!work || typeof work.openSearches !== 'function') return {};
+        try {
+            return work.openSearches(function (depositName) {
+                return {
+                    searching: searchersOf(geos, S.core.deposits.indexOf(depositName)).map(S.core.specialists.uniqueIdKey),
+                    sent:      countTag(pendingTags, depositName)
+                };
+            });
+        } catch (e) {
+            S.kernel.warn('geologists', 'quest searches not readable:', e);
+            return {};
+        }
     }
 
     // Number of entries in `tags` equal to `name`.
@@ -332,6 +386,13 @@
         c.sendGuard.settle('geologists', allGeos, true);
         if (!allGeos.length) return;
 
+        // A sent geologist can read Idle for a while before its task shows;
+        // counting it as on task keeps a second geologist off the same slot.
+        var pendingTags = c.sendGuard.pendingTags('geologists');
+        // Asked also when nobody is idle: the quests module compares each look
+        // with the one before to see a search end.
+        var questNeed = questNeeds(allGeos, pendingTags);
+
         // Idle pool: idle status AND a stable uniqueID. The reader already
         // leaves out entries without one; an entry can still lose its members
         // after that read, and the queue action could not re-find it at fire
@@ -357,9 +418,6 @@
         var rule = kindRule(depCfg, types);
         var assigned = {};   // uid → true (this tick)
         var picks = [];
-        // A sent geologist can read Idle for a while before its task shows;
-        // counting it as on task keeps a second geologist off the same slot.
-        var pendingTags = c.sendGuard.pendingTags('geologists');
 
         // A by-name override wins over the template, so such a geologist
         // stays in the auto pool where its override list applies.
@@ -396,17 +454,40 @@
             return n;
         }
 
+        function templatesOf(depositName) {
+            return Object.prototype.hasOwnProperty.call(tmplByDep, depositName) ? tmplByDep[depositName] : [];
+        }
+
+        // Fills up to `limit` slots of a type: its template geologists first,
+        // then the auto pool under the name and kind constraints. Returns the
+        // number picked.
+        function fillSlots(depositName, limit) {
+            var n = pickFor(templatesOf(depositName), depositName, limit, S.TaskSource.Template);
+            if (n >= limit) return n;
+            var pool = eligibleForDeposit(autoGeos, depositName, overrides, rule);
+            return n + pickFor(pool, depositName, limit - n, S.TaskSource.Auto);
+        }
+
+        // Quest searches first: with few idle geologists they must not wait for
+        // the normal need of another type.
+        var questPicks = {};
+        for (var q = 0; q < types.length; q++) {
+            var qn = types[q].name;
+            questPicks[qn] = questNeed[qn] > 0 && isSearched(s, qn) ? fillSlots(qn, questNeed[qn]) : 0;
+        }
+        var forQuests = picks.length;
+
         for (var t = 0; t < types.length; t++) {
             var info = types[t];
             var cfg = depCfg[info.name];
-            var tpool = Object.prototype.hasOwnProperty.call(tmplByDep, info.name) ? tmplByDep[info.name] : [];
+            var tpool = templatesOf(info.name);
             // Ignore-max template geologists search whenever idle, so they
             // go before the row's toggle and max are looked at.
             var tmplHere = 0;
             if (ignoreMax && tpool.length) {
                 tmplHere = pickFor(tpool, info.name, tpool.length, S.TaskSource.Template);
             }
-            if (!cfg || !cfg.enabled) continue;
+            if (!isSearched(s, info.name)) continue;
             var max = (typeof cfg.max === 'number') ? cfg.max : 0;
             if (max <= 0) continue;
 
@@ -418,20 +499,11 @@
                 continue;
             }
             var onMap = onMapR.value.length;
-            var onTask = busyOnDeposit(allGeos, info.index) + countTag(pendingTags, info.name) + tmplHere;
+            var onTask = onTaskFor(allGeos, info.name, pendingTags) + questPicks[info.name] + tmplHere;
             var wanted = max - onMap - onTask;
             if (wanted <= 0) continue;
 
-            // Template geologists of this type take the wanted slots first.
-            if (!ignoreMax && tpool.length) {
-                wanted -= pickFor(tpool, info.name, wanted, S.TaskSource.Template);
-                if (wanted <= 0) continue;
-            }
-
-            // Apply the name and kind constraints to the auto pool, then ask
-            // the scoring helper for ranking.
-            var pool = eligibleForDeposit(autoGeos, info.name, overrides, rule);
-            pickFor(pool, info.name, wanted, S.TaskSource.Auto);
+            fillSlots(info.name, wanted);
         }
 
         if (!picks.length) return;
@@ -448,10 +520,13 @@
         for (var p = 0; p < count; p++) {
             S.kernel.queue.add('geologists.dispatch', picks[p], p === 0 ? 0 : delay);
         }
-        S.kernel.log('geologists', 'queued dispatch for', count, 'geologist(s)');
+        S.kernel.log('geologists', 'queued dispatch for', count, 'geologist(s)' +
+            (forQuests > 0 ? ', ' + Math.min(forQuests, count) + ' for quest steps' : ''));
     }
 
     S.modules.geologists.busyOnDeposit = busyOnDeposit;
+    // Read by the quests module for its rows.
+    S.modules.geologists.searchState = searchState;
     // Shared with the dashboard, so its ranking log filters the same way.
     S.modules.geologists.rowKinds = rowKinds;
     S.modules.geologists.kindRule = kindRule;

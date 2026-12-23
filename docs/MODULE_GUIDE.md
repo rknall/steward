@@ -66,10 +66,8 @@ That's a complete module. After `npm run build` it'll be bundled into `user_stew
         id:       'collect',
         priority: S.Priority.Normal,
         boot:     function () {
-            // Seed defaults if this is the first run
-            if (!S.kernel.settings.read('collect')) {
-                S.kernel.settings.write('collect', S.modules.collect.defaultSettings);
-            }
+            // Store each default key that is missing
+            S.kernel.settings.seed('collect', S.modules.collect.defaultSettings);
         },
         isReady:  function (ctx) {
             var s = settings();
@@ -152,15 +150,15 @@ Keep exactly one reader per module, in the file that owns it. Other files call t
 
 ```js
 boot: function () {
-    if (!Steward.kernel.settings.read('collect')) {
-        Steward.kernel.settings.write('collect', Steward.modules.collect.defaultSettings);
-    }
+    Steward.kernel.settings.seed('collect', Steward.modules.collect.defaultSettings);
 }
 ```
 
+`seed` writes only if nothing usable is stored or a default key is missing. A stored value always wins.
+
 Eager is friendlier for debugging — you can inspect `settings.json` and see what every module expects. Prefer it.
 
-`write` deep-merges into the stored object, so a key or array entry that was stored once is not removed by a later `write` that leaves it out. Records a module creates and deletes (for example adventure run templates, one JSON file per record) do not belong in settings. Keep them in files under `Steward.kernel.files.stewardDir('<module>/<folder>')`, which returns `{ dir, where }` or `null`, and write each one with `Steward.kernel.files.writeText`. A module's run state that must survive a client restart is the same case (the adventures run file, `run.json`): it goes in a steward file written with `writeText`, not in settings.
+`write` deep-merges into the stored object, so a key or array entry that was stored once is not removed by a later `write` that leaves it out. Records a module creates and deletes (for example adventure run templates, one JSON file per record) do not belong in settings. Keep them in files under `Steward.kernel.files.stewardDir('<module>/<folder>')`, which returns `{ dir, where }` or `null`, and write each one with `Steward.kernel.files.writeText`. A module's run state that must survive a client restart is the same case (the adventures run file, `run.json`): it goes in a steward file written with `writeText`, not in settings. A small record can use its own settings namespace (quests uses `questsState`). Publish the name as `STATE_NS` on the module's `S.modules` entry. Then the settings backups do not include it, and a restore keeps it.
 
 ## Enqueueing actions
 
@@ -215,7 +213,7 @@ Use your module's `id` as the category. Don't log inside hot loops.
 
 A module shows things in the native menu and the dashboard through two optional fields of its register spec.
 
-- `ui` adds a section to one dashboard tab. `tab` is one of `specialists`, `geologists`, `mining`, `buildings`, `mail`, `events`, `production` or `misc`. The Overview is built by the dashboard and is not a tab a module can target. `misc` renders on the Settings screen, for tools and module settings that need no dashboard tab (the diagnostics probes, the adventures stuck-step limit). `section.id` only has to be unique. It is not the settings buffer key: the buffer namespace is the module `id` (`collect` registers section `collect_pickups` and its buffer is `collect`). `render($main, h)` runs when the screen draws the section; `h` is `S.kernel.ui.helpers` (see below).
+- `ui` adds a section to one dashboard tab. `tab` is one of `specialists`, `geologists`, `mining`, `buildings`, `mail`, `events`, `production`, `quests` or `misc`. The Overview is built by the dashboard and is not a tab a module can target. `misc` renders on the Settings screen, for tools and module settings that need no dashboard tab (the diagnostics probes, the adventures stuck-step limit). `section.id` only has to be unique. It is not the settings buffer key: the buffer namespace is the module `id` (`collect` registers section `collect_pickups` and its buffer is `collect`). `render($main, h)` runs when the screen draws the section; `h` is `S.kernel.ui.helpers` (see below).
 - Section fields: `title` is the native quick-toggle label, so never change it for a module with an `enabled` flag; `heading` is the optional card, tile, nav and footer name (default `title`); `icon` is one Unicode glyph; `summary(h)` returns the compact strip text and reads the buffer through `h`; `side($side, h)` fills an optional settings column (split layout), with `wide: true` for the wider column; `render($main, h)` is required and fills the right column when `side` exists, else the whole panel; `tiles(h)` returns Overview tiles `{ title, icon, lines, badge, links, toggle }`; `runsNow: true` (misc only) lists the section under "Runs at once" and sets the footer note. There is no per-section action button: a module draws its own runs-now buttons with `h.button` and marks them with `h.now()`.
 - `ui.dashboard` picks the window that shows the section and the module's Overview tiles: `Steward.Dashboard.General` (the Steward dashboard, and the default when the key is missing) or `Steward.Dashboard.Economy` (the Economy Advisor window, opened from its own `~Steward~` menu entry). Values come from the enum in `src/kernel/15_enums.js`. An unknown value is logged and treated as General, and the section is kept. The module declares it once at registration; it is fixed then and is not user-configurable. Misc tiles follow the same rule. A tab used by both windows shows on each with only that window's sections. The menu entry of a window with no module is greyed out.
 - Use `title` for the native label and `heading` when the card needs a different name; the footer names a module's unsaved changes by `heading`.

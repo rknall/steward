@@ -54,10 +54,21 @@
  * entry that cannot begin paused the hand-over, it steps over that entry
  * and the hand-over tries the one after it.
  *
+ * Start for a quest step (startOne) is the third way, called by the quests
+ * module from its plan() and never by the user: one run from home, with no
+ * prompt and no notice. It never replaces anything: canStart refuses while
+ * another run or request is there, while any own adventure is open and while
+ * a read it needs fails, and only a run that is Done gives way. canStart
+ * changes nothing, the map record included, since the quest card asks it on
+ * every drawing. The request carries the quest's tag, by which questRun
+ * tells the quest where its run stands. The bar menu's rows follow the new
+ * run as in the queue hand-over, which also runs inside plan().
+ *
  * Request shape: { templateId, label, adventure, count, ended, requested,
- * finished, queue }: finished counts the runs done in this series. queue
- * is null for a single series, else the running copy of the queue; the
- * other fields then describe its current entry. The time of the last map
+ * finished, queue, quest }: quest is the tag of the quest step the run was
+ * started for, null for every other run. finished counts the runs done in
+ * this series. queue is null for a single series, else the running copy of
+ * the queue; the other fields then describe its current entry. The time of the last map
  * lives in the run state's map record, not in the request, so it survives
  * Stop, replace, restart and the step from one queue entry to the next.
  *
@@ -198,13 +209,15 @@
         return 'Replace the requested run ' + what + '?';
     }
 
-    var UNREADABLE_OWN = 'Your open adventures cannot be read right now. Try again in a moment.';
+    var OWN_UNREAD = 'Your open adventures cannot be read right now';
+    var STAR_UNREAD = 'The star menu cannot be read right now';
+    var TRY_AGAIN = '. Try again in a moment.';
+    var UNREADABLE_OWN = OWN_UNREAD + TRY_AGAIN;
 
     // The notice for an available() that gave null, naming the read of
     // `pass` that failed: the star menu, or else the open list.
     function unreadableMaps(pass) {
-        return pass.maps === null ? 'The star menu cannot be read right now. Try again in a moment.'
-            : UNREADABLE_OWN;
+        return pass.maps === null ? STAR_UNREAD + TRY_AGAIN : UNREADABLE_OWN;
     }
 
     // queue: the running copy of a queue, or none for a single series.
@@ -217,7 +230,8 @@
             ended:      false,
             requested:  store().now(),
             finished:   0,
-            queue:      queue || null
+            queue:      queue || null,
+            quest:      null
         };
     }
 
@@ -575,6 +589,104 @@
         return { ok: false, message: 'unknown kind ' + (entry && entry.kind ? entry.kind : '(none)') };
     }
 
+    // ---- Quest step --------------------------------------------------------
+
+    // wait: a later try may succeed by itself; without it the pick needs the
+    // user. noMap: it waits for a map in the star menu.
+    function refusal(wait, message, noMap) {
+        return { wait: wait, noMap: noMap === true, message: message };
+    }
+
+    // Why the one request and run slot is not free, or null. Only a run that
+    // is Done without a stop reason gives way. settled() is no test for that:
+    // it is true from ArriveHome on, while the troops are still regrouped and
+    // retrained. A stopped series stays until the user clears it, so its text
+    // names the way out. A state file that could not be read may still hold a
+    // paused run, which a start would overwrite.
+    function slotTaken() {
+        var rs = store().current();
+        var r = rs.run;
+        if (!r && !rs.request) {
+            return rs.fileUnread === true ? 'The saved adventure run cannot be read; starting a run yourself replaces it'
+                : null;
+        }
+        var done = !!r && r.status === S.RunStatus.Done;
+        if (done && !r.stopReason) return null;
+        var name = '"' + (r ? r.label : rs.request.label) + '"';
+        if (done) return 'The run ' + name + ' stopped: ' + r.stopReason + '. "Stop run" clears it';
+        return 'Waiting for the run ' + name;
+    }
+
+    // Whether one run of the pick ({ kind, id }) could start now: null, or
+    // { wait, noMap, message }. It reads the core directly, not through the
+    // store or available(), whose reads date map closes and write the state
+    // file.
+    function canStart(pick) {
+        var rec = queues().entryRecord(pick);
+        if (!rec) return refusal(false, 'template is missing or unreadable');
+        if (S.core.zone.isHome() !== true) return refusal(true, 'Waiting for the home island');
+        var taken = slotTaken();
+        if (taken) return refusal(true, taken);
+        // Any own map, not only this one: entryRun would take over an open
+        // map and play it from wave 1, and with another map open the user is
+        // in the middle of something.
+        var own = S.core.adventures.own();
+        if (own === null) return refusal(true, OWN_UNREAD);
+        if (own.length) return refusal(true, 'Waiting, an adventure is open');
+        var held = S.kernel.foreign.held(S.ForeignHold.MapStart);
+        if (held) return refusal(true, held);
+        var maps = S.core.buffs.mapStock(rec.adventure);
+        if (maps === null) return refusal(true, STAR_UNREAD);
+        if (maps < 1) return refusal(true, 'No map in the Star', true);
+        return null;
+    }
+
+    // Starts one run of the pick for the quest step named by tag, without a
+    // question or a notice: { ok: true }, or { ok: false, wait, noMap,
+    // message } with nothing stored.
+    function startOne(pick, tag) {
+        var no = canStart(pick);
+        var e = no ? null : entryRun(pick);
+        if (e && !e.ok) {
+            no = e.retry ? refusal(true, 'The ' + e.message + ' cannot be read right now') : refusal(false, e.message);
+        }
+        if (no) return { ok: false, wait: no.wait, noMap: no.noMap, message: no.message };
+
+        var run = e.run;
+        var old = store().run();
+        if (old) {
+            // A new id, so nothing of the finished run is taken for this one.
+            run.id = Math.max(run.id, old.id + 1);
+            cancelQueued();
+            store().dropRound();
+        }
+        // The run of a scenario carries templateId '', as its request must.
+        var req = makeRequest({ id: run.templateId, label: run.label, adventure: run.adventure }, 1);
+        req.quest = tag;
+        store().begin(req, run);
+        wakeRun();
+        S.kernel.log('adventures', 'run started for quest step ' + tag + ':', run.label);
+        return { ok: true };
+    }
+
+    // Where the run started for tag stands: { state, text }, or null when the
+    // current request is not that run's. A finished run can be gone after a
+    // client restart, since a settled series is not kept in the file.
+    function questRun(tag) {
+        var rs = store().current();
+        if (!tag || !rs.request || rs.request.quest !== tag) return null;
+        var r = rs.run;
+        if (!r) return { state: S.QuestRun.Running, text: 'requested' };
+        if (store().settled(rs)) return { state: S.QuestRun.Finished, text: '' };
+        if (r.status === S.RunStatus.Done) return { state: S.QuestRun.Stopped, text: r.stopReason };
+        if (r.status === S.RunStatus.Paused) {
+            return { state: S.QuestRun.Paused, text: r.pause ? r.pause.message : '' };
+        }
+        return { state: S.QuestRun.Running, text: store().label() };
+    }
+
+    // ---- Queue start -------------------------------------------------------
+
     // The entry a queue starts with (queues.startIndex). { index, skipped }
     // with the labels stepped over; null after telling the user why none can
     // start.
@@ -824,6 +936,9 @@
         startScenario: startScenario,
         startQueue:    startQueue,
         entryRun:      entryRun,
+        canStart:      canStart,
+        startOne:      startOne,
+        questRun:      questRun,
         skipEntry:     skipEntry,
         pause:         pause,
         resume:        resume,

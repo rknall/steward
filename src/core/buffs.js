@@ -3,10 +3,11 @@
  *
  * Reads the star-menu buff stock (including adventure maps) and the buff
  * definitions, and builds the action defs that apply a buff (speed, camp,
- * population, building production buffs) or start an adventure map. A def is run with
- * S.core.actions.attempt. Adventure items (a buff applied to a grid on the
- * island) and the quest targets of a buff are here too. Every reader reports an unreadable host as null, and
- * a def treats null as not observed: an unreadable stock never counts as
+ * population, building production buffs) or start an adventure map or a quest.
+ * A def is run with S.core.actions.attempt. Adventure items (a buff applied
+ * to a grid on the island) and the quest targets of a buff are here too. Every
+ * reader reports an unreadable host as null, and a def treats null as not
+ * observed: an unreadable stock never counts as
  * "the stock dropped". Inside a host-read pass (S.kernel.hostRead) the star
  * menu and the target table are read once; buildingBuffCandidates and
  * speedBuffs read them once per call even outside a pass, and the action defs
@@ -18,7 +19,12 @@
  * read id: it sends an id freshly built from its parts
  * (S.core.packets.freshUid).
  * An unreadable stock at a precheck is the registered read refusal
- * STOCK_UNREADABLE, so a caller retries instead of counting a failure.
+ * STOCK_UNREADABLE, so a caller retries instead of counting a failure. An item
+ * that is sent only once (questStart, core/effectbuffs apply) goes through
+ * itemRead: when its unique id is bad the menu is read once more, and an id
+ * that stays bad is the read refusal UID_UNREADABLE. The parts of the id and
+ * the stock of that one read serve the send and the baseline too, since a value
+ * good in the precheck can read as junk a moment later.
  */
 
 (function (S) {
@@ -39,6 +45,10 @@
     // name. The only place this type name exists.
     var ADVENTURE_MAP_TYPE = 'Adventure';
 
+    // Star-menu type prefix of the items that start a quest; the rest of the
+    // name is the quest's own. The only place this prefix exists.
+    var QUEST_START_PREFIX = 'QuestStart_';
+
     // Wire values of the buff action (61): the player's own island grid and the
     // zone-wide target of a speed buff. 8825 and 0 are what the client's own buff
     // UI sends; they exist only here. The population resource name is read from
@@ -54,6 +64,8 @@
     // went out, and a later look may read. Registered as a read refusal so a
     // caller retries instead of counting a failure.
     var STOCK_UNREADABLE = S.kernel.read.readRefusal('buff stock unreadable');
+    // The same for an item in stock whose unique id could not be read.
+    var UID_UNREADABLE = S.kernel.read.readRefusal('item id unreadable');
 
     // How long a buff action watches for its effect. Callers read it as
     // S.core.buffs.BUFF_TIMEOUT_MS so the window is never copied.
@@ -66,6 +78,11 @@
     // target but are not production buffs, so only this type is offered.
     var PRODUCTION_BUFF_TYPE = 0;
 
+    // GetBuffType() of an item that acts at once and is then gone: it never
+    // stays on the building, so the building needs no free buff slot and shows
+    // no running buff afterwards.
+    var INSTANT_BUFF_TYPE = 2;
+
     // Target-description token that stands for every workyard, which covers
     // every mine and mason, industrial (Epic*) mines included (confirmed in
     // game).
@@ -75,8 +92,9 @@
     var TARGET_GROUPS_DEF = 'BuffSystem.cBuffDefinition';
     var MAP_TIMEOUT_MS = 30000;
 
-    // Raw star-menu entries { type, resource, amount, uid } where uid is the
-    // host's unique-id object as read; a send builds a fresh id from its
+    // Raw star-menu entries { type, resource, amount, uid, parts } where uid is
+    // the host's unique-id object as read and parts its integer parts as plain
+    // numbers (null when it has none); a send builds a fresh id from such
     // parts. null means
     // the player or the menu could not be read, so callers can tell "no buffs"
     // from "unreadable". An item whose type or amount read failed carries
@@ -141,7 +159,7 @@
                 // Kept in a local, not on the item: items are shared and
                 // their shape is fixed.
                 var uidErr = null;
-                var item = { type: '', resource: '', amount: 0, uid: null, bad: false, typeBad: false, uidBad: false };
+                var item = { type: '', resource: '', amount: 0, uid: null, parts: null, bad: false, typeBad: false, uidBad: false };
                 try {
                     var ty = b.GetType();
                     if (typeof ty === 'string') item.type = ty; else item.typeBad = true;
@@ -158,7 +176,8 @@
                 if (ru.recalled) uidRecalls++;
                 // Set even when the read threw: the uid then stays null. bad is
                 // left alone, so the stock readers still count this entry.
-                item.uidBad = !S.core.packets.uidParts(item.uid);
+                item.parts = S.core.packets.uidParts(item.uid);
+                item.uidBad = !item.parts;
                 if (item.uidBad) {
                     badCount++;
                     if (!firstBad) firstBad = { b: b, item: item, err: uidErr, index: i };
@@ -352,6 +371,27 @@
         return raw ? pickIn(raw, type, resource, amount) : null;
     }
 
+    // What a precheck needs to send one item that is not bound to a resource, as
+    // { refusal, stock, entry }: refusal is the read refusal when the stock or
+    // the unique id cannot be read, else null; entry is the one to send, null
+    // when none is in stock. An odd id is mostly gone on the next read of the
+    // menu, so a bad one gets one more read here, before anything goes out. That
+    // read skips the memo of a host-read pass, which would give the same list.
+    // The caller keeps the result for its baseline (stock) and its send
+    // (sendItem), so nothing is read again between the precheck and the packet.
+    function itemRead(item) {
+        var r = itemIn(readEntries(), item);
+        return r.refusal === UID_UNREADABLE ? itemIn(readEntriesNow(), item) : r;
+    }
+
+    function itemIn(raw, item) {
+        var n = raw ? stockIn(raw, item, '') : null;
+        if (!isNum(n)) return { refusal: STOCK_UNREADABLE, stock: null, entry: null };
+        var e = pickIn(raw, item, '', 0);
+        if (e && e.uidBad) return { refusal: UID_UNREADABLE, stock: n, entry: null };
+        return { refusal: null, stock: n, entry: e };
+    }
+
     // The parts of the entry's unique id, or null with a warning when it has
     // none, so nothing is sent.
     function uidUsable(e, label) {
@@ -362,8 +402,9 @@
     // host call failed, NOT_SENT when nothing went out (no entry, its unique
     // id has no parts, or no fresh id could be built), so the caller tries
     // again after a fresh read instead of counting a failed send. parts is
-    // optional: a burst passes the parts it read once for all its sends. The
-    // read uid is never sent; each send gets an id freshly built from parts.
+    // optional: a burst passes the parts it read once for all its sends, and
+    // sendItem those of the precheck. The read uid is never sent; each send gets
+    // an id freshly built from parts.
     function sendEntry(e, grid, amount, parts) {
         if (!e) {
             S.kernel.warn('buffs', 'buff -> ' + grid + ': not sent, no star-menu entry');
@@ -375,6 +416,14 @@
         var uid = S.core.packets.freshUid('buffs', label, p);
         if (!uid) return S.core.actions.NOT_SENT;
         return S.core.packets.sendAction(61, 0, grid, amount, uid) === true;
+    }
+
+    // Sends one item from the itemRead() result of the precheck. The id is built
+    // from the parts taken in that read, never from the host's id object, which
+    // can read as junk by now. The amount on the wire is 0; one send uses one item.
+    function sendItem(r, grid) {
+        var e = r ? r.entry : null;
+        return sendEntry(e, grid, 0, e ? e.parts : null);
     }
 
     // Sends one buff of this type and resource to a grid: true when sent,
@@ -582,37 +631,52 @@
         } catch (e) { return null; }
     }
 
-    // Quest target names of a buff definition (its target description is a
-    // comma list). Targets only widen the quest match, so any failure is [].
-    function targetsOf(name) {
-        var out = [];
+    // Target names of a buff definition (its target description is a comma
+    // list), or null when they could not be read: definition or method missing,
+    // a throw, or a text that is no string. [] is a readable "names nothing".
+    function targetsRead(name) {
         try {
             var text = defOf(name).GetTargetDescription_string();
-            var parts = String(text).split(',');
+            if (typeof text !== 'string') return null;
+            var out = [];
+            var parts = text.split(',');
             for (var i = 0; i < parts.length; i++) {
                 var p = parts[i].replace(/^\s+|\s+$/g, '');
                 if (p) out.push(p);
             }
-        } catch (e) { return []; }
-        return out;
+            return out;
+        } catch (e) { return null; }
     }
 
-    // Target group of a buff definition, trimmed; '' when it has none or it
-    // cannot be read.
-    function groupOf(name) {
+    // targetsRead for callers whose targets only widen a match, so any failure
+    // is [].
+    function targetsOf(name) {
+        return targetsRead(name) || [];
+    }
+
+    // Target group of a buff definition, trimmed: '' when it has none, null
+    // when it could not be read.
+    function groupRead(name) {
         try {
             var g = defOf(name).GetTargetGroup_string();
-            return typeof g === 'string' ? g.replace(/^\s+|\s+$/g, '') : '';
-        } catch (e) { return ''; }
+            return typeof g === 'string' ? g.replace(/^\s+|\s+$/g, '') : null;
+        } catch (e) { return null; }
     }
 
-    // Whether the host puts this building in the target group. Any failure is
-    // no match, so an unreadable group never widens what a buff may target.
+    // groupRead with '' for a failure too.
+    function groupOf(name) {
+        return groupRead(name) || '';
+    }
+
+    // Whether the host puts this building in the target group; null when the
+    // group container is missing, throws or gives no answer. No group is a
+    // readable false.
     function groupContains(group, buildingName) {
         if (!group) return false;
         try {
-            return !!game.def(TARGET_GROUPS_DEF).targetGroups.groupContains(group, buildingName);
-        } catch (e) { return false; }
+            var v = game.def(TARGET_GROUPS_DEF).targetGroups.groupContains(group, buildingName);
+            return v === undefined || v === null ? null : !!v;
+        } catch (e) { return null; }
     }
 
     // GetBuffType() of a buff definition as a number; null when the
@@ -649,7 +713,8 @@
         return out;
     }
 
-    // groupContains, shared across the buildings of one host-read pass.
+    // groupContains, shared across the buildings of one host-read pass. The
+    // null of a failed read is kept.
     function groupHas(group, buildingName) {
         return S.kernel.hostRead.cached('buffs.groupContains|' + group + '|' + buildingName, function () {
             return groupContains(group, buildingName);
@@ -658,12 +723,31 @@
 
     // How a buff's definition reaches this building: 'name', 'workyard' (the
     // Workyard token, only for a workyard), 'group' or null. The one place
-    // this rule exists, shared by the candidate scan and the single-name match.
+    // this rule exists, shared by the candidate scan, the single-name match and
+    // reaches. An unreadable group is no match, so it never widens what a buff
+    // may target.
     function viaOf(targets, group, buildingName, workyard) {
         if (targets.indexOf(buildingName) !== -1) return 'name';
         if (workyard && targets.indexOf(WORKYARD_TARGET) !== -1) return 'workyard';
-        if (groupHas(group, buildingName)) return 'group';
+        if (groupHas(group, buildingName) === true) return 'group';
         return null;
+    }
+
+    // Whether the definition of this item names this building or its group:
+    // true, false, or null when that could not be read. A match stands even
+    // when another part was unreadable; without one, any unreadable part leaves
+    // the answer open. The pass makes the rule and the null test below see the
+    // same group read, and lets a caller's own pass judge many buildings on one
+    // read of the definition.
+    function reaches(name, buildingName) {
+        if (typeof buildingName !== 'string' || !buildingName) return null;
+        return S.kernel.hostRead.pass(function () {
+            var targets = S.kernel.hostRead.cached('buffs.targetsRead|' + name, function () { return targetsRead(name); });
+            var group = S.kernel.hostRead.cached('buffs.groupRead|' + name, function () { return groupRead(name); });
+            if (viaOf(targets || [], group || '', buildingName, false) !== null) return true;
+            if (targets === null || group === null || groupHas(group, buildingName) === null) return null;
+            return false;
+        });
     }
 
     // Every buff whose definition targets this building: by name, through the
@@ -1147,25 +1231,75 @@
         };
     }
 
+    // Starts a quest from its start item in the star menu; only on the home
+    // island. 8825 is the grid autoTSO sends for a quest item and the one map()
+    // uses; it has not been seen live for a quest item yet. A start spends the
+    // item, so it is never sent twice. Verified by the stock of the item falling
+    // below a readable baseline: which quest an item starts is the caller's
+    // knowledge, so the quest pool is not read here. The item is read once, in
+    // the precheck (once more when its unique id is bad, see itemRead); the
+    // baseline and the send use that read, so a stock unreadable right after it
+    // does not leave a started quest unverified. heldByForeign: autoTSO starts
+    // quests on its own.
+    function questStart(item) {
+        var found = null;
+        return {
+            label:     'start quest item ' + S.core.locale.resNamed(item),
+            category:  'buffs',
+            timeoutMs: MAP_TIMEOUT_MS,
+            retries:   0,
+            heldByForeign: S.ForeignHold.Quests,
+            precheck: function () {
+                found = null;
+                var off = S.core.zone.homeRefusal();
+                if (off) return off;
+                if (typeof item !== 'string' || item.indexOf(QUEST_START_PREFIX) !== 0) return 'not a quest start item';
+                var r = itemRead(item);
+                if (r.refusal) return r.refusal;
+                if (!(r.stock > 0)) return 'no start item in stock';
+                found = r;
+                return null;
+            },
+            baseline: function () { return { stock: found ? found.stock : null }; },
+            send: function () {
+                var r = found;
+                found = null;
+                return sendItem(r, PLAYER_GRID);
+            },
+            check: function (base) {
+                var n = stock(item, '');
+                return !!base && isNum(base.stock) && isNum(n) && n < base.stock;
+            },
+            describe: function (base) {
+                var n = stock(item, '');
+                return 'stock ' + (base && isNum(base.stock) ? base.stock : '?') + ' -> ' + (isNum(n) ? n : '?');
+            }
+        };
+    }
+
     S.core.buffs = {
         SPEED_BUFF_PREFIX: SPEED_BUFF_PREFIX,
+        QUEST_START_PREFIX: QUEST_START_PREFIX,
         BUFF_TIMEOUT_MS: BUFF_TIMEOUT_MS,
         PLAYER_GRID:   PLAYER_GRID,
         ZONE_GRID:     ZONE_GRID,
         ADD_RESOURCE_TYPE: ADD_RESOURCE_TYPE,
         STOCK_UNREADABLE: STOCK_UNREADABLE,
+        UID_UNREADABLE: UID_UNREADABLE,
         inventory:     inventory,
         entry:         entry,
         stock:         stock,
         stack:         stack,
         isRunning:     isRunning,
-        send:          send,
+        itemRead:      itemRead,
+        sendItem:      sendItem,
         amount:        amount,
         speed:         speed,
         camp:          camp,
         adventureItem: adventureItem,
         adventureBurst: adventureBurst,
         targetsOf:     targetsOf,
+        reaches:       reaches,
         adventureTarget: adventureTarget,
         buffTypeOf:    buffTypeOf,
         buildingBuffCandidates: candidatesOnce,
@@ -1173,10 +1307,12 @@
         buildingBuffMatch: buildingBuffMatch,
         building:      building,
         PRODUCTION_BUFF_TYPE: PRODUCTION_BUFF_TYPE,
+        INSTANT_BUFF_TYPE: INSTANT_BUFF_TYPE,
         WORKYARD_TARGET: WORKYARD_TARGET,
         population:    population,
         populationStock: populationStock,
         map:           map,
+        questStart:    questStart,
         mapStock:      mapStock,
         mapReadRefusal: mapReadRefusal,
         mapCounts:     mapCounts,

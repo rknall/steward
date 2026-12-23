@@ -131,16 +131,20 @@ function buffEntry(b) {
     };
 }
 
-// opts: name, type, campaign, difficulty, requiresEvent.
+// opts: name, type, campaign, difficulty, requiresEvent, mode, theme. Without
+// mode or theme the definition has no such reader.
 function adventureDef(opts) {
     opts = opts || {};
-    return {
+    var d = {
         mName_string:      opts.name || 'Adventure',
         GetType_string:    function () { return opts.type || 'Attack'; },
         GetCampaign_string: function () { return opts.campaign || 'None'; },
         GetDifficulty:     function () { return typeof opts.difficulty === 'number' ? opts.difficulty : 0; },
         GetRequiresEvent:  function () { return !!opts.requiresEvent; }
     };
+    if (opts.mode !== undefined) d.GetMode = function () { return opts.mode; };
+    if (opts.theme !== undefined) d.GetTheme_string = function () { return opts.theme; };
+    return d;
 }
 
 // Host map of adventure definitions in one of the shapes the client has:
@@ -201,7 +205,15 @@ function install(H, opts) {
         if (name === 'global') return { map_BuffName_BuffDefinition: opts.buffDefs };
         if (name === 'AdventureSystem::cAdventureDefinition') {
             if (!opts.adventureDefs) return null;
-            return { map_AdventureName_AdventureDefinition: adventureMap(opts.adventureDefs, opts.adventureForm) };
+            return {
+                map_AdventureName_AdventureDefinition: adventureMap(opts.adventureDefs, opts.adventureForm),
+                FindAdventureDefinition: function (n) {
+                    for (var i = 0; i < opts.adventureDefs.length; i++) {
+                        if (opts.adventureDefs[i].mName_string === n) return opts.adventureDefs[i];
+                    }
+                    return null;
+                }
+            };
         }
         return null;
     };

@@ -99,6 +99,7 @@
  * it under "Runs at once"; its bound fields still wait for Save.
  *
  * The `mail` tab hosts the mail module's card. Trades are not automated.
+ * The `quests` tab hosts the home-island quests module's card.
  */
 
 (function (S) {
@@ -111,6 +112,7 @@
         mail:        true,
         events:      true,
         production:  true,
+        quests:      true,
         misc:        true
     };
 

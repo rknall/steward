@@ -107,28 +107,10 @@
         return S.kernel.settings.write(S.modules.updater.STATE_NS, cur);
     }
 
-    // Seeds every default key the stored settings lack. A stored value always
-    // wins; nothing is written when no key was missing.
+    // The stored settings carry every default key. A stored value of the wrong
+    // type stays stored; config() reads past it.
     function seed() {
-        var defaults = S.modules.updater.defaultSettings;
-        var stored = S.kernel.settings.read('updater');
-        if (!stored || typeof stored !== 'object') {
-            S.kernel.settings.write('updater', config());
-            return;
-        }
-        var merged = {};
-        var missing = false;
-        var key;
-        for (key in stored) {
-            if (stored.hasOwnProperty(key)) merged[key] = stored[key];
-        }
-        for (key in defaults) {
-            if (defaults.hasOwnProperty(key) && !stored.hasOwnProperty(key)) {
-                merged[key] = defaults[key];
-                missing = true;
-            }
-        }
-        if (missing) S.kernel.settings.write('updater', merged);
+        S.kernel.settings.seed('updater', S.modules.updater.defaultSettings);
     }
 
     // A test build always sees test releases, so it can move to the next one.

@@ -181,6 +181,27 @@ t.test('a module missing from moduleTitles throws', function () {
     t.assert.throws(function () { guide.build(fx.opts); }, /module beta: no ui\.section\.title/);
 });
 
+function addBareModule(mods) {
+    write(path.join(mods, 'gamma', 'module.js'), '');
+    write(path.join(mods, 'gamma', 'guide', 'img', 'gamma-shot.png'), 'png');
+}
+
+t.test('a module with neither a title nor a guide page is left out', function () {
+    var fx = buildFx(function (r, s, mods) { addBareModule(mods); });
+    t.assert.ok(!fs.existsSync(path.join(fx.opts.outDir, 'gamma.html')));
+    t.assert.ok(!fs.existsSync(path.join(fx.opts.outDir, 'img', 'gamma-shot.png')));
+    t.assert.ok(read(fx, 'index').indexOf('gamma') === -1);
+});
+
+t.test('a stray html file in a module without a surface still throws', function () {
+    var fx = fixture(function (r, s, mods) {
+        alphaSettings(mods);
+        addBareModule(mods);
+        write(path.join(mods, 'gamma', 'guide', 'other.html'), '<p>x</p>');
+    });
+    t.assert.throws(function () { guide.build(fx.opts); }, /unlisted page fragment.*other/);
+});
+
 t.test('heading ids and the nav levels', function () {
     var fx = buildFx();
     var alpha = read(fx, 'alpha');
@@ -315,11 +336,13 @@ t.test('css, js and both img sources are copied, the img README is not', functio
     t.assert.ok(!fs.existsSync(path.join(out, 'img', 'README.md')));
 });
 
-t.test('moduleTitles covers every module directory', function () {
+t.test('every module directory with a guide page has a title, and the reverse', function () {
     var titles = guide.moduleTitles();
     var dir = path.resolve(__dirname, '..', '..', 'src', 'modules');
     fs.readdirSync(dir, { withFileTypes: true }).forEach(function (e) {
-        if (e.isDirectory()) t.assert.ok(titles[e.name], e.name);
+        if (!e.isDirectory()) return;
+        var page = fs.existsSync(path.join(dir, e.name, 'guide', 'page.html'));
+        t.assert.strictEqual(!!titles[e.name], page, e.name);
     });
     t.assert.strictEqual(titles.collect, 'Collect Pickups');
 });

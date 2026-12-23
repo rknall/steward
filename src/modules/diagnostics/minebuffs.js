@@ -23,9 +23,6 @@
 
     if (!S.modules.diagnostics) S.modules.diagnostics = {};
 
-    // Longest log line when the dump cannot be written to a file.
-    var CHUNK_LEN = 1500;
-
     // One failed read becomes a value in the document, never an abort.
     function guard(fn) {
         return S.modules.diagnostics.inspect.guard(fn);
@@ -159,25 +156,16 @@
         };
     }
 
-    // Logs the document in pieces, one header per type, for a dump that has
-    // no file to go to.
-    function logChunks(cat, doc) {
+    // The pieces the document is logged in, one header per type, for a dump
+    // that has no file to go to.
+    function partsOf(doc) {
         var parts = [['head', { zoneId: doc.zoneId, home: doc.home, settings: doc.settings,
                                 breaker: doc.breaker, inventory: doc.inventory }]];
         var types = (doc.types && typeof doc.types.length === 'number') ? doc.types : [doc.types];
         for (var i = 0; i < types.length; i++) {
             parts.push([(types[i] && types[i].deposit) || ('type ' + i), types[i]]);
         }
-        for (var p = 0; p < parts.length; p++) {
-            var text;
-            try { text = JSON.stringify(parts[p][1]); }
-            catch (e) { text = '[unprintable]'; }
-            var n = Math.max(1, Math.ceil(text.length / CHUNK_LEN));
-            for (var c = 0; c < n; c++) {
-                S.kernel.log(cat, parts[p][0] + ' ' + (c + 1) + '/' + n + ': ' +
-                                  text.substr(c * CHUNK_LEN, CHUNK_LEN));
-            }
-        }
+        return parts;
     }
 
     function dump() {
@@ -196,7 +184,7 @@
         } else {
             S.kernel.warn(cat, w && w.path ? 'write failed: ' + w.message
                                            : 'no writable dumps folder, logging the document');
-            logChunks(cat, doc);
+            S.modules.diagnostics.inspect.logChunks(cat, partsOf(doc));
             S.kernel.ui.notify('Mine buffs dumped to log (category ' + cat + ').');
         }
         S.kernel.log(cat, '--- end mine buffs ---');

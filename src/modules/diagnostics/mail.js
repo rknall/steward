@@ -28,9 +28,6 @@
 
     if (!S.modules.diagnostics) S.modules.diagnostics = {};
 
-    // Longest log line when the dump cannot be written to a file.
-    var CHUNK_LEN = 1500;
-
     // One failed read becomes a value in the document, never an abort.
     function guard(fn) {
         return S.modules.diagnostics.inspect.guard(fn);
@@ -400,22 +397,6 @@
         return doc;
     }
 
-    // Logs the document one part at a time, for a dump that has no file to
-    // go to.
-    function logChunks(cat, doc) {
-        for (var key in doc) {
-            var text;
-            try { text = JSON.stringify(doc[key]); }
-            catch (e) { text = '[unprintable]'; }
-            if (text === undefined) text = 'undefined';
-            var n = Math.max(1, Math.ceil(text.length / CHUNK_LEN));
-            for (var c = 0; c < n; c++) {
-                S.kernel.log(cat, key + ' ' + (c + 1) + '/' + n + ': ' +
-                                  text.substr(c * CHUNK_LEN, CHUNK_LEN));
-            }
-        }
-    }
-
     function dump() {
         var cat = 'diag:mail';
         S.kernel.log(cat, '--- mail ---');
@@ -433,7 +414,8 @@
         } else {
             S.kernel.warn(cat, w && w.path ? 'write failed: ' + w.message
                                            : 'no writable dumps folder, logging the document');
-            logChunks(cat, doc);
+            var inspect = S.modules.diagnostics.inspect;
+            inspect.logChunks(cat, inspect.sectionsOf(doc));
             S.kernel.ui.notify('Mail dumped to log (category ' + cat + ').' + tail);
         }
         S.kernel.log(cat, '--- end mail ---');

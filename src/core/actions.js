@@ -95,6 +95,10 @@
     // was made, so whether the packet went out is not known.
     var SEND_FAILED = 'send failed';
 
+    // Marks a refusal met on a retry, where an earlier send did go out. Not
+    // exported: refusalOf() is the one place that takes it off again.
+    var RETRY_REFUSED = 'retry refused: ';
+
     // Most time per attempt that polls may be held by observable(). A held
     // attempt stays queued and keeps its module busy, so a hold must end on
     // its own even when the effect never becomes readable.
@@ -239,7 +243,7 @@
         else if (pre.value !== null && pre.value !== undefined) reason = String(pre.value) || 'precheck refused';
         if (reason !== null) {
             if (first) finish(state, S.ActionResult.Refused, reason);
-            else finish(state, S.ActionResult.Failed, 'retry refused: ' + reason);
+            else finish(state, S.ActionResult.Failed, RETRY_REFUSED + reason);
             return;
         }
 
@@ -259,7 +263,7 @@
         // ending there is a real failure, as with a precheck refusing.
         if (sent.ok && sent.value === NOT_SENT) {
             if (first) finish(state, S.ActionResult.Refused, NOT_SENT);
-            else finish(state, S.ActionResult.Failed, 'retry refused: ' + NOT_SENT);
+            else finish(state, S.ActionResult.Failed, RETRY_REFUSED + NOT_SENT);
             return;
         }
         state.sends++;
@@ -370,6 +374,17 @@
         return enqueue(state);
     }
 
+    // The refusal behind a reason: a refused retry gives its refusal without
+    // the prefix, anything else comes back as given. Callers that ask whether
+    // a refusal is a hold or a failed read go through here, so the prefix is
+    // known to this file only.
+    function refusalOf(reason) {
+        if (typeof reason === 'string' && reason.indexOf(RETRY_REFUSED) === 0) {
+            return reason.substring(RETRY_REFUSED.length);
+        }
+        return reason;
+    }
+
     // The label of the attempt whose send is running, or null outside a send.
     function sendingLabel() {
         return runningSendLabel;
@@ -383,6 +398,7 @@
         HOLD_MAX_MS: HOLD_MAX_MS,
         attempt:  attempt,
         step:     step,
+        refusalOf: refusalOf,
         sendingLabel: sendingLabel,
         labelOf:  labelOf
     };

@@ -157,7 +157,7 @@ t.test('claim refuses an unknown key without sending', function () {
     var b = boot([{ key: 'a', finished: true }]);
     var r = run(b, b.Q.claim('nope'));
     t.assert.strictEqual(r.status, b.S.ActionResult.Refused);
-    t.assert.strictEqual(r.reason, 'quest not found');
+    t.assert.strictEqual(r.reason, b.Q.NOT_FOUND);
     t.assert.strictEqual(r.sends, 0);
     t.assert.strictEqual(b.sent.messages.length, 0);
 });
@@ -645,7 +645,7 @@ t.test('read refuses a quest that is not unread or not found or while the pool i
     t.assert.strictEqual(r.reason, 'quest not unread');
     r = run(b, b.Q.read('nope'));
     t.assert.strictEqual(r.status, b.S.ActionResult.Refused);
-    t.assert.strictEqual(r.reason, 'quest not found');
+    t.assert.strictEqual(r.reason, b.Q.NOT_FOUND);
     b.w.broken = true;
     r = run(b, b.Q.read('a'));
     t.assert.strictEqual(r.status, b.S.ActionResult.Refused);

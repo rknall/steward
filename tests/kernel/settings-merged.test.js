@@ -131,3 +131,52 @@ t.test('merged: reads the store at call time, so a later write is seen', functio
     s.H.settings.write('m', { a: 3 });
     assert.deepStrictEqual(plain(s.st.merged('m', { a: 1 })), { a: 3 });
 });
+
+// Runs seed over a store holding `stored` and returns what it wrote.
+function seeded(stored, defaults) {
+    var s = setup();
+    var writes = [];
+    s.st.read = function () { return stored; };
+    s.st.write = function (id, value) { writes.push({ id: id, value: value }); return true; };
+    s.st.seed('m', defaults);
+    return writes;
+}
+
+t.test('seed: nothing stored writes a copy of the defaults', function () {
+    var defaults = { enabled: false, rows: { A: 1 } };
+    var writes = seeded(null, defaults);
+    assert.strictEqual(writes.length, 1);
+    assert.strictEqual(writes[0].id, 'm');
+    assert.deepStrictEqual(plain(writes[0].value), defaults);
+    assert.notStrictEqual(writes[0].value, defaults);
+    assert.notStrictEqual(writes[0].value.rows, defaults.rows);
+});
+
+t.test('seed: a missing key is added, stored values and extra keys stay', function () {
+    var writes = seeded({ a: false, b: null, c: 'text', extra: 7 }, { a: true, b: 2, c: 3, d: 4 });
+    assert.strictEqual(writes.length, 1);
+    assert.deepStrictEqual(plain(writes[0].value), { a: false, b: null, c: 'text', d: 4, extra: 7 });
+});
+
+t.test('seed: writes nothing when every default key is stored', function () {
+    assert.strictEqual(seeded({ a: false, b: null, extra: 7 }, { a: true, b: 2 }).length, 0);
+});
+
+t.test('seed: a stored value that is not an object counts as nothing stored', function () {
+    var stored = ['abc', 5, true];
+    for (var i = 0; i < stored.length; i++) {
+        var writes = seeded(stored[i], { a: 1 });
+        assert.strictEqual(writes.length, 1);
+        assert.deepStrictEqual(plain(writes[0].value), { a: 1 });
+    }
+});
+
+t.test('seed: a second run after the first writes nothing', function () {
+    var s = setup({ a: 5 });
+    s.st.seed('m', { a: 1, b: 2 });
+    assert.deepStrictEqual(plain(s.st.read('m')), { a: 5, b: 2 });
+    var writes = 0;
+    s.st.write = function () { writes++; };
+    s.st.seed('m', { a: 1, b: 2 });
+    assert.strictEqual(writes, 0);
+});

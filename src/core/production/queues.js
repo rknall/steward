@@ -66,6 +66,15 @@
  *   - a check whose class, member or result cannot be read is null, never
  *     false: an unreadable check never hides an item
  *
+ * A quest's own item is a timed def whose requiresQuest names that quest: one
+ * text, several quest names separated by commas, empty for an item no quest
+ * owns. isQuestItem(item, quest) reads this relation, and nothing else. The
+ * timed lists also hold most produceable buffs, so the list a def stands in
+ * does not say where its item is made: queueIdFor(item) does, for quest items
+ * as for every other produceable buff. isTimedItem(item) tells whether any
+ * timed list holds the item, which for one that is no produceable buff now means
+ * that another building makes it.
+ *
  * Unconfirmed profiles (confirmed false) order with retries 0 and at most one
  * entry in the queue, so a wrong assumption costs one order, not a loop.
  *
@@ -73,7 +82,8 @@
  * (S.kernel.hostRead.pass), so one render or planning pass reads each queue
  * and the building list once. So do the availability reads: the result per
  * item (production.avail|type|name), the player's skills (production.skills)
- * and each static class (production.static|name). Outside a pass they read
+ * and each static class (production.static|name). So does isQuestItem
+ * (production.isQuestItem|item|quest). Outside a pass they read
  * live. The action defs
  * (orderIn, complete) never run inside a pass, so their verification reads
  * always see the host as it is now.
@@ -656,6 +666,11 @@
         return S.core.locale.known('LAB', key) || 'Group ' + page;
     }
 
+    // The title of a page of a buff queue's building.
+    function buffPageTitle(page) {
+        return pageTitle('BuffGroup' + page, page);
+    }
+
     function timedPage(def) {
         var g;
         try { g = call(def, 'GetGroup'); }
@@ -676,7 +691,7 @@
             if (rec.queue !== type) continue;
             var page = rec.group || null;
             out.push(itemEntry(rec.name, buffAvail(type, rec), page,
-                page === null ? null : pageTitle('BuffGroup' + page, page)));
+                page === null ? null : buffPageTitle(page)));
         }
         return out;
     }
@@ -781,6 +796,87 @@
             S.kernel.warn('production', 'isProducible(' + type + ', ' + item + ') threw:', e);
             return null;
         }
+    }
+
+    // Whether a comma-separated list of quest names holds this quest as a whole
+    // name; quest names share long prefixes, so a part must never match.
+    function namesQuest(text, quest) {
+        var parts = text.split(',');
+        for (var i = 0; i < parts.length; i++) {
+            if (S.kernel.is.trim(parts[i]) === quest) return true;
+        }
+        return false;
+    }
+
+    // Whether one timed def is this quest's own item, or null when the def
+    // cannot be read. The game keeps both fields as text, also when empty, so
+    // anything else is a failed read and not an item without a quest.
+    function defOfQuest(def, item, quest) {
+        try {
+            var name = def.name_string;
+            if (typeof name !== 'string') return null;
+            if (name !== item) return false;
+            var owner = def.requiresQuest;
+            return typeof owner === 'string' ? namesQuest(owner, quest) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Whether one timed def is of this item, or null when it cannot be read.
+    function defIs(def, item) {
+        try { return typeof def.name_string === 'string' ? def.name_string === item : null; }
+        catch (e) { return null; }
+    }
+
+    // Whether a type's list holds a def that test accepts, or null when the list
+    // or a def that could be it cannot be read. test answers true, false or null.
+    function listHas(type, test) {
+        var vec;
+        try { vec = timedDefs(type); }
+        catch (e) { return null; }
+        if (vec === null) return null;
+        var unknown = false;
+        for (var i = 0; i < vec.length; i++) {
+            var fits = test(vec[i]);
+            if (fits === true) return true;
+            if (fits === null) unknown = true;
+        }
+        return unknown ? null : false;
+    }
+
+    // Off the home zone queueTypes() is empty because nothing was read, which
+    // says nothing about the item.
+    function anyListHas(test) {
+        if (S.core.zone.isHome() !== true) return null;
+        var types = queueTypes();
+        if (types === null) return null;
+        var unknown = false;
+        for (var i = 0; i < types.length; i++) {
+            if (types[i].kind !== S.ProductionKind.Timed) continue;
+            var fits = listHas(types[i].type, test);
+            if (fits === true) return true;
+            if (fits === null) unknown = true;
+        }
+        return unknown ? null : false;
+    }
+
+    // Whether the item is this quest's own: false for a normal buff, a unit,
+    // another quest's item or an unknown one, null when that cannot be read. A
+    // def that was found counts even when another list could not be read. It says
+    // nothing about where the item is made or whether it can be ordered now;
+    // queueIdFor and isProducible do.
+    function isQuestItem(item, quest) {
+        if (typeof item !== 'string' || !item || typeof quest !== 'string' || !quest) return null;
+        return S.kernel.hostRead.cached('production.isQuestItem|' + item + '|' + quest, function () {
+            return anyListHas(function (def) { return defOfQuest(def, item, quest); });
+        });
+    }
+
+    // Whether the timed list of any building on the island holds the item, null when
+    // that cannot be read.
+    function isTimedItem(item) {
+        return anyListHas(function (def) { return defIs(def, item); });
     }
 
     // The price of the next book: the highest level whose amountProduced the
@@ -943,6 +1039,9 @@
     P0.cooldownMs  = cooldownMs;
     P0.itemsOf     = itemsOf;
     P0.isProducible = isProducible;
+    P0.isQuestItem = isQuestItem;
+    P0.isTimedItem = isTimedItem;
+    P0.buffPageTitle = buffPageTitle;
     P0.itemInfo    = itemInfo;
     P0.yieldIn     = yieldIn;
     P0.bookInfo    = bookInfo;

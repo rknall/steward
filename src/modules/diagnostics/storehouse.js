@@ -24,9 +24,6 @@
 
     if (!S.modules.diagnostics) S.modules.diagnostics = {};
 
-    // Longest log line when the dump cannot be written to a file.
-    var CHUNK_LEN = 1500;
-
     // The two resources with caps of their own, so the dump shows whether the
     // host exposes those caps.
     var CAP_PROBES = ['StarfallStarDust', 'StarfallStarShards'];
@@ -320,8 +317,8 @@
         };
     }
 
-    // Logs the document in pieces for a dump that has no file to go to.
-    function logChunks(cat, doc) {
+    // The pieces the document is logged in for a dump that has no file to go to.
+    function partsOf(doc) {
         var parts = [
             ['head', { zoneId: doc.zoneId, home: doc.home, activeEvents: doc.activeEvents,
                        capacity: doc.capacity, hostTabMap: doc.hostTabMap,
@@ -331,16 +328,7 @@
             ['held', doc.held],
             ['star', doc.star]
         ];
-        for (var p = 0; p < parts.length; p++) {
-            var text;
-            try { text = JSON.stringify(parts[p][1]); }
-            catch (e) { text = '[unprintable]'; }
-            var n = Math.max(1, Math.ceil(text.length / CHUNK_LEN));
-            for (var c = 0; c < n; c++) {
-                S.kernel.log(cat, parts[p][0] + ' ' + (c + 1) + '/' + n + ': ' +
-                                  text.substr(c * CHUNK_LEN, CHUNK_LEN));
-            }
-        }
+        return parts;
     }
 
     function dump() {
@@ -359,7 +347,7 @@
         } else {
             S.kernel.warn(cat, w && w.path ? 'write failed: ' + w.message
                                            : 'no writable dumps folder, logging the document');
-            logChunks(cat, doc);
+            S.modules.diagnostics.inspect.logChunks(cat, partsOf(doc));
             S.kernel.ui.notify('Storehouse dumped to log (category ' + cat + ').');
         }
         S.kernel.log(cat, '--- end storehouse ---');

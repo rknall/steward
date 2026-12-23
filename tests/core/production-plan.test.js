@@ -485,3 +485,22 @@ t.test('plan: orderRuns places one order per type per call', function () {
     res = T.plan([two[1]], { orderRuns: runsOf(2), maxOrders: 2 });
     assert.equal(res.rows[0].status, T.D.Order);
 });
+
+t.test('plan: a type hold holds needs of that type only, on the amount and the idle path', function () {
+    var T = setup();
+    T.S.core.production.demand.hold('quests', 'q', { type: 1, label: 'Quest' });
+    var needs = [
+        need('production', 'plank', 1, 'BB_Plank', 3, K_Q),
+        need('production', 'oil', 20, 'Oil', 5, K_Q)
+    ];
+    [null, function () { return 1; }].forEach(function (orderRuns) {
+        var res = T.S.core.production.plan(needs, { actFor: 'production', read: T.read, orderRuns: orderRuns });
+        assert.equal(res.rows[0].status, T.D.Held);
+        assert.equal(res.rows[1].status, T.D.Order);
+        assert.deepEqual(plain(res.orders).map(function (o) { return o.key; }), ['oil']);
+    });
+    // The owner of the hold orders into the type it holds.
+    var own = T.S.core.production.plan([need('quests', 'plank', 1, 'BB_Plank', 3, K_Q)],
+        { actFor: 'quests', read: T.read });
+    assert.equal(own.rows[0].status, T.D.Order);
+});

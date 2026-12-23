@@ -316,6 +316,27 @@
         return copy(out);
     }
 
+    // Writes a module's defaults when nothing usable is stored or a default
+    // key is missing; otherwise writes nothing. Modules seed at boot so the
+    // stored settings carry `enabled`, which is what makes the kernel show
+    // the tile switch and the quick toggle, and so readers of the raw stored
+    // object see every key. A stored value always wins, whatever its type;
+    // extra stored keys are kept. A stored non-object (a hand-edited file)
+    // counts as nothing stored: merging it would copy a string's characters.
+    function seed(moduleId, defaults) {
+        var stored = S.kernel.settings.read(moduleId);
+        if (!stored || typeof stored !== 'object') {
+            S.kernel.settings.write(moduleId, copy(defaults));
+            return;
+        }
+        for (var k in defaults) {
+            if (has(defaults, k) && !has(stored, k)) {
+                S.kernel.settings.write(moduleId, S.kernel.settings.merged(moduleId, defaults));
+                return;
+            }
+        }
+    }
+
     S.kernel.settings = {
         load:  load,
         save:  save,
@@ -326,6 +347,7 @@
         all:   all,
         replaceAll: replaceAll,
         merged: merged,
+        seed:  seed,
         copy:  copy
     };
 

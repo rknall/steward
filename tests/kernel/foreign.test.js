@@ -151,6 +151,15 @@ t.test('foreign: held() follows the override and the state', function () {
     assert.strictEqual(e.F.held(), e.F.HELD);
 });
 
+t.test('foreign: a running autoTSO holds quests until Settings allows it', function () {
+    var e = setup();
+    e.H.ctx.aQueue = { queue: [], last: T0 };
+    assert.strictEqual(e.F.held(Scope.Quests), e.F.HELD);
+    assert.strictEqual(e.F.heldBy(Scope.Quests), 'autoTSO');
+    e.H.settings.write(e.F.NS, { allowAutoTSO: true });
+    assert.strictEqual(e.F.held(Scope.Quests), null);
+});
+
 t.test('foreign: allowed() is false when settings throw', function () {
     var e = setup();
     e.S.kernel.settings.merged = function () { throw new Error('x'); };
@@ -166,7 +175,7 @@ t.test('foreign: WARN and one alert on Running, no repeat, one line on clear', f
     var w = e.lines().filter(function (l) { return l.level === 'warn'; });
     assert.strictEqual(w.length, 1);
     assert.strictEqual(w[0].args[0], 'autoTSO detected: running v2.0.3, features Deposits; ' +
-        'map starts, building and deposit removal held');
+        'map starts, building, deposit removal and quests held');
     assert.strictEqual(e.alerts.length, 1);
     assert.ok(/^Steward: autoTSO is running in this client: map starts/.test(e.alerts[0]));
 
@@ -341,6 +350,13 @@ dmMalformed('stopWatch array', function (r) { r.stopWatch = [1, 2]; }, false);
 dmMalformed('throwing getter', function (r) {
     Object.defineProperty(r, 'runs', { get: function () { throw new Error('bridge'); } });
 }, false);
+
+t.test('foreign DM: a busy drunkenMiner does not hold quests', function () {
+    var e = setup();
+    withDM(e, dmIdle()).sender.items = [{ grid: 1 }];
+    assert.strictEqual(e.F.check().drunkenMiner.state, e.S.ForeignState.Running);
+    assert.strictEqual(e.F.held(Scope.Quests), null);
+});
 
 t.test('foreign DM: a throwing window getter is Absent without throwing', function () {
     var e = setup();

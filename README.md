@@ -34,10 +34,11 @@ Steward stands on the work of others, and a big thank you goes to them:
 | diagnostics | Read-only probes on the Settings screen that dump kernel, host and specialist state to the log. |
 | eventcalc | Read-only event calculator: explorer event-item estimate and refill calculator for event fields. |
 | explorers | Sends idle explorers to the task chosen by the precedence chain in `docs/CORE_USAGE.md`. |
-| geologists | Sends idle geologists to deposit-search tasks, up to the wanted number of deposits per type. |
+| geologists | Sends idle geologists to deposit-search tasks, up to the wanted number of deposits per type, and for quest steps that ask for searches. |
 | mail | Opens the mail types you choose (loot and treasure finds, geologist finds, adventure loot, adventure shipments, gifts, battle reports) on the home island, from a card on the Mail tab. |
 | mining | Builds, upgrades, pauses and buffs the mines and masons on the home island. |
 | production | Keeps the timed production queues of the home island busy with automatic orders and buffs, managed in its own Steward production window. |
+| quests | Runs the home-island quests you switch on: starts and reads them, makes and uses quest items, pays costs, claims rewards and can run an adventure template you pick. |
 | updater | Checks GitHub Releases, installs a chosen release and steps down to an older one. |
 
 ## Install

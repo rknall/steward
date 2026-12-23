@@ -22,6 +22,8 @@
  *   - the host's defines.MAX_PRODUCTION_AMOUNT (25) is the most the order
  *     panel allows per message; maxProductionAmount() reads it once and
  *     falls back to STACK_SIZE 25 only while it cannot be read
+ *   - an entry can leave its queue minutes before its items show in the star
+ *     menu; onTheWay() counts the items in that gap
  *
  * The buff list is read through buffTable(), once per read pass.
  *
@@ -61,6 +63,10 @@
     }());
 
     var ORDER_TIMEOUT_MS = 15000;
+
+    // How long an order may be neither queued nor in the star menu before its
+    // caller takes it for lost.
+    var ORDER_LOST_MS = 600000;
 
     var MESSAGE_ORDER = 91;
     var VO_ORDER      = 'Communication.VO::dTimedProductionVO';
@@ -121,12 +127,13 @@
         if (skipped > 0) {
             S.kernel.debug('production', skipped + ' produceable buff definition(s) unreadable - skipped');
         }
-        return { list: list, byName: byName };
+        return { list: list, byName: byName, skipped: skipped };
     }
 
-    // The produceable buffs as { list: [rec], byName: { name: rec } } with
-    // rec = { name, def, group, queue }; group and queue are null when the
-    // group cannot be read. null when the list cannot be read. Read once per
+    // The produceable buffs as { list: [rec], byName: { name: rec }, skipped }
+    // with rec = { name, def, group, queue }; group and queue are null when the
+    // group cannot be read. skipped is the number of definitions without a readable
+    // name. null when the list cannot be read. Read once per
     // read pass; the table is shared, so callers never change it.
     function buffTable() {
         return S.kernel.hostRead.cached('production.buffTable', readBuffTable);
@@ -165,6 +172,20 @@
             return null;
         }
         return rec.queue;
+    }
+
+    // The page of the Provision House a buff is made on, as the text of its group:
+    // false when the list reads and the Provision House does not offer the item, null
+    // when the list, a definition that could be the item or its group cannot be
+    // read. Buildings with a queue of their own number their pages the same way, so a
+    // page alone names no building.
+    function provisionPage(name) {
+        var t = buffTable();
+        if (t === null) return null;
+        if (!has(t.byName, name)) return t.skipped > 0 ? null : false;
+        var rec = t.byName[name];
+        if (rec.queue === null) return null;
+        return rec.queue === BUFF_QUEUE_DEFAULT ? rec.group : false;
     }
 
     // Items one production run yields: 1 for a unit, the buff definition's
@@ -260,6 +281,18 @@
         var q = queuedIn(type, item);
         var y = S.core.production.yieldIn(type, item);
         return (q === null || y === null) ? null : q * y;
+    }
+
+    // Pure. Items that were ordered and show in neither the queue nor the stock
+    // now: everything queued before the order plus what it added, less what is
+    // queued now and what the stock rose since. rec: { count, queued, stock }, the
+    // items ordered and the queued items and stock read before the send. An
+    // earlier order still queued at that time is counted too. null when any of
+    // the numbers is unreadable.
+    function onTheWay(rec, queued, stock) {
+        var finite = S.kernel.is.finite;
+        if (!finite(rec.count) || !finite(rec.queued) || !finite(rec.stock) || !finite(queued) || !finite(stock)) return null;
+        return Math.max(0, rec.count + rec.queued - queued - Math.max(0, stock - rec.stock));
     }
 
     // Cost lines [{ name, amount }] of a definition's GetCosts_vector, or null
@@ -617,9 +650,12 @@
     P.queued              = queued;
     P.queuedIn            = queuedIn;
     P.isProduceable       = isProduceable;
+    P.provisionPage       = provisionPage;
     P.yieldOf             = yieldOf;
     P.queuedItems         = queuedItems;
     P.queuedItemsIn       = queuedItemsIn;
+    P.onTheWay            = onTheWay;
+    P.ORDER_LOST_MS       = ORDER_LOST_MS;
     P.costs               = costs;
     P.costLines           = costLines;
     P.stacks              = stacks;

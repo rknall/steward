@@ -270,14 +270,15 @@
 
     // What a send asks the foreign gate about. Each known script holds only
     // the scopes it does itself (autoTSO: map start, building, deposit
-    // removal; drunkenMiner: building, production switches). A value that is
-    // not one of these means every scope.
+    // removal, quests; drunkenMiner: building, production switches). A value
+    // that is not one of these means every scope.
     // Users: kernel/38_foreign.js, core/actions.js and the sends it gates.
     S.ForeignHold = {
         MapStart:       'HoldMapStart',
         Building:       'HoldBuilding',
         DepositRemoval: 'HoldDepositRemoval',
-        Production:     'HoldProduction'
+        Production:     'HoldProduction',
+        Quests:         'HoldQuests'
     };
 
     // How the explorers and geologists modules pick tasks. Auto: the module's
@@ -310,6 +311,103 @@
         Override: 'SourceOverride',
         Template: 'SourceTemplate',
         Auto:     'SourceAuto'
+    };
+
+    // What one quest step asks for. Paid is a payment step where what is paid
+    // (units, resources, buffs) cannot be told. Unknown is a step that matches
+    // no known shape, so nothing acts on it.
+    // Users: core/quests.js (step reader), modules/quests.
+    S.QuestStep = {
+        ResourceGathered:  'QuestStepResourceGathered',
+        ResourceProduced:  'QuestStepResourceProduced',
+        GoodsBought:       'QuestStepGoodsBought',
+        GoodsSold:         'QuestStepGoodsSold',
+        ResourceOwned:     'QuestStepResourceOwned',
+        BuildingOwned:     'QuestStepBuildingOwned',
+        UnitOwned:         'QuestStepUnitOwned',
+        UnitProduced:      'QuestStepUnitProduced',
+        UnitPaid:          'QuestStepUnitPaid',
+        ResourcePaid:      'QuestStepResourcePaid',
+        BuffApplied:       'QuestStepBuffApplied',
+        BuffProduced:      'QuestStepBuffProduced',
+        BuffOwned:         'QuestStepBuffOwned',
+        BuffPaid:          'QuestStepBuffPaid',
+        ItemsProduced:     'QuestStepItemsProduced',
+        FriendBuffed:      'QuestStepFriendBuffed',
+        SpecialistTask:    'QuestStepSpecialistTask',
+        AdventureCompleted: 'QuestStepAdventureCompleted',
+        BuildingDestroyed: 'QuestStepBuildingDestroyed',
+        SubQuest:          'QuestStepSubQuest',
+        ClickObject:       'QuestStepClickObject',
+        Paid:              'QuestStepPaid',
+        Unknown:           'QuestStepUnknown'
+    };
+
+    // Where one listed quest stands. Unread: in the quest pool but not yet
+    // read in the game, so its steps do not count. Starting: the start item
+    // was used and the quest has not been seen yet. Unknown: the pool could
+    // not be read, which must never pass for NotStarted.
+    // Users: modules/quests.
+    S.QuestState = {
+        NotStarted:  'QuestStateNotStarted',
+        NoStartItem: 'QuestStateNoStartItem',
+        Starting:    'QuestStateStarting',
+        Unread:      'QuestStateUnread',
+        Running:     'QuestStateRunning',
+        Blocked:     'QuestStateBlocked',
+        Finished:    'QuestStateFinished',
+        Unknown:     'QuestStateUnknown'
+    };
+
+    // What steward does about one open quest step. ToApply and ToPay: its next
+    // action. Ordered: the item is queued or on its way to the star menu, or the unit
+    // is in training.
+    // WaitQueue: the item is ordered once its queue is free. Short: a resource
+    // the item costs is missing. NotOrderable: the game does not offer the item
+    // now. Counting: the item was used and the game has not counted it yet.
+    // Waiting: nothing to do but wait for the player or the island.
+    // AfterRun: units are missing or due to be paid, but none are trained or paid
+    // while an adventure run has its troops away.
+    // The Run values are for a step that asks to finish an adventure. RunDue: a
+    // run starts next. RunWaits: it cannot start yet. RunNoMap: the star menu has
+    // no map for it. RunGoing: the run goes. RunCounting: it is over and the game
+    // has not counted it yet.
+    // Users: modules/quests (work.js and runs.js write it, ui.js names it).
+    S.QuestWork = {
+        ToApply:      'QuestWorkToApply',
+        ToPay:        'QuestWorkToPay',
+        Ordered:      'QuestWorkOrdered',
+        WaitQueue:    'QuestWorkWaitQueue',
+        Short:        'QuestWorkShort',
+        NotOrderable: 'QuestWorkNotOrderable',
+        Counting:     'QuestWorkCounting',
+        Waiting:      'QuestWorkWaiting',
+        AfterRun:     'QuestWorkAfterRun',
+        RunDue:       'QuestWorkRunDue',
+        RunWaits:     'QuestWorkRunWaits',
+        RunNoMap:     'QuestWorkRunNoMap',
+        RunGoing:     'QuestWorkRunGoing',
+        RunCounting:  'QuestWorkRunCounting'
+    };
+
+    // Where the adventure run started for one quest step stands. Finished: the
+    // map is over and the client is home again; the game may not have counted
+    // it yet. Stopped: the series ended with a reason and starts no more runs.
+    // Users: modules/adventures (run.js questRun answers it), modules/quests.
+    S.QuestRun = {
+        Running:  'QuestRunRunning',
+        Paused:   'QuestRunPaused',
+        Finished: 'QuestRunFinished',
+        Stopped:  'QuestRunStopped'
+    };
+
+    // How a listed quest is grouped. The values are the plain group names the
+    // list has always used, so stored or dumped entries keep their meaning.
+    // Users: modules/quests (list, and the view that groups its rows).
+    S.QuestGroup = {
+        Letter:     'letter',
+        Mini:       'mini',
+        Repeatable: 'repeatable'
     };
 
 }(Steward));

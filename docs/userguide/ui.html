@@ -15,7 +15,7 @@
 
 <h2>The dashboard</h2>
 <p>Open it with <code>Open Dashboard&hellip;</code>. Its title is <code>Steward</code>. The header shows a badge (Running or Paused) and a one-line summary. Under it is a tab bar, then one panel with the selected tab.</p>
-<p>The tabs are <code>Overview</code>, then <code>Explorers</code>, <code>Geologists</code>, <code>Mining</code>, <code>Collect</code>, <code>Mail</code> and <code>Events</code>. A tab is shown only when a module belongs on it. A tab carries a dot when one of its modules has an on/off switch. The dot is lit while a module is on and steward is not paused. A tab carries a mark while a module there has unsaved changes.</p>
+<p>The tabs are <code>Overview</code>, then <code>Explorers</code>, <code>Geologists</code>, <code>Mining</code>, <code>Collect</code>, <code>Mail</code>, <code>Events</code> and <code>Quests</code>. A tab is shown only when a module belongs on it. A tab carries a dot when one of its modules has an on/off switch. The dot is lit while a module is on and steward is not paused. A tab carries a mark while a module there has unsaved changes.</p>
 <p>The <code>Overview</code> tab shows:</p>
 <ul>
   <li><code>Automation</code>, the master switch. It pauses at once: it is the pause, not a setting.</li>
@@ -23,7 +23,7 @@
   <li>the check interval and <code>Build</code>, the version you run.</li>
   <li>one tile per module that has one. The tile switches are ordinary settings and wait for Save.</li>
 </ul>
-<p>On a module tab, the module's settings stand in a column beside its main area. In a small window, that column folds into a one-line strip with a <code>Show settings</code> link. To fold the column again, use <code>Hide settings</code>.</p>
+<p>On a module tab, the module's settings stand in a column beside its main area. In a small window, that column folds into a one-line strip with a <code>Show settings</code> link. To fold the column again, use <code>Hide settings</code>. The <code>Quests</code> tab has no such column. Its settings are in the <code>Quest settings</code> card. See <a href="quests.html">Quests</a>.</p>
 <p>The Economy Advisor is a second window that works like the dashboard. Open it with <code>Open Economy Advisor&hellip;</code> in the <code>~Steward~</code> menu, or with the <code>Economy Advisor &rsaquo;</code> link in the header of the dashboard. It has its own <code>Overview</code> tab and the <code>Production</code> tab.</p>
 
 <figure class="ug-shot" data-shot="ui-dashboard.png"><div class="ug-shot-box">Screenshot to come: the Steward dashboard with its tab bar</div><figcaption>The Steward dashboard.</figcaption></figure>
@@ -41,7 +41,7 @@
   <li>one group per module that has no dashboard tab of its own (Adventures, Diagnostics and Updates).</li>
 </ul>
 <p>In the <code>Scheduler</code> card, <code>Check for work every</code> sets how often steward looks for something to do. It accepts at least 10 seconds. A lower value is faster but busier.</p>
-<p>The <code>Other scripts</code> card has a <code>Detected</code> field and one switch per script. The field shows whether autoTSO (<code>user_auto.js</code>) and drunkenMiner are detected in this client. It reads <code>not detected</code>, or for example <code>drunkenMiner busy (active build run, 2 queued sends)</code>. The switches are <code>Run alongside autoTSO</code> and <code>Run alongside drunkenMiner</code>, both off by default. While drunkenMiner is busy and its switch is off, steward holds mine building, upgrades and pauses, and does not buff the mines drunkenMiner works on. While autoTSO is running and its switch is off, steward holds map starts, building (placing, rebuilding, upgrading) and deposit removal, and waits instead. Army raises and run starts are not held. The switch applies when you click Save, with no restart. See <a href="troubleshooting.html">Troubleshooting</a>.</p>
+<p>The <code>Other scripts</code> card has a <code>Detected</code> field and one switch per script. The field shows whether autoTSO (<code>user_auto.js</code>) and drunkenMiner are detected in this client. It reads <code>not detected</code>, or for example <code>drunkenMiner busy (active build run, 2 queued sends)</code>. The switches are <code>Run alongside autoTSO</code> and <code>Run alongside drunkenMiner</code>, both off by default. While drunkenMiner is busy and its switch is off, steward holds mine building, upgrades and pauses, and does not buff the mines drunkenMiner works on. While autoTSO is running and its switch is off, steward holds map starts, building (placing, rebuilding, upgrading), deposit removal and quests, and waits instead. Army raises and run starts are not held. The switch applies when you click Save, with no restart. See <a href="troubleshooting.html">Troubleshooting</a>.</p>
 <p>Modules whose buttons act at once, such as Diagnostics, are listed under <code>RUNS AT ONCE</code>. Save does nothing for those buttons. Diagnostics also has two sampler fields in its Army card. Those fields apply on Save.</p>
 
 <figure class="ug-shot" data-shot="ui-settings.png"><div class="ug-shot-box">Screenshot to come: the Steward settings screen, General group</div><figcaption>The Steward settings screen.</figcaption></figure>

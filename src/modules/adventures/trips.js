@@ -94,8 +94,9 @@
  * collectibles: on a scenario island every pick-up is counted by a quest.
  *
  * Bundle slot: module file, after templates.js and before watcher.js; top
- * level only assigns S.modules.adventures.trips; state, loader, watcher,
- * home, away, scenarios and every core are read at call time.
+ * level only assigns S.modules.adventures.trips and takes MAKE_LOST_MS from
+ * core/production.js, as core loads first; state, loader, watcher, home, away,
+ * scenarios and every other core name are read at call time.
  */
 
 (function (S) {
@@ -104,7 +105,7 @@
 
     // Starting values, to be tuned in game.
     var PRODUCE_RETRY_MS = 60000;    // a failed item order is tried again after this
-    var MAKE_LOST_MS     = 600000;   // an order neither queued nor in the star menu this long is lost
+    var MAKE_LOST_MS     = S.core.production.ORDER_LOST_MS;   // an order neither queued nor in the star menu this long is lost
     var APPLY_QUIET_MS   = 600000;   // quiet time a quest gets to want an item
     var TRIP_MAX_MS      = 300000;   // quiet time a trip waits for quests and objects
     var QUEST_SETTLE_MS  = 20000;    // settle after a quest read or claim on the island
@@ -292,16 +293,12 @@
     }
 
     // Items a MAKE mark's orders owe that neither the queue nor the star menu
-    // shows now: everything queued at its read plus what it ordered, less what is
-    // queued now and the stock rise since the read. An entry that leaves the queue
-    // before its items reach the star menu stays counted, also an earlier order
-    // that was still queued when more of the item was ordered. null for a mark
+    // shows now, as the core's onTheWay counts them. null for a mark
     // without a send record (none sent, sent by an older version, or cleared by
     // Resume), which keeps the plain wait-then-order-again path.
     function onTheWay(m, it) {
         if (!m || typeof m.sentAt !== 'number') return null;
-        if (typeof m.count !== 'number' || typeof m.stock !== 'number' || typeof m.queued !== 'number') return null;
-        return Math.max(0, m.count + m.queued - it.q - Math.max(0, it.stock - m.stock));
+        return S.core.production.onTheWay(m, it.q, it.stock);
     }
 
     // def with its send wrapped so the MAKE mark name gets rec (count, stock,

@@ -641,3 +641,107 @@ t.test('busyOnDeposit does not count an Unknown geologist', function () {
     H.Steward.core.specialists.searchingIndex = function () { return idx; };
     t.assert.strictEqual(H.Steward.modules.geologists.busyOnDeposit([unknown], idx), 0);
 });
+
+// ---- searches for quest steps --------------------------------------------------
+
+// Plans with these rows ({ Name: { enabled, max, kinds } }, all others off) while
+// quests need `need` (deposit name -> searches). opts: onMap (IronOre deposits),
+// extra (more settings). Returns 'uid>Deposit', in queue order.
+function questPlan(H, list, rows, need, opts) {
+    opts = opts || {};
+    var s = onlyEnable('', 0);
+    Object.keys(rows).forEach(function (k) { s.deposits[k] = rows[k]; });
+    Object.keys(opts.extra || {}).forEach(function (k) { s[k] = opts.extra[k]; });
+    var z = H.zone.zone().specialists(list);
+    Object.keys(s.deposits).forEach(function (k) { z.deposits(k, []); });
+    var found = [];
+    for (var i = 0; i < (opts.onMap || 0); i++) found.push(H.zone.deposit({ name: 'IronOre', grid: 10 + i }));
+    z.deposits('IronOre', found);
+    z.mountOnPlayer((H.host.game.gi.mCurrentPlayer = {}));
+    H.host.game.gi.mCurrentPlayerZone = z.zone;
+    H.settings.write('geologists', s);
+    H.Steward.modules.quests.work.openSearches = typeof need === 'function' ? need : function (busyOn) {
+        var out = {};
+        Object.keys(need).forEach(function (k) { out[k] = need[k] - busyOn(k).searching.length - busyOn(k).sent; });
+        return out;
+    };
+    H.clearQueued();
+    H.module('geologists').plan({ zone: { isHome: true } });
+    return H.queued().map(function (q) { return q.params[0] + '>' + q.params[2]; });
+}
+
+function idles(H, n) {
+    var out = [];
+    for (var i = 1; i <= n; i++) out.push(H.specs.geologist({ name: 'g' + i, uid: 'g' + i }));
+    return out;
+}
+
+t.test('quest: a search goes out at max and with max 0, but not with Search off', function () {
+    var H = harness.boot();
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 3), { IronOre: { enabled: true, max: 1 } }, { IronOre: 2 },
+        { onMap: 1 }), ['g1>IronOre', 'g2>IronOre']);
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 3), { IronOre: { enabled: true, max: 0 } }, { IronOre: 2 }).length, 2);
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 3), { IronOre: { enabled: false, max: 5 } }, { IronOre: 2 }), []);
+});
+
+t.test('quest: a type gets the larger of both needs, never the sum', function () {
+    var H = harness.boot();
+    var rows = { IronOre: { enabled: true, max: 3 } };
+    t.assert.strictEqual(questPlan(H, idles(H, 6), rows, { IronOre: 2 }).length, 3);
+    t.assert.strictEqual(questPlan(H, idles(H, 6), rows, { IronOre: 5 }).length, 5);
+    t.assert.strictEqual(questPlan(H, idles(H, 6), rows, {}).length, 3);
+});
+
+t.test('quest: geologists out for the type are taken off the need', function () {
+    var H = harness.boot();
+    var iron = H.Steward.core.deposits.indexOf('IronOre');
+    var list = idles(H, 3).concat(H.specs.geologist({ name: 'b', uid: 'b', task: H.specs.task(1, iron, 1000) }));
+    H.Steward.core.specialists.sendGuard.note('geologists', 'g1', 'g1', 'IronOre');
+    t.assert.deepStrictEqual(questPlan(H, list, { IronOre: { enabled: true, max: 0 } }, { IronOre: 3 }), ['g2>IronOre']);
+});
+
+t.test('quest: its searches come before the normal need of another type', function () {
+    var H = harness.boot();
+    var rows = { Stone: { enabled: true, max: 5 }, IronOre: { enabled: true, max: 0 } };
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 1), rows, { IronOre: 1 }), ['g1>IronOre']);
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 1), rows, {}), ['g1>Stone']);
+});
+
+t.test('quest: template geologists go first, and overrides and kinds stay in force', function () {
+    var H = harness.boot();
+    var rows = { IronOre: { enabled: true, max: 0 } };
+    var tpl = { mode: H.Steward.SpecialistMode.Template,
+        template: { file: 't', entries: { g3: { key: 'g3', deposit: 'IronOre', name: 'g3' } } } };
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 3), rows, { IronOre: 2 }, { extra: tpl }), ['g3>IronOre', 'g1>IronOre']);
+    tpl.ignoreMax = true;
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 3), rows, { IronOre: 2 }, { extra: tpl }), ['g3>IronOre', 'g1>IronOre']);
+
+    H = harness.boot();
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 2), rows, { IronOre: 2 }, { extra: { overrides: { g1: ['Stone'] } } }),
+        ['g2>IronOre']);
+    H.Steward.core.specialists.kind = function (g) { return g.GetName_string() === 'g2' ? 76 : 2; };
+    H.settings.write('geologists', { overrides: { g1: [] } });
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 3), { IronOre: { enabled: true, max: 0, kinds: [76] } }, { IronOre: 3 }),
+        ['g2>IronOre']);
+});
+
+t.test('quest: a fault in the quests module or an unreadable list adds no search', function () {
+    var H = harness.boot();
+    var rows = { IronOre: { enabled: true, max: 1 } };
+    t.assert.deepStrictEqual(questPlan(H, idles(H, 3), rows, function () { throw new Error('x'); }), ['g1>IronOre']);
+    delete H.Steward.modules.quests.work;
+    H.clearQueued();
+    H.module('geologists').plan({ zone: { isHome: true } });
+    t.assert.strictEqual(H.queued().length, 1);
+    H = harness.boot();
+    t.assert.deepStrictEqual(questPlan(H, [ghostGeologist(H)].concat(idles(H, 2)), rows, { IronOre: 2 }), []);
+});
+
+t.test('quest: the needs are asked for also while nobody is idle', function () {
+    var H = harness.boot();
+    var iron = H.Steward.core.deposits.indexOf('IronOre');
+    var busy = null;
+    questPlan(H, [H.specs.geologist({ name: 'b', uid: 'b', task: H.specs.task(1, iron, 1000) })],
+        { IronOre: { enabled: true, max: 0 } }, function (busyOn) { busy = busyOn('IronOre'); return {}; });
+    t.assert.strictEqual(JSON.stringify(busy), '{"searching":["b"],"sent":0}');
+});

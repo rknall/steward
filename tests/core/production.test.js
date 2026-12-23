@@ -360,6 +360,29 @@ t.test('queuedItems is runs times yield', function () {
     assert.strictEqual(b.P.queuedItems('BB_Plank'), null);
 });
 
+t.test('onTheWay counts what neither the queue nor the stock shows yet', function () {
+    var P = setup().P;
+    var rec = { count: 5, queued: 2, stock: 10 };
+    assert.strictEqual(P.onTheWay(rec, 2, 10), 5, 'not in the queue yet');
+    assert.strictEqual(P.onTheWay(rec, 7, 10), 0, 'all queued');
+    assert.strictEqual(P.onTheWay(rec, 5, 10), 2, 'the earlier order left the queue');
+    assert.strictEqual(P.onTheWay(rec, 5, 12), 0);
+    assert.strictEqual(P.onTheWay(rec, 0, 13), 4);
+    assert.strictEqual(P.onTheWay(rec, 0, 17), 0);
+    assert.strictEqual(P.onTheWay(rec, 0, 4), 7, 'used stock does not count as arrived or missing');
+    assert.strictEqual(P.onTheWay(rec, 20, 30), 0);
+    [null, undefined, NaN, '3'].forEach(function (bad) {
+        assert.strictEqual(P.onTheWay(rec, bad, 10), null);
+        assert.strictEqual(P.onTheWay(rec, 2, bad), null);
+        ['count', 'queued', 'stock'].forEach(function (k) {
+            var r = { count: 5, queued: 2, stock: 10 };
+            r[k] = bad;
+            assert.strictEqual(P.onTheWay(r, 2, 10), null, k);
+        });
+    });
+    assert.strictEqual(P.ORDER_LOST_MS, 600000);
+});
+
 t.test('the queue entry line is logged once per buff and never for a unit', function () {
     var b = setup();
     b.world.queues[1].entries.push({ type: 'BB_Plank', amount: 4 });
