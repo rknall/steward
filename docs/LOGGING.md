@@ -127,7 +127,7 @@ console.log.2
 console.log.<keepRotated>
 ```
 
-The oldest is deleted before the chain shifts. With `keepRotated` at `0` no rotated file is kept. If you lower `keepRotated`, the excess files are deleted when the setting is saved.
+The oldest is deleted before the chain shifts. With `keepRotated` at `0` no rotated file is kept. If you lower `keepRotated` while `fileEnabled` is `true`, the logger deletes the excess files when the setting is saved. While `fileEnabled` is `false`, the excess files stay.
 
 If a rotation fails, history stays intact and the line that triggered the rotation is still written. The next attempt then happens after a minute. While a rotation is in flight the current file is moved aside to `console.log.rotating`. That file may exist briefly, or remain after a failure. It goes through the chain at the next rotation.
 
@@ -168,7 +168,7 @@ Examples:
 | L5c | ui | warn `ui` | `second hide of <rawId> while it closes: the game may now cover steward windows; restart the client if the game stops reacting` | a `hide.bs.modal` event on a steward modal that is not shown |
 | L6a | lifecycle | log `lifecycle` | `boot complete — <buildLabel> — modules: <n> — state: <active|paused> — dialogs visible: <list>` | end of `boot()` |
 | L6b | lifecycle | warn `lifecycle` | `<n> dialog(s) visible at boot: <list>; queued actions wait until they close` | at boot when the list is not empty |
-| L7a | scheduler | log `scheduler` | `home-only modules held: <reason>` | the first context, and when the home gate shuts; only when a registered module is `homeOnly`. `<reason>` is `connection lost`, `zone loading`, `zone unreadable`, `not on the home island`, `home still loading`, `home settling` or `home check threw` |
+| L7a | scheduler | log `scheduler` | `home-only modules held: <reason>` | the first context, and when the home gate shuts; only when a registered module is `homeOnly`. `<reason>` is the reason that `homeHold()` in `src/core/zone.js` gives, for example `zone loading` or `home settling` |
 | L7b | scheduler | log `scheduler` | `home ready: home-only modules run` | the first context with the gate open, and when it opens again |
 | L7c | queue | log `queue` | `dropping pending action(s) of <id>: <reason>` | the queue drops the pending entries of a held `homeOnly` module before firing the head entry |
 | L7d | production | log `production` | `<name> is held, nothing sent` | a production order reaches its send while the building is still held (30 min order hold); nothing goes out |
@@ -199,7 +199,7 @@ Examples:
 [LOG]   [2026-04-26 14:32:01] [queue] deferring 3 action(s): dialog visible: #steward-production
 ```
 
-To read a stall, use these signs. No heartbeat for more than 15 min means the timer stopped. A `deferring` line with no `resumed` means a dialog holds the queue. A `second hide` WARN marks the moment the stage may have been wedged.
+To read a stall, use these signs. No heartbeat for more than 15 min means the timer stopped. A `deferring` line with no L1d, L1e or L1f line after it means a dialog holds the queue, unless a connection hold (L8a) began after it. A `second hide` WARN marks the moment the stage may have been wedged.
 
 ## Mail lines
 

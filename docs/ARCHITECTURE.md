@@ -53,13 +53,13 @@ Steward
 │   ├── buffing         ← shared building-buff engine: verified apply, per-grid hold, breaker; one instance per owner (mining, production)
 │   ├── buffs           ← buff stock and definitions; actions speed, camp, population, map, building
 │   ├── construction    ← building placement and upgrade action defs, verified on the grid
-│   ├── mail            ← opens the chosen mail types on the home island (Mail card on the Mail tab, 60 s read, up to 10 mails per dismiss, holds while the mail window is open)
 │   ├── production      ← queue profiles and entries per type, generic order, complete, on/off, planner, demand ledger
 │   ├── quests          ← quest pool and claim action
 │   ├── resources       ← resource amount and free population reads
 │   └── sound           ← pause alert sound
 ├── modules
 │   ├── adventures      ← run templates and scenario runs (see [SCENARIOS.md](SCENARIOS.md) and [WAVES.md](WAVES.md)), the run series (home, travel, waves, end of map, return, retrain) and its executors; template steps (unload, send home, pause, timed wait) and Send to the star run on `loader.runStep`, the one step driver
+│   ├── mail            ← opens the chosen mail types on the home island (Mail card on the Mail tab, 60 s read, up to 10 mails per dismiss, holds while the mail window is open)
 │   ├── production      ← automatic queues (one order while a queue is idle), producer buffs, Bookbinder completion and the "Steward production" window (Production Manager, Queues, Settings)
 │   ├── updater         ← release check, verified install, settings backups and restore (see RELEASING.md)
 │   └── <id>            ← exposed only if the module chooses to publish state
@@ -113,10 +113,10 @@ The build script (`scripts/build.js`) concatenates files in this order:
 1. `src/kernel/<NN>_*.js` — sorted by filename. The numeric prefix sets the load order.
 2. `src/core/**/*.js` — sorted by name within each directory. A folder loads before a file of the same name, so `core/production/*.js` runs before `core/production.js`. The folder files create `Steward.core.production` when it is missing and `production.js` extends it.
 3. `src/modules/**/*.js` — sorted by directory then filename.
-4. `src/vendor/**/*.js` — optional, last.
-5. Generated scenarios chunk (`scenarios/*.json` as `Steward.modules.adventures.builtinScenarios`) — after the modules section.
+4. Generated scenarios chunk (`scenarios/*.json` as `Steward.modules.adventures.builtinScenarios`).
+5. `src/vendor/**/*.js` — optional, last.
 
-The numeric prefixes inside `src/kernel/` matter: `00_namespace.js` runs before `40_registry.js` runs before `70_lifecycle.js`. Once the kernel is fully attached, core files can rely on `Steward.kernel.*` being there. By the time module files are concatenated, both kernel and core are available.
+The numeric prefixes inside `src/kernel/` matter: `00_namespace.js` runs before `40_registry.js` runs before `70_lifecycle.js`. Once the kernel is fully attached, core files can rely on `Steward.kernel.*` being there. When the bundle runs a module file, both kernel and core are already attached.
 
 `05_reload.js` runs right after the namespace. When the host reloads userscripts into the same page and global, the new bundle finds the previous instance there. It then shuts that instance down before any later kernel file replaces its `Steward.kernel.*` slots. Every later kernel file must therefore come after it.
 
@@ -149,13 +149,17 @@ The kernel UI is five files that rely on that order. `89_ui_style.js` loads firs
 ## Lifecycle
 
 ```
-boot
+load (the bundle runs once, top to bottom)
   ├─ kernel attaches to global Steward
-  ├─ kernel.settings.load()
   ├─ core attaches helpers to Steward.core.*
-  ├─ each module's IIFE runs and calls Steward.kernel.register({...})
-  ├─ ui shell renders the in-game "Steward" menu entry
-  └─ scheduler.start()           ← begins the tick loop
+  └─ each module's IIFE runs and calls Steward.kernel.register({...})
+
+boot (lifecycle.boot(), on a timer after the load)
+  ├─ settings.load(), then the logger and scheduler settings apply
+  ├─ each module's boot() hook
+  ├─ foreign.check()             ← looks for other scripts in the client
+  ├─ ui.init()                   ← adds the in-game ~Steward~ menu
+  └─ scheduler.start()           ← begins the tick loop, not when steward was paused
 
 tick (every <tickInterval> ms)
   ├─ build ctx (zone, time, session flags)
@@ -198,19 +202,14 @@ Steward.kernel.register({
 | `isReady`  | yes      | Cheap predicate. Called every tick. Errors → treated as `false`. |
 | `plan`     | yes      | Called when `isReady` is true. Errors → swallowed and logged. |
 | `boot`     | no       | Optional one-shot called once after registration completes.   |
-| `settings` | no       | Default settings object; merged on first run only.            |
+
+`register` takes no settings. A module reads and stores its own settings through `Steward.kernel.settings`.
 
 See [`MODULE_GUIDE.md`](MODULE_GUIDE.md) for a worked example.
 
 ## Why this shape
 
 - **Kernel/core/module split** keeps each file's purpose obvious. Search/list operations live in core, and "what to do with a search result" lives in modules.
-- **Single namespace + IIFE** maps cleanly to the runtime — no bundler magic required, the build is plain `cat`.
+- **Single namespace + IIFE** maps cleanly to the runtime — no module bundler is necessary. The build concatenates the source files, adds the built-in scenarios and minifies the result.
 - **Cooperative scheduler** prevents one heavy module from monopolising tick time. See [`SCHEDULER.md`](SCHEDULER.md) for the round-robin cursor mechanics.
 - **Shared enums** at `Steward.<Name>` mean that modules never mistype a string. The literal values are prefixed (`'StatusIdle'`, not `'IDLE'`) so they are self-explanatory if they ever appear in logs or settings JSON.
-
-## What sits on top later (not v0.1)
-
-- A diagnostics module exposing kernel/scheduler/core state through the in-game menu.
-- A template-system family of modules (explorer/geologist/army loadouts) sharing a config UI surface.
-- An auto-update mechanism (out-of-band; deferred indefinitely).

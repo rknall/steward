@@ -16,7 +16,7 @@ src/modules/<id>/
     └── img/      # Screenshots for that page (optional)
 ```
 
-If the module grows, you can split it into more files. The build picks them up alphabetically per directory. Just make sure `module.js` is concatenated last so its `register` call sees the rest of the module's helpers.
+If the module grows, you can split it into more files. The build picks them up alphabetically per directory, so `settings.js` and `ui.js` come after `module.js` in the bundle. When `module.js` loads, the files after it have not run. Read their exports at call time, for example inside `boot`, `isReady` or `plan`, and not while the file loads.
 
 ## The minimum viable module
 
@@ -331,7 +331,7 @@ See [CORE_USAGE.md](CORE_USAGE.md), Rule 6.5.
 
 ## Where to look for examples
 
-- `src/modules/collect/` (v0.1) — the canonical reference module once it lands in P3.
+- `src/modules/collect/` — the canonical reference module.
 - autoTSO's `aBuildings.collectibles` (`autoTSO/user_auto.js:5021`) — proven game-side logic to mirror.
 
 ## User guide page

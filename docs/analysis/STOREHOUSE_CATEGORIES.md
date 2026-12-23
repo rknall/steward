@@ -55,8 +55,9 @@ Upstream `GameDataSource.getResourceList` (`userscripts/user_shortcut_trader.js:
 - Items inside a tab are sorted by localized name.
 - Names: `loca.GetText("LAB", tab)` for tabs, `loca.GetText("RES", name)` for items.
 
-The copy in the local clone (`:339-385`) is older: it sorts the tab names. Steward uses the upstream
-order above.
+The copy in the local clone (`:339-385`) is older: it sorts the tab names. Steward does not
+sort the tabs yet. Only the storehouse dump works out the tab of an item. A tab reader must use the
+upstream order above.
 
 The in-game storehouse also shows non-tradable items (Star Dust, Star Shards, CrystalShard, Adventure
 Tale, Manuscript, Tome, Codex, Star Coins). So a storehouse view must not apply the tradable filter.
@@ -96,11 +97,11 @@ a real bitmap (25-30 px) for all 163 items.
 
 ## Gap in Steward
 
-- `group_string` is not read in `src` yet.
+- Only the storehouse dump (`src/modules/diagnostics/storehouse.js`) reads `group_string`. No core
+  function gives the group or the tab of a resource.
 - `S.core.resources.list()` keeps name and amount only.
-- `buildStorehousePayload` and `docs/superpowers/ecoadvisor/` are not on main.
 - The `src/core/resources.js` header says the storehouse does not show uncategorized items. That is
-  wrong, because the storehouse has a Collectibles tab. The header is fixed with the Economy work.
+  wrong, because the storehouse has a Collectibles tab.
 
 ## Next steps
 

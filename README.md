@@ -38,7 +38,7 @@ Steward builds on the work of others. A big thank you goes to them:
 | mail | Opens the mail types you choose (loot and treasure finds, geologist finds, adventure loot, adventure shipments, gifts, battle reports) on the home island, from a card on the Mail tab. |
 | mining | Builds, upgrades, pauses and buffs the mines and masons on the home island. |
 | production | Keeps the timed production queues of the home island busy with automatic orders and buffs, managed in its own Steward production window. |
-| quests | Runs the home-island quests that you turn on. Starts and reads them, makes and uses quest items, pays costs, claims rewards and can run an adventure template that you pick. |
+| quests | Runs the home-island quests that you turn on. Starts and reads them, makes and uses quest items, pays costs, claims rewards and can run an adventure template or scenario that you pick. |
 | updater | Checks GitHub Releases, installs a chosen release and steps down to an older one. |
 
 ## Install
@@ -56,8 +56,8 @@ See the [user guide](https://rknall.github.io/steward/) for a walk-through of th
 After the first install, steward updates itself. The controls are in the `~Steward~ > Updates` menu and in the Updates section of the Settings screen.
 
 - **Check:** steward quietly looks for a newer release on start (at most once per hour). It then looks again every 6 hours by default (`checkRegularly`, `checkEveryHours`: 1 to 24). A newer release adds a "New version available" entry beside `~Steward~` in the menu bar. There is no popup, and failures back off silently. Nothing installs without your confirmation, unless the opt-in automatic install is on. Automatic install only replaces a plain release with a newer plain release.
-- **Install:** steward downloads the bundle from the `rknall/steward` release asset only. It verifies the size of the bundle, the SHA-256 digest that GitHub publishes and the version banner in it. The current profile's settings are backed up to `steward/backups/` (20 kept per profile), the old bundle is kept as `userscripts/user_steward.js.backup`, then the new bundle is written and scripts are reloaded.
-- **Step down:** pick an older release from the version list. The settings backup taken when that version was left is restored; without an exact match the newest backup from an older version is used, and with none, settings stay as they are. Releases older than 0.12.0 have no updater, so a step down below 0.12.0 removes the updater. The list shows these releases only when the `showOldReleases` setting is on (off by default).
+- **Install:** steward downloads the bundle from the `rknall/steward` release asset only. It verifies the size of the bundle, the SHA-256 digest that GitHub publishes and the version banner in it. The current profile's settings are backed up to `steward/backups/` (by default, steward keeps the newest 20 per profile), the old bundle is kept as `userscripts/user_steward.js.backup`, then the new bundle is written and scripts are reloaded.
+- **Step down:** pick an older release from the version list. Steward restores the settings backup that it made when you left that version. If there is no exact match, steward uses the backup from the closest older version. If there is none, the settings stay as they are. Releases older than 0.12.0 have no updater, so a step down below 0.12.0 removes the updater. The list shows these releases only when the `showOldReleases` setting is on (off by default).
 - **Test releases** appear with the `showPrereleases` setting. A running test (prerelease) build always sees them.
 - **Development builds** (git describe ahead of a tag, or a dirty tree) are shown as such. They are alerted to newer releases like any build, but are never installed automatically. An unversioned `0.0.0` / `0.0.0-git` build is never offered an update.
 
@@ -94,6 +94,7 @@ The version comes from `git describe`. `package.json` holds the placeholder `0.0
 | [`docs/LOGGING.md`](docs/LOGGING.md) | Category logger and file rotation. |
 | [`docs/SCENARIOS.md`](docs/SCENARIOS.md) | Scenario runs: file format and known limits. |
 | [`docs/WAVES.md`](docs/WAVES.md) | Wave runs: attack and buff lines within a wave. |
+| [`docs/QUEUES.md`](docs/QUEUES.md) | Adventure queues: file format, hand-over between entries, Skip entry. |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | Version sources, the `Bump:` trailer, CI and manual releases. |
 | [`docs/analysis/HOST_INTEGRATION.md`](docs/analysis/HOST_INTEGRATION.md) | How the AIR client loads userscripts and which globals it provides. |
 | [`docs/analysis/PLAN.md`](docs/analysis/PLAN.md) | The original v0.1 plan (historical). |

@@ -1,22 +1,24 @@
 # General Traits — Live Findings
 
-> Status: **stub — not yet investigated**. The General family
-> (Generals + Carriers + Admirals + AdmiralCarriers) is not in the scope
-> of steward v1. This file is a placeholder so that the trait catalog has
-> the same structure across all three specialist families.
+> Status: **stub — not yet investigated**. The adventures module sends
+> generals and carriers, but no steward code reads the traits of the General
+> family (Generals + Carriers + Admirals + AdmiralCarriers). This file is a
+> placeholder so that the trait catalog has the same structure across all
+> three specialist families.
 
 ## When to fill this in
 
-When a steward module needs General routing, populate this file. This is
-likely when adventure / barracks / battle automation arrives. Until
-then, the host's own General-Camp UI is sufficient and we do not need
-a per-trait recommendation.
+When a steward module needs to choose a general by trait, populate this
+file. No module does this now: the user's templates and battle files name
+the generals.
 
 ## What we already know
 
-`spec.GetSpecialistDescription().getBaseType() === 0` (which the host
-collapses across both Generals and Admirals; differentiate by
-`isTransportGeneral()` for the carrier flavour).
+`spec.GetSpecialistDescription().getBaseType()` is 0 for a General. A base
+type alone does not identify the family: the instance method
+`spec.GetBaseType()` returns 18 for a Marshal. Because of this, `classify`
+in `src/core/specialists.js` asks the host's `IsGeneral` and
+`IsGeneralOrAdmiral`, and `isTransportGeneral()` for the carrier flavour.
 
 The 27 Generals in our 2026-04-27 dump carry traits with these
 `name_string` values (deduped):
@@ -58,12 +60,15 @@ them.
 
 ## Source dumps
 
+These are local files. They are not in the repository.
+
 - `docs/analysis/specialists-20260427-134729.json` — 27 generals,
   schema v2.
 - `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`
   — 27 generals plus 5 `baseType=12` and 2 `baseType=18` entries
-  (carriers / admirals — the host collapses them under `baseType=0` in
-  the generic family resolution. The categorization needs verification).
+  (the dump script labels each base type other than 0, 1 and 2 by its
+  number. 18 is the base type of a Marshal, which is an Admiral. What 12
+  is needs verification).
 
 ## Next step
 

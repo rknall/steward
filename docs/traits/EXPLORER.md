@@ -1,8 +1,9 @@
 # Explorer Traits — Live Findings
 
-> Status: in progress, snapshot 2026-04-27. Sourced from
-> `Settings → Diagnostics → Deep dump explorer types` runs in the live AIR
-> client. Update as more types are captured.
+> Status: in progress, snapshot 2026-04-27. The data comes from
+> runs of the explorer dump in the live AIR client. Its button is now
+> **Dump all explorers**, in the section **Diagnostics** of the Settings
+> screen. Update as more types are captured.
 
 ## TL;DR
 
@@ -46,7 +47,8 @@ spec.skills.getItems_vector()
         trait. Encodes the actual bonus that distinguishes this type from
         a vanilla Explorer. THIS is the field we want to read for
         recommendations. Captured ids range 111-338 across the 18 special
-        types in this dump; do not assume id<300 (Fluffy Butte is 308,
+        types of the 2026-04-27 dump. Some rows from other sources have
+        ids outside this range; do not assume id<300 (Fluffy Butte is 308,
         Nora is 338). Identify by "not 301" rather than by id range. Two
         observed naming exceptions: type 90's trait is `TraitChummyExplorer`
         (no underscore), type 97's is `Trait_GloryExploriExplorer` (Nora the
@@ -82,7 +84,8 @@ spec.skills.getItems_vector()
 
 ### Newly catalogued from external dump (2026-04-28)
 
-Sourced from `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`.
+Sourced from `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`,
+a local file that is not in the repository.
 Display names cross-referenced with [settlersonlinewiki.eu](https://settlersonlinewiki.eu/en/guides/explorer/),
 [tsomaps](https://en.tsomaps.com/handbook/explorers/), and
 [settlersportal](https://settlersportal.com/specialists/explorers).
@@ -106,7 +109,7 @@ The "Verified?" column indicates how the row was confirmed:
 
 Note: the host's own modifier name is **`ChangeLoottableRolls`** (not
 `changeloottablerolls`). autoTSO at `user_auto.js:4456` changes the name to
-lower case before it compares. Our matcher will do the same.
+lower case before it compares. Our matcher does the same.
 
 ## Effect modifier vocabulary (observed so far)
 
@@ -122,9 +125,9 @@ These values were seen in the `modifier_string` field of a skill effect:
 | `modifierEffect` | Per-effect chance multiplier — appears with `chance < 1` and is applied separately. Probably a "this effect only fires sometimes" shaper. | Both families |
 | `unlockTask` | Marks a task variant as available. Used by `travellingErudite` (skill 39) and `beanAColada` (skill 40) to gate the FindTreasureTravellingErudite / FindTreasureBeanACollada subtask IDs (1,4 and 1,5). | Erudite / BeanACollada gating |
 
-(Princess-style "find buff" / "find adventure" bonuses likely use one or
-two more modifier names we haven't catalogued. Update this table when the
-next dump produces them.)
+(Princess Zoe's "find buff" / "find adventure" bonuses use no other modifier
+name: they are `ChangeLoottableRolls` on private drop tables. Update this table
+when a later dump has a new modifier name.)
 
 ## Other vocabulary (observed)
 
@@ -205,13 +208,10 @@ function biasFromTrait(trait, activeEvents, opts):
     // treat every event as live.
     //
     // opts.eventBoost: positive number added to the treasure score
-    // whenever activeEvents is non-empty. Used by callers to enforce
-    // the "no adventure during events" rule without mutating any
-    // host data — set to 0 to leave the trait's mechanical bias intact,
-    // or to any value larger than the maximum observed adventure score
-    // (~4) to guarantee treasure wins. Default 0; the recommended
-    // production value is ≥1000 (well above any plausible trait score
-    // we've observed). Wired off `explorers.forceTreasureOnEvents`.
+    // whenever activeEvents is non-empty. Default 0. `pickTask` does not
+    // pass it: with `explorers.forceTreasureOnEvents` on, steward picks an
+    // event treasure search before it scores the trait (see "Event
+    // dispatch and extra rolls").
     score = { treasure: 0, adventure: 0, deposit: 0, other: 0 }
     for each effect in trait.level_vector[traitLevel - 1]:
         // Princess-style traits leave type_string empty and match by
@@ -291,10 +291,10 @@ function biasFromTrait(trait, activeEvents, opts):
 
 For Courageous Explorer the result is unambiguously `treasure` (every
 effect is on `FindTreasure*` with `multiplier=2`). For Candid Explorer
-it is a stronger `treasure`. For Lovely Explorer it's `treasure` only on
-the `_Lovely_*` suffixes — outside events the result is neutral or
-slightly negative, suggesting we should treat Lovely as "follow user
-default unless an event matching her bonus is live".
+it is a stronger `treasure`. For Lovely Explorer it is also `treasure`
+all year: the `_Lovely_<size>` entries without an event suffix always count,
+and the algorithm skips the negative `adder` on the plain searches. An event
+that matches her bonus increases the score.
 
 For Princess Zoe: captured. The hypothesis was wrong. She does **not** introduce
 a new modifier name. She uses `ChangeLoottableRolls` (the same modifier that
@@ -324,7 +324,10 @@ signal was invisible.
 
 ## Per-explorer dispatch recommendation
 
-This table gives the concrete dispatch task for each owned explorer type. It
+This table gives the recommended dispatch task for each explorer type, from the
+trait data. It is not the exact routing of steward: for that, see
+[Subtask selection rules](#subtask-selection-rules) and
+[Event dispatch and extra rolls](#event-dispatch-and-extra-rolls). It
 combines the family bias from `biasFromTrait()` with the trait's per-variant
 emphasis (which subtasks within the family the trait actually boosts).
 "Off-event" assumes that no relevant seasonal event is live. "event live"
@@ -357,8 +360,8 @@ assumes that at least one of the trait's listed events is active.
 
 The off-event task and the event-live task differ only for type 78 (Fluffy
 Butte). Every other trait's recommended task is unchanged year-round. For
-these traits, events only increase the value. They do not change which task
-to send.
+these traits, events only increase the value. They do not change the
+recommendation.
 
 ### Subtask selection rules
 
@@ -370,18 +373,26 @@ family, the choice of a specific subtask follows two different rules:
   variant. Treasure rolls scale roughly with duration, so longer
   searches yield more items per dispatch. Dispatches are also
   individually cheap (off-event, dispatch slots do not limit your
-  throughput). Today's hardcoded fallback at
-  `core/specialists.js:816` (`ExplorerTask.Short`) violates this rule
-  and should be changed to `ExplorerTask.Prolonged` (or whatever the
-  trait-allowed maximum is).
+  throughput). `pickTask`
+  (`core/specialists/explorers.js`) follows this rule. The host's
+  per-type default task comes first. Then an adventure trait gets
+  `AdventureZoneVeryLong`. A treasure trait gets
+  `TravellingErudite` or `BeanACollada` if the explorer has the skill.
+  Otherwise it gets the user default if that is a treasure search, else
+  `Prolonged`. `pickTask` does not check the player level for
+  `AdventureZoneVeryLong`, `Prolonged` or the user default. It also does
+  not apply the size limits of a trait. To
+  limit the sizes, use the allowed searches of the explorer type
+  (`explorers.kinds`). Dorina has a suggested set.
 - **On-event (items/hour optimisation)**: pick the variant with the
   highest `(treasureValue × itemModifier) / duration`. Short/medium
   variants typically win because event treasure values do not scale
-  proportionally with duration. Steward already implements this in
-  `core/specialists.js:770-804` (`bestTaskForEvent`), matching
-  autoTSO's `user_auto.js:4914-4968` formula. **No new code needed**
-  for on-event picking; it just needs to be exercised by tests after
-  trait-aware routing lands.
+  proportionally with duration. Steward implements this in
+  `bestTaskForEvent` (`core/specialists/explorers.js`), based on
+  autoTSO's `user_auto.js:4914-4968` formula. A variant with more bonus
+  rolls can win if its rate is within 10% of the best. For the explorers
+  that this applies to, see
+  [Event dispatch and extra rolls](#event-dispatch-and-extra-rolls).
 
 Worked example for Easter (`treasureValues: [2.6, 3.9, 5.9, 8.8, 11.7]`)
 with a 1.0× time bonus and no skill speedups:
@@ -402,21 +413,11 @@ explorer and does not pick a fixed size.
 ### Configurable user default
 
 The "follow user default" outcome (vanilla Explorer, Experienced
-Explorer, off-event Fluffy Butte) needs a dropdown on the Explorer
-settings page so the player can pick their preferred fallback variant.
-Suggested options:
-- `Treasure — Prolonged` (recommended default per "prefer longer")
-- `Treasure — EvenLonger`
-- `Treasure — Long`
-- `Treasure — Medium`
-- `Treasure — Short`
-- `Adventure — VeryLong / Long / Medium / Short` (when the player
-  has a paid-up adventure stash)
-- `Skip dispatch` (don't send vanilla explorers automatically)
-
-Persist as `mainSettings.explDefTaskByType[default]` (or a new
-`mainSettings.stewardExplorerDefault`) so it survives reloads. Tracked
-as a separate UI work item — not part of trait recommendations.
+Explorer, off-event Fluffy Butte) uses the **Default task** setting of the
+explorers module, stored as `explorers.defaultTask`. The list has
+`Auto (Prolonged baseline)` and every treasure and adventure search that
+needs no learned skill. With Auto, `pickTask` uses the host's global default
+(`mainSettings.explDefTask`) if the explorer can run it, else `Prolonged`.
 
 ## Open questions
 
@@ -426,25 +427,25 @@ traceability; trim on next doc pass.
 1. ~~**Princess Zoe's trait**~~ — captured (id=200). All 20 home-zone explorer types captured in the table above. Trait-private drop-table gating (`_Zoe_*`, `_Pirate_*`, `_Lovely_*`) folded into question 3 below.
 2. ~~**`modifierEffect` semantics**~~ — resolved 2026-04-27 (provisionally). Every observed `modifierEffect` entry is numerically inert (`multiplier=1, adder=0, value=0, name_string=`) with `chance=0.3` — so the value isn't in the data, it's an engine hook keyed by skill ID. The host probably runs a hardcoded routine for each skill when the marker fires (`sophisticatedPillager` and `streetwiseNegotiator` are the only two skills using it, hinting at "extra plunder" / "better negotiation" behaviour respectively). `biasFromTrait()` correctly skips `modifierEffect` since its modifier whitelist doesn't list it. Refine if a player ever levels one of these skills and observes specific drop behaviour.
 3. ~~**`FindTreasure_Lovely_*` / private trait drop-table gating**~~ — resolved 2026-04-27 (algorithmically moot). The host could be doing any of: (A) tables always exist, only the matching trait's `+1 ChangeLoottableRolls` rolls them; (B) tables conditionally injected when the matching trait is on dispatch; (C) tables always exist and roll, but the `name_string` filter only fires the bonus for the matching trait. Under all three readings `biasFromTrait()` produces the same recommendation per trait — we only score effects that exist on the trait, and those are correctly attributed regardless of how the host implements the table lifecycle. Empirical test (dispatch a non-Zoe explorer and observe whether any `_Zoe_*` drops occur) is gameplay observation, not data analysis; not blocking.
-4. **The premium buff (id=301) effect on `FindExpeditionPvP*` / `ExploreSector` / etc.** confirms the host has at least 7 explorer task families beyond treasure + adventure-zone. Out of scope for v0.5 — note for the future adventure / expedition modules. *(Not a recommendation-blocker; tracked for scope, not for resolution.)*
+4. **The premium buff (id=301) effect on `FindExpeditionPvP*` / `ExploreSector` / etc.** confirms the host has at least 7 explorer task families beyond treasure + adventure-zone. Out of scope for the explorer routing. *(Not a recommendation-blocker; tracked for scope, not for resolution.)*
 5. ~~**`IntrepidLoot` (Keener Explorer)**~~ — resolved 2026-04-27. `IntrepidLoot` is a named loot table (not a task type — confirmed by absence from the premium buff's 26-task `searchTime` list). `wildDetermination`'s effect list pairs it with the four `FindAdventureZone*` variants under the same modifier (`ChangeLootCount`) and same multiplier, so `biasFromTrait()` now bins it as adventure family. Sound-notification keys (`ExplorerStart_IntrepidExplorer` vs `ExplorerStart_KeenerExplorer`) confirm there's a separate "Intrepid Explorer" trait type the player doesn't currently own; Keener's role appears to be an adventure-family synergy specialist that boosts `IntrepidLoot` rolls (whether she requires an Intrepid Explorer co-dispatch or rolls IntrepidLoot on every adventure is the remaining empirical question — but doesn't change the adventure-family recommendation).
 6. ~~**Search-time as a recommendation signal**~~ — resolved 2026-04-27. `biasFromTrait()` now scores `(1 - multiplier) × chance` for `searchTime` effects, so Nora the Explorer comes out as adventure=4.0 / treasure=-3.5 instead of the previous adventure=2.0 / treasure=0. Kept here for traceability; remove on next doc trim.
 
 ## Next dump targets
 
 All 20 home-zone explorer types (1, 10, 32, 39, 41, 44, 48, 51, 53, 55,
-65, 66, 70, 74, 78, 84, 87, 90, 94, 97) captured on 2026-04-27. The
-canonical source for re-analysis is now
-`docs/analysis/specialists-20260427-134729.json` (schema v2). Re-parse
-with `docs/analysis/parse-specialists-dump.js`.
+65, 66, 70, 74, 78, 84, 87, 90, 94, 97) captured on 2026-04-27. Types 46
+and 100 were added to the table later. The canonical source for
+re-analysis of the 20 types is
+`docs/analysis/specialists-20260427-134729.json` (schema v2), a local file
+that is not in the repository. Re-parse with
+`docs/analysis/parse-specialists-dump.js`.
 
 Future dump targets:
 
-- Explorer types **not** owned by the player (any types > 97 introduced by
-  later events).
-- Geologists (`baseType=2`) — the same probe with the deep-dump tool. It
-  captures trait-targeted `FindDeposit*` effects.
-- Generals / Carriers / Marshals / Admirals (`baseType=0`) — combat trait
+- Explorer types **not** in the tables above, for example types that later
+  events introduce.
+- Generals / Carriers / Marshals / Admirals — combat trait
   data lives in the same `spec.skills` collection.
 
 ## Generalisation: same model applies to Geologists (and other specialists)
@@ -452,7 +453,7 @@ Future dump targets:
 The trait mechanism is **not explorer-specific**. The host uses the same
 `{ getSkillTree(), skills }` shape on every specialist type:
 
-- **Generals / Carriers / Marshals / Admirals (baseType=0)** — `spec.skills`
+- **Generals / Carriers / Marshals / Admirals** — `spec.skills`
   carries combat-related traits. `isTransportGeneral()` is one effect-less
   classification helper, but the rest of the bonus data is in the same
   trait-skill collection.
@@ -461,32 +462,15 @@ The trait mechanism is **not explorer-specific**. The host uses the same
   BronzeOre, IronOre, GoldOre, Granite, TitaniumOre, Salpeter — same names
   the universal `friendpremiumbuff1` dumps showed).
 
-Implication for Steward: **autoTSO's hardcoded geologist recommendation
-table** (`user_auto.js:3514-3522`) — `{ Stone: [35, 62, 38, 49], … }` —
-can be **derived from data instead of hardcoded**. For each geologist
-GetType, walk its trait. Find the `FindDeposit*` effects that have
-positive `multiplier > 1` or `adder > 0`. Show them as the
-recommended deposit list. This is strictly more accurate than the static map.
-It needs no community maintenance when new types are added.
-
-The same `biasFromTrait()` algorithm above also applies here. Use
-`FindDeposit*` in place of `FindTreasure*` / `FindAdventureZone*`. The rest of
-the logic stays the same.
-
-Implementation plan (when we tackle it):
-
-1. Generalise the deep-dump probe (`diagnostics/ui.js`) to take a
-   `baseType` parameter — explorer (1) is the current default; add a
-   second button for geologist (2).
-2. Capture geologist trait data the same way we're doing for explorers.
-3. Build a `Steward.core.specialists.recommendedDeposits(spec)` helper
-   alongside the explorer pickers.
-4. Surface a "Recommendation" link in the future Deposits / Geologists
-   dashboard section that pre-fills per-deposit assignments from the
-   derived data.
-
-Not in scope for v0.5 (no Geologists module yet). Documented here so the
-groundwork carries forward.
+autoTSO has a hardcoded geologist recommendation table
+(`user_auto.js:3514-3522`) — `{ Stone: [35, 62, 38, 49], … }`. Steward
+**derives the ranking from data instead**, so it needs no table to maintain
+when new types are added. `geologistScoreFor`
+(`core/specialists/geologists.js`) reads the `FindDeposit*` effects of the
+trait, and `rankGeologistsForDeposit` sorts the geologists for one deposit
+type. The geologists module (`src/modules/geologists/`) uses this ranking.
+This is a separate scorer and not `biasFromTrait()`. For the traits, see
+[GEOLOGIST.md](GEOLOGIST.md).
 
 ## Event dispatch and extra rolls
 

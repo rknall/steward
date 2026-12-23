@@ -2,7 +2,7 @@
 
 The scheduler decides which module runs when. It uses three priority tiers and round-robins within each tier so no module can starve another.
 
-> **Status:** This document specifies the scheduler contract. Implementation lands in P1 (`src/kernel/50_scheduler.js`). Module authors should code against this surface from day one.
+> **Status:** This document specifies the scheduler contract. The implementation is in `src/kernel/50_scheduler.js` and `src/kernel/60_queue.js`. Module authors code against this surface.
 
 ## Priority tiers
 
@@ -26,12 +26,13 @@ A higher tier always runs before a lower one in a given tick. Within a tier, mod
 tick(now):
     try:
         ctx = buildContext()                    # zone, now, session flags
-        for tier in [Critical, Normal, Idle]:
+        for tier in [Critical, Normal, Idle]:   # no tier runs while the connection is lost
             try:
                 modules = registry.byTier(tier)     # array of module specs
                 cursor  = scheduler.cursors[tier]   # 0..modules.length-1
                 for offset in 0..modules.length:
                     m = modules[(cursor + offset) % modules.length]
+                    if busy(m) or held(m): continue   # see the sections below
                     if not safeIsReady(m, ctx): continue
                     safePlan(m, ctx)                # may enqueue tasks
                 scheduler.cursors[tier] = (cursor + 1) % modules.length
@@ -63,13 +64,13 @@ Steward.kernel.register({
 
 ### `isReady(ctx)` contract
 
-- **Cheap.** Called every tick for every module. If your readiness check needs an expensive game query, cache the result.
+- **Cheap.** Called on every tick and every wake of the module, unless the module is busy or held (see the sections below). If your readiness check needs an expensive game query, cache the result.
 - **Pure boolean return.** Returning `null`/`undefined` is treated as `false`.
 - **Throws are swallowed.** A throw is treated as `false` and logged at WARN.
 - Receives `ctx`:
   - `ctx.now` — `Steward.kernel.now()` at tick start (wall clock, ms).
   - `ctx.tick` — monotonically incrementing integer.
-  - `ctx.zone` — `{ id, state, isHome, isAdventure, isFriend, homeReady, homeHold }` snapshot. `state` is the zone view's Result state (`ok`, `partial`, `unreadable`, `notReady`). `isHome` and `isAdventure` are true only when `state` is `ok`. `homeReady` is true only when the home gate is open (see Home-only modules). `homeHold` is `null` when the gate is open. Otherwise, it is the reason why the gate is shut.
+  - `ctx.zone` — `{ id, state, isHome, isAdventure, isFriend, homeReady, homeHold }` snapshot. `state` is the zone view's Result state (`ok`, `partial`, `unreadable`, `notReady`). `isHome` and `isAdventure` are true only when `state` is `ok`. `isFriend` is always `false`, because nothing sets it. `homeReady` is true only when the home gate is open (see Home-only modules). `homeHold` is `null` when the gate is open. Otherwise, it is the reason why the gate is shut.
   - `ctx.session` — module-shared session flags (read-only). `connectionLost` is `true` while the client reports a lost server connection (see Connection hold).
 
 ### `plan(ctx)` contract
@@ -92,7 +93,7 @@ Steward.kernel.queue.add(name, params, delay);
 |----------|----------|-------------------------------------------------------------------|
 | `name`   | string   | A registered action (e.g. `'collect'`, `'sendSpecialist'`).      |
 | `params` | array    | Positional arguments passed to the action handler.               |
-| `delay`  | number   | Optional. Milliseconds to wait before running this action.        |
+| `delay`  | number   | Optional. Milliseconds that the queue waits after this action, before it runs the next one. Default: 1500. |
 
 Actions are registered once at boot:
 
@@ -103,7 +104,7 @@ Steward.kernel.queue.action('collect', function (params) {
 });
 ```
 
-The queue drains FIFO with a default 1500 ms inter-action gap (overridable per action via `delay`). The gap runs from the previous action, so an entry runs as soon as its delay has passed. The queue is drained at the end of each tick and of each module wake (see Module wake), not only on the tick.
+The queue drains FIFO. The `delay` of an action sets the gap after that action, 1500 ms by default. The next entry runs at the earliest when that gap has passed. The queue is drained at the end of each tick and of each module wake (see Module wake), not only on the tick.
 
 ### Module tagging and cancellation
 
@@ -116,7 +117,7 @@ Steward.kernel.queue.cancelByModule('collect');   // drops every pending entry t
 Steward.kernel.queue.depthByModule('collect');    // diagnostic
 ```
 
-The `collect` module uses this when the user toggles its master switch off — pending actions disappear in milliseconds instead of draining for ~45 s. If a module has an "off" switch with pending side effects, it should use the same pattern.
+The kernel does this for every module that the user turns off with its quick toggle in the native menu. The pending actions disappear in milliseconds instead of draining for ~45 s. A Save on the dashboard or the Settings screen does not do this by itself. If a module has an "off" switch with pending side effects, it should call `cancelByModule` in the function that it registers as `S.kernel.lifecycle.applySettings.<id>`. The kernel calls that function after each Save that changes the settings of the module, but not after a quick toggle.
 
 An entry added while a tagged action is running inherits that action's module tag. An action that enqueues itself again, such as the verify loop of `S.core.actions.attempt`, therefore keeps its module busy and cancellable until the action finishes.
 
@@ -192,10 +193,10 @@ A module registered with `homeOnly: true` acts only on the home island, and only
 
 - **The rule.** `S.core.zone.homeHold()` returns `null` when all of these conditions are true:
   - The home island is viewed and fully loaded.
-  - Its specialist and building lists are readable.
-  - These conditions have stayed true for `TIMEOUTS.HOME_SETTLE_MS` (20 s) since the home island was first seen in the current zone epoch.
+  - Its specialist and building lists have been readable once since the last restart of the settle. They are not checked again before the next restart.
+  - `TIMEOUTS.HOME_SETTLE_MS` (20 s) has passed since that check, and the home island has stayed viewed and loaded.
 
-  Otherwise it returns a reason: `connection lost`, `zone loading`, `zone unreadable`, `not on the home island`, `home still loading` or `home settling`. A map jump, a reload or a lost connection starts the settle again. After a lost connection, the settle restarts after the reconnect, because the lists may refill while the game reconnects.
+  Otherwise it returns a short reason, for example `connection lost`, `zone loading` or `home settling`. `homeHold()` in `src/core/zone.js` has all of them. A map jump, a reload or a lost connection starts the settle again. After a lost connection, the settle restarts after the reconnect, because the lists may refill while the game reconnects.
 - **The gate.** A held `homeOnly` module gets neither `isReady` nor `plan()` on a tick. A wake on such a module returns without planning and without re-arming. Once the gate opens, the next tick picks the module up, as for any ended chain.
 - **Queued work.** The queue checks a module's pending entries before it fires the head one. When the module is held, the queue drops all entries of that module (`cancelByModule`) and moves on at once. Other modules keep their FIFO order and delays, so adventures are not starved. A dropped `core.attempt` entry ends that attempt without its `onDone`, the same as after a reload. The module derives its state again when it is planned again at home. A module whose send must not repeat sets its hold before the send, so a drop leaves the hold in place. Mining builds persist the hold, and production orders keep it in memory. The send guard ignores Idle readings of sends made before the map changed, so a search that finished while the player was away is not counted as a miss.
 - **Non-home modules are unaffected.** Modules without `homeOnly` (adventures, scenarios, diagnostics) keep acting on other maps. A module that mixes both, such as `collect`, stays ungated and reads `ctx.zone.homeReady` in its own `isReady`.
@@ -214,13 +215,14 @@ While the client reports that it has lost the server connection (`game.gi.mConne
 
 ## Module hold
 
-A module can hold every other module for a short, bounded step with `Steward.kernel.scheduler.hold(ownerId, reason, maxMs)`. Adventures uses it from the map start until the adventure map has loaded, so that other modules do not plan or send while the start verifies.
+A module can hold every other module for a short, bounded step with `Steward.kernel.scheduler.hold(ownerId, reason, maxMs)`. Adventures uses it from the map start until the adventure map has loaded, so that other modules plan no new work while the start verifies.
 
 - **API.** `hold(ownerId, reason, maxMs)` takes the hold, or renews it, and returns `true` when the owner holds. The call is refused, and returns `false`, in any of these cases:
   - The owner is not registered.
   - `maxMs` is not a finite number above zero.
   - Another owner holds.
   - The owner's expired hold has not been acknowledged yet.
+  - It is a new hold, and the settings of the owner give `enabled === false`.
 
   `release(ownerId, why)` ends the owner's hold and returns `true`. For any other caller, it returns `false`. `heldBy()` returns `{ owner, reason, since, deadline }`, or `null` when no hold is active. `holdExpired(ownerId)` is `true` while that owner's expired hold is unacknowledged.
 - **The gate.** While a hold is active, every other module gets neither `isReady` nor `plan()`, from a tick or from a wake. The owner itself is not held.
@@ -231,13 +233,13 @@ A module can hold every other module for a short, bounded step with `Steward.ker
 - **Stop.** `scheduler.stop()`, which kernel Pause and a script reload both reach, releases the hold and clears any expired mark. A resume takes a fresh hold with a fresh deadline.
 - **Memory only.** The hold is not persisted. A script reload starts with no hold.
 - **Log lines.** See [LOGGING.md](LOGGING.md#kernel-health-lines), ids L9a to L9c.
-- **Adventures.** The only user today. The hold runs from the map start until the run reaches Arrive. If the adventure map has not loaded within 15 min of the hold, while the client is still on the home map, the adventure run is stopped and the other modules resume. Stop and Pause in the adventures menu release the hold at once.
+- **Adventures.** The only user today. The hold runs from the map start until the run reaches Arrive. If the foreign gate (`S.kernel.foreign`) holds map starts because of autoTSO while the run is at the map start step, adventures releases the module hold, because the start cannot go out. When the gate is open again, adventures takes a fresh module hold. If the adventure map has not loaded within 15 min of the hold, while the client is still on the home map, the adventure run is stopped and the other modules resume. Stop and Pause in the adventures menu release the hold at once.
 
 ## Starvation, fairness, and back-pressure
 
-- **Starvation:** prevented by the per-tier round-robin cursor. A misbehaving `Normal` module enqueueing 50 actions per tick still does not starve other `Normal` modules — they get first-look on the next tick.
+- **Starvation:** prevented by the per-tier round-robin cursor and the module busy contract. A misbehaving `Normal` module that enqueues 50 actions in one `plan()` gets no new `plan()` until they are done. The other `Normal` modules keep their turns, but the actions that they add later wait in the same FIFO queue.
 - **Tier inversion:** a `Critical` module always runs before any `Normal` module in the same tick. There is no preemption within a tick (cooperative model).
-- **Back-pressure:** if the queue is non-empty when a tick fires, draining continues; new `plan` calls just append. There is no enforced ceiling on queue depth in v0.1 — modules are expected to gate themselves with `isReady`.
+- **Back-pressure:** if the queue is not empty when a tick fires, draining continues. The `plan()` calls of modules that are not busy append to the queue. There is no enforced ceiling on queue depth. Modules are expected to gate themselves with `isReady`.
 
 ## Tick interval
 

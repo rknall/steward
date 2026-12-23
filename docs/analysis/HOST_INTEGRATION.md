@@ -1,8 +1,9 @@
 # Host TSO Client Integration
 
-> **Status:** review of what `tso_client/client/files/content/scripts/` already
-> provides, and what Steward v0.1 missed. The fixes themselves are tracked in
-> `P5_PLAN.md`.
+> **Status:** review of what `tso_client/client/files/content/scripts/`
+> provides, first written for Steward v0.1. "Implications for Steward" states
+> what Steward does with it now. The plan of that time is in `P5_PLAN.md`
+> (historical).
 
 ## What runs before us
 
@@ -65,13 +66,15 @@ Selected fields relevant to Steward:
 | `infoBarResources` | `[Tool, Coin, Plank, RealPlank, Stone, Marble]` | Top info-bar resource slots. |
 
 Userscripts read these to *cooperate* with the host's defaults. For example,
-`pickTask` should prefer `mainSettings.explDefTaskByType[GetType()]` before it falls
-back to its own logic.
+`pickTask` uses `mainSettings.explDefTaskByType[GetType()]` before its own logic,
+if the explorer can run that task. During a treasure event, the explorer settings
+decide if this default applies.
 
 Steward's template picker opens in the host's per-module last-directory folder.
 `S.kernel.host.templateDir(module)` reads the `<module>lastDir` setting (`battle`,
-`expl`, `geo`). It applies the same shortcut fallback as before. It returns null for
-an empty or non-string module name.
+`expl`, `geo`). If there is no such value, it returns the shortcuts folder of the
+host, or null if that is also missing. It also returns null for an empty or non-string
+module name.
 
 ## How the host's settings system works
 
@@ -136,11 +139,11 @@ So **the host already provides per-userscript enable/disable**. Steward does not
 
 ## Implications for Steward
 
-1. **Settings backend.** Steward should delegate to `settings.store/read` instead of writing its own JSON file. Per-module namespace `'steward.<id>'` (e.g. `'steward.collect'`, `'steward.kernel'`). Gains: per-profile separation, dropbox sync, single place to inspect.
-2. **Host-defaults consultation.** `pickTask`/`pickDeposits` should read `mainSettings.{expl,geo}Def{Task,TaskByType}` as the first-pass policy. They should only deviate when the module has a stronger signal (active event, user override).
-3. **Menu integration.** A top-level "Steward" entry is non-standard. The host way is to attach an item to the Tools submenu that opens a Modal. We can keep our own root entry for visibility. But we should also register a Tools item, so that users can find Steward via the host's normal flow.
-4. **Modal awareness.** Steward's queue actions should defer when a host Modal is visible. This is a **Steward improvement** — autoTSO has the same UI-takeover issue (confirmed by the user: when collectibles run, all open user windows close).
-5. **Userscript-level enable/disable.** The host's manager can already disable Steward at the file level. We do not need to build that. But a runtime "pause" (without reloading scripts) is still useful for in-session control.
+1. **Settings backend.** Steward keeps its settings in the host's `settings` object and has no settings file of its own (`src/kernel/30_settings.js`). Per-module namespace `'steward.<id>'` (e.g. `'steward.collect'`, `'steward.kernel'`). Gains: per-profile separation, dropbox sync, single place to inspect.
+2. **Host-defaults consultation.** `pickTask` reads `mainSettings.explDefTaskByType` before its own logic (for treasure events, see "Highlights of `mainSettings`"). It reads `explDefTask` only for an explorer without a trait recommendation, after Steward's own default task. `pickDeposits` reads `geoDefTaskByType` and `geoDefTask`, but no module calls it: the geologists module does not use these host defaults.
+3. **Menu integration.** A top-level "Steward" entry is non-standard. The host way is to attach an item to the Tools submenu that opens a Modal. Steward does not call `menu.addToolsItem`. It adds its own `~Steward~` menu, and some modules add one more menu next to it. If the host's `menuStyle` is `'grouped'`, these menus are top-level entries. With any other style they are in the Tools submenu, or at the top level if there is no Tools submenu (`src/kernel/90_ui_shell.js`).
+4. **Modal awareness.** Steward's action queue sends nothing while a dialog is visible, and continues when it is closed (`src/kernel/60_queue.js`). This is a **Steward improvement** — autoTSO has the UI-takeover issue (confirmed by the user: when collectibles run, all open user windows close).
+5. **Userscript-level enable/disable.** The host's manager can already disable Steward at the file level. We do not need to build that. For in-session control, the first entry of the `~Steward~` menu pauses and resumes Steward without a reload of the scripts.
 6. **Translation system.** Steward's `core/locale.js` could use `getText()` for our own user-facing strings (and `extendBaseLang(data, 'steward')` for the catalog) instead of hard-coding English. Low priority.
 
 ## Confirmed UX issue: collectibles close user windows
@@ -154,9 +157,8 @@ globalFlash.gui.UpdateGuiOnZoneLoad();
 ```
 
 `UpdateGuiOnZoneLoad` triggers a full GUI refresh that hides modals as a side
-effect. autoTSO's pattern does not guard against this. Steward can do better
-by gating action execution on "no host Modal currently visible" — see fix #3
-in `P5_PLAN.md`.
+effect. autoTSO's pattern does not guard against this. Steward does: its
+action queue waits while a dialog is visible (`src/kernel/60_queue.js`).
 
 ## File references
 

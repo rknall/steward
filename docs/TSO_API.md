@@ -153,7 +153,7 @@ game.showAlert(text);
 game.getTracker(name, callback);                     // observe a property
 game.quests.getQuest(name);
 game.quests.GetQuestPool().GetQuest_vector();
-game.gi.mClientMessages.GetClientTime?.();
+game.gi.mClientMessages.GetClientTime();             // can be missing, check before the call
 swmmo.application.mGameInterface.GetClientTime();
 ```
 
@@ -413,8 +413,8 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
   buffs. When it is not empty, `BuffSystem.cBuffDefinition` `targetGroups.groupContains`
   decides. Target groups: not seen live.
 - Eligibility of a building: `GetResourceCreation().GetProductionState()` is 0 when it is
-  working. Confirmed live: all working mines and masons read 0. Paused (5) and other values
-  not seen live, from an older client.
+  working. Confirmed live: all working mines and masons read 0. Paused (5) and the other
+  values come from an older client and were not seen live.
 - Queue buildings (`productionQueue`) answer `GetResourceCreation()` with null. Seen live on
   every queue building in the production dump except the StarfallAirship (state 0). For them
   steward reads "producing" from the type queue: the head entry is unfinished and the queue's

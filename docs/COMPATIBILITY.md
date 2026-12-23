@@ -2,11 +2,11 @@
 
 Steward runs as a userscript inside the TSO client, which is built on **Adobe AIR 32.0.0.116**. The JavaScript engine in that AIR version is roughly ES5 with a few ES6 additions. **Modern syntax that is standard everywhere else (arrow functions, `let`, template literals, `Promise`) does not work and will crash the entire game client.**
 
-This document is the canonical compatibility reference. The ESLint configuration in `.eslintrc.json` enforces these rules; violations fail CI.
+This document is the canonical compatibility reference. The ESLint configuration in `.eslintrc.json` enforces most of these rules, and each violation that it finds fails CI. It has no rule for some of them, for example `const`, generators, `console.*` and `Object.assign`.
 
 ## TL;DR
 
-- Use `var`. Top-level `const` is fine.
+- Use `var`. No `let` and no `const`.
 - Use traditional `function () { ... }` expressions. No arrow functions.
 - Use string concatenation (`'a' + b`). No template literals.
 - Use `.indexOf(x) > -1`. No `.includes()`, no `.startsWith()`, no `.endsWith()`.
@@ -19,7 +19,7 @@ This document is the canonical compatibility reference. The ESLint configuration
 
 ### Variable declarations
 - `var` — fully supported.
-- `const` — supported at the top level of a file or function. Avoid inside conditional blocks.
+- `const` — the engine supports it at the top level of a file or function. Do not use it in `src/`: the rule for authors is `var` only.
 
 ### Functions
 - `function name() {}` declarations.
@@ -129,7 +129,7 @@ Every Steward source file is a self-attaching IIFE on the global `Steward` names
 })(Steward);
 ```
 
-- `var` only inside functions; `const` only at the top of a file or as enum tables.
+- `var` for every variable, also for enum tables. No `let` and no `const`.
 - Concatenate strings with `+`.
 - Iterate game vectors with `$.each` or `for (var i = 0; i < vec.length; i++)`.
 - Wrap any call into game APIs in `try/catch`. Failures must never propagate up to the kernel tick.
@@ -160,7 +160,7 @@ npm run lint     # AIR ruleset over src/
 
 `npm run lint` runs ESLint's JS entry through the current node, so it works on Windows. The ruleset also bans ES3 reserved words as unquoted keys and dot-properties (see "Other" under Not supported).
 
-The pre-commit hook runs the same lint over staged files. Push without lint passing and CI will fail before any artifact is produced.
+The pre-commit hook runs the same lint over the staged `src/` files. If lint fails, the CI run fails. On a PR you can still test the bundle, because CI uploads it before lint runs. The Release workflow runs lint first and makes no release if lint fails.
 
 ### Why ESLint and not Biome
 
