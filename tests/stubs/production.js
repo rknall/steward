@@ -19,9 +19,14 @@
  *   queues      { type: [entry, ...] }, an entry is { type, amount, produced,
  *               timeMs, collectedMs, bonus, producedItems }
  *   buffs       produceable defs { name, group, yield, costs }
- *   buffMap     { name: { target, group, type } } for map_BuffName_BuffDefinition
+ *   buffMap     { name: { target, group, type } } for map_BuffName_BuffDefinition;
+ *               a resource gives the definition GetResourceName_string()
  *   groups      { group: [buildingName, ...] } for targetGroups.groupContains
- *   star        [{ type, amount }] star-menu buffs
+ *   star        [{ type, amount, resource }] star-menu buffs; the unique id of one
+ *               with a resource has the key type:resource
+ *   deposits    [{ name, grid, amount, max, refillable }]; refillable is what
+ *               IsRefillable() answers, true unless given. Without the list the
+ *               deposits cannot be read
  *   buildings   [{ name, grid, level, type, buff, state, rcThrows, ui,
  *               upgrading }]; ui is the kind its GetGOContainer() names (no
  *               container unless given), upgrading what IsUpgradeInProgress()
@@ -62,6 +67,7 @@
 
 var AC = require('./actions');
 var hostStubs = require('./host');
+var zoneStubs = require('./zone');
 
 function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 
@@ -109,6 +115,7 @@ function world(opts) {
         groups: opts.groups || {},
         star: opts.star || [],
         buildings: opts.buildings || [],
+        deposits: opts.deposits || null,
         books: opts.books || [],
         timed: opts.timed || {},
         home: opts.home !== false,
@@ -212,6 +219,12 @@ function buildingVector(w) {
     return out;
 }
 
+function depositFake(spec) {
+    var d = zoneStubs.deposit(spec);
+    d.IsRefillable = function () { return spec.refillable === undefined ? true : spec.refillable; };
+    return d;
+}
+
 // Wires a booted harness (booted with host.swmmo = w.swmmo) to the world.
 function install(H, w) {
     var sent = AC.wire(H);
@@ -242,6 +255,11 @@ function install(H, w) {
             }
         }
     };
+    if (w.deposits) {
+        gi.mCurrentPlayerZone.mStreetDataMap.getDeposits_vectorByType = function (name) {
+            return w.deposits.filter(function (d) { return d.name === name; }).map(depositFake);
+        };
+    }
     gi.mCurrentViewedZoneID = 77;
     gi.isOnHomzone = function () { return w.home; };
     gi.mCurrentPlayer = gi.mCurrentPlayer || {};
@@ -251,7 +269,7 @@ function install(H, w) {
             return {
                 GetType: function () { return s.type; },
                 GetResourceName_string: function () { return s.resource || ''; },
-                GetUniqueId: function () { return hostStubs.uid(s.type); },
+                GetUniqueId: function () { return hostStubs.uid(s.resource ? s.type + ':' + s.resource : s.type); },
                 amount: s.amount
             };
         });
@@ -286,6 +304,7 @@ function install(H, w) {
             GetTargetGroup_string:       function () { return d.group; },
             GetBuffType:                 function () { return d.type; }
         };
+        if (has(d, 'resource')) map[name].GetResourceName_string = function () { return d.resource; };
     });
     sent.registerDef('global', {
         map_BuffName_BuffDefinition: map,

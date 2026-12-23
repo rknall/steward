@@ -87,6 +87,7 @@ function boot(steps, opts) {
         queues: { 0: [], 1: [], 8: [], 5: opts.queue || [{ type: 'Manuscript', amount: 5, produced: 0 }] },
         star: Object.keys(opts.star || {}).map(function (k) { return { type: k, amount: opts.star[k] }; }),
         stock: { Bread: 100000, HardCurrency: 1000 },
+        deposits: [],
         buffs: [{ name: BASKETS, group: '0', yield: 1, costs: [{ name_string: 'Bread', amount: 10 }] }],
         buffMap: buffMap, quests: [QUEST], labels: { BuffGroup0: 'Buffs', BuffGroup2: '<i>Deposits</i>' },
         timed: { 5: [
@@ -162,6 +163,12 @@ function serve(b) {
     gi.SendServerAction = function (id, p1, grid, p3, uid) {
         act.apply(this, arguments);
         var item = uid.toKeyString();
+        if (item === 'FillDeposit:Meat') {
+            entryOf(b, 'FillDeposit', 'Meat').amount -= p3;
+            b.w.deposits[0].amount += p3;
+            count(b, 0, p3);
+            return;
+        }
         arrive(b, item, -1);
         b.w.buildings.filter(function (x) { return x.grid === grid; })[0].buff = item;
         b.quest.ends.forEach(function (e, i) { if (e.action_string === 'buffapplied' && e.item_string === item) count(b, i, 1); });
@@ -412,6 +419,23 @@ t.test('a refill arrives as units of its resource, and is made in runs of its yi
         assert.strictEqual(warns(b).length, 0);
         assert.strictEqual(b.quest, null);
     });
+});
+
+t.test('a refill made there for a step that uses one arrives, is used, and the next batch goes out', function () {
+    var b = boot([['buffapplied', 'FillDeposit', 6000]]);
+    b.quest.ends[0].type_string = 'Meat';
+    b.w.deposits.push({ name: 'Meat', grid: 700, amount: 0 });
+    plans(b, 3);
+    assert.strictEqual(orders(b), rare(SNACK, 1));
+    assert.strictEqual(b.api.rare.isOut(SNACK), true);
+    finish(b, SNACK);
+    plans(b, 2);
+    arrive(b, SNACK, 500);
+    plans(b, 5);
+    assert.strictEqual(b.quest.statuses[0].deltaStart, 500);
+    assert.strictEqual(b.sent.actions[0].p3, 100);
+    assert.strictEqual(orders(b), [rare(SNACK, 1), rare(SNACK, 5)].join());
+    assert.strictEqual(warns(b).length, 0);
 });
 
 t.test('the stack of another resource proves nothing, and a refill without a definition is not ordered', function () {

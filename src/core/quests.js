@@ -736,6 +736,10 @@
     // The trigger type that asks for units.
     var OWN_UNITS_TYPE = 7;
 
+    // The older trigger form of a step to refill deposits. Its name is the deposit and its
+    // status counts up the units, as for an end condition that asks to use refills.
+    var REFILL_TRIGGER_TYPE = 32;
+
     // What a trigger asks for by its type and condition; a row without a
     // condition fits every condition of the type.
     var TRIGGER_STEPS = [
@@ -752,6 +756,7 @@
         { type: 8, condition: 16, kind: S.QuestStep.BuffApplied },
         { type: 10, condition: 14, kind: S.QuestStep.AdventureCompleted },
         { type: 16, kind: S.QuestStep.FriendBuffed },
+        { type: REFILL_TRIGGER_TYPE, condition: 14, kind: S.QuestStep.BuffApplied },
         { type: 34, condition: 29, kind: S.QuestStep.SpecialistTask }
     ];
 
@@ -1006,6 +1011,9 @@
             trigger.type === END_TRIGGER_TYPE && end ? end.item : null,
             trigger.item, trigger.name, trigger.typeString
         ]);
+        // Both forms of a refill step name the item every refill has; refillText tells
+        // the deposit.
+        if (isRefillTrigger(step)) step.item = S.core.deposits.refill.TYPE;
         // An end condition carries its count in min, except the kinds of IN_AMOUNT.
         // Which adventures a step accepts is more than its item: see adventureRule.
         step.amount = trigger.type === END_TRIGGER_TYPE && inList(IN_AMOUNT, step.kind) ?
@@ -1014,6 +1022,16 @@
         readStatus(step, statuses);
         step.left = leftOf(q, step);
         return step;
+    }
+
+    // True for a step in the older form that asks for refills.
+    function isRefillTrigger(step) {
+        return step.kind === S.QuestStep.BuffApplied && step.trigger.type === REFILL_TRIGGER_TYPE;
+    }
+
+    // The raw text that names the deposit of a step whose item is S.core.deposits.refill.TYPE.
+    function refillText(step) {
+        return isRefillTrigger(step) ? step.trigger.name : (step.end || step.trigger).typeString;
     }
 
     // True for a specialist step whose amount and left are numbers of tasks.
@@ -1507,6 +1525,7 @@
     S.core.quests.isCounted = isCounted;
     S.core.quests.countsTasks = countsTasks;
     S.core.quests.tasksLeft = tasksLeft;
+    S.core.quests.refillText = refillText;
     S.core.quests.paysUnit = paysUnit;
     S.core.quests.unitStock = unitStock;
     S.core.quests.adventureRule = adventureRule;

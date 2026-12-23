@@ -3,7 +3,8 @@
  *
  * list.js asks makerOf() for an ordinary item the Provision House does not offer,
  * and work.js hands every order of such a maker to this file: look() what is queued
- * and on its way, batch() how many to ask for, orderDef() the order, lose() to stop.
+ * and on its way, isOut() whether an order is, batch() how many to ask for, orderDef()
+ * the order, lose() to stop.
  * Only the pages PAGES are used, and never for a quest's own item.
  *
  * This building differs from the Provision House in three ways:
@@ -168,6 +169,9 @@
         return { queued: 0, way: note.count };
     }
 
+    // Whether an order of this item is noted as queued or on its way.
+    function isOut(item) { return noteOf(item).out; }
+
     // Stops the orders of an item, until forget().
     function lose(item, why) {
         var note = noteOf(item);
@@ -238,6 +242,7 @@
         makerOf:   makerOf,
         profile:   profile,
         look:      look,
+        isOut:     isOut,
         lose:      lose,
         forget:    forget,
         batch:     batch,

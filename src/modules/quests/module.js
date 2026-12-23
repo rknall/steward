@@ -458,7 +458,8 @@
             var r = {
                 kind: st.kind, item: st.item, amount: st.amount, open: st.open, blocked: null,
                 done: doneOf(st), part: part, state: null, listed: false, work: null,
-                idx: st.idx, rule: S.core.quests.adventureRule(st), tasks: S.core.quests.countsTasks(st)
+                idx: st.idx, rule: S.core.quests.adventureRule(st), tasks: S.core.quests.countsTasks(st),
+                refill: S.modules.quests.refillOf(st)
             };
             look.row.steps.push(r);
             if (st.open === true && s.running === true) look.items.push({ s: s, step: st, row: r });
@@ -785,14 +786,15 @@
     // What the last plan() saw: { hold, rows }. A row is { id, state,
     // startStock, steps, reason }. startStock is null when the star menu could
     // not be read. A step is { kind, item, amount, open, blocked, done, part,
-    // state, listed, work, idx, rule, tasks }: done how much of the amount is there, part the name
+    // state, listed, work, idx, rule, tasks, refill }: done how much of the amount is there, part the name
     // of the sub-quest it belongs to, null for the main quest's own steps. On a
     // step that waits for a sub-quest, state is the S.QuestState of that quest,
     // null when the step is closed or the quest absent, and listed tells that
     // the quest's steps follow. work is filled by S.modules.quests.work only.
     // idx is the step's trigger index, rule what an adventure step accepts, null
     // for every other kind and when unreadable. tasks is true on a specialist step
-    // that counts tasks.
+    // that counts tasks. refill is the deposit a step to use refills names, as
+    // S.modules.quests.refillOf answers it.
     // hold is asked live, because a held module does not plan; its rows are then
     // the last ones seen.
     function status() {
