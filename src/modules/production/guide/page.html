@@ -1,4 +1,4 @@
-<p class="ug-lead">Keeps your timed production queues busy: when a building's queue is empty it orders the item you chose, and it gives the building a buff if you want one.</p>
+<p class="ug-lead">Keeps your timed production queues busy. When a building's queue is empty, it orders the item you chose. It also gives the building a buff if you want one.</p>
 
 <h2 id="use-cases">What you can do</h2>
 
@@ -8,13 +8,13 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>Open the production manager: in the <strong>~Steward~</strong> menu choose <strong>Production</strong>, then <strong>Open production manager…</strong>. The button of the same name on the <strong>Production</strong> tab of the dashboard does the same.</li>
-      <li>In the window <strong>Steward production</strong>, stay on the <strong>Production Manager</strong> tab and pick the chip <strong>All buildings</strong>.</li>
-      <li>On the row of the building, choose an item in <strong>Item · cost</strong> and set <strong>Items</strong>, the number of runs in one order.</li>
-      <li>Turn on <strong>Enable</strong> for that row and click <strong>Save</strong>.</li>
+      <li>In the window <strong>Steward production</strong>, stay on the <strong>Production Manager</strong> tab. Then click the chip <strong>All buildings</strong>.</li>
+      <li>On the row of the building, choose an item in <strong>Item · cost</strong>. Then set <strong>Items</strong>, the number of runs in one order.</li>
+      <li>Turn on <strong>Enable</strong> for that row. Then click <strong>Save</strong>.</li>
       <li>Turn on <strong>Auto-production</strong> in the <strong>Production</strong> submenu, or on the <strong>Production</strong> tab, and save there.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The row now appears under the chip <strong>Automatic queues</strong>. Whenever that building's queue holds nothing, steward orders the item with the <strong>Items</strong> value, and checks that the order shows up in the queue. A buff that is made so fast that it reaches your star menu before the queue shows it also counts as seen. The cost shown in the row is for one order. The module is off until you turn on <strong>Auto-production</strong>, and it only works on your home island.</dd>
+    <dd>The row now appears under the chip <strong>Automatic queues</strong>. Whenever that building's queue holds nothing, steward orders the item with the <strong>Items</strong> value. Then it checks that the order shows up in the queue. A buff can be made so fast that it reaches your star menu before the queue shows it. Such a buff also counts as seen. The cost shown in the row is for one order. The module is off until you turn on <strong>Auto-production</strong>. It only works on your home island.</dd>
   </dl>
 </div>
 
@@ -23,17 +23,17 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>In the production manager, pick a buff in the <strong>Buff</strong> column of the row. Only buffs the game offers for that building and that you have in stock are listed.</li>
+      <li>In the production manager, pick a buff in the <strong>Buff</strong> column of the row. The list shows only the buffs that the game offers for that building and that you have in stock.</li>
       <li>Click <strong>Save</strong>.</li>
       <li>Keep <strong>Building buffs</strong> on in the <strong>Production</strong> submenu.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Steward buffs a building only when it has no production buff running, whichever buff that is, and never replaces or tops up a running one. Both <strong>Building buffs</strong> and <strong>Automatic queues</strong> must be on. A row with a buff but no item is never buffed. Mines and masons stay with the Mining module. What happens depends on the queue:<ul><li>Queue empty and no buff running: the order is placed with the buff.</li><li>Queue empty and a buff running (the same or another): the order is placed without a buff.</li><li>The row's item is being produced (it is first in the queue and not finished) and no buff runs, for example because the buff ran out: the buff is applied to the running queue. At most <strong>Buffs per pass</strong> buffs go out per pass, shared with the order buffs, each using one buff from your stock.</li><li>Other items are being produced and no buff runs: no buff. If your item is queued behind them, the buff comes once your item is first in the queue.</li><li>If steward cannot read the buff, the queue or the item being produced, it waits and does not buff.</li></ul>This applies to every building with a production queue, for example the Rarity Provision House and the Bookbinder, and the buff that comes with an order goes out on all of them. When steward holds back a buff it writes one line to the log, such as <code>cannot take &lt;buff&gt; now: queue not producing</code> or <code>queue state unreadable</code>, once per building until the building can take a buff again.</dd>
+    <dd>Steward buffs a building only when it has no production buff running, whichever buff that is. It never replaces or tops up a running one. Both <strong>Building buffs</strong> and <strong>Automatic queues</strong> must be on. A row with a buff but no item is never buffed. Mines and masons stay with the Mining module. What happens depends on the queue:<ul><li>Queue empty and no buff running: the order is placed with the buff.</li><li>Queue empty and a buff running (the same or another): the order is placed without a buff.</li><li>The row's item is being produced (it is first in the queue and not finished) and no buff runs, for example because the buff ran out: steward applies the buff to the running queue. At most <strong>Buffs per pass</strong> buffs go out per pass. The order buffs share this limit. Each buff uses one from your stock.</li><li>Other items are being produced and no buff runs: no buff. If your item is queued behind them, the buff comes once your item is first in the queue.</li><li>If steward cannot read the buff, the queue or the item being produced, it waits and does not buff.</li></ul>This applies to every building with a production queue, for example the Rarity Provision House and the Bookbinder. The buff that comes with an order goes out on all of them. When steward holds back a buff, it writes one line to the log, such as <code>cannot take &lt;buff&gt; now: queue not producing</code> or <code>queue state unreadable</code>. It writes this once per building until the building can take a buff again.</dd>
   </dl>
 </div>
 
 <div class="ug-story">
-  <p class="ug-want">You want to switch parts of production on or off quickly.</p>
+  <p class="ug-want">You want to turn parts of production on or off quickly.</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
@@ -41,7 +41,7 @@
       <li>Click <strong>Auto-production</strong>, <strong>Automatic queues</strong> or <strong>Building buffs</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A tick means on, a cross means off. A click takes effect at once, with no Save. The line under <strong>Auto-production</strong> shows the number of queues and entries, when the next one is done and whether the breaker is ok or open. Turning the module off stops only its own work; adventure runs keep ordering their own items.</dd>
+    <dd>A tick means on. A cross means off. A click takes effect at once, with no Save. The line under <strong>Auto-production</strong> shows the number of queues and entries. It also shows when the next one is done and whether the breaker is ok or open. When you turn the module off, it stops only its own work. Adventure runs keep ordering their own items.</dd>
   </dl>
 </div>
 
@@ -54,7 +54,7 @@
       <li>Use the chips <strong>Producing</strong> and <strong>All</strong> to narrow the list, and <strong>Refresh</strong> to read again.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Each queue is a card of entries with <strong>Item</strong>, <strong>Amount</strong>, <strong>Produced</strong>, <strong>Remaining</strong>, <strong>Done at</strong> and <strong>Source</strong>, and says which automatic queue it has. The tab is read when it opens and on <strong>Refresh</strong>, and never redraws on its own.</dd>
+    <dd>Each queue is a card of entries with <strong>Item</strong>, <strong>Amount</strong>, <strong>Produced</strong>, <strong>Remaining</strong>, <strong>Done at</strong> and <strong>Source</strong>. It also says which automatic queue it has. The tab is read when it opens and on <strong>Refresh</strong>. It never redraws on its own.</dd>
   </dl>
 </div>
 
@@ -63,11 +63,11 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>In the production manager, enable the Bookbinder row.</li>
+      <li>In the production manager, turn on the Bookbinder row.</li>
       <li>On the <strong>Settings</strong> tab of the window, check that <strong>Bookbinder auto-complete</strong> is on.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Finished books of the Bookbinder queue are collected, one per pass, while that row is enabled. The switch on the <strong>Settings</strong> tab applies at once.</dd>
+    <dd>While that row is on, steward collects the finished books of the Bookbinder queue, one per pass. The switch on the <strong>Settings</strong> tab applies at once.</dd>
   </dl>
 </div>
 
@@ -82,7 +82,7 @@
 <div class="ug-set">
   <h3><code>enabled</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Auto-production</strong> switch. When off, the module orders and buffs nothing.</p>
+  <p>The <strong>Auto-production</strong> switch. When it is off, the module orders and buffs nothing.</p>
   <p><em>Change it when</em> you want steward to keep queues filled, or to stop.</p>
 </div>
 
@@ -110,21 +110,21 @@
 <div class="ug-set">
   <h3><code>standing</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The <strong>Automatic queues</strong> switch. Gates all automatic orders; a row that is off still never acts.</p>
+  <p>The <strong>Automatic queues</strong> switch. All automatic orders need this switch on. A row that is off still never acts.</p>
   <p><em>Change it when</em> you want to pause automatic orders but keep your rows.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>buffs</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The <strong>Building buffs</strong> switch. Gates the buff sent with the orders and the buff given back to a building that is producing the row's item. Mines and masons stay with the Mining module.</p>
+  <p>The <strong>Building buffs</strong> switch. It controls the buff sent with the orders and the buff given back to a building that is producing the row's item. Mines and masons stay with the Mining module.</p>
   <p><em>Change it when</em> you want orders without buffs.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>bookComplete</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The <strong>Bookbinder auto-complete</strong> switch on the <strong>Settings</strong> tab of the window: collect the finished Bookbinder queue. It only acts while the Bookbinder row is enabled.</p>
+  <p>The <strong>Bookbinder auto-complete</strong> switch on the <strong>Settings</strong> tab of the window: it collects the finished Bookbinder queue. It only acts while the Bookbinder row is on.</p>
   <p><em>Change it when</em> you want to collect books yourself.</p>
 </div>
 
@@ -138,28 +138,28 @@
 <div class="ug-set">
   <h3><code>buildings.item</code></h3>
   <p class="ug-def">Default: none (off)</p>
-  <p>The item in <strong>Item · cost</strong> that is ordered into an idle queue. An item the game would not let you order now is not ordered.</p>
+  <p>The item in <strong>Item · cost</strong> that is ordered into an idle queue. An item that the game would not let you order now is not ordered.</p>
   <p><em>Change it when</em> you want the building to make something else.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>buildings.items</code></h3>
   <p class="ug-def">Default: 1</p>
-  <p>The <strong>Items</strong> column: how many runs go into one order. It is cut down to what the queue allows; a queue that takes one run shows a fixed 1, and books go one at a time.</p>
+  <p>The <strong>Items</strong> column: how many runs go into one order. Steward cuts it down to what the queue allows. A queue that takes one run shows a fixed 1, and books go one at a time.</p>
   <p><em>Change it when</em> you want bigger or smaller orders.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>buildings.buff</code></h3>
   <p class="ug-def">Default: none (off)</p>
-  <p>The <strong>Buff</strong> column: the buff sent with an automatic order, or given again to a building that is producing the row's item, while the building has no production buff running. Needs <strong>Automatic queues</strong> on.</p>
+  <p>The <strong>Buff</strong> column: steward sends this buff with an automatic order. It also gives the buff again to a building that is producing the row's item. It does both only while the building has no production buff running. <strong>Automatic queues</strong> must be on.</p>
   <p><em>Change it when</em> you want that building buffed.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>buildings.enabled</code></h3>
   <p class="ug-def">Default: Off for a new row</p>
-  <p>The <strong>Enable</strong> switch of the row. It gates the order, the buff and, for the Bookbinder row, the collection.</p>
+  <p>The <strong>Enable</strong> switch of the row. It controls the order, the buff and, for the Bookbinder row, the collection.</p>
   <p><em>Change it when</em> you want a row to start or stop without losing its settings.</p>
 </div>
 
@@ -167,17 +167,17 @@
   <h3><code>settingsVersion</code></h3>
   <p class="ug-def">Default: 2</p>
   <p>An internal marker for the layout of the stored settings, so older stored settings are migrated once at start.</p>
-  <p><em>Change it when</em> never; leave it as it is.</p>
+  <p><em>Change it when</em> never. Leave it as it is.</p>
 </div>
 
 <h2 id="notes">Notes</h2>
 <ul>
-  <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting, and it resumes by itself after you are back home.</li>
+  <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting. It continues by itself after you are back home.</li>
   <li>Only buildings with a production queue are covered. Farms and sawmills without a queue, and mines and masons, are not.</li>
-  <li>The window refuses to open over unsaved dashboard or Settings changes, and the dashboard refuses to open over unsaved changes in the window. A new zone closes the window, so an unsaved draft is dropped.</li>
+  <li>The window refuses to open over unsaved dashboard or Settings changes. The dashboard also refuses to open over unsaved changes in the window. A new zone closes the window, so an unsaved draft is dropped.</li>
   <li>A buff that has run out of stock reads <strong>None</strong> in the list. A Save writes what the window shows, so it clears such a buff on every row, and the change note names it.</li>
-  <li>An order that does not show up in its queue holds that building for 30 minutes. The hold starts when the order is sent, so an order sent just before you leave home is not placed again when you come back. If the order shows up late, while the hold still stands, steward counts it as placed after all: the hold ends, the order counts as verified for the breaker and the buff that goes with the order is applied (the log says <code>seen late</code>). Five misses in a row open the breaker and pause all automatic queues; the dashboard then shows a "Production paused" banner with a <strong>Reset</strong> link, and the module tries again by itself later. Buffs have a breaker of their own.</li>
+  <li>An order that does not show up in its queue holds that building for 30 minutes. The hold starts when the order is sent, so an order sent just before you leave home is not placed again when you come back. If the order shows up late, while the hold still stands, steward counts it as placed after all. The hold ends, and the order counts as verified for the breaker. Steward also applies the buff that goes with the order (the log says <code>seen late</code>). Five misses in a row open the breaker and pause all automatic queues. The dashboard then shows a "Production paused" banner with a <strong>Reset</strong> link. The module tries again by itself later. Buffs have a breaker of their own.</li>
   <li>An adventure run keeps the resources it needs, so an automatic queue waits when a run holds them.</li>
-  <li>The status line at the top of the window ends with the number of tributes ready ("2 tributes ready" or "No tribute ready") while the Collect module's tribute switch is on and you are on your home island with a tribute building placed. The count comes from the Collect module and is not shown in the submenu.</li>
+  <li>While the Collect module's tribute switch is on and you are on your home island with a tribute building placed, the status line at the top of the window ends with the number of tributes ready ("2 tributes ready" or "No tribute ready"). The count comes from the Collect module. The submenu does not show it.</li>
   <li>The Overview tab has a Production tile with a <strong>Manager</strong> link.</li>
 </ul>

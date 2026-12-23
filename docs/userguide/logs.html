@@ -1,38 +1,38 @@
 <h1>Logs and data folder</h1>
-<p class="ug-lead">Steward writes a log file and a few other files into its own folder. The log is the first thing to look at when something seems wrong, and the first thing to attach when you report a problem.</p>
+<p class="ug-lead">Steward writes a log file and a few other files into its own folder. The log is the first thing to look at when something seems wrong. It is also the first thing to attach when you report a problem.</p>
 
 <h2>The steward folder</h2>
 <p>Steward keeps its files in a <code>steward/</code> folder inside the client folder (<code>&lt;TSO client folder&gt;/steward/</code>). The Settings screen shows the exact path: open <code>Settings&hellip;</code>, group <code>General</code>, card <code>About</code>, field <code>Data folder</code>. If steward cannot use that folder, the field reads <code>No writable steward folder</code>.</p>
 <ul>
-  <li><code>logs/console.log</code>: the current log. Older logs sit beside it as <code>console.log.1</code>, <code>console.log.2</code> and so on, the lowest number being the newest.</li>
-  <li><code>dumps/</code>: files written by the <a href="diagnostics.html">Diagnostics</a> probes, the send journal steward writes when the game connection is lost, and probe dumps (<code>uidprobe</code> files). A probe dump is written when the game hands steward a value it does not expect, for example an odd star-menu id; the file also counts how often steward had to read such an id a second time. A <code>WARN</code> line names the file. At most one is written per probe every 10 minutes and three per probe per session. Attach these files to a report.</li>
+  <li><code>logs/console.log</code>: the current log. Older logs sit beside it as <code>console.log.1</code>, <code>console.log.2</code> and so on. The lowest number is the newest.</li>
+  <li><code>dumps/</code>: files written by the <a href="diagnostics.html">Diagnostics</a> probes, the send journal, and probe dumps (<code>uidprobe</code> files). Steward writes the send journal when the game connection is lost. It writes a probe dump when the game gives it a value that it does not expect, for example an odd star-menu id. The probe dump also counts how often steward had to read such an id a second time. A <code>WARN</code> line names the file. Steward writes at most one probe dump per probe every 10 minutes and three per probe per session. Attach these files to a report.</li>
   <li>adventure templates, written by the <a href="adventures.html">Adventures</a> module.</li>
   <li><code>backups/</code>: settings backups the <a href="updater.html">Updates</a> module takes before an install.</li>
 </ul>
-<p>If the log folder cannot be used, steward falls back to its application storage folder and then to the documents folder, and writes a note about it at start-up.</p>
+<p>If steward cannot use the log folder, it falls back to its application storage folder and then to the documents folder. It writes a note about this at start-up.</p>
 
 <h2>The Logging settings</h2>
 <p>Open <code>Settings&hellip;</code>, group <code>General</code>, card <code>Logging</code>:</p>
 <ul>
-  <li><code>Write the log to a file</code>: switches the file on or off. The path is shown under the label.</li>
+  <li><code>Write the log to a file</code>: turns the file on or off. The path is shown under the label.</li>
   <li><code>Include debug lines</code>: much more detail, for bug reports. Off by default.</li>
   <li><code>Start a new file every day</code>: also starts a new file at the first line written on a new day.</li>
-  <li><code>Start a new file at</code>: the size in MB at which the current file is closed and a new one starts. <code>0</code> turns this off.</li>
-  <li><code>Old files to keep</code>: how many older files are kept. <code>0</code> keeps none.</li>
+  <li><code>Start a new file at</code>: the size in MB at which steward closes the current file and starts a new one. <code>0</code> turns this off.</li>
+  <li><code>Old files to keep</code>: how many older files steward keeps. <code>0</code> keeps none.</li>
 </ul>
 <p>Save applies these at once, with no reload. With the defaults the log files together take at most about 40 MB.</p>
 
 <h2>Reading a log line</h2>
 <p>A line looks like this:</p>
 <pre>[LOG]   [2026-04-26 14:32:01] [collect] queued 3 collectibles, 1 lootable</pre>
-<p>It holds a level (<code>LOG</code> for normal events, <code>WARN</code> for a surprise steward recovered from, <code>ERROR</code> for something that broke, <code>DEBUG</code> only with debug lines on), the time, the module or area, and the message.</p>
-<p>A few lines show that steward is healthy. At start-up one line begins <code>boot complete</code> and names the version and the number of modules. While running, a <code>heartbeat</code> line from the scheduler appears about every 15 minutes. A <code>deferring</code> line means a game dialog is holding the action queue, and a <code>resumed</code> line says it moved on again.</p>
+<p>It shows a level, the time, the module or area, and the message. The level is <code>LOG</code> for normal events, <code>WARN</code> for a surprise that steward recovered from, and <code>ERROR</code> for something that broke. <code>DEBUG</code> appears only with debug lines on.</p>
+<p>A few lines show that steward is healthy. At start-up, one line begins <code>boot complete</code> and names the version and the number of modules. While steward runs, a <code>heartbeat</code> line from the scheduler appears about every 15 minutes. A <code>deferring</code> line means that a game dialog is holding the action queue. A <code>resumed</code> line says that the queue continued.</p>
 
 <h2>What to attach to a problem report</h2>
 <ul>
-  <li>the version (<code>Build</code> in the <code>About</code> card);</li>
-  <li><code>logs/console.log</code>, and for a bug that you can repeat, a log taken with <code>Include debug lines</code> on;</li>
-  <li>files from <code>dumps/</code> if a Diagnostics probe was involved;</li>
+  <li>the version (<code>Build</code> in the <code>About</code> card).</li>
+  <li><code>logs/console.log</code>, and for a bug that you can repeat, a log taken with <code>Include debug lines</code> on.</li>
+  <li>files from <code>dumps/</code> if a Diagnostics probe was involved.</li>
   <li>what you did and what you expected.</li>
 </ul>
 

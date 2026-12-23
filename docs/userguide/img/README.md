@@ -1,6 +1,6 @@
 # Screenshots
 
-Pages show a screenshot through a placeholder; the build copies the file in.
+Pages show a screenshot through a placeholder. The build copies the file in.
 
 ```html
 <figure class="ug-shot" data-shot="<slug>-<what>.png">

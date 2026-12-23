@@ -9,7 +9,7 @@
       <li>The first line shows the status. Choose <code>Check for updates now</code> to look again.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A game alert tells you the result of a check you start. By default steward also checks by itself when the client starts and then every 6 hours, quietly and with no popup.</dd>
+    <dd>A game alert tells you the result of a check that you start. By default steward also checks by itself when the client starts and then every 6 hours, quietly and with no popup.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -17,11 +17,11 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Look at the menu bar beside <code>~Steward~</code>. When a newer version is found, a <code>New version available</code> entry appears.</li>
-      <li>Open it. The first line names the version; choose <code>Open Updates…</code> to go to the Updates group of the Settings screen.</li>
+      <li>Look at the menu bar beside <code>~Steward~</code>. When steward finds a newer version, a <code>New version available</code> entry appears.</li>
+      <li>Open it. The first line names the version. Choose <code>Open Updates…</code> to go to the Updates group of the Settings screen.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The entry disappears once you run that version. If GitHub cannot be reached, the automatic check stays silent and tries again later, waiting longer after each failure (never more than 24 hours).</dd>
+    <dd>The entry disappears once you run that version. If GitHub cannot be reached, the automatic check stays silent and tries again later. It waits longer after each failure (never more than 24 hours).</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -29,8 +29,8 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open <code>~Steward~</code>, then <code>Updates</code>, and choose <code>Install v…</code> (the entry names the new version; it reads <code>Updates…</code> when none is waiting). This opens the Updates group of the Settings screen.</li>
-      <li>In the release card press the Install button and read the confirm box.</li>
+      <li>Open <code>~Steward~</code>, then <code>Updates</code>. Choose <code>Install v…</code> (the entry names the new version, and it reads <code>Updates…</code> when none is waiting). This opens the Updates group of the Settings screen.</li>
+      <li>In the release card, click the Install button. Then read the confirm box.</li>
       <li>Confirm.</li>
     </ol></dd>
     <dt>Result</dt>
@@ -43,10 +43,10 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>Open the Updates group of the Settings screen.</li>
-      <li>In the "Versions" card press Install next to the older release and confirm.</li>
+      <li>In the "Versions" card, click Install next to the older release. Then confirm.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The settings saved when you left that version are restored. Without an exact match the newest backup from an older version is used, and with none your settings stay as they are. The "Settings backup restored" column shows which.</dd>
+    <dd>Steward restores the settings that it saved when you left that version. Without an exact match the newest backup from an older version is used, and with none your settings stay as they are. The "Settings backup restored" column shows which.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -54,8 +54,8 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>In the Updates group, under "Update options", switch on "Install updates automatically".</li>
-      <li>Press Save.</li>
+      <li>In the Updates group, under "Update options", turn on "Install updates automatically".</li>
+      <li>Click Save.</li>
     </ol></dd>
     <dt>Result</dt>
     <dd>A newer plain release is installed when steward is idle and the release has a checksum. A settings backup is made first.</dd>
@@ -66,10 +66,10 @@
   <figcaption>The Updates group of the Settings screen.</figcaption>
 </figure>
 <h2>How an install is checked</h2>
-<p>The file comes only from the steward repository's releases on GitHub. Before it is written, steward checks that its size matches the release, that its SHA-256 checksum matches the one GitHub lists, and that it is the version the release names. A download that fails a check is rejected and nothing changes. If a release lists no checksum, it is not installed automatically and the confirm box says it is checked by size and version only.</p>
+<p>The file comes only from the steward repository's releases on GitHub. Before steward writes the file, it checks that the size matches the release. It checks that the SHA-256 checksum matches the one that GitHub lists. It also checks that the file is the version that the release names. If a download fails a check, steward rejects it and nothing changes. If a release lists no checksum, steward does not install it automatically. The confirm box then says that it is checked by size and version only.</p>
 <p>Steward then saves your settings as a backup file in <code>steward/backups</code> and keeps the old script next to the new one as <code>user_steward.js.backup</code>. All profiles share the script file, so an install changes the version for every profile.</p>
 <h2>Settings</h2>
-<p>All of these are in the Updates group of the Settings screen, under "Update options"; changes apply with Save.</p>
+<p>All of these are in the Updates group of the Settings screen, under "Update options". Changes apply with Save.</p>
 <div class="ug-set">
   <h3><code>checkOnStart</code></h3>
   <p class="ug-def">Default: On</p>
@@ -79,20 +79,20 @@
 <div class="ug-set">
   <h3><code>checkRegularly</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>Shown as "Check for updates regularly". A quiet background check at low priority; it raises no popup and backs off after failures. The status line in the Updates card shows when the next check is due, or "automatic checks off".</p>
+  <p>Shown as "Check for updates regularly". A quiet background check at low priority. It raises no popup and backs off after failures. The status line in the Updates card shows when the next check is due, or "automatic checks off".</p>
   <p><em>Change it when</em> you do not want steward to contact GitHub while it runs. You can still check by hand.</p>
 </div>
 <div class="ug-set">
   <h3><code>checkEveryHours</code></h3>
   <p class="ug-def">Default: 6</p>
-  <p>Shown as "Check every", in whole hours from 1 to 24. It stays editable when the regular check is off but then has no effect.</p>
-  <p><em>Change it when</em> you want newer versions noticed sooner or want fewer checks.</p>
+  <p>Shown as "Check every", in whole hours from 1 to 24. When the regular check is off, it stays editable but has no effect.</p>
+  <p><em>Change it when</em> you want steward to notice newer versions sooner, or you want fewer checks.</p>
 </div>
 <div class="ug-set">
   <h3><code>autoInstall</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>Shown as "Install updates automatically". Releases only; a settings backup is made first.</p>
-  <p><em>Change it when</em> you want steward to stay current without asking. Leave it off if you prefer to confirm each install.</p>
+  <p>Shown as "Install updates automatically". Releases only. Steward makes a settings backup first.</p>
+  <p><em>Change it when</em> you want steward to stay current without asking. If you prefer to confirm each install, leave it off.</p>
 </div>
 <div class="ug-set">
   <h3><code>showPrereleases</code></h3>
@@ -103,18 +103,18 @@
 <div class="ug-set">
   <h3><code>showOldReleases</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>Shown as "Show versions before 0.12.0". Those releases have no updater: after installing one, steward cannot update itself and you must copy the file into <code>userscripts</code> by hand.</p>
+  <p>Shown as "Show versions before 0.12.0". Those releases have no updater. After you install one, steward cannot update itself. You must copy the file into <code>userscripts</code> by hand.</p>
   <p><em>Change it when</em> you need to go back past the first release with an updater.</p>
 </div>
 <div class="ug-set">
   <h3><code>keepBackups</code></h3>
   <p class="ug-def">Default: 20</p>
-  <p>Shown as "Settings backups to keep". Older backups of this profile are deleted after each install. The value must be at least 1.</p>
+  <p>Shown as "Settings backups to keep". After each install, steward deletes the older backups of this profile. The value must be at least 1.</p>
   <p><em>Change it when</em> you want a longer or shorter history to step back to.</p>
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>In the "Versions" card the Date column shows the release date. If GitHub gave none, it shows the date of that version's own settings backup (hover the cell: the tooltip says so), which is when you left that version, not its release date. With neither it shows "-".</li>
-  <li>A development build is shown as such and is never installed automatically.</li>
-  <li>A backup holds all steward settings, never the updater's own state, and only the current profile's backups are listed.</li>
+  <li>In the "Versions" card the Date column shows the release date. If GitHub gave none, it shows the date of that version's own settings backup (hover the cell: the tooltip says so). That is the date when you left that version, not its release date. If there is neither date, it shows "-".</li>
+  <li>Steward shows a development build as such and never installs it automatically.</li>
+  <li>A backup holds all steward settings, never the updater's own state. Only the current profile's backups are listed.</li>
 </ul>

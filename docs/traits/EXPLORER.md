@@ -6,18 +6,18 @@
 
 ## TL;DR
 
-Special explorer behaviour ("Princess bonus", trait stat boosts, etc.) lives
-on **`spec.skills`** — a separate skill collection from `spec.getSkillTree()`.
-Each special explorer carries one or more "trait" entries here whose
+Special explorer behaviour ("Princess bonus", trait stat boosts, etc.) is
+on **`spec.skills`**. This skill collection is separate from `spec.getSkillTree()`.
+Each special explorer carries one or more "trait" entries here. Their
 `name_string` looks like `Trait_<Name>Explorer`. The trait's
-`level_vector[0]` effects encode the bonus mechanically using the same
-fields the rest of the skill model uses (`type_string`, `modifier_string`,
+`level_vector[0]` effects encode the bonus mechanically. They use the same
+fields as the rest of the skill model (`type_string`, `modifier_string`,
 `multiplier`, `adder`, `value`, `chance`).
 
 The `getSkillTree()` collection is **identical structurally for every
-explorer type** — same 20 slots (skill ids 22-41), differing only in which
-levels the player has invested. Looking there to identify a "Princess" type
-is a dead end.
+explorer type**. It has the same 20 slots (skill ids 22-41). Only the levels
+that the player has invested are different. You cannot identify a "Princess"
+type from this collection.
 
 ## What lives where
 
@@ -88,9 +88,9 @@ Display names cross-referenced with [settlersonlinewiki.eu](https://settlersonli
 [settlersportal](https://settlersportal.com/specialists/explorers).
 The "Verified?" column indicates how the row was confirmed:
 
-- `wiki` — display name + bias inferred from public wikis; mechanically
-  consistent with raw effect data but not yet test-dispatched in our
-  automation.
+- `wiki` — display name and bias inferred from public wikis. They are
+  mechanically consistent with the raw effect data, but not yet
+  test-dispatched in our automation.
 - `yes` — observed end-to-end in our own dispatch + log capture.
 - `no` — neither verified.
 
@@ -105,12 +105,12 @@ The "Verified?" column indicates how the row was confirmed:
 | 69 | Benevolent Explorer | 287 | `Trait_BenevolentExplorer` | 2 effects: `+1 ChangeLoottableRolls` on `FindTreasureEvenLonger` private `FindTreasure_Benevolent_Buffs1`, and on `FindTreasureProlonged` private `FindTreasure_Benevolent_Buffs2`. `description.GetTimeBonus = 200` | **Long-form buff finder** — wiki: "+100% speed, always finds an extra buff (sometimes a Medipack) on EvenLonger and Prolonged treasure searches". Football Event 2021. Bias is "extra buff loot rolls on the two longest variants"; family-wise lean is treasure (slight) | wiki |
 
 Note: the host's own modifier name is **`ChangeLoottableRolls`** (not
-`changeloottablerolls`); autoTSO at `user_auto.js:4456` lower-cases before
-comparing. Our matcher will do the same.
+`changeloottablerolls`). autoTSO at `user_auto.js:4456` changes the name to
+lower case before it compares. Our matcher will do the same.
 
 ## Effect modifier vocabulary (observed so far)
 
-The `modifier_string` field inside a skill effect has used these values:
+These values were seen in the `modifier_string` field of a skill effect:
 
 | Modifier | Meaning | Affects |
 |---|---|---|
@@ -143,13 +143,13 @@ next dump produces them.)
 - **Trait-private drop tables**: `FindTreasure_<Name>_<Category>` and
   `FindAdventure_<Name>_<Category>` — e.g. `FindTreasure_Zoe_Buffs`,
   `FindTreasure_Zoe_Adventures`, `FindAdventure_Zoe_Buffs`. These look like
-  dedicated loot tables only that explorer's trait can roll on. The trait
-  effect leaves `type_string` empty and matches by `name_string`, so the
-  bonus stacks on top of whatever standard treasure / adventure the player
-  dispatched.
+  dedicated loot tables that only that explorer's trait can roll on. The trait
+  effect leaves `type_string` empty and matches by `name_string`. Because of
+  this, the bonus stacks on top of any standard treasure / adventure that the
+  player dispatched.
 - **Adventure family**: `FindAdventureZoneShort`, `FindAdventureZoneMedium`,
-  `FindAdventureZoneLong`, `FindAdventureZoneVeryLong`. Plus the meta
-  target `FindAdventureZone` (no suffix) used by `troubleSeeker` to
+  `FindAdventureZoneLong`, `FindAdventureZoneVeryLong`. There is also the meta
+  target `FindAdventureZone` (no suffix). `troubleSeeker` uses it to
   apply a single effect across the whole family.
 - **Other task families** (visible via the `friendpremiumbuff1` premium
   buff): `FindExpeditionPvPSmall/Medium/Big`, `ExploreSector`,
@@ -158,14 +158,14 @@ next dump produces them.)
   GoldOre, Granite, TitaniumOre, Salpeter — the geologist task family).
 
 `name_string` on effects can be a comma-separated list of task identifiers
-that the effect applies to. Some Lovely / Sturdy Shovel entries have ten+
-names spanning every event suffix. Treat empty strings as "matches by
+that the effect applies to. Some Lovely / Sturdy Shovel entries have ten or
+more names that cover every event suffix. Treat empty strings as "matches by
 type_string only".
 
 ## Skill-tree slot identities (skill ids 22-41)
 
-The skill tree is the same 20 slots for every explorer; the player invests
-points to level them. Each carries one or more effects at each level
+The skill tree has the same 20 slots for every explorer. The player invests
+points to level them. Each slot carries one or more effects at each level
 (usually one at L1 and a stronger version at L3). Captured names:
 
 | id | name_string | gist |
@@ -291,24 +291,24 @@ function biasFromTrait(trait, activeEvents, opts):
 
 For Courageous Explorer the result is unambiguously `treasure` (every
 effect is on `FindTreasure*` with `multiplier=2`). For Candid Explorer
-it's a stronger `treasure`. For Lovely Explorer it's `treasure` only on
+it is a stronger `treasure`. For Lovely Explorer it's `treasure` only on
 the `_Lovely_*` suffixes — outside events the result is neutral or
 slightly negative, suggesting we should treat Lovely as "follow user
 default unless an event matching her bonus is live".
 
-For Princess Zoe: captured. Hypothesis was off — she does **not** introduce
-a new modifier name. She reuses `ChangeLoottableRolls` (the same modifier
-Courageous / Candid use) but targets it via three private `name_string`
+For Princess Zoe: captured. The hypothesis was wrong. She does **not** introduce
+a new modifier name. She uses `ChangeLoottableRolls` (the same modifier that
+Courageous / Candid use), but targets it through three private `name_string`
 drop tables: `FindTreasure_Zoe_Buffs`, `FindTreasure_Zoe_Adventures`, and
-`FindAdventure_Zoe_Buffs`. With `type_string` empty, the engine must be
-matching purely on `name_string`. Effect-count tilt is 2 treasure : 1
-adventure, so the algorithm above returns `treasure` for her — but a
+`FindAdventure_Zoe_Buffs`. Because `type_string` is empty, the engine must
+match purely on `name_string`. The effect count is 2 treasure : 1
+adventure, so the algorithm above returns `treasure` for her. But a
 mechanical reading is "she rolls extra buff/adventure-scroll loot
 regardless of which family she's dispatched on." The `_Zoe_Buffs` table
-appearing on **both** treasure and adventure dispatches is what makes her
-useful in either family. UI should probably annotate her recommendation
+appears on **both** treasure and adventure dispatches. This makes her
+useful in either family. The UI should probably annotate her recommendation
 as "treasure (slight) — also produces buffs/scrolls on either family"
-rather than a strict family pick.
+and not as a strict family pick.
 
 For Nora the Explorer: with the `searchTime` branch added above, her
 score becomes:
@@ -324,11 +324,11 @@ signal was invisible.
 
 ## Per-explorer dispatch recommendation
 
-Concrete dispatch task per owned explorer type, derived by combining
-the family bias from `biasFromTrait()` with the trait's per-variant
+This table gives the concrete dispatch task for each owned explorer type. It
+combines the family bias from `biasFromTrait()` with the trait's per-variant
 emphasis (which subtasks within the family the trait actually boosts).
-"Off-event" assumes no relevant seasonal event is live; "event live"
-assumes at least one of the trait's listed events is active.
+"Off-event" assumes that no relevant seasonal event is live. "event live"
+assumes that at least one of the trait's listed events is active.
 
 | GetType | Name | Off-event task | When event live | Notes |
 |---|---|---|---|---|
@@ -341,7 +341,7 @@ assumes at least one of the trait's listed events is active.
 | 46 | Adventurous Explorer | **Treasure (any variant)** | same | `ChangeLootCount ×1.5` on every treasure variant; adventure searches cost half |
 | 48 | Emphatic Explorer | **Treasure (any variant)** | same | `+3×` rolls on every treasure variant year-round |
 | 51 | Bewitching Explorer | **Treasure (Short or Prolonged preferred)** | same | year-round `+4` on Short/Prolonged, `+3` on Medium/Long/EvenLonger, plus `mul=2` on TravellingErudite (the host has to allow it); event-time adds `_Lovely_<size>_<event>` rolls |
-| 53 | Humble Explorer | **Treasure (Short or Medium only)** | same | `mul=6` on Short/Medium; trait gives nothing on Long/EvenLonger/Prolonged so don't waste her there |
+| 53 | Humble Explorer | **Treasure (Short or Medium only)** | same | `mul=6` on Short/Medium; trait gives nothing on Long/EvenLonger/Prolonged so do not waste her there |
 | 55 | Keener Explorer | **Adventure (any variant)** | same | `+2 IntrepidLoot` rolls — adventure-family synergy specialist; works on every `FindAdventureZone*` variant equally |
 | 65 | Snowy Explorer | **Treasure (Short / Medium / Long / EvenLonger / Prolonged)** | same | year-round `+2×` Lovely-private; event-time `+4×` on plain + `_Lovely_<size>_<event>`; year-round usable but disproportionately valuable during {Easter, HW, RedNose, Soccer, XMAS} |
 | 66 | Romantic Explorer | **Treasure (Long / EvenLonger / Prolonged)** | same | `mul=12` (!) on Long-form treasures only; useless on Short/Medium |
@@ -355,27 +355,28 @@ assumes at least one of the trait's listed events is active.
 | 97 | Nora the Explorer | **Adventure (Long or VeryLong preferred)** | same | adventure tasks run at `searchTime ×0.5` (faster), treasure at `×1.5` (actively discouraged); `+1` roll specifically on Long/VeryLong adventures — pick those over Short/Medium |
 | 100 | Dorina the Elderly Explorer | **Treasure (Long / EvenLonger / Prolonged)** | same | suggested kind set ships in steward; trait gives nothing on Short/Medium |
 
-Off-event vs event-live differs only for type 78 (Fluffy Butte). Every
-other trait's recommended task is unchanged year-round; events only
-amplify the value, they don't change which task to send.
+The off-event task and the event-live task differ only for type 78 (Fluffy
+Butte). Every other trait's recommended task is unchanged year-round. For
+these traits, events only increase the value. They do not change which task
+to send.
 
 ### Subtask selection rules
 
 The "Off-event task" column above gives the **family** (and any trait-
 forced size constraint, e.g. Romantic = Long-form only). Within the
-family, picking a specific subtask follows two different rules:
+family, the choice of a specific subtask follows two different rules:
 
 - **Off-event (default rule of thumb)**: prefer the **longest available**
   variant. Treasure rolls scale roughly with duration, so longer
-  searches yield more items per dispatch — and dispatches are
-  individually cheap (you're not throughput-bound on dispatch slots
-  off-event). Today's hardcoded fallback at
+  searches yield more items per dispatch. Dispatches are also
+  individually cheap (off-event, dispatch slots do not limit your
+  throughput). Today's hardcoded fallback at
   `core/specialists.js:816` (`ExplorerTask.Short`) violates this rule
   and should be changed to `ExplorerTask.Prolonged` (or whatever the
   trait-allowed maximum is).
 - **On-event (items/hour optimisation)**: pick the variant with the
-  highest `(treasureValue × itemModifier) / duration` — short/medium
-  variants typically win because event treasure values don't scale
+  highest `(treasureValue × itemModifier) / duration`. Short/medium
+  variants typically win because event treasure values do not scale
   proportionally with duration. Steward already implements this in
   `core/specialists.js:770-804` (`bestTaskForEvent`), matching
   autoTSO's `user_auto.js:4914-4968` formula. **No new code needed**
@@ -393,10 +394,10 @@ with a 1.0× time bonus and no skill speedups:
 | EvenLonger| 8.8   | 9.0 h     | 0.98 |
 | Prolonged | 11.7  | 14.4 h    | 0.81 |
 
-Short wins on items/hour by ~2.7× over Prolonged. Skill speedups +
+Short wins on items/hour by ~2.7× over Prolonged. Skill speedups and
 trait loot multipliers can shift the optimum to Medium for some
-explorers, which is why the algorithm computes per-explorer rather
-than picking a fixed size.
+explorers. Because of this, the algorithm computes the size for each
+explorer and does not pick a fixed size.
 
 ### Configurable user default
 
@@ -441,8 +442,8 @@ Future dump targets:
 
 - Explorer types **not** owned by the player (any types > 97 introduced by
   later events).
-- Geologists (`baseType=2`) — same probe with the deep-dump tool, captures
-  trait-targeted `FindDeposit*` effects.
+- Geologists (`baseType=2`) — the same probe with the deep-dump tool. It
+  captures trait-targeted `FindDeposit*` effects.
 - Generals / Carriers / Marshals / Admirals (`baseType=0`) — combat trait
   data lives in the same `spec.skills` collection.
 
@@ -452,8 +453,8 @@ The trait mechanism is **not explorer-specific**. The host uses the same
 `{ getSkillTree(), skills }` shape on every specialist type:
 
 - **Generals / Carriers / Marshals / Admirals (baseType=0)** — `spec.skills`
-  carries combat-related traits; `isTransportGeneral()` is one effect-less
-  classification helper but the rest of the bonus data lives in the same
+  carries combat-related traits. `isTransportGeneral()` is one effect-less
+  classification helper, but the rest of the bonus data is in the same
   trait-skill collection.
 - **Geologists (baseType=2)** — `spec.skills` holds traits whose effects
   target `FindDeposit<ResourceName>` task types (Stone, Marble, Coal,
@@ -463,14 +464,14 @@ The trait mechanism is **not explorer-specific**. The host uses the same
 Implication for Steward: **autoTSO's hardcoded geologist recommendation
 table** (`user_auto.js:3514-3522`) — `{ Stone: [35, 62, 38, 49], … }` —
 can be **derived from data instead of hardcoded**. For each geologist
-GetType, walk its trait, look at which `FindDeposit*` effects have
-positive `multiplier > 1` or `adder > 0`, and surface that as the
-recommended deposit list. Strictly more accurate than the static map and
-needs no community maintenance as new types are added.
+GetType, walk its trait. Find the `FindDeposit*` effects that have
+positive `multiplier > 1` or `adder > 0`. Show them as the
+recommended deposit list. This is strictly more accurate than the static map.
+It needs no community maintenance when new types are added.
 
-The same `biasFromTrait()` algorithm above generalises — substitute
-`FindDeposit*` for `FindTreasure*` / `FindAdventureZone*` and the rest of
-the logic carries over.
+The same `biasFromTrait()` algorithm above also applies here. Use
+`FindDeposit*` in place of `FindTreasure*` / `FindAdventureZone*`. The rest of
+the logic stays the same.
 
 Implementation plan (when we tackle it):
 
@@ -492,15 +493,15 @@ groundwork carries forward.
 During a treasure event the dispatcher counts a trait's extra loot rolls
 (`ChangeLoottableRolls`, with `chance`) only when the effect reaches the event's
 own present table. Rolls that go to private buff tables (Chummy, Ghost,
-Blacktree, Benevolent, Zoe, Pirate) add no presents; they only break ties: a
+Blacktree, Benevolent, Zoe, Pirate) add no presents. They only break ties: a
 task within 10% of the best presents per hour that adds more bonus rolls wins.
 Effects with an empty `type_string` never add rolls.
 
 While a treasure event drops items and `explorers.forceTreasureOnEvents` is on,
-only the event's treasure searches an explorer can run are used (level-gated,
-no skill search, no adventure). Explorers without a user override take the best
-one by presents per hour. Overrides during an event are the by-name
-`overrides` and a user-stored `kinds` row with `events` on; a suggested
+steward uses only the event's treasure searches that an explorer can run
+(level-gated, no skill search, no adventure). Explorers without a user override
+take the best one by presents per hour. Overrides during an event are the by-name
+`overrides` and a user-stored `kinds` row with `events` on. A suggested
 (`hint`) row keeps only its event treasure searches. The host per-type default
 (`mainSettings.explDefTaskByType`) is not an override then, unless
 `explorers.eventBeatsHostDefault` (default on, "Event searches over game

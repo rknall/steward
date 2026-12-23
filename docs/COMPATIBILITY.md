@@ -1,6 +1,6 @@
 # Adobe AIR 32 JavaScript Compatibility
 
-Steward runs as a userscript inside the TSO client, which is built on **Adobe AIR 32.0.0.116**. The JavaScript engine in that AIR version is roughly ES5 with a few ES6 additions. **Modern syntax that's standard everywhere else (arrow functions, `let`, template literals, `Promise`) does not work and will crash the entire game client.**
+Steward runs as a userscript inside the TSO client, which is built on **Adobe AIR 32.0.0.116**. The JavaScript engine in that AIR version is roughly ES5 with a few ES6 additions. **Modern syntax that is standard everywhere else (arrow functions, `let`, template literals, `Promise`) does not work and will crash the entire game client.**
 
 This document is the canonical compatibility reference. The ESLint configuration in `.eslintrc.json` enforces these rules; violations fail CI.
 
@@ -45,7 +45,7 @@ This document is the canonical compatibility reference. The ESLint configuration
 - `.concat()`, `.join()`.
 - `.sort()`, `.reverse()`.
 - `.indexOf()`, `.lastIndexOf()`.
-- `.forEach()`, `.map()`, `.filter()`, `.reduce()` — work on real arrays. **Game-provided vectors do not always behave like arrays — prefer `$.each` or numeric `for` loops when iterating game data.**
+- `.forEach()`, `.map()`, `.filter()`, `.reduce()` — work on real arrays. **Game-provided vectors do not always behave like arrays. When you iterate game data, prefer `$.each` or numeric `for` loops.**
 
 ### Objects
 - `{ key: value }` literals.
@@ -72,7 +72,7 @@ This document is the canonical compatibility reference. The ESLint configuration
 
 ## Not supported
 
-Using any of the following will either parse-fail or throw at runtime, and in many cases takes the entire game client down with it.
+If you use one of the following, it will either fail to parse or throw at runtime. In many cases, it also crashes the entire game client.
 
 ### Variable declarations
 - `let` — **parse error**.
@@ -105,10 +105,10 @@ Using any of the following will either parse-fail or throw at runtime, and in ma
 
 ### Other
 - `console.*` — there is no global `console`. Use `Steward.kernel.log(...)` (which falls back to `air.Introspector.Console` and the in-game console when present).
-- `Object.assign` — unreliable; use explicit copies.
-- `Object.values`, `Object.entries` — not supported; iterate `Object.keys` and look up.
+- `Object.assign` — unreliable. Use explicit copies.
+- `Object.values`, `Object.entries` — not supported. Iterate `Object.keys` and look up.
 - Computed property names `{ [key]: value }`.
-- ES3 reserved words (e.g. `typeof`, `default`, `delete`, `class`, `new`) as unquoted object keys or dot-properties — the whole file then fails to parse silently (the script never runs and no error is logged). A quoted key in an object literal (`{ 'default': 1 }`) is safe, because the build keeps object keys quoted. A bracket read with a literal reserved word (`x['default']`) is not: the build's minifier rewrites it to `x.default`. So never read or write a property by name with a reserved word; pick another name (`isDefault`, `shortBefore`). `tests/kernel/air-reserved.test.js` fails on a literal reserved subscript in `src/`.
+- ES3 reserved words (e.g. `typeof`, `default`, `delete`, `class`, `new`) as unquoted object keys or dot-properties. If you use one, the whole file fails to parse silently (the script never runs and no error is logged). A quoted key in an object literal (`{ 'default': 1 }`) is safe, because the build keeps object keys quoted. A bracket read with a literal reserved word (`x['default']`) is not safe, because the build's minifier rewrites it to `x.default`. So never read or write a property by name with a reserved word. Pick another name (`isDefault`, `shortBefore`). `tests/kernel/air-reserved.test.js` fails on a literal reserved subscript in `src/`.
 
 ## Steward source patterns
 
@@ -132,7 +132,7 @@ Every Steward source file is a self-attaching IIFE on the global `Steward` names
 - `var` only inside functions; `const` only at the top of a file or as enum tables.
 - Concatenate strings with `+`.
 - Iterate game vectors with `$.each` or `for (var i = 0; i < vec.length; i++)`.
-- Wrap any call into game APIs in `try/catch` — failures must never propagate up to the kernel tick.
+- Wrap any call into game APIs in `try/catch`. Failures must never propagate up to the kernel tick.
 - Never reference modern globals (`Map`, `Set`, `Promise`, `Reflect`, `Proxy`).
 
 ## Substitution cheat sheet
@@ -166,10 +166,10 @@ The pre-commit hook runs the same lint over staged files. Push without lint pass
 
 ESLint is the **authoritative** source-of-truth for AIR-compatibility checks because its `no-restricted-syntax` rule lets us ban specific AST node types (`ArrowFunctionExpression`, `TemplateLiteral`, `RestElement`, `Set`/`Map`/`Promise` constructors, etc.). The full list is in `.eslintrc.json`.
 
-Biome's defaults *recommend the opposite* — `useArrowFunction`, `useTemplate`, `useConst`, `noVar`, `noArguments` would all rewrite AIR-compatible code into AIR-crashing code. The repository ships a `biome.jsonc` that disables every Biome rule that conflicts with the AIR-32 ruleset, so the VS Code Biome extension stops emitting contradictory warnings. **Do not enable those rules** — each one points the wrong way for this runtime.
+Biome's defaults *recommend the opposite*. The rules `useArrowFunction`, `useTemplate`, `useConst`, `noVar`, `noArguments` would all rewrite AIR-compatible code into AIR-crashing code. The repository ships a `biome.jsonc` that disables every Biome rule that conflicts with the AIR-32 ruleset. Because of this, the VS Code Biome extension stops emitting contradictory warnings. **Do not enable those rules**. Each one points the wrong way for this runtime.
 
-Biome's formatter is also disabled for source files; the IIFE / kernel-prefix conventions are formatted by hand to match `docs/ARCHITECTURE.md`.
+Biome's formatter is also disabled for source files. The IIFE / kernel-prefix conventions are formatted by hand to match `docs/ARCHITECTURE.md`.
 
 ## Why does any of this matter?
 
-The Adobe AIR 32 runtime is from 2019 and is no longer updated. It does not get the JavaScript engine improvements that modern browsers received. Worse, its failure mode for unsupported syntax is not a thrown `SyntaxError` — the engine often fails to parse a whole file, taking the surrounding userscript ecosystem down with it. **One stray `let` can crash the client on launch.** Stick to the patterns above and let ESLint catch what you miss.
+The Adobe AIR 32 runtime is from 2019 and is no longer updated. It does not get the JavaScript engine improvements that modern browsers received. Its failure mode for unsupported syntax is worse. It is not a thrown `SyntaxError`. The engine often fails to parse a whole file, and this also breaks the surrounding userscript ecosystem. **One stray `let` can crash the client on launch.** Use the patterns above, and let ESLint catch what you miss.

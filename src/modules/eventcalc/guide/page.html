@@ -9,7 +9,7 @@
       <li>Choose <code>Estimate event items</code>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A game alert shows the items per day, the items until the item phase ends and how many explorers were counted. Without a live event with explorer items it says so.</dd>
+    <dd>A game alert shows the items per day, the items until the item phase ends and how many explorers were counted. If there is no live event with explorer items, the alert says so.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -17,11 +17,11 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open the <code>~Steward~</code> menu, then <code>Events</code>, and choose <code>Event calculator…</code>. This opens the dashboard on the Events tab.</li>
+      <li>Open the <code>~Steward~</code> menu, then <code>Events</code>. Choose <code>Event calculator…</code>. This opens the dashboard on the Events tab.</li>
       <li>Read the "Explorer event items" card (only while such an event is live): explorers counted, items per day and items until they stop.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Each explorer is counted on the search Steward would send it on (overrides, kind sets and <strong>Treasure during events</strong> applied; the card says how many explorers are not on a treasure search and so are not counted). The estimate uses that explorer's own speed skills, time bonus and loot traits: extra event loot rolls (with their chance), loot-count traits such as a sturdy shovel, and the Pirate, Adventurous, Bold and Scared bonuses, as far as they reach the event's present table. A trait that changes the loot count for only some search sizes can move the pick to one of those sizes, and the explorers module then sends the explorer there too. The card shows how many explorers were counted.</dd>
+    <dd>Each explorer is counted on the search that steward would send it on. Overrides, kind sets and <strong>Treasure during events</strong> are applied. The card says how many explorers are not on a treasure search and so are not counted. The estimate uses that explorer's own speed skills, time bonus and loot traits. These traits are: extra event loot rolls (with their chance), loot-count traits such as a sturdy shovel, and the Pirate, Adventurous, Bold and Scared bonuses, as far as they reach the event's present table. A trait that changes the loot count for only some search sizes can move the pick to one of those sizes, and the explorers module then sends the explorer there too. The card shows how many explorers were counted.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -32,7 +32,7 @@
       <li>Open the Events tab right after reloading the scripts, while the explorer list may still be loading.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>While an explorer cannot be read yet the card shows a <strong>Reading…</strong> badge and the figures read so far as lower bounds (marked <code>≥</code>), with "of N read" under the explorer count and a note naming what could not be read. After about ten quick tries it reads more slowly and the badge says <strong>Still reading…</strong>. The figures turn exact by themselves, with no need to reopen the card; closing the dashboard stops the re-reading. If no explorer can be read at all the card only says it is reading the list. The tile and the estimate alert say the same: "still reading" with an "at least" figure, or that the list is not readable yet.</dd>
+    <dd>While an explorer cannot be read yet, the card shows a <strong>Reading…</strong> badge and the figures read so far as lower bounds (marked <code>≥</code>), with "of N read" under the explorer count and a note naming what could not be read. After about ten quick tries, it reads more slowly and the badge says <strong>Still reading…</strong>. The figures turn exact by themselves, with no need to reopen the card. If you close the dashboard, the re-reading stops. If no explorer can be read at all, the card only says that it is reading the list. The tile and the estimate alert say the same: "still reading" with an "at least" figure, or that the list is not readable yet.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -41,8 +41,8 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>Open the Events tab as above.</li>
-      <li>In the "Refill calculator" card read, for each field, Amount, Per 12 h and Refills needed. A "Buffed 12 h" column appears while a field is buffed.</li>
-      <li>Away from the home island the fields cannot be read: type the amount of each field into its Amount box instead.</li>
+      <li>In the "Refill calculator" card, read Amount, Per 12 h and Refills needed for each field. A "Buffed 12 h" column appears while a field is buffed.</li>
+      <li>Away from the home island, the fields cannot be read. In that case, type the amount of each field into its Amount box.</li>
     </ol></dd>
     <dt>Result</dt>
     <dd>Refills needed is what is still missing when the event shop closes. A total row sums every column. Amounts you typed last only until the dashboard is drawn again.</dd>
@@ -54,7 +54,7 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>Open the Events tab and scroll to the "Event resources" card.</li>
-      <li>Switch "Only the active event" off to list every event's resources.</li>
+      <li>To list every event's resources, turn off "Only the active event".</li>
     </ol></dd>
     <dt>Result</dt>
     <dd>A table of Resource, Event and Amount.</dd>
@@ -81,11 +81,11 @@
 <div class="ug-set">
   <h3><code>heldActiveOnly</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>Shown as "Only the active event" under the "Event resources" table. On lists only the live event's resources; off lists every event's.</p>
+  <p>Shown as "Only the active event" under the "Event resources" table. On lists only the live event's resources. Off lists the resources of every event.</p>
   <p><em>Change it when</em> you want to see resources of events that are not running.</p>
 </div>
 <h2>Notes</h2>
 <ul>
   <li>The module is a calculator. It never runs on the schedule and sends nothing to the game, so it has no on/off switch.</li>
-  <li>The remaining time is the shop close the event reports; the card has no control for it.</li>
+  <li>The remaining time is the shop close that the event reports. The card has no control for it.</li>
 </ul>

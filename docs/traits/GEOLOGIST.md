@@ -1,13 +1,13 @@
 # Geologist Traits — Live Findings
 
-> Status: in progress, snapshot 2026-04-28. Sourced from
+> Status: in progress, snapshot 2026-04-28. The data comes from
 > `Settings → Diagnostics → Dump Specialists` runs (host script
 > `docs/analysis/dump_specialists.js`). Update as more types are
 > captured.
 
 ## TL;DR
 
-Like explorers, special-geologist behaviour lives on **`spec.skills`** — a
+Like explorers, special-geologist behavior is on **`spec.skills`** — a
 separate skill collection from `spec.getSkillTree()`. Each special
 geologist carries one trait entry whose `name_string` is either:
 
@@ -16,29 +16,30 @@ geologist carries one trait entry whose `name_string` is either:
   `iron_willed2`, `conscientious`, `Stargazinggeology`, etc.).
 
 The `getSkillTree()` collection is identical structurally for every
-geologist type — same 20 slots (skill ids 1-20). Look at `spec.skills`
-for trait identity and routing input.
+geologist type — same 20 slots (skill ids 1-20). To get the trait
+identity and the routing input, look at `spec.skills`.
 
 The trait's `level_vector[lvl-1]` effects encode the bonus mechanically.
-Two modifiers drive ranking today:
+Two modifiers control the ranking today:
 
 - **`searchDepositCapacity`** — multiplies the size of deposit found.
   Higher is better. Multiplicative across stacked effects.
 - **`searchTime`** — multiplies search duration. Lower is better
   (`mul<1` = faster, `mul>1` = slower). Multiplicative across stacked.
 
-Two more modifiers appear in the data but aren't yet used by Steward's
-scoring (`src/core/specialists/geologists.js:106 geologistScoreFor`):
+Two more modifiers appear in the data, but steward's scoring
+(`src/core/specialists/geologists.js:106 geologistScoreFor`) does not
+use them yet:
 
-- **`findDeposit`** — appears with `add=1` and a sub-1.0 chance, looks
-  like an "extra deposit found per search" effect.
-- **`modifierEffect`** — bare effect with no multiplier/value; chance
-  varies. Likely a host-side hook that rolls a per-deposit "premium"
-  modifier (e.g. larger / richer deposits).
+- **`findDeposit`** — appears with `add=1` and a chance below 1.0. It
+  looks like an "extra deposit found per search" effect.
+- **`modifierEffect`** — bare effect with no multiplier/value. The chance
+  varies. It is likely a host-side hook that rolls a per-deposit
+  "premium" modifier (e.g. larger / richer deposits).
 
-`friendpremiumbuff1` (id=301) is excluded from scoring — every spec
-carries it (universal premium buff applying `searchTime ×0.8` to every
-task family), so it's neutral for ranking purposes.
+Steward excludes `friendpremiumbuff1` (id=301) from scoring. Every spec
+carries it (a universal premium buff that applies `searchTime ×0.8` to
+every task family). Because of this, it is neutral for ranking purposes.
 
 ## What lives where
 
@@ -86,14 +87,14 @@ spec.skills.getItems_vector()
 
 ### Newly catalogued from external dump (2026-04-28)
 
-Sourced from `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`.
-Display names cross-referenced with
+The data comes from `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`.
+The display names are cross-referenced with
 [settlersonlinewiki.eu](https://settlersonlinewiki.eu/en/guides/geologist/),
 [tsomaps](https://en.tsomaps.com/handbook/geologs/), and
 [settlersportal](https://settlersportal.com/specialists/geologists).
 The "Verified?" column indicates how the row was confirmed:
 
-- `wiki` — display name + bias inferred from public wikis; mechanically
+- `wiki` — display name + bias inferred from public wikis. Mechanically
   consistent with raw effect data but not yet test-dispatched in our
   automation.
 - `yes` — observed end-to-end in our own dispatch + log capture.
@@ -113,20 +114,20 @@ The "Verified?" column indicates how the row was confirmed:
 |---|---|---|
 | `searchDepositCapacity` | Multiplies deposit size found. Higher = better. Multiplicative across stacked effects. | yes — `geologistScoreFor` |
 | `searchTime` | Multiplies search duration. Lower = better. Multiplicative across stacked effects. | yes — `geologistScoreFor` |
-| `findDeposit` | Adds extra deposits per search (`add=N, chance=C`). Appears on `versed` and `conscientious`. | **no** — not yet handled. Currently doesn't influence ranking |
+| `findDeposit` | Adds extra deposits per search (`add=N, chance=C`). Appears on `versed` and `conscientious`. | **no** — not yet handled. Currently does not influence ranking |
 | `modifierEffect` | Bare effect with no multiplier/value, only `chance`. Likely a host-side hook that rolls a per-deposit "premium" modifier on the result. | **no** — not yet handled. Could be modelled as a separate score axis once the gameplay effect is confirmed |
 
 ## Open questions
 
 1. **`findDeposit` modifier semantics.** Does `add=1, chance=0.5` mean
    "+1 deposit found, 50% chance to fire" or "the search yields N+1 with
-   probability 0.5"? Worth a live spike on a `versed` or `conscientious`
-   geologist before extending `geologistScoreFor`.
+   probability 0.5"? It is worth a live spike on a `versed` or
+   `conscientious` geologist before you extend `geologistScoreFor`.
 
-2. **`modifierEffect` semantics.** Same question — is the `chance`
+2. **`modifierEffect` semantics.** This is the same question. Is the `chance`
    field the probability of rolling a "premium" deposit modifier, and
    if so, what does the modifier do at the gameplay level? Compare a
-   `gold_hearted` (`chance=1`) Gold dispatch with a vanilla one and look
+   `gold_hearted` (`chance=1`) Gold dispatch with a vanilla one. Then look
    at the post-search loot.
 
 3. **`description.GetTimeBonus` discrepancy.** Most special geologists
@@ -134,12 +135,12 @@ The "Verified?" column indicates how the row was confirmed:
    speeds up searches. The bonus appears to be a tier indicator (200% on
    `buriedTreasure`, vanilla `Geologist GetType=5`) rather than a real
    speed multiplier. Mining-trait `iron_willed2`'s 100% with `mul=0.5`
-   confirms time bonus is independent from trait modifiers.
+   confirms that the time bonus is independent of the trait modifiers.
 
 4. **`thorough` and `Stargazinggeology` time penalty.** `mul=3` and
    `mul=2` searchTime, paired with capacity multipliers, look like a
    classic trade-off. `geologistScoreFor` ranks capacity above time, so
-   these geologists outrank vanilla even with the time penalty. Worth
+   these geologists outrank vanilla even with the time penalty. It is worth
    confirming in-game whether this is the intended use, or whether the
    user's preference should be configurable per-geologist.
 
@@ -151,7 +152,7 @@ returns the geologist with the highest `capacityFactor` (tiebreak: lower
 Vanilla geos score 1.0/1.0 — any trait with `searchDepositCapacity > 1`
 on `D` outranks them.
 
-For traits whose effects don't touch `D` (e.g. `stone_cold` on Iron),
+For traits whose effects do not affect `D` (e.g. `stone_cold` on Iron),
 `geologistScoreFor` returns 1.0/1.0 — equivalent to vanilla. The
 ranking falls back to insertion order in that case.
 

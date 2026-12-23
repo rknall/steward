@@ -1,6 +1,6 @@
 # Steward Documentation
 
-Start here if you're new to the codebase.
+Start here if you are new to the codebase.
 
 ## Architecture and design
 
@@ -15,7 +15,7 @@ Start here if you're new to the codebase.
 
 | Doc | What it covers |
 |---|---|
-| [`COMPATIBILITY.md`](COMPATIBILITY.md) | Adobe AIR 32 JavaScript constraints. What's allowed, what crashes. |
+| [`COMPATIBILITY.md`](COMPATIBILITY.md) | Adobe AIR 32 JavaScript constraints. What is allowed, what crashes. |
 | [`TSO_API.md`](TSO_API.md) | TSO client globals: `game`, `swmmo`, `loca`, `air.*`, host UI helpers. |
 | [`LOGGING.md`](LOGGING.md) | `Steward.kernel.log` contract, file rotation, configuration. |
 | [`RELEASING.md`](RELEASING.md) | Version sources, the `Bump:` commit trailer, CI and manual releases. |
@@ -35,15 +35,15 @@ Start here if you're new to the codebase.
 
 ## Reading order
 
-If you've never seen Steward before:
+If you have never seen Steward before:
 
 1. [`../README.md`](../README.md) — what it is, install, dev quickstart.
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — the three-layer model.
 3. [`SCHEDULER.md`](SCHEDULER.md) — how modules get to run.
 4. [`MODULE_GUIDE.md`](MODULE_GUIDE.md) — write your first module.
 
-If you're modifying core:
+If you change core:
 
-1. [`CORE_USAGE.md`](CORE_USAGE.md) — the rules you'll be enforcing.
+1. [`CORE_USAGE.md`](CORE_USAGE.md) — the rules that you will enforce.
 2. [`TSO_API.md`](TSO_API.md) — what core sits on top of.
-3. [`COMPATIBILITY.md`](COMPATIBILITY.md) — what you can't do in the source.
+3. [`COMPATIBILITY.md`](COMPATIBILITY.md) — what you cannot do in the source.
