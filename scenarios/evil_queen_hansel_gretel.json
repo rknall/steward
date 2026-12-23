@@ -8,6 +8,7 @@
       "id": "white_stones",
       "label": "White stone detectors (Sub1)",
       "trips": [
+        {},
         {
           "items": [
             {

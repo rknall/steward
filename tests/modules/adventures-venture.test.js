@@ -38,12 +38,15 @@ var REF_B = VID + '/b';
 var COST = [{ name_string: 'Wood', amount: 2 }];
 
 // The venture file of the world's map: by default block A applies one FISH
-// to 1030 and block B one STONE to 2847; aGrids changes block A's grids.
-function ventureText(aGrids) {
+// to 1030 and block B one STONE to 2847; aGrids changes block A's grids, and
+// wait gives block A an empty first trip that only visits the island.
+function ventureText(aGrids, wait) {
+    var aTrips = [{ items: [{ buff: FISH, grids: aGrids || [1030], quest: QA }] }];
+    if (wait) aTrips.unshift({});
     return JSON.stringify({
         version: 1, kind: 'venture', label: 'Test venture', adventure: 'BlackKnights',
         blocks: [
-            { id: 'a', label: 'Block A', trips: [{ items: [{ buff: FISH, grids: aGrids || [1030], quest: QA }] }] },
+            { id: 'a', label: 'Block A', trips: aTrips },
             { id: 'b', label: 'Block B', trips: [{ items: [{ buff: STONE, grids: [2847], quest: QB }] }] }
         ]
     });
@@ -76,7 +79,7 @@ function ventureWorld(o) {
     w.g2 = g2;
     w.gi = w.H.host.game.gi;
     w.S.modules.adventures.builtinScenarios = {};
-    w.S.modules.adventures.builtinScenarios[VID] = ventureText(o.aGrids);
+    w.S.modules.adventures.builtinScenarios[VID] = ventureText(o.aGrids, o.wait);
     writeJson(w.fs, LOADOUT, {
         '1.1': { grid: 10, army: { Rifle: 5 } },
         '1.2': { grid: 20, army: { Rifle: 3 } }
@@ -662,4 +665,181 @@ t.test('gate: a short specialist list holds before the gate reads it', function 
     w.hideReads(w.g2, 1000, 'falsy');
     holdsGate(w, 60000, /specialist list not readable/);
     assert.strictEqual(w.st.current().wavesClock, undefined, 'the gate was not asked');
+});
+
+// ---- an empty first trip: collect before the home trip ---------------------------
+
+var HERB = 'BuildingGlowingHerbs';
+
+function herbPickup() {
+    return { grid: 31, name: HERB, kind: 'collectible', named: true, zoneId: ZONE };
+}
+
+// The run at the venture row of the two-trip block A with pick-ups collected.
+// o.stock puts items in the star menu before the start.
+function herbWorld(o) {
+    var w = ventureWorld({ wait: true });
+    w.H.settings.write('collect', COLLECT_ON);
+    if (o && o.stock) w.setStock(FISH, o.stock);
+    startVenture(w, PATHS, { waveIndex: 1 });
+    return w;
+}
+
+function names(w) {
+    return transitions(w).map(function (x) { return x.from + '->' + x.to; });
+}
+
+function count(list, value) {
+    return list.filter(function (x) { return x === value; }).length;
+}
+
+function waveTwo(w) {
+    return w.st.run().waveIndex === 2;
+}
+
+// Passes every 5 s while the run stays in Trip on block trip index trip.
+function holdsTrip(w, ms, trip) {
+    var end = w.t + ms;
+    while (w.t < end) {
+        pass(w, 5000);
+        assertStep(w, 'Trip');
+        assert.strictEqual(w.st.run().trip, trip);
+    }
+}
+
+t.test('empty trip: collects before production', function () {
+    var w = herbWorld();
+    w.resources.Wood = 0;
+    w.pickups = [herbPickup()];
+    drive(w, { until: at('Trip') });
+    assertStep(w, 'Trip');
+    holdsTrip(w, 60000, 0);
+    assert.strictEqual(count(names(w), 'Trip->JumpHome'), 0, 'no home trip yet');
+    assert.strictEqual(w.productionOrders.length, 0, 'nothing ordered yet');
+    w.pickups = [];
+    w.resources.Wood = 1000;
+    drive(w, { until: waveTwo });
+    var r = w.st.run();
+    assert.strictEqual(r.waveIndex, 2, 'step ' + stepName(w) + (r.pause ? ': ' + r.pause.message : ''));
+    assert.deepStrictEqual(names(w), [
+        'Gate->Apply', 'Apply->Trip', 'Trip->JumpHome', 'JumpHome->ArriveHome', 'ArriveHome->Produce',
+        'Produce->StartMap', 'StartMap->Jump', 'Jump->Apply', 'Apply->Trip', 'Trip->Gate', 'Gate->Gate'
+    ], names(w).join(' '));
+    assert.deepStrictEqual(plain(w.productionOrders.map(function (o) { return [o.unit, o.amount]; })), [[FISH, 1]]);
+    assert.deepStrictEqual(sendsTo(w, FISH).map(function (s) { return s.grid; }), [1030]);
+    assert.strictEqual(r.pause, null);
+    assert.ok(logged(w, /Apply -> Trip \(visit only\)/), logLines(w).join('\n'));
+    assert.ok(!logged(w, /home trip skipped/), logLines(w).join('\n'));
+});
+
+t.test('empty trip: a herb left and resources short re-visits twice, then pauses on the island', function () {
+    var w = herbWorld();
+    w.resources.Wood = 0;
+    w.pickups = [herbPickup()];
+    var seen = [];
+    drive(w, { max: 1000, on: function (w2, name) {
+        var s = name + ':' + w2.st.run().trip;
+        if (seen[seen.length - 1] !== s) seen.push(s);
+    } });
+    assertPaused(w, w.S.RunPause.NotObserved, /still left after 2 re-visits; the next trip is short of .*Wood.* 2\/0/);
+    assert.strictEqual(stepName(w), 'Trip');
+    assert.strictEqual(w.st.run().trip, 0);
+    assert.strictEqual(w.gi.mCurrentViewedZoneID, ZONE, 'paused on the island');
+    assert.ok(logged(w, /next trip short of .*FishCurseLifter.* 1\/0; going home and back to reload the island \(1\/2\)/),
+        logLines(w).join('\n'));
+    assert.ok(logged(w, /next trip short of .*Wood.* 2\/0; going home and back to reload the island \(2\/2\)/),
+        logLines(w).join('\n'));
+    assert.ok(!logged(w, /leaving with/), logLines(w).join('\n'));
+    assert.ok(w.st.run().marks['short:0'], Object.keys(w.st.run().marks).join(','));
+    var produced = seen.indexOf('Produce:0');
+    assert.ok(produced >= 0 && seen.indexOf('Trip:0', produced) > produced, 'back in Trip: ' + seen.join(' '));
+    assert.strictEqual(count(names(w), 'Trip->JumpHome'), 2);
+    assert.strictEqual(w.productionOrders.length, 0, 'nothing ordered');
+});
+
+t.test('empty trip: an awaited herb gets the shorter wait before the first re-visit', function () {
+    var w = herbWorld();
+    var trips = w.S.modules.adventures.trips;
+    w.resources.Wood = 0;
+    w.awaited = [{ name: HERB, zoneId: ZONE }];
+    drive(w, { until: at('Trip') });
+    var from = w.t;
+    drive(w, { until: at('JumpHome') });
+    assertStep(w, 'JumpHome');
+    var waited = w.t - from;
+    assert.ok(waited >= trips.TRIP_REVISIT_MS - 5000 && waited < trips.TRIP_MAX_MS, 'waited ' + waited + ' ms');
+    assert.ok(logged(w, /FishCurseLifter.*\(1\/2\)/), logLines(w).join('\n'));
+});
+
+t.test('empty trip: a herb left with resources there re-visits once, produces and goes on', function () {
+    var w = herbWorld();
+    w.pickups = [herbPickup()];
+    var orderedAt = [];
+    var seen = [];
+    drive(w, { max: 1000, until: waveTwo, on: function (w2, name) {
+        var s = name + ':' + w2.st.run().trip;
+        if (seen[seen.length - 1] !== s) seen.push(s);
+        if (w2.productionOrders.length && !orderedAt.length) orderedAt.push(s);
+    } });
+    var r = w.st.run();
+    assert.strictEqual(r.waveIndex, 2, 'step ' + stepName(w) + (r.pause ? ': ' + r.pause.message : ''));
+    assert.strictEqual(r.pause, null);
+    assert.strictEqual(count(names(w), 'Trip->JumpHome'), 1, names(w).join(' '));
+    assert.strictEqual(count(names(w), 'JumpHome->ArriveHome'), 1, 'one home trip in all');
+    assert.ok(/:0$/.test(orderedAt[0]), 'ordered with trip 0: ' + orderedAt[0]);
+    var home = seen.indexOf('JumpHome:0');
+    var back = seen.indexOf('Trip:0', home);
+    assert.ok(home >= 0 && back > home && seen.indexOf('Apply:1') > back, seen.join(' '));
+    assert.ok(logged(w, /leaving with/), logLines(w).join('\n'));
+    assert.deepStrictEqual(plain(w.productionOrders.map(function (o) { return [o.unit, o.amount]; })), [[FISH, 1]]);
+    assert.deepStrictEqual(sendsTo(w, FISH).map(function (s) { return s.grid; }), [1030]);
+});
+
+t.test('empty trip: skipped when the star menu holds the items; the last Trip still waits', function () {
+    var w = herbWorld({ stock: 1 });
+    w.pickups = [herbPickup()];
+    var atZero = [];
+    function note(w2, name) {
+        if (name === 'Trip' && w2.st.run().trip === 0) atZero.push(name);
+    }
+    drive(w, { on: note, until: at('Trip') });
+    assert.strictEqual(names(w)[0], 'Gate->Apply', names(w).join(' '));
+    assert.ok(logged(w, /block Block A, trip 2\/2: items in the star menu; home trip skipped/), logLines(w).join('\n'));
+    holdsTrip(w, 60000, 1);
+    w.pickups = [];
+    drive(w, { on: note, until: waveTwo });
+    assert.strictEqual(w.st.run().waveIndex, 2, 'step ' + stepName(w));
+    assert.deepStrictEqual(atZero, [], 'never in Trip at trip 0');
+    assert.deepStrictEqual(names(w), ['Gate->Apply', 'Apply->Trip', 'Trip->Gate', 'Gate->Gate'], names(w).join(' '));
+    assert.strictEqual(w.productionOrders.length, 0);
+});
+
+t.test('last trip: a pick-up left after the limit ends the leg without a re-visit', function () {
+    var w = ventureWorld();
+    w.setStock(FISH, 1);
+    w.H.settings.write('collect', COLLECT_ON);
+    w.pickups = [herbPickup()];
+    startVenture(w, PATHS, { waveIndex: 1 });
+    drive(w, { max: 1000, until: waveTwo });
+    assert.strictEqual(w.st.run().waveIndex, 2, 'step ' + stepName(w));
+    assert.ok(logged(w, /leaving with: /), logLines(w).join('\n'));
+    assert.ok(!logged(w, /going home and back/), logLines(w).join('\n'));
+    assert.strictEqual(count(names(w), 'Trip->JumpHome'), 0);
+});
+
+t.test('empty trip: in a second block the leg starts at it and stays inside the block', function () {
+    var w = ventureWorld({ wait: true });
+    var r = startVenture(w, [vrow(REF_B), vrow(REF_A)], { waveIndex: 1, trip: 1 });
+    assert.deepStrictEqual(plain(r.blocks[1]), { at: 1, ref: REF_A, label: 'Block A', from: 1, to: 3 });
+    var seen = [];
+    drive(w, { until: waveTwo, on: function (w2) {
+        var run = w2.st.run();
+        if (w2.st.inLeg(run) && seen.indexOf(run.trip) < 0) seen.push(run.trip);
+    } });
+    assert.strictEqual(w.st.run().waveIndex, 2, 'step ' + stepName(w));
+    assert.deepStrictEqual(seen, [1, 2]);
+    assert.strictEqual(names(w)[0], 'Gate->Apply', names(w).join(' '));
+    assert.strictEqual(w.st.run().trip, 3);
+    assert.deepStrictEqual(sendsTo(w, FISH).map(function (s) { return s.grid; }), [1030]);
+    assert.deepStrictEqual(sendsTo(w, STONE), []);
 });

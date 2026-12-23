@@ -16,7 +16,9 @@
  * with the generals left on the island, and after the block's last trip
  * Trip hands back to the row's Gate instead of Clear. When the star menu
  * already holds every item a block trip needs, the leg skips the home trip
- * and starts that trip at Apply (legStart).
+ * and starts that trip at Apply (legStart). An empty first trip in a block
+ * collects the pick-ups its items are made from before the home trip; it is
+ * skipped when the star menu holds the items (beginLeg).
  *
  * Produce orders what the current trip still needs (its open grids) plus
  * what the next trip needs (all its grids), minus the stock and what is
@@ -93,7 +95,10 @@
  * trip short of resources: those pick-ups may be what covers it, so the run
  * re-visits the island (home and back, which reloads the zone and its
  * objects) after TRIP_REVISIT_MS (TRIP_MAX_MS when every pick-up is on the
- * map), up to TRIP_REVISITS times per trip, and pauses after that.
+ * map), up to TRIP_REVISITS times per trip, and pauses after that. In a
+ * block leg the re-visit also applies while the star menu does not cover the
+ * block's next trip: the leg may not have been home yet, so Produce has not
+ * looked at that trip.
  *
  * Apply and Trip act only while the run's island is viewed; the quest pool
  * read elsewhere is not the run's.
@@ -295,19 +300,44 @@
         return b ? b.to : (r.trips || []).length;
     }
 
+    // What trip t still needs that the star menu does not hold, as rows for
+    // shortText; have is null when the stock cannot be read.
+    function legShort(r, t) {
+        var need = sc().tripNeeds((r.trips || [])[t], isOpen(r, t));
+        var out = [];
+        for (var b in need) {
+            if (!has(need, b)) continue;
+            var stock = S.core.buffs.stock(b, '');
+            var known = typeof stock === 'number';
+            if (!known || stock < need[b]) {
+                out.push({ name: itemName(b), need: need[b], have: known ? stock : null });
+            }
+        }
+        return out;
+    }
+
     // The step a leg trip starts with: Apply when the star menu already holds
     // every item the trip still needs (an empty need counts), else JumpHome to
     // produce them. A stock that cannot be read takes the home trip, where
     // Produce waits for the read; guessing it covered would skip the
     // production.
     function legStart(r, t) {
-        var need = sc().tripNeeds((r.trips || [])[t], isOpen(r, t));
-        for (var b in need) {
-            if (!has(need, b)) continue;
-            var stock = S.core.buffs.stock(b, '');
-            if (typeof stock !== 'number' || stock < need[b]) return S.RunStep.JumpHome;
-        }
-        return S.RunStep.Apply;
+        return legShort(r, t).length ? S.RunStep.JumpHome : S.RunStep.Apply;
+    }
+
+    // In a leg, what the block's next trip still lacks as shortText's text;
+    // null outside a leg, on the block's last trip and when it is covered.
+    function legNextShort(r) {
+        var b = st().legOf(r);
+        if (!b || r.trip + 1 >= b.to) return null;
+        var rows = legShort(r, r.trip + 1);
+        return rows.length ? shortText(rows) : null;
+    }
+
+    // A trip without items only visits the island.
+    function visitOnly(r, t) {
+        var trip = (r.trips || [])[t];
+        return !(trip && trip.items && trip.items.length);
     }
 
     // The block's trip count for a log line: 'trip k/n', k 1-based.
@@ -316,13 +346,18 @@
         return 'trip ' + c.k + '/' + c.n;
     }
 
-    function skipText(b, t) {
-        return 'block ' + b.label + ', ' + legText(b, t) + ': items in the star menu; home trip skipped';
+    // Logs that a trip's items are all in stock; a trip without items has
+    // no home trip to skip.
+    function noteSkip(r, b, t) {
+        if (visitOnly(r, t)) return;
+        log('block ' + b.label + ', ' + legText(b, t) + ': items in the star menu; home trip skipped');
     }
 
     // Starts the leg of the venture row at r.waveIndex once its gate passed.
     // A run that stopped inside the block's range goes on with that trip,
-    // else the block's first. enterLeg pauses when the row has no block.
+    // else the block's first; visit-only trips from there on are skipped when
+    // the star menu holds the items of the trip after them. enterLeg pauses
+    // when the row has no block, and keeps an r.trip inside the block's range.
     function beginLeg(r, why) {
         var b = st().blockAt(r, r.waveIndex);
         if (!b) {
@@ -330,8 +365,15 @@
             return;
         }
         var t = (r.trip >= b.from && r.trip < b.to) ? r.trip : b.from;
+        // Leading visit-only trips are there to collect what the production
+        // needs; with the items in the star menu there is nothing to wait for.
+        // The block's last trip still waits for the pick-ups.
+        var first = t;
+        while (first + 1 < b.to && visitOnly(r, first)) first++;
+        if (!visitOnly(r, first) && legStart(r, first) === S.RunStep.Apply) t = first;
+        r.trip = t;
         var step = legStart(r, t);
-        if (step === S.RunStep.Apply) log(skipText(b, t));
+        if (step === S.RunStep.Apply) noteSkip(r, b, t);
         else newLeg(r);
         st().enterLeg(r, step, why);
     }
@@ -1278,7 +1320,7 @@
             var why = 'block ' + b.label + ', ' + legText(b, done - 1) + ' done';
             r.trip = done;
             if (legStart(r, done) === S.RunStep.Apply) {
-                log(skipText(b, done));
+                noteSkip(r, b, done);
                 st().go(S.RunStep.Apply, why);
                 return;
             }
@@ -1300,7 +1342,8 @@
     }
 
     // Pick-ups are left after lim and the next trip is short (short is
-    // Produce's text): go home and back, which reloads the island and may
+    // Produce's text or, in a leg before its first home trip, the items the
+    // star menu lacks): go home and back, which reloads the island and may
     // show an object the client did not place, without advancing the trip;
     // the stock-out chain brings the run back here. After TRIP_REVISITS
     // re-visits the run pauses on the island, where the user can collect
@@ -1397,10 +1440,13 @@
         // the shorter wait.
         var sm = ld().marked(r, SHORT + r.trip);
         var owed = objs.length + held.length + awaited.length;
-        if (sm && owed) {
+        // A leg collects before its first home trip, so Produce may not have
+        // looked at the next trip yet; the star menu then says what it lacks.
+        var short = !owed ? null : (sm ? sm.text : legNextShort(r));
+        if (owed && (sm || short !== null)) {
             var lim = awaited.length ? TRIP_REVISIT_MS : TRIP_MAX_MS;
             if (p.ms >= lim) {
-                revisit(r, text, sm.text, lim);
+                revisit(r, text, short, lim);
                 return;
             }
             ld().waitBusy(r, null, 'quests and objects left: ' + text + ', ' +

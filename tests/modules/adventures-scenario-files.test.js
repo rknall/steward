@@ -148,6 +148,13 @@ t.test('both Evil Queen files are venture files on their maps, every item bound 
         assert.strictEqual(rec.kind, 'venture', id);
         assert.ok(rec.adventure, id + ': adventure');
         maps[id] = rec.adventure;
+        // The empty first trip collects the pick-ups the items are made from.
+        rec.blocks.forEach(function (b) {
+            var where = id + ': block ' + b.id;
+            assert.ok(b.trips.length >= 2, where + ' trips');
+            assert.strictEqual(b.trips[0].items.length, 0, where + ' first trip is empty');
+            assert.ok(b.trips.slice(1).some(function (trip) { return trip.items.length > 0; }), where + ' items');
+        });
         allTrips(rec).forEach(function (entry) {
             entry.trip.items.forEach(function (item, i) {
                 assert.ok(typeof item.quest === 'string' && item.quest !== '', id + ': ' + entry.where + ' item ' + (i + 1) + ' has a quest');
