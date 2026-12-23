@@ -6,6 +6,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var hostStubs = require('../stubs/host');
+var A = require('../stubs/army');
 
 function boot(list, quests) {
     var H = harness.boot({ sections: ['kernel', 'core'] });
@@ -111,7 +112,6 @@ function column(r, key) {
     ['buffproduced', 'BuffProduced'],
     ['buffowned', 'BuffOwned'],
     ['buffpaid', 'BuffPaid'],
-    ['produceditemlist', 'ItemsProduced'],
     ['buffappliedonfriend', 'FriendBuffed'],
     ['buildingdestroyed', 'BuildingDestroyed'],
     ['questcomplete', 'SubQuest'],
@@ -291,9 +291,7 @@ t.test('adventureRule is null for every other step and for none', function () {
 });
 
 t.test('other actions keep min as their count although they carry an amount', function () {
-    ['produceditemlist', 'buffappliedonfriend'].forEach(function (action) {
-        t.assert.strictEqual(adventure({ action_string: action, item_string: 'X', amount: 5 }).amount, null, action);
-    });
+    t.assert.strictEqual(adventure({ action_string: 'buffappliedonfriend', item_string: 'X', amount: 5 }).amount, null);
 });
 
 t.test('isPayStep and isCounted answer for every kind', function () {
@@ -356,6 +354,50 @@ t.test('isPayStep and isCounted answer for every kind', function () {
         t.assert.strictEqual(of(null, 10), null);
         t.assert.strictEqual(of([{ status: 0, deltaStart: 0 }], 0), null);
     });
+});
+
+// A produceditemlist step as [kind, item, amount, left], in the shape the game has it.
+// units: the catalogue, or null for a client whose units cannot be read.
+function itemList(b, units, item, status) {
+    if (units) A.install(b.H, { free: {}, units: units });
+    var s = b.Q.stepsOf(quest({
+        triggers: [{ triggerIdx: 0, type: 45, condition: 0, name_string: '', amount: 0 }],
+        ends: [{ triggerIdx: 0, action_string: 'produceditemlist', item_string: item, name_string: '', amount: 200, min: 0,
+            target_string: '', type_string: '', mode_string: '', tier: -1 }],
+        statuses: [status]
+    })).steps[0];
+    return [s.kind, s.item, s.amount, s.left];
+}
+
+t.test('a list of items to make that names one unit asks to train it, with the number in amount', function () {
+    var b = boot([]);
+    var K = b.S.QuestStep;
+    var units = A.unitCatalogue(['Swordsman'], ['Recruit', 'Bowman']);
+    t.assert.deepStrictEqual(itemList(b, units, 'Recruit', { status: 0, deltaStart: 0 }), [K.UnitProduced, 'Recruit', 200, 200]);
+    t.assert.deepStrictEqual(itemList(b, units, 'Swordsman', { status: 0, deltaStart: 75 }), [K.UnitProduced, 'Swordsman', 200, 125]);
+    t.assert.deepStrictEqual(itemList(b, units, 'Recruit', { status: 1, deltaStart: 200 }), [K.UnitProduced, 'Recruit', 200, 0]);
+    t.assert.deepStrictEqual(itemList(b, units, 'Recruit', { status: 0 }), [K.UnitProduced, 'Recruit', 200, null]);
+});
+
+t.test('any other list of items to make stays one, with nothing known to be left', function () {
+    var b = boot([]);
+    var units = A.unitCatalogue([], ['Recruit', 'Bowman']);
+    ['Recruit,Bowman', 'Recruit,', 'Cake', 'AddResource_A,AddResource_B'].forEach(function (item) {
+        t.assert.deepStrictEqual(itemList(b, units, item, { status: 0, deltaStart: 50 }),
+            [b.S.QuestStep.ItemsProduced, item, 200, null], item);
+    });
+});
+
+t.test('a unit whose definition cannot be read is no unit step, until it can be read again', function () {
+    var b = boot([]);
+    var units = A.unitCatalogue([], ['Recruit']);
+    var read = units.GetUnitBaseForType;
+    units.GetUnitBaseForType = function () { throw new Error('not now'); };
+    t.assert.deepStrictEqual(itemList(b, units, 'Recruit', { status: 0, deltaStart: 0 }),
+        [b.S.QuestStep.ItemsProduced, 'Recruit', 200, null]);
+    units.GetUnitBaseForType = read;
+    t.assert.deepStrictEqual(itemList(b, units, 'Recruit', { status: 0, deltaStart: 0 }),
+        [b.S.QuestStep.UnitProduced, 'Recruit', 200, 200]);
 });
 
 // A specialist step as [step, tasksLeft, countsTasks], as an end condition or a trigger.

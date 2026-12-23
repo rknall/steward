@@ -366,8 +366,8 @@
     // the item costs is missing. NotOrderable: the game does not offer the item
     // now. Counting: the item was used and the game has not counted it yet.
     // Waiting: nothing to do but wait for the player or the island.
-    // AfterRun: units are missing or due to be paid, but none are trained or paid
-    // while an adventure run has its troops away.
+    // AfterRun: units are due to be paid, but none are paid while an adventure run
+    // has its troops away.
     // The Run values are for a step that asks to finish an adventure. RunDue: a
     // run starts next. RunWaits: it cannot start yet. RunNoMap: the star menu has
     // no map for it. RunGoing: the run goes. RunCounting: it is over and the game
