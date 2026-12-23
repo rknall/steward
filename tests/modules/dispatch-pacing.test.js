@@ -25,7 +25,6 @@ function rig() {
     });
     vm.runInContext(QUEUE_SOURCE, H.ctx, { filename: QUEUE_FILE });
     timers.length = 0;   // boot timers of the scheduler and lifecycle
-    H.host.game.gi.mCurrentViewedZoneID = 1;
 
     function note(what) { events.push(what + '@' + (clock - START)); }
 
@@ -33,10 +32,6 @@ function rig() {
     return {
         H: H,
         note: note,
-        mount: function (z, specialists) {
-            z.specialists(specialists).mountOnPlayer((H.host.game.gi.mCurrentPlayer = {}));
-            H.host.game.gi.mCurrentPlayerZone = z.zone;
-        },
         // boot() registers the module's actions on the re-run queue.
         plan: function (id, settings) {
             H.settings.write(id, settings);
@@ -79,14 +74,14 @@ function geologistSettings(delay, max) {
 
 t.test('explorers: every send of a check is one delay after the one before it', function () {
     var R = rig();
-    R.mount(R.H.zone.zone(), explorers(R.H, 3));
+    R.H.installZone(R.H.zone.zone().specialists(explorers(R.H, 3)));
     R.plan('explorers', explorerSettings(DELAY));
     t.assert.deepStrictEqual(R.drain(), ['send@0', 'send@1500', 'send@3000']);
 });
 
 t.test('geologists: every send of a check is one delay after the one before it', function () {
     var R = rig();
-    R.mount(R.H.zone.zone().deposits('IronOre', []), geologists(R.H, 3));
+    R.H.installZone(R.H.zone.zone().deposits('IronOre', []).specialists(geologists(R.H, 3)));
     R.plan('geologists', geologistSettings(DELAY, 3));
     t.assert.deepStrictEqual(R.drain(), ['send@0', 'send@1500', 'send@3000']);
 });
@@ -97,7 +92,7 @@ t.test('geologists: a removal and the sends after it are all one delay apart', f
     var z = H.zone.zone();
     z.building(H.zone.building({ name: 'DepletedIronOre', grid: 7 }));
     z.deposits('IronOre', []);
-    R.mount(z, geologists(H, 2));
+    H.installZone(z.specialists(geologists(H, 2)));
     H.host.game.gi.isOnHomzone = function () { return true; };
     z.zone.SendDestructBuildingCommand = function () { R.note('remove'); };
     H.Steward.core.construction.homeRead = function () { return H.Steward.kernel.read.ok({ home: true }, 1); };
@@ -109,7 +104,8 @@ t.test('geologists: a removal and the sends after it are all one delay apart', f
 
 t.test('a single explorer send still holds the next module\'s send for one delay', function () {
     var R = rig();
-    R.mount(R.H.zone.zone().deposits('IronOre', []), explorers(R.H, 1).concat(geologists(R.H, 1)));
+    R.H.installZone(R.H.zone.zone().deposits('IronOre', [])
+        .specialists(explorers(R.H, 1).concat(geologists(R.H, 1))));
     R.plan('explorers', explorerSettings(DELAY));
     R.plan('geologists', geologistSettings(DELAY, 1));
     t.assert.deepStrictEqual(R.drain(), ['send@0', 'send@1500']);
@@ -117,7 +113,7 @@ t.test('a single explorer send still holds the next module\'s send for one delay
 
 t.test('a delay setting of 0 still sends without a pause', function () {
     var R = rig();
-    R.mount(R.H.zone.zone(), explorers(R.H, 3));
+    R.H.installZone(R.H.zone.zone().specialists(explorers(R.H, 3)));
     R.plan('explorers', explorerSettings(0));
     t.assert.deepStrictEqual(R.drain(), ['send@0', 'send@0', 'send@0']);
 });
