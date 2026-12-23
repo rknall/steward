@@ -58,6 +58,52 @@ function junkUid(s, reads) {
     return ctl;
 }
 
+// Runs then() right after a precheck that lets the action go out.
+function afterPrecheck(def, then) {
+    var precheck = def.precheck;
+    def.precheck = function () {
+        var why = precheck();
+        if (why === null) then();
+        return why;
+    };
+    return def;
+}
+
+// The unique ids handed out from now on; spoil() turns every one into junk.
+function keepUids(s) {
+    var uids = [];
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        vec.forEach(function (b) {
+            var get = b.GetUniqueId;
+            b.GetUniqueId = function () {
+                var uid = get.call(b);
+                uids.push(uid);
+                return uid;
+            };
+        });
+        return vec;
+    };
+    return {
+        spoil: function () {
+            assert.ok(uids.length > 0);
+            uids.forEach(function (uid) { uid.uniqueID1 = 'string'; uid.uniqueID2 = undefined; });
+        }
+    };
+}
+
+// Makes only the next read of the star menu throw.
+function breakNextRead(s) {
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        player.getAvailableBuffs_vector = menu;
+        throw new Error('boom');
+    };
+}
+
 t.test('quest start sends one packet to grid 8825 with amount 0, verified by the stock drop', function () {
     var buff = entry(2);
     var s = acting([buff]);
@@ -147,9 +193,49 @@ t.test('quest start: the second read decides on the stock as well', function () 
     assert.strictEqual(s.sent.actions.length, 0);
 });
 
-t.test('quest start: an id that turns bad after the precheck still stops at the send', function () {
+t.test('quest start: an id object that turns to junk after the precheck still sends once', function () {
+    var buff = entry(2);
+    var s = acting([buff]);
+    var uids = keepUids(s);
+    s.env.onSend = function () { buff.amount = 1; };
+    var res = run(s, afterPrecheck(s.buffs.questStart(ITEM), uids.spoil));
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(res.sends, 1);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.sent.actions[0].data.toKeyString(), ITEM);
+});
+
+t.test('quest start: a stock unreadable right after the precheck still verifies', function () {
+    var buff = entry(2);
+    var s = acting([buff]);
+    s.env.onSend = function () { buff.amount = 1; };
+    var res = run(s, afterPrecheck(s.buffs.questStart(ITEM), function () { breakNextRead(s); }));
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(s.sent.actions.length, 1);
+});
+
+t.test('quest start: nothing read for one attempt serves another', function () {
+    var buff = entry(2);
+    var s = acting([buff]);
+    var def = s.buffs.questStart(ITEM);
+    assert.strictEqual(def.precheck(), null);
+    assert.strictEqual(def.baseline().stock, 2);
+    buff.amount = 0;
+    assert.strictEqual(def.precheck(), 'no start item in stock');
+    assert.strictEqual(def.baseline().stock, null, 'no stock left from the precheck before');
+    assert.strictEqual(def.send(), s.S.core.actions.NOT_SENT);
+    buff.amount = 5;
+    assert.strictEqual(def.precheck(), null);
+    assert.strictEqual(def.baseline().stock, 5);
+    assert.strictEqual(def.send(), true);
+    assert.strictEqual(def.send(), s.S.core.actions.NOT_SENT, 'one read, one send');
+    assert.strictEqual(def.baseline().stock, null);
+    assert.strictEqual(s.sent.actions.length, 1);
+});
+
+t.test('quest start: with no fresh id to send nothing goes out', function () {
     var s = acting([entry(1)]);
-    s.S.core.packets.uidOk = function () { return null; };
+    s.S.core.packets.freshUid = function () { return null; };
     var res = run(s, s.buffs.questStart(ITEM));
     assert.strictEqual(res.status, s.S.ActionResult.Refused);
     assert.strictEqual(res.reason, s.S.core.actions.NOT_SENT);

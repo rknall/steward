@@ -61,7 +61,9 @@
     // stands there and the item's definition still reaches it. The amount on
     // the wire is 0, as the client sends for an item of this type; one send
     // uses one item. Verified by the stock falling below a readable baseline.
-    // The send uses the entry the precheck read (S.core.buffs.itemRead).
+    // The baseline and the send use what the precheck read
+    // (S.core.buffs.itemRead), so a stock or id unreadable right after it
+    // neither stops the item nor leaves a used one unverified.
     // heldByForeign: autoTSO works quests on its own.
     function apply(item, grid, buildingName) {
         var found = null;
@@ -88,14 +90,14 @@
                 var hit = S.core.buffs.reaches(item, buildingName);
                 if (hit === null) return TARGET_UNREADABLE;
                 if (!hit) return 'item does not target ' + buildingName;
-                found = r.entry;
+                found = r;
                 return null;
             },
-            baseline: function () { return { stock: stockOf(item) }; },
+            baseline: function () { return { stock: found ? found.stock : null }; },
             send: function () {
-                var e = found;
+                var r = found;
                 found = null;
-                return S.core.buffs.sendEntry(e, grid, 0);
+                return S.core.buffs.sendItem(r, grid);
             },
             check: function (base) {
                 var n = stockOf(item);

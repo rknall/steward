@@ -551,10 +551,10 @@ t.test('a start whose item id cannot be read is tried again after the short wait
 t.test('a start stopped by the guard before the packet is tried again after the long wait', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
     var packets = b.S.core.packets;
-    var uidOk = packets.uidOk;
-    packets.uidOk = function () { return null; };
+    var freshUid = packets.freshUid;
+    packets.freshUid = function () { return null; };
     planGone(b);
-    packets.uidOk = uidOk;
+    packets.freshUid = freshUid;
     assert.strictEqual(sends(b), 0);
     // A long gap restarts the count of absent readings, so it is run again
     // inside the wait: only the wait is left to hold the start.

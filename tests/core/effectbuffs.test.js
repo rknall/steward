@@ -95,6 +95,52 @@ function junkUid(s, reads) {
     return ctl;
 }
 
+// Runs then() right after a precheck that lets the action go out.
+function afterPrecheck(def, then) {
+    var precheck = def.precheck;
+    def.precheck = function () {
+        var why = precheck();
+        if (why === null) then();
+        return why;
+    };
+    return def;
+}
+
+// The unique ids handed out from now on; spoil() turns every one into junk.
+function keepUids(s) {
+    var uids = [];
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        vec.forEach(function (b) {
+            var get = b.GetUniqueId;
+            b.GetUniqueId = function () {
+                var uid = get.call(b);
+                uids.push(uid);
+                return uid;
+            };
+        });
+        return vec;
+    };
+    return {
+        spoil: function () {
+            assert.ok(uids.length > 0);
+            uids.forEach(function (uid) { uid.uniqueID1 = 'string'; uid.uniqueID2 = undefined; });
+        }
+    };
+}
+
+// Makes only the next read of the star menu throw.
+function breakNextRead(s) {
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        player.getAvailableBuffs_vector = menu;
+        throw new Error('boom');
+    };
+}
+
 t.test('targets: the matching buildings, lowest grid first, on one read of the definition', function () {
     var s = setup(1);
     var reads = 0;
@@ -236,6 +282,43 @@ t.test('apply: a menu gone bad right after the precheck does not stop the send',
     assert.strictEqual(d.send(), true);
     assert.strictEqual(s.sent.actions.length, 1);
     assert.strictEqual(d.send(), s.S.core.actions.NOT_SENT, 'one entry, one send');
+    assert.strictEqual(s.sent.actions.length, 1);
+});
+
+t.test('apply: an id object that turns to junk after the precheck still sends once', function () {
+    var s = setup(2);
+    var uids = keepUids(s);
+    s.env.onSend = function () { s.buff.amount = 1; };
+    var res = run(s, afterPrecheck(s.E.apply(CAKE, 300, 'Mayorhouse'), uids.spoil));
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(res.sends, 1);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.sent.actions[0].data.toKeyString(), CAKE);
+});
+
+t.test('apply: a stock unreadable right after the precheck still verifies', function () {
+    var s = setup(2);
+    s.env.onSend = function () { s.buff.amount = 1; };
+    var res = run(s, afterPrecheck(s.E.apply(CAKE, 300, 'Mayorhouse'), function () { breakNextRead(s); }));
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(s.sent.actions.length, 1);
+});
+
+t.test('apply: nothing read for one attempt serves another', function () {
+    var s = setup(2);
+    var def = s.E.apply(CAKE, 300, 'Mayorhouse');
+    assert.strictEqual(def.precheck(), null);
+    assert.strictEqual(def.baseline().stock, 2);
+    s.buff.amount = 0;
+    assert.strictEqual(def.precheck(), 'no item in stock');
+    assert.strictEqual(def.baseline().stock, null, 'no stock left from the precheck before');
+    assert.strictEqual(def.send(), s.S.core.actions.NOT_SENT);
+    s.buff.amount = 5;
+    assert.strictEqual(def.precheck(), null);
+    assert.strictEqual(def.baseline().stock, 5);
+    assert.strictEqual(def.send(), true);
+    assert.strictEqual(def.send(), s.S.core.actions.NOT_SENT, 'one read, one send');
+    assert.strictEqual(def.baseline().stock, null);
     assert.strictEqual(s.sent.actions.length, 1);
 });
 
