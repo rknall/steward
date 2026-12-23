@@ -574,7 +574,9 @@
     // send, or null.
     function applyRefusal(s, step) {
         var live = S.core.quests.state(s.name);
-        if (live.present === null || live.problem !== null) return S.core.quests.UNREADABLE;
+        if (live.present === false) return S.core.quests.NOT_FOUND;
+        // Without its mode a quest reads as not running, which would not be known.
+        if (live.present === null || live.problem !== null || live.mode === null) return S.core.quests.UNREADABLE;
         if (live.key !== s.key || live.running !== true) return 'quest not running';
         for (var i = 0; i < live.steps.length; i++) {
             var now = live.steps[i];
@@ -709,7 +711,10 @@
         for (i = 0; i < looks.length; i++) {
             if (tryPay(looks[i], tools)) return;
         }
-        if (!tryOrder(tools)) S.modules.quests.runs.plan(looks);
+        if (tryOrder(tools)) return;
+        // A run takes the troops and the client off the island for long, so it waits
+        // for the claim or read a resting quest may have next.
+        if (!tools.resting) S.modules.quests.runs.plan(looks);
     }
 
     // Allows another apply, payment and adventure run for the quest with this list

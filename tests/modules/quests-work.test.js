@@ -852,6 +852,43 @@ t.test('a use costs nothing when the step ended before the send, and a refused o
     });
 });
 
+t.test('a use whose quest was not found or not readable is tried again after the short wait', function () {
+    [['NOT_FOUND', function (b) { b.quests = []; }],
+     ['UNREADABLE', function (b) { b.quests[0].mode = 'junk'; }]].forEach(function (c) {
+        var b = plain([['buffapplied', CAKE], ['resourceproduced', 'Water']], { star: { EffectBuffWeddingCake: 5 } });
+        var all = b.quests;
+        b.mod.plan();
+        assert.strictEqual(b.H.queued().length, 1, c[0]);
+        c[1](b);
+        AC.drive(b.H);
+        assert.strictEqual(b.results[0].status, b.S.ActionResult.Refused, c[0]);
+        assert.strictEqual(b.S.core.actions.refusalOf(b.results[0].reason), b.S.core.quests[c[0]]);
+        b.quests = all;
+        b.quests[0].mode = 3;
+        b.clock.t += b.api.HOLD_MS - 1;
+        plan(b);
+        assert.strictEqual(sends(b), 0, c[0]);
+        b.clock.t += 1;
+        plan(b);
+        assert.strictEqual(applies(b).length, 1, c[0]);
+    });
+});
+
+t.test('a use for a quest that does not run any more waits the long time', function () {
+    var b = plain([['buffapplied', CAKE], ['resourceproduced', 'Water']], { star: { EffectBuffWeddingCake: 5 } });
+    b.mod.plan();
+    b.quests[0].mode = 2;
+    AC.drive(b.H);
+    assert.strictEqual(b.S.core.actions.refusalOf(b.results[0].reason), 'quest not running');
+    b.quests[0].mode = 3;
+    b.clock.t += b.api.RETRY_MS - 1;
+    plan(b);
+    assert.strictEqual(sends(b), 0);
+    b.clock.t += 1;
+    plan(b);
+    assert.strictEqual(applies(b).length, 1);
+});
+
 t.test('without a building to use it on nothing is sent, and the step says so', function () {
     var b = plain([['buffapplied', CAKE]], { star: { EffectBuffWeddingCake: 5 } });
     b.w.buildings = [{ name: 'Farm', grid: 20 }, { name: 'ProvisionHouse2', grid: 12, type: 5 }];

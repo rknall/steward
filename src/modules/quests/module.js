@@ -36,7 +36,9 @@
  *                           key, def, part) and tools.parked(entry, action, key).
  *                           looks leaves out the quests in their SETTLE_MS, and
  *                           parked answers for them too, as an order picked in
- *                           sync() may be for one of them.
+ *                           sync() may be for one of them. tools.resting is true
+ *                           while any quest is left out; no adventure run starts
+ *                           then, as that quest would wait for the whole run.
  *   forget(id)              the quest's own switch is off.
  * A look is { entry, s, subs, items, row, gone }: s is the state of the main
  * quest, subs the chain's sub-quests, gone true once the main quest has surely
@@ -753,7 +755,7 @@
         callWork('sync', [looks]);
         var ready = readyLooks(looks);
         if (rows.length === 0 || act(ready)) return;
-        callWork('plan', [ready, { run: run, parked: waitOf }]);
+        callWork('plan', [ready, { run: run, parked: waitOf, resting: ready.length < looks.length }]);
     }
 
     // One read pass, so all quests of a plan are judged on the same pool.

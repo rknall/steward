@@ -576,6 +576,39 @@ t.test('claims, reads and payments go first', function () {
     assert.strictEqual(w.starts.length, 1);
 });
 
+t.test('no run starts while another quest rests after its claim, and its read goes first', function () {
+    var sub = { key: 'cake', name: 'BuffQuestWeddingCake', mode: 5, finished: true, triggers: [], ends: [], statuses: [] };
+    var wed = main();
+    wed.key = 'wed';
+    wed.name = WEDDING_QUEST;
+    wed.ends[0].item_string = sub.name;
+    var w = setup({ quests: [main(), island(), wed, sub] });
+    turn(w, true, WEDDING);
+    w.S.core.actions.attempt = function (def, onDone) {
+        w.actions.push(def.label);
+        onDone({ status: w.S.ActionResult.Verified });
+        return true;
+    };
+    plans(w, 1, 0);
+    assert.strictEqual(w.actions.length, 1);
+    // The claim closed the first step, and the next part is there, unread.
+    wed.mode = 2;
+    w.quests.pop();
+    w.clock.t += w.api.SETTLE_MS - 1;
+    plans(w, 1, 0);
+    assert.strictEqual(w.starts.length, 0);
+    assert.strictEqual(w.noted.length, 0);
+    assert.strictEqual(w.actions.length, 1);
+    w.clock.t += 1;
+    plans(w, 1, 0);
+    assert.strictEqual(w.actions.length, 2, w.actions.join());
+    assert.strictEqual(w.starts.length, 0, 'the read goes first');
+    wed.mode = 3;
+    plans(w, 1, 0);
+    assert.strictEqual(w.starts.length, 1);
+    assert.strictEqual(w.starts[0].tag, KEY);
+});
+
 t.test('two quests: one start, the other waits for that run', function () {
     var second = island();
     second.name = WEDDING_QUEST;
