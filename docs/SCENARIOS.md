@@ -4,8 +4,8 @@ A scenario run plays a TSO scenario adventure (the BuffAdventures_* maps and
 the five Birthday 2013 adventures) from one JSON file per scenario. It is an
 adventures-module run without generals. It has the same run record, step table,
 persistence, run menu, pause and resume, zone trip, watcher and
-end-of-map steps. Three series steps are new: produce items at home, apply
-items on the island, and the end of a trip. The run repeats trips on one map,
+end-of-map steps. Three series steps are only for scenario runs: produce items at home,
+apply items on the island, and the end of a trip. The run repeats trips on one map,
 then repeats maps like a template series.
 
 ## Files
@@ -21,17 +21,17 @@ then repeats maps like a template series.
   heartOfTheWood_medium -> heart_of_the_wood, safeTheTowns_easy -> save_the_towns,
   twins_easy -> twins, Riches_of_the_Mountain -> riches_of_the_mountain,
   Storm_Recovery -> storm_recovery. A user override saved under an old id (for
-  example `twins_easy.json`) no longer replaces the built-in and shows as a
+  example `twins_easy.json`) does not replace the built-in and shows as a
   separate menu entry. Rename the file to the new id. A saved run that started
-  under an old id resumes as before.
+  under an old id still resumes.
 - Override folder `<steward>/adventures/scenarios/<id>.json`. A user file with
   the id of a built-in replaces it. The folder is read when the menu is
   rebuilt, so a corrected file needs no new build.
 - Scenarios are listed in `~Steward~ > Adventures > Scenarios`, in a sub-folder
   per host campaign when the adventure has one. A row with no map in the star
-  menu (x0) is greyed; a pass that cannot read the star menu (x?) keeps the
-  row's last state. Until the game's adventure list is readable, the folder is
-  one greyed `Scenarios (loading...)` row.
+  menu and none already open (x0) is greyed. A pass that cannot read the star menu or
+  your open adventures shows `(reading...)` and keeps the row's last state. Until the
+  game's adventure list is readable, the folder is one greyed `Scenarios (loading...)` row.
 - A text that cannot be parsed is listed as a broken entry with its error, and a
   broken user file replaces the built-in of its id.
 - The autoTSO converter that produced the first files was a one-off and is not
@@ -79,22 +79,26 @@ then repeats maps like a template series.
 
 - Production overlap: while the run is at home for trip i, it orders the needs of
   trip i (the item total, or one per open grid) plus trip i+1 (all grids), minus
-  stock and queued items. It leaves home only when all of these conditions are true:
+  the stock, the queued items and the items on their way. It leaves home only
+  when all of these conditions are true:
   - No item of trip i or i+1 is in a production queue (any queued entry of that
     buff counts).
+  - No order of the run for these items is on its way: ordered, but its items show
+    neither in the queue nor in the star menu yet. After 10 minutes (MAKE_LOST_MS) the
+    run plans such an order again.
   - The star menu holds the full amount that trip i needs of each item
     (stock at least the needed amount, not merely some).
-  - The two conditions above are still true on a second read about 10 s later.
+  - The three conditions above are still true on a second read about 10 s later.
 
   Stock left from an earlier run never counts while that item is still queued. The
   wait has no limit and is logged once a minute as `waiting for production: ...`.
 - Apply burst: all open wanted grids of one item go out together, back to back, from one
   star-menu stack, as autoTSO does. For an item with an amount, every grid is offered the
   remaining trip total (`amount - taken over the trip`). Each grid takes only what it needs
-  and the rest stays in stock. The burst needs one stack holding that total: when the total
-  stock is lower the run goes home for more first and sends nothing, and when the stock is
-  split so that no stack holds it the run pauses BuffFailed (`no single stack of N`) before
-  any packet.
+  and the rest stays in stock. The burst needs one stack holding that total. If the total
+  stock is lower, the run sends nothing of this item and handles it as out of stock (see
+  Stock-out). If the stock is split so that no stack holds the total, the run pauses
+  BuffFailed (`no single stack of N`) before any packet.
 
   An item without an amount offers 1 per grid. Its burst is cut to the largest stack, so the
   stack cannot run out in the middle of the burst. The other grids go in the next burst.
@@ -105,8 +109,8 @@ then repeats maps like a template series.
 - Burst checks: before the first packet, the run reads the building at every grid
   of the burst again. If any building differs from the one the target was chosen on (a ruin became a
   site, a building was removed or finished its destruction), nothing is sent for the whole
-  burst. The log says `not sent, the building at the grid changed since the target was chosen
-  (was X, now Y)`. The run decides the grids again about 10 s later on a fresh read.
+  burst. The log says `not sent, the building at the grid changed since the target was chosen:
+  <grid> (was X, now Y)`. The run decides the grids again about 10 s later on a fresh read.
   If a grid changes on every try, the run pauses BuffFailed after three tries
   ("nothing sent after 3 tries"). Every item send also logs one line per grid
   (`item <buff> -> <grid>: entries ...`). See In-game checks.
@@ -186,11 +190,13 @@ Apply items, Quests and pick-ups, then more trips (jump home, produce, back) or
 Clear, last quest, Close, Return home, Next map.
 
 "Wait between maps" waits the map gap (setting `mapGapSeconds`, 180 s by default,
-30-600 s) after the last map seen closed. The gap is counted again right before
+30-600 s) after the last map seen closed. The run checks the gap again right before
 the map start. The time survives Stop, a new start and a client restart.
 
-Skipped for a scenario run: check and load generals, send generals, wait for
-generals, pick up items, send to the star, horseshoe, waves, pack, retrain.
+Skipped for a scenario run: check and load generals, start buffs, send
+generals, wait for generals, pick up items, send to the star, horseshoe, waves, place
+carriers, pack leftover troops, return the generals to their home grids, count lost troops,
+retrain.
 The step list is the one run table. The run menu greys rows that do not apply.
 
 ## In-game checks
@@ -222,27 +228,32 @@ burst line, then the verified or failed line.
 
 - Burst take: the item's trip total is the sum of the burst takes. A verified burst
   closes every grid it covered, whatever it took, and nothing is sent to those grids
-  again. A grid whose building is gone or being destroyed is done as before.
+  again. If a grid with a booked take is still open, the run closes it when its building
+  is gone or being destroyed.
 - The need is not reduced by what grids already took. Because of this, after a return
   trip home for a stock-out (the fallback), the run may order again up to the count
   already taken.
-- A burst that took less than it offered closes all its grids, with a warn line and
+- A burst that took less than it offered closes all its grids, with a normal log line and
   no top-up send. The takes of the single grids are not known, only their sum. The
   sum is booked on the burst's first grid. If the grids still owe something, the
   item's quest then stays open until Clear pauses. When the game takes an item in parts
   between other items, the file lists it as separate entries (see Format).
-- A run started before this version keeps its saved trips, so start the scenario
-  anew to use a changed file.
+- A run and its repeats keep the trips that were read at the start. To use a changed
+  file, start the scenario again. In a queue, each entry reads its scenario file when it
+  begins.
 - A burst that fails part-way (a packet that cannot be sent) pauses BuffFailed and names
-  the grids that went out. Resume sends again to every grid without a seen mark,
+  every grid of the burst. The burst line in the log shows which grids went out.
+  Resume sends again to every grid without a seen mark,
   also to the ones that already went out, so check the star menu stock first.
-- Quest gating is per item, not per grid, so the grid order in the file decides
-  which grid goes first (same as autoTSO). A quest matched by the building at the
-  grid is read per grid instead. A grid whose building's condition is met is
+- The run checks the quests for each grid. An end condition that names the
+  item, or a building in the target list of the item, counts for every grid of the item.
+  Any other condition or trigger that names a building counts only for the grids with that
+  building. The grid order in the file decides which grid goes first (same as
+  autoTSO). A grid whose building's condition is met is
   skipped while the item's other grids still go. After a client reload in the
   middle of a trip, the building of a blasted grid is no longer known, so that
   grid waits like an item that no quest wants.
-- On every adventure, collect no longer clicks the quest objects of an unread
+- On every adventure, collect does not click the quest objects of an unread
   quest until the quest is read.
 - Clear (after the last trip) still counts quest objects with the looser gate.
   An object of a quest in a mode other than 2 or 3 is not clicked on a scenario
