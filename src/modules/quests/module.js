@@ -33,7 +33,9 @@
  *   sync(looks)             in every plan(), before any action is picked.
  *   plan(looks, tools)      only when no claim, read or start is due. It starts
  *                           at most one action, through tools.run(entry, action,
- *                           key, def, part) and tools.parked(entry, action, key).
+ *                           key, def, part, judge) and tools.parked(entry,
+ *                           action, key). judge is optional: a function that gets
+ *                           the action result before the module judges it.
  *                           looks leaves out the quests in their SETTLE_MS, and
  *                           parked answers for them too, as an order picked in
  *                           sync() may be for one of them. tools.resting is true
@@ -321,13 +323,18 @@
     }
 
     // Runs one action. True when it was queued. key is the uid key of the quest
-    // it is for, part that quest's name when it may be a sub-quest.
-    function run(entry, action, key, def, part) {
+    // it is for, part that quest's name when it may be a sub-quest. judge(result),
+    // when given, runs first when the action has ended.
+    function run(entry, action, key, def, part, judge) {
         // The core read and claim defs ask no gate, as adventures use them too.
         def.heldByForeign = S.ForeignHold.Quests;
+        var done = onDone(entry, action, key, part);
         var started = false;
         try {
-            started = S.core.actions.attempt(def, onDone(entry, action, key, part)) === true;
+            started = S.core.actions.attempt(def, typeof judge !== 'function' ? done : function (result) {
+                judge(result);
+                done(result);
+            }) === true;
         } catch (e) {
             S.kernel.error('quests', 'quest ' + nameOf(entry, part) + ': ' + action + ' threw:', e);
         }

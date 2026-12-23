@@ -1,13 +1,14 @@
 /*
- * Works on the open steps of the quests the module runs: uses quest items on
- * their building, pays, and orders missing quest items. module.js calls it, see
- * its header for the hooks and the shape of a look, { entry, s, subs, items,
- * row, gone }.
+ * Works on the open steps of the quests the module runs: uses quest items and
+ * ordinary buffs on their buildings, pays, and orders what is missing. module.js
+ * calls it, see its header for the hooks and the shape of a look, { entry, s,
+ * subs, items, row, gone }.
  *
  * What is done, at most one action per plan() and in this order:
  *   apply  one quest item on the building its definition names, and never while
  *          the same quest still asks to have that item: using it first would
  *          leave that step open with an empty star menu and cost a second item.
+ *          An ordinary production buff goes on one free workyard of the player.
  *   pay    everything one quest asks for in one payment, once every other step
  *          of that quest is closed. Resources, Coins included, and free units.
  *   order  a missing quest item or missing units. The core picks the queue, as for
@@ -16,13 +17,32 @@
  *          the user picked for that step. runs.js decides and starts it.
  *
  * What is never done: gems are never paid, neither to a quest nor as the price
- * of an item to make, and nothing is bought. Only an item
- * the game itself ties to the running quest (S.core.production.isQuestItem) is
- * made or used. The one exception is a step that asks to make an ordinary buff of
- * the Provision House pages in list.js (isBuffToMake): it is made as a quest item
- * is, but never used. Any other normal buff a quest asks for is waited for, or left
- * to the player to use, so "Make quest items" never orders those. While the page
- * of an item cannot be read, nothing is ordered for the step.
+ * of an item to make, and nothing is bought. Only an item the game itself ties to
+ * the running quest (S.core.production.isQuestItem) is made or used, with two
+ * exceptions. A step that asks to make an ordinary buff gets
+ * it made when list.js knows a maker for it (makerOf). A step that asks to apply an
+ * ordinary production buff gets it applied, and what is missing made by that maker.
+ * Any other normal buff a quest asks for is waited for, or left to the player to
+ * use: refills, resource items, lists of items, steps that name only a building.
+ * While the maker of an item cannot be read, nothing is ordered for the step.
+ *
+ * An ordinary buff goes to mines and masons first, then to farms, then to the other
+ * workyards it reaches, and only to those the step names, when it names some. A
+ * running buff is never replaced: with no free building the step waits, which is no
+ * fault. The mining and production modules buff the same buildings, so this file
+ * has its own engine of S.core.buffing, whose claims keep two buffs from going to
+ * one building. A refused or unseen buff parks its building only, not the step.
+ * Nothing is made to be applied while "Apply quest items" is off or the player has
+ * no building for it; a step that asks to make the same buff is not affected.
+ *
+ * The maker of an item is { type, order, rare }: its production type and the name it
+ * has in the queue. The item's own name stays its name in the star menu, in every
+ * note and in the retry keys. All a maker with rare: true needs beyond that is
+ * asked of S.modules.quests.rare: look() what is queued and on its way, batch() how
+ * many to ask for at once, orderDef() and profile() for the order, lose() when a
+ * batch was never counted, and forget(). Its queue is never held, and no order goes
+ * out while one of the item is queued or on its way.
+ *
  * Resources are not produced: such steps are waited for. A running order is never
  * cancelled.
  *
@@ -93,8 +113,8 @@
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/, and this file is the last in it.
  * Every other name is read at call time, except S.QuestStep and the read
- * refusal registry, which are kernel, and the lost time of an order, which is
- * read from core/production.js while this file loads, as core loads first.
+ * refusal registry, which are kernel, and two of core, which loads first: the
+ * lost time of an order in core/production.js, and core/buffing.js.
  */
 
 (function (S) {
@@ -111,6 +131,10 @@
     // The longest pause between two looks at a missing item that still counts
     // towards that time. Well above a tick, as a busy queue delays a plan.
     var ORDER_GAP_MS = 120000;
+
+    // The groups of the steps that name an item, see groupOf.
+    var ORDINARY = 'ordinary';
+    var OWN = 'own';
 
     // The actions, as retry keys and log words.
     var APPLY = 'apply';
@@ -134,6 +158,9 @@
 
     // Precheck refusal for a passing read fault, so it is tried again soon.
     var ITEM_UNREADABLE = S.kernel.read.readRefusal('quest item unreadable');
+
+    // Refusal of an ordinary buff, asked right before the send.
+    var CLAIMED = 'another buff is on its way to this building';
 
     // Refusal of a payment of units, asked right before the send.
     var RUN_OUT = 'an adventure run has troops away';
@@ -162,7 +189,7 @@
     var applied = {};
     // Uid key -> quest id of the list.
     var paid = {};
-    // Item -> { unit, count, queued, stock, way, since, last }: count items
+    // Item -> { unit, maker, count, queued, stock, way, since, last }: count items
     // ordered while queued were in the queue and stock in the star menu (for a
     // unit, at home, with or without a general), way how
     // many are in neither place now, null when unreadable. since and last are the
@@ -182,10 +209,19 @@
     // held type -> true.
     var placed = {};
     var holding = {};
-    // [{ entry, item, unit, runs }], what the planner said to order in the latest
+    // [{ entry, item, maker, unit, runs }], what the planner said to order in the latest
     // sync(), most urgent first. Only needs that sync() read in full are in it,
     // never one it left in the ledger from an earlier pass.
     var due = [];
+
+    // Holds and breaker for the ordinary buffs, and the claims on their buildings.
+    var buffEngine = S.core.buffing.create({
+        category:   OWNER,
+        label:      'quest buff breaker',
+        missText:   'buff applies in a row were not seen on their building',
+        pausedText: 'applying buffs for quests is paused',
+        resumeText: 'applying resumes'
+    });
 
     function has(o, k) { return S.kernel.is.has(o, k); }
 
@@ -244,26 +280,83 @@
 
     // ---- What a step allows ----------------------------------------------------
 
-    // The buildings the item may go to, read once per pass as both the plan and
-    // every row ask.
-    function targetsOf(item) {
-        return S.kernel.hostRead.cached('quests.targets|' + item, function () {
-            return S.core.effectbuffs.targets(item);
+    // True for a buff that stays on a building and speeds up its production.
+    function isPlainBuff(item) {
+        return S.core.buffs.buffTypeOf(item) === S.core.buffs.PRODUCTION_BUFF_TYPE;
+    }
+
+    // The buildings a step names, in lower case, as its text and the building names
+    // differ in case: [] when any will do, null when unreadable. The older trigger
+    // form may have no such text at all.
+    function namedTargets(step) {
+        var text = (step.end || step.trigger).target;
+        if (typeof text !== 'string') return step.end ? null : [];
+        return text.toLowerCase().split(',').map(S.kernel.is.trim).filter(function (name) { return name !== ''; });
+    }
+
+    // Where an ordinary buff goes first: mines and masons, then farms, then the rest.
+    function rankOf(name) {
+        if (S.core.deposits.typeOfBuilding(name) !== null) return 0;
+        return name.indexOf(S.Building.Farm) >= 0 ? 1 : 2;
+    }
+
+    function plainTargets(step) {
+        var named = namedTargets(step);
+        var all = named === null ? null : S.kernel.hostRead.cached('quests.workyards|' + step.item, function () {
+            return S.core.effectbuffs.targets(step.item, { workyards: true });
+        });
+        if (all === null) return null;
+        return all.filter(function (to) {
+            return named.length === 0 || named.indexOf(to.name.toLowerCase()) >= 0;
+        }).map(function (to) {
+            return { name: to.name, grid: to.grid, rank: rankOf(to.name) };
+        }).sort(function (a, b) { return a.rank - b.rank || a.grid - b.grid; });
+    }
+
+    // The buildings the item of a step may go to, in the order to use them, null when
+    // unreadable. Read once per pass, as both the plan and every row ask.
+    function targetsOf(step) {
+        if (!isPlainBuff(step.item)) {
+            return S.kernel.hostRead.cached('quests.targets|' + step.item, function () {
+                return S.core.effectbuffs.targets(step.item);
+            });
+        }
+        return S.kernel.hostRead.cached(plainKey('quests.targets', step), function () { return plainTargets(step); });
+    }
+
+    function plainKey(what, step) {
+        return what + '|' + step.item + '|' + (step.end || step.trigger).target;
+    }
+
+    // Whether any building of a step for an ordinary buff could take one now. The
+    // look ends at the first free one, so it walks all of them only when none is.
+    function hasFreeTarget(step) {
+        return S.kernel.hostRead.cached(plainKey('quests.free', step), function () {
+            var to = targetsOf(step) || [];
+            for (var i = 0; i < to.length; i++) {
+                if (S.core.buildings.buffBlock(S.core.buildings.byGrid(to[i].grid)) === null) return true;
+            }
+            return false;
         });
     }
 
-    function canApply(step, s, settings) {
+    // plain: the step asks for an ordinary buff. For that one the building is asked for
+    // without stock too, as the buff would be made for it.
+    function canApply(step, s, settings, plain) {
         if (settings.apply !== true) return REASON.ApplyOff;
-        var type = S.core.buffs.buffTypeOf(step.item);
-        if (type === null) return REASON.ItemUnreadable;
-        if (type !== S.core.buffs.INSTANT_BUFF_TYPE) return S.modules.quests.REASON.NotSupported;
+        if (!plain) {
+            var type = S.core.buffs.buffTypeOf(step.item);
+            if (type === null) return REASON.ItemUnreadable;
+            if (type !== S.core.buffs.INSTANT_BUFF_TYPE) return S.modules.quests.REASON.NotSupported;
+        }
         if (isStuck(s, step)) return REASON.NotCounted;
         // Everything was used; only the game's count is missing.
         if (step.left !== null && step.left <= uncounted(s, step)) return true;
         var n = starStock(step.item);
         if (n === null) return REASON.StockUnreadable;
-        if (n <= 0) return settings.produce === true ? true : REASON.MakeOff;
-        var to = targetsOf(step.item);
+        if (n <= 0 && settings.produce !== true) return REASON.MakeOff;
+        if (n <= 0 && !plain) return true;
+        var to = targetsOf(step);
         if (to === null) return REASON.TargetUnreadable;
         return to.length > 0 ? true : REASON.NoTarget;
     }
@@ -282,10 +375,14 @@
         }
         var own = isOwnItem(step, entry);
         if (own === null) return REASON.ItemUnreadable;
-        // A normal buff: made or had by the player, never used by steward.
-        if (own === false) return step.kind === S.QuestStep.BuffApplied ? S.modules.quests.REASON.NotSupported : true;
         var settings = S.modules.quests.readSettings();
-        if (step.kind === S.QuestStep.BuffApplied) return canApply(step, s, settings);
+        if (own === false) {
+            // Made or had by the player.
+            if (step.kind !== S.QuestStep.BuffApplied) return true;
+            // A name without a definition, as for any refill, reads as no type.
+            return isPlainBuff(step.item) ? canApply(step, s, settings, true) : S.modules.quests.REASON.NotSupported;
+        }
+        if (step.kind === S.QuestStep.BuffApplied) return canApply(step, s, settings, false);
         if (settings.produce === true) return true;
         if (step.kind === S.QuestStep.BuffProduced) return REASON.MakeOff;
         var n = starStock(step.item);
@@ -363,6 +460,16 @@
         return finite(tick) ? Math.max(ORDER_GAP_MS, S.kernel.LIMITS.TICK_GAP_FACTOR * tick) : ORDER_GAP_MS;
     }
 
+    // The maker of a unit or of a quest's own item: the queue the core picks.
+    function ownMaker(item) {
+        return { type: S.core.production.queueIdFor(item), order: item, rare: false };
+    }
+
+    // How many of a maker's item are queued, null when unreadable or without a queue.
+    function queuedOf(maker) {
+        return maker.type === null ? null : S.core.production.queuedItemsIn(maker.type, maker.order);
+    }
+
     // Works out what is on its way. A note ends when its items arrived and none
     // is queued any more, not before: while the entry is still queued nothing is
     // on its way yet, but the gap after it is still to come.
@@ -376,7 +483,7 @@
         for (var item in orders) {
             if (!has(orders, item)) continue;
             var o = orders[item];
-            var queued = S.core.production.queuedItems(item);
+            var queued = queuedOf(o.maker);
             var star = stockOf(item, o.unit);
             o.way = S.core.production.onTheWay(o, queued, star);
             if (o.way === null) continue;
@@ -393,9 +500,11 @@
     // Notes an item that is queued without a note, as nothing else would tell that
     // it is on its way once it leaves the queue. What cannot be read now is noted
     // by a later look.
-    function noteQueued(item, unit, queued, star) {
+    function noteQueued(item, maker, unit, queued, star) {
         if (has(orders, item) || !(queued > 0) || star === null) return;
-        orders[item] = { unit: unit, count: 0, queued: queued, stock: star, way: 0, since: null, last: null };
+        orders[item] = {
+            unit: unit, maker: maker, count: 0, queued: queued, stock: star, way: 0, since: null, last: null
+        };
     }
 
     function onWay(item) {
@@ -408,8 +517,9 @@
     // ordered again. Given up after the time an order may take to show, so a lost
     // batch is made in the end. As in settleOrders, that time starts anew after a
     // long pause, as the batch may have left the queue just now. null when any of
-    // the numbers is unreadable.
-    function uncountedWay(look, item, kind, left, queued, way, next) {
+    // the numbers is unreadable. A rare maker is told of a batch that was given up,
+    // so that it makes no more of what the step does not count.
+    function uncountedWay(look, item, maker, kind, left, queued, way, next) {
         var key = look.entry.id + '|' + item + (kind === null ? '' : '|' + kind);
         next.counted[key] = true;
         if (!finite(left) || !finite(queued) || !finite(way)) return null;
@@ -419,7 +529,9 @@
         if (was !== null && left > was.left) was = null;
         var at = queued > 0 || was === null || now - was.last > lookGapMs() ? now : was.at;
         var owed = queued + way;
-        if (was !== null && now - at < ORDER_SEEN_MS) owed = Math.max(owed, was.owed - (was.left - left));
+        var still = was === null ? 0 : was.owed - (was.left - left);
+        if (now - at < ORDER_SEEN_MS) owed = Math.max(owed, still);
+        else if (maker.rare && still > owed) S.modules.quests.rare.lose(item, 'made, but not counted by the step');
         // Kept with nothing owed too, for an order that goes out now.
         if (left === 0) delete unseen[key];
         else unseen[key] = { id: look.entry.id, item: item, left: left, owed: owed, at: at, last: now };
@@ -449,18 +561,19 @@
         }
     }
 
-    // Whether steward may order the item: true or false, null when unreadable. An
-    // item that costs gems counts as one the game does not offer. The game lists a
+    // Whether steward may order the item of a maker: true or false, null when
+    // unreadable. An item that costs gems counts as one the game does not offer. The game lists a
     // quest item as produceable only while its quest runs, and without that it has
     // no queue. A unit has the queue its definition names, but the list of that
-    // queue must hold it: some are trained in another building.
-    function canOrder(item, unit) {
+    // queue must hold it: some are trained in another building. What a rare maker
+    // makes is not on the list of produceable buffs, only on that of its queue.
+    function canOrder(maker, unit) {
         var P = S.core.production;
-        var listed = unit ? true : P.isProduceable(item);
+        var listed = unit || maker.rare ? true : P.isProduceable(maker.order);
         if (listed !== true) return listed;
-        var can = P.isProducible(P.queueIdFor(item), item);
+        var can = P.isProducible(maker.type, maker.order);
         if (can !== true) return can;
-        var costs = P.costs(item);
+        var costs = P.costs(maker.order, maker.type);
         if (costs === null) return null;
         for (var i = 0; i < costs.length; i++) {
             if (costs[i].name === S.core.resources.GEMS) return false;
@@ -472,64 +585,115 @@
         return { state: state, detail: detail === undefined ? null : detail };
     }
 
-    // The need for what the steps in items still miss of a quest item or an
-    // ordinary buff. Answers as declare does.
-    function want(look, item, items, star, next) {
-        var queued = S.core.production.queuedItems(item);
-        noteQueued(item, false, queued, star);
-        var rows = needRows(items, item);
-        var way = onWay(item);
-        if (S.modules.quests.isBuffToMake(items[0].step)) {
-            way = uncountedWay(look, item, null, needs(rows, star, 0), queued, way, next);
-        }
-        return declare(look, { item: item, unit: false, items: items, star: star }, needs(rows, star, way), queued, way, next);
+    // Leaves alone what stands for an item that could not be judged in this pass: its
+    // need in the ledger, and its uncounted note, whose time must not run on.
+    function keepAll(look, item, next) {
+        var key = look.entry.id + '|' + item;
+        next.keep[key] = true;
+        next.counted[key] = true;
     }
 
-    // Declares the need for n of the item in ask ({ item, unit, items, star }), n
+    // What is queued of an item and on its way: { queued, way }, each null when
+    // unreadable.
+    function supplyOf(look, item, maker, unit, star) {
+        if (maker.rare) return S.modules.quests.rare.look(look.entry, item, maker, star);
+        var queued = queuedOf(maker);
+        noteQueued(item, maker, unit, queued, star);
+        return { queued: queued, way: onWay(item) };
+    }
+
+    // The need for what the steps in items still miss of a quest item. Answers as
+    // declare does.
+    function want(look, item, items, star, next) {
+        var maker = ownMaker(item);
+        var there = supplyOf(look, item, maker, false, star);
+        var n = needs(needRows(items, item, S.core.buffs.INSTANT_BUFF_TYPE), star, there.way);
+        return declare(look, { item: item, maker: maker, unit: false, items: items, star: star }, n, there.queued, there.way, next);
+    }
+
+    // The same for an ordinary buff. The steps to make it wait for the game's count,
+    // the steps to use it only for the star menu, so what is on its way is not the
+    // same for both. One new buff serves a step of each sort.
+    function wantBuff(look, item, items, star, next) {
+        var rows = needRows(items, item, S.core.buffs.PRODUCTION_BUFF_TYPE);
+        var need = needs(rows, star, 0);
+        var maker = S.modules.quests.makerOf(item);
+        if (need === null || (need > 0 && maker === null)) {
+            keepAll(look, item, next);
+            return null;
+        }
+        if (!maker) return work(need > 0 ? S.QuestWork.NotOrderable : S.QuestWork.Waiting);
+
+        var made = rows.filter(function (r) { return r.kind === S.QuestStep.BuffProduced; });
+        var rest = rows.filter(function (r) { return r.kind !== S.QuestStep.BuffProduced; });
+        var there = supplyOf(look, item, maker, false, star);
+        var way = there.way;
+        var makeWay = made.length === 0 ? way :
+            uncountedWay(look, item, maker, null, needs(made, star, 0), there.queued, way, next);
+        var toMake = needs(made, star, makeWay);
+        var toUse = needs(rest, star, way);
+        return declare(look, { item: item, maker: maker, unit: false, items: items, star: star },
+            toMake === null || toUse === null ? null : Math.max(toMake, toUse), there.queued, Math.max(way, makeWay), next);
+    }
+
+    // Declares the need for n of the item in ask ({ item, maker, unit, items, star }), n
     // with what is queued, to be priced by priceNeeds. Answers the steps' note
     // when nothing was declared, null when that is because something was
     // unreadable; what stands in the ledger is then kept through next.
     function declare(look, ask, n, queued, way, next) {
         var P = S.core.production;
         var item = ask.item;
+        var maker = ask.maker;
         var key = look.entry.id + '|' + item;
         if (n === null) {
             next.keep[key] = true;
             return null;
         }
         if (n === 0) return work(queued > 0 || way > 0 ? S.QuestWork.Ordered : S.QuestWork.Waiting);
-        var can = canOrder(item, ask.unit);
+        if (maker.rare) {
+            // One order at a time, so the player's own orders there get their turn.
+            if (queued > 0 || way > 0) return work(S.QuestWork.Ordered);
+            n = S.modules.quests.rare.batch(item, maker, n);
+            if (n === null) {
+                next.keep[key] = true;
+                return null;
+            }
+            if (n === 0) return work(S.QuestWork.NotOrderable);
+        }
+        var can = canOrder(maker, ask.unit);
         if (can === null) {
             next.keep[key] = true;
             return null;
         }
         if (can === false) return work(queued > 0 ? S.QuestWork.Ordered : S.QuestWork.NotOrderable);
 
-        var type = P.queueIdFor(item);
+        var type = maker.type;
         var label = 'Quest: ' + S.modules.quests.nameOf(look.entry);
         P.demand.put(OWNER, key, {
-            label: label, type: type, item: item, items: n,
+            label: label, type: type, item: maker.order, items: n,
             basis: S.DemandBasis.Queue, priority: S.ProductionPriority.Quest
         });
         next.needs[key] = { id: look.entry.id, type: type };
         next.asked[key] = {
-            entry: look.entry, item: item, unit: ask.unit, type: type, label: label, items: ask.items, star: ask.star
+            entry: look.entry, item: item, maker: maker, unit: ask.unit, type: type, label: label,
+            items: ask.items, star: ask.star
         };
         return null;
     }
 
     // The note of a declared need from its planner row, null when something was
     // unreadable. Holds the need's type while the order could be paid; a type that
-    // is neither held nor kept in next is released.
+    // is neither held nor kept in next is released. The type of a rare maker is never
+    // held: its runs are long, and the player's orders there must go on.
     function judge(ask, r, next) {
         var D = S.DemandStatus;
         if (r.status === D.Order || r.status === D.Covered) {
-            next.holds[ask.type] = ask.label;
+            if (!ask.maker.rare) next.holds[ask.type] = ask.label;
             return work(r.status === D.Covered ? S.QuestWork.Ordered : S.QuestWork.WaitQueue);
         }
         if (r.status === D.NotOrderable) return work(S.QuestWork.NotOrderable);
         if (r.status === D.Short && r.shortfall.have !== null) return work(S.QuestWork.Short, r.shortfall.name);
-        next.keepTypes[ask.type] = true;
+        if (!ask.maker.rare) next.keepTypes[ask.type] = true;
         return r.status === D.Held ? work(S.QuestWork.WaitQueue) : null;
     }
 
@@ -551,7 +715,9 @@
         if (!any) return;
         // Not limited to one order, so that an order that waits after a refusal
         // does not stand in front of the others. Only one is started.
-        var got = P.plan(P.demand.list(), { actFor: OWNER, isHeld: heldFrom });
+        var opts = { actFor: OWNER, isHeld: heldFrom };
+        if (S.modules.quests.rare) opts.read = { profile: S.modules.quests.rare.profile };
+        var got = P.plan(P.demand.list(), opts);
         for (i = 0; i < got.rows.length; i++) {
             var r = got.rows[i];
             if (r.owner !== OWNER || !has(next.asked, r.key)) continue;
@@ -561,7 +727,8 @@
         for (i = 0; i < got.orders.length; i++) {
             var o = got.orders[i];
             if (!has(next.asked, o.key)) continue;
-            due.push({ entry: next.asked[o.key].entry, item: o.item, unit: next.asked[o.key].unit, runs: o.runs });
+            var from = next.asked[o.key];
+            due.push({ entry: from.entry, item: from.item, maker: from.maker, unit: from.unit, runs: o.runs });
         }
     }
 
@@ -575,16 +742,16 @@
     }
 
     // The steps' left for needs(), less what was used and not counted yet: those
-    // items are gone from the star menu already. A step whose item does not act
-    // at once is not worked on, so it asks for nothing.
-    function needRows(items, item) {
+    // items are gone from the star menu already. A step to use an item of another
+    // buff type than usedType is not worked on, so it asks for nothing.
+    function needRows(items, item, usedType) {
         var out = [];
         for (var i = 0; i < items.length; i++) {
             var step = items[i].step;
             var left = step.left;
             if (step.kind === S.QuestStep.BuffApplied) {
                 var type = S.core.buffs.buffTypeOf(item);
-                if (type !== null && type !== S.core.buffs.INSTANT_BUFF_TYPE) continue;
+                if (type !== null && type !== usedType) continue;
                 if (type === null) left = null;
                 else if (left !== null) left = Math.max(0, left - uncounted(items[i].s, step));
             }
@@ -598,7 +765,10 @@
         if (step.kind === S.QuestStep.BuffApplied) {
             var open = uncounted(it.s, step);
             if (open > 0 && step.left !== null && step.left <= open) return work(S.QuestWork.Counting);
-            if (star > 0 && !asksToHave(it.s, step.item)) return work(S.QuestWork.ToApply);
+            if (star > 0 && !asksToHave(it.s, step.item)) {
+                // Buffs run out by themselves, so a full island is only a wait.
+                return work(isPlainBuff(step.item) && !hasFreeTarget(step) ? S.QuestWork.Waiting : S.QuestWork.ToApply);
+            }
         }
         // Enough is there already; the game closes the step.
         if (step.kind === S.QuestStep.BuffOwned && star !== null && step.left !== null && star >= step.left) {
@@ -631,10 +801,7 @@
         var make = null;
         for (var i = 0; i < items.length && own !== null; i++) own = isOwnItem(items[i].step, look.entry);
         if (own === null) {
-            var key = look.entry.id + '|' + item;
-            next.keep[key] = true;
-            // Asked about, only not readable: its time must not run on.
-            next.counted[key] = true;
+            keepAll(look, item, next);
             return;
         }
         if (own === false || !produce) {
@@ -647,11 +814,19 @@
         noteItems(items, star, make);
     }
 
-    // The steps of one chain that ask to make the same ordinary buff. What the star
-    // menu holds never stands in for a new one; it only tells when an order arrived.
+    // The steps of one chain that ask to make or to use the same ordinary buff. For a
+    // step to make it, what the star menu holds never stands in for a new one.
     function syncBuff(look, item, items, produce, next) {
         var star = starStock(item);
-        noteItems(items, star, produce ? want(look, item, items, star, next) : null);
+        noteItems(items, star, produce ? wantBuff(look, item, items, star, next) : null);
+    }
+
+    // Whether a step that uses an ordinary buff asks for more of it: false when
+    // steward may not use it or there is no building for it, null when its buildings
+    // could not be read.
+    function wantsBuff(it) {
+        if (it.row.blocked === REASON.ApplyOff || it.row.blocked === REASON.NoTarget) return false;
+        return it.row.blocked === REASON.TargetUnreadable ? null : true;
     }
 
     // True while an adventure run has troops away, or may take or count them soon.
@@ -709,14 +884,15 @@
         if (!produce || open.length === 0) return;
 
         var total = units === null ? null : units.total;
-        var queued = S.core.production.queuedItems(item);
-        noteQueued(item, true, queued, total);
-        var way = onWay(item);
-        var haveWay = uncountedWay(look, item, S.QuestStep.UnitOwned, asked.have, queued, way, next);
-        var makeWay = uncountedWay(look, item, S.QuestStep.UnitProduced, asked.make, queued, way, next);
+        var maker = ownMaker(item);
+        var there = supplyOf(look, item, maker, true, total);
+        var queued = there.queued;
+        var way = there.way;
+        var haveWay = uncountedWay(look, item, maker, S.QuestStep.UnitOwned, asked.have, queued, way, next);
+        var makeWay = uncountedWay(look, item, maker, S.QuestStep.UnitProduced, asked.make, queued, way, next);
         var n = haveWay === null || makeWay === null || unpaid === null ? null :
             Math.max(0, asked.have - haveWay, asked.make - makeWay, unpaid - way);
-        noteItems(open, null, declare(look, { item: item, unit: true, items: open, star: total }, n, queued,
+        noteItems(open, null, declare(look, { item: item, maker: maker, unit: true, items: open, star: total }, n, queued,
             Math.max(way, haveWay, makeWay), next));
     }
 
@@ -740,6 +916,20 @@
         return false;
     }
 
+    // Where a step that names an item belongs: ORDINARY with the steps that make or use
+    // the same ordinary buff, OWN with all others, null when it asks for nothing. What
+    // stands for a step that could not be judged is kept.
+    function groupOf(look, it, next) {
+        var step = it.step;
+        if (S.modules.quests.isBuffToMake(step)) return ORDINARY;
+        if (step.kind !== S.QuestStep.BuffApplied || isOwnItem(step, look.entry) !== false) return OWN;
+        if (S.core.buffs.buffTypeOf(step.item) === null) keepAll(look, step.item, next);
+        if (!isPlainBuff(step.item)) return OWN;
+        var asks = wantsBuff(it);
+        if (asks === null) keepAll(look, step.item, next);
+        return asks ? ORDINARY : null;
+    }
+
     function syncChain(look, produce, next) {
         // The items stop being orderable when the main quest finishes, whatever
         // the rest of the chain reads.
@@ -758,7 +948,9 @@
             if (has(ITEMS, step.kind)) {
                 if (step.kind === S.QuestStep.BuffApplied) settleApplied(it.s, step);
                 if (typeof step.item !== 'string') continue;
-                var into = S.modules.quests.isBuffToMake(step) ? buffs : byItem;
+                var group = groupOf(look, it, next);
+                if (group === null) continue;
+                var into = group === ORDINARY ? buffs : byItem;
                 if (!has(into, step.item)) into[step.item] = [];
                 into[step.item].push(it);
             } else if (has(UNITS, step.kind) || S.core.quests.paysUnit(step)) {
@@ -972,9 +1164,11 @@
         return 'quest step missing';
     }
 
-    function applyDef(entry, s, step, to) {
-        var def = guard(S.core.effectbuffs.apply(step.item, to.grid, to.name), function () {
-            return applyRefusal(s, step);
+    // The core def for one use, with the step asked again before the send and the use
+    // noted. check, when given, is one more refusal or null.
+    function applyDef(core, entry, s, step, check) {
+        var def = guard(core, function () {
+            return applyRefusal(s, step) || (check ? check() : null);
         });
         return noted(def, function () {
             var key = stepKey(s, step);
@@ -992,6 +1186,35 @@
         });
     }
 
+    // Puts an ordinary buff on the first building that can take one now. The key has
+    // the building in it, so one that refused is passed over and the step goes on.
+    function tryBuff(look, it, tools) {
+        var step = it.step;
+        if (!hasFreeTarget(step)) return false;
+        var to = targetsOf(step);
+        var taken = S.core.buffing.foreignClaims();
+        for (var i = 0; i < to.length; i++) {
+            var grid = to[i].grid;
+            var key = stepKey(it.s, step) + '|' + grid;
+            // Asked first, as an Ok of the engine claims the building.
+            if (tools.parked(look.entry, APPLY, key)) continue;
+            var verdict = buffEngine.eligible(S.core.buildings.byGrid(grid), taken, grid);
+            if (verdict === S.BuffVerdict.Stop) return false;
+            if (verdict === S.BuffVerdict.Ok) return runBuff(look.entry, it, to[i], key, tools);
+        }
+        return false;
+    }
+
+    function runBuff(entry, it, to, key, tools) {
+        var item = it.step.item;
+        // Only workyards are targets.
+        var core = S.core.buffs.building(item, to.grid, to.name, true);
+        var def = applyDef(core, entry, it.s, it.step, function () {
+            return buffEngine.claim(to.grid) ? null : CLAIMED;
+        });
+        return tools.run(entry, APPLY, key, def, it.s.name, buffEngine.judge(to.grid, to.name, item));
+    }
+
     function tryApply(look, tools) {
         for (var i = 0; i < look.items.length; i++) {
             var it = look.items[i];
@@ -999,10 +1222,15 @@
             if (step.kind !== S.QuestStep.BuffApplied || it.row.blocked !== null) continue;
             if (step.left === null || step.left <= uncounted(it.s, step)) continue;
             if (!(starStock(step.item) > 0) || asksToHave(it.s, step.item)) continue;
+            if (isPlainBuff(step.item)) {
+                if (tryBuff(look, it, tools)) return true;
+                continue;
+            }
             var key = stepKey(it.s, step);
-            var to = targetsOf(step.item);
+            var to = targetsOf(step);
             if (!to || !to.length || tools.parked(look.entry, APPLY, key)) continue;
-            if (tools.run(look.entry, APPLY, key, applyDef(look.entry, it.s, step, to[0]), it.s.name)) return true;
+            var core = S.core.effectbuffs.apply(step.item, to[0].grid, to[0].name);
+            if (tools.run(look.entry, APPLY, key, applyDef(core, look.entry, it.s, step), it.s.name)) return true;
         }
         return false;
     }
@@ -1047,20 +1275,40 @@
         if (main.present === false) return S.core.quests.NOT_FOUND;
         if (main.finished === null) return S.core.quests.UNREADABLE;
         if (main.finished === true) return 'quest finished';
-        var can = canOrder(need.item, need.unit);
+        var can = canOrder(need.maker, need.unit);
         if (can === true) return null;
         return can === false ? 'item not orderable' : ITEM_UNREADABLE;
     }
 
+    // An order of a rare maker, which keeps its own note of what is out. The steps
+    // that count it are told here, as for every other order.
+    function rareOrderDef(need) {
+        var made = 0;
+        var core = S.modules.quests.rare.orderDef(need.entry, need.item, need.maker, need.runs);
+        var def = guard(core, function () {
+            var why = orderRefusal(need);
+            if (why !== null) return why;
+            var per = S.core.production.yieldIn(need.maker.type, need.maker.order);
+            if (!finite(per)) return ITEM_UNREADABLE;
+            made = need.runs * per;
+            return null;
+        });
+        return noted(def, function () {
+            oweOrdered(need.item, made);
+            return function () { oweOrdered(need.item, -made); };
+        });
+    }
+
     function orderDef(need) {
+        if (need.maker.rare) return rareOrderDef(need);
         var P = S.core.production;
         var rec = null;
         var made = 0;
         var def = guard(P.order(need.item, need.runs), function () {
             var why = orderRefusal(need);
             if (why !== null) return why;
-            var per = P.yieldOf(need.item);
-            var queued = P.queuedItems(need.item);
+            var per = P.yieldIn(need.maker.type, need.maker.order);
+            var queued = queuedOf(need.maker);
             var star = stockOf(need.item, need.unit);
             // Not the last look's answer: an item may have left the queue since.
             var way = has(orders, need.item) ? P.onTheWay(orders[need.item], queued, star) : 0;
@@ -1068,7 +1316,7 @@
             if (!finite(per) || !finite(queued) || star === null || way === null) return ITEM_UNREADABLE;
             made = need.runs * per;
             rec = {
-                unit: need.unit, count: way + made, queued: queued, stock: star,
+                unit: need.unit, maker: need.maker, count: way + made, queued: queued, stock: star,
                 way: null, since: null, last: null
             };
             return null;
@@ -1123,6 +1371,7 @@
         for (key in paid) {
             if (has(paid, key) && paid[key] === id) delete paid[key];
         }
+        if (S.modules.quests.rare) S.modules.quests.rare.forget(id);
         S.modules.quests.runs.forget(id);
     }
 
@@ -1130,6 +1379,7 @@
         REASON:        REASON,
         COUNT_MS:      COUNT_MS,
         ORDER_SEEN_MS: ORDER_SEEN_MS,
+        buffEngine:    buffEngine,
         canDo:  canDo,
         sync:   sync,
         plan:   plan,

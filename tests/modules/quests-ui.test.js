@@ -371,7 +371,8 @@ t.test('a trade step names the goods and says that the player trades', function 
 t.test('a refill step tells how many items are left, where the yield can be read', function () {
     function text(kind, item, done, per) {
         return lines(function (b) {
-            b.S.core.production.yieldOf = function () { return per; };
+            b.S.core.production.queueIdFor = function () { return 1; };
+            b.S.core.production.yieldIn = function (type, k) { return type === 1 && k === item ? per : null; };
             b.S.core.production.provisionPage = function (k) { return pages[k]; };
             return [full(b, kind, { item: item, amount: 16000, done: done })];
         })[0];
@@ -391,7 +392,7 @@ t.test('a refill step tells how many items are left, where the yield can be read
 
 t.test('a basket step names the baskets and counts them once, and the setting names the tabs', function () {
     assert.strictEqual(lines(function (b) {
-        b.S.core.production.yieldOf = function () { return 1; };
+        b.S.core.production.yieldIn = function () { return 1; };
         b.S.core.production.provisionPage = function () { return '0'; };
         b.S.core.locale.res = function (k) { return k === 'ProductivityBuffLvl3' ? 'Aunt Irma\'s Gift Basket' : k; };
         return [full(b, 'BuffProduced', {
@@ -404,6 +405,20 @@ t.test('a basket step names the baskets and counts them once, and the setting na
     b.S.core.locale.known = function (cat, k) { return cat === 'LAB' && titles[k] || null; };
     b.api.work = { canDo: function () { return false; }, plan: function () {} };
     assert.ok(render(b).text().indexOf('its tabs Puffer, Rohstoffe and Vorkommen that a quest asks you to make') >= 0);
+});
+
+t.test('the item switches say which buffs are made and used, and name the Rarity Provision House only when it is used', function () {
+    var b = boot();
+    b.api.work = { canDo: function () { return false; }, plan: function () {} };
+    b.api.rare = undefined;
+    var text = render(b).text();
+    assert.ok(text.indexOf('and the buffs it asks you to apply') >= 0);
+    assert.ok(text.indexOf('Use quest items on your buildings. Also use the buffs from your Star that a quest asks you to apply, ' +
+        'on mines and masons first, then on farms, then on other workyards.') >= 0);
+    assert.ok(text.indexOf('Rarity Provision House') < 0);
+    b.api.rare = { pagesText: function () { return 'Puffer and Vorkommen'; } };
+    assert.ok(render(b).text().indexOf('The Rarity Provision House makes items of its tabs Puffer and Vorkommen that the ' +
+        'Provision House does not offer.') >= 0);
 });
 
 t.test('every kind of work has a badge', function () {

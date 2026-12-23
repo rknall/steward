@@ -219,23 +219,6 @@
         return true;
     }
 
-    // The grids another script in this client is working on, as claims
-    // { <grid>: true }. drunkenMiner sends no buffs, but a mine it is about
-    // to stop or upgrade would waste a buff, so those grids start the pass
-    // claimed and no phase touches them. Only the grids are skipped, not
-    // the buff phase: drunkenMiner can stay busy for hours. Empty while
-    // Settings lets steward run alongside it, and on a failed read.
-    function foreignClaims() {
-        var claims = {};
-        try {
-            var grids = S.kernel.foreign.busyGrids();
-            for (var i = 0; i < grids.length; i++) claims[grids[i]] = true;
-        } catch (e) {
-            return {};
-        }
-        return claims;
-    }
-
     function readPlanContext(tick) {
         var s = readSettings();
         var cap = S.core.construction.capacity();
@@ -253,7 +236,7 @@
             ready:              null,   // buildReady answer, worked out once per pass
             depos:              {},     // deposit type -> on-map list, null while unreadable
             queued:             0,
-            assigned:           foreignClaims(),
+            assigned:           S.core.buffing.foreignClaims(),
             buffs:              0,      // buff applies queued this pass
             buffStock:          {},     // buff name -> stock left this pass
             buffsCurrent:       buffSettingsCurrent(),
@@ -919,14 +902,6 @@
         return out;
     }
 
-    // The names a deposit type's buff phase may buff: its regular or a
-    // special mine, or its mason.
-    function ownName(info, hostName) {
-        return info.mineName
-            ? S.core.deposits.mineKind(info.name, hostName) !== null
-            : hostName === info.masonName;
-    }
-
     // Mine OR mason: each deposit type names exactly one of the two.
     // Whether a building can take a buff (producing, unbuffed, not
     // upgrading) is S.core.buildings' call; this phase only adds the
@@ -971,7 +946,7 @@
             // A building that is no mine or mason of this type is never
             // buffed; the warning names how it was found and as what, once
             // per grid.
-            if (!ownName(info, r.name)) {
+            if (S.core.deposits.typeOfBuilding(r.name) !== info.name) {
                 skipNoted('buff-stray', r.grid, r.name,
                           'buff skipped — not a ' + info.name + ' mine or mason; found by ' +
                           r.path + ' as ' + r.name, 'warn');
@@ -1055,7 +1030,8 @@
         // paused claims its grid and is not buffed in the same pass;
         // the next pass sees it stopped, which the buff eligibility
         // check rejects. The grids another script is working on start
-        // the pass claimed (foreignClaims), so every phase skips them.
+        // the pass claimed (S.core.buffing.foreignClaims), so every phase
+        // skips them.
         for (t = 0; t < types.length; t++) {
             info = types[t];
             cfg = depCfg[info.name];

@@ -19,9 +19,10 @@
  * while the quest was not seen.
  *
  * MAKE_PAGES are the pages of the Provision House whose items steward makes for a
- * quest, and only for a step that asks to make them. The game sorts its items on
- * these pages, so no item is named here. All other pages belong to an adventure, an
- * event or a story.
+ * quest: for a step that asks to make them, and for one that asks to apply an
+ * ordinary buff. The game sorts its items on these pages, so no item is named here.
+ * All other pages belong to an adventure, an event or a story. makerOf() is the one
+ * place that says which building makes an item and under which name it is ordered.
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
@@ -84,13 +85,28 @@
     // is a text in the player's language.
     var MAKE_PAGES = ['0', '1', '2'];
 
+    // Who makes an ordinary item: { type, order, rare }, false when no building steward
+    // may use makes it, null while that cannot be read. type is the production type,
+    // order the name the item has in its queue. The Provision House comes first;
+    // S.modules.quests.rare, where present, is asked only for what it does not offer,
+    // and marks its answer with rare: true.
+    function makerOf(item) {
+        var P = S.core.production;
+        var page = P.provisionPage(item);
+        if (page === null) return null;
+        if (page !== false) {
+            return MAKE_PAGES.indexOf(page) >= 0 ? { type: P.queueIdFor(item), order: item, rare: false } : false;
+        }
+        return S.modules.quests.rare ? S.modules.quests.rare.makerOf(item) : false;
+    }
+
     // Whether a step asks to make an ordinary buff steward may order: true, false, or
-    // null while the page of the item cannot be read. step is a step of
+    // null while the maker of the item cannot be read. step is a step of
     // S.core.quests or a row step.
     function isBuffToMake(step) {
         if (step.kind !== S.QuestStep.BuffProduced || typeof step.item !== 'string') return false;
-        var page = S.core.production.provisionPage(step.item);
-        return page === null ? null : MAKE_PAGES.indexOf(page) >= 0;
+        var maker = makerOf(step.item);
+        return maker === null ? null : maker !== false;
     }
 
     // The titles of those pages as the game shows them, for a text: 'A, B and C'.
@@ -123,6 +139,7 @@
 
     S.modules.quests.LIST = LIST;
     S.modules.quests.byId = byId;
+    S.modules.quests.makerOf = makerOf;
     S.modules.quests.isBuffToMake = isBuffToMake;
     S.modules.quests.makePagesText = makePagesText;
     S.modules.quests.depositOf = depositOf;

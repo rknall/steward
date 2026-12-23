@@ -540,3 +540,44 @@ t.test('a mason that reads as Sawmill after the filter is queued as Mason and dr
     assert.strictEqual(env.sent.actions.length, 0);
     assert.strictEqual(logsMatching(env, 'log', 'grid 4 no longer hosts Mason').length, 1);
 });
+
+// --- claims shared with other buff engines ----------------------------------
+
+// A second engine, as another owner of the buildings has one, with the claims
+// on the test clock.
+function secondEngine(env) {
+    var S = env.H.Steward;
+    S.kernel.now = function () { return env.T; };
+    var other = S.core.buffing.create({ category: 'other', label: 'other breaker',
+                                        missText: 'm', pausedText: 'p', resumeText: 'r' });
+    env.claimByOther = function (grid) {
+        return other.eligible(S.core.buildings.byGrid(grid), {}, grid);
+    };
+    env.CLAIM_MS = S.core.buffing.CLAIM_MS;
+}
+
+t.test('a mine another engine claimed is not queued until the claim ends', function () {
+    var env = setup({ buildings: [mine(3), mine(5), mine(7)] });
+    secondEngine(env);
+    assert.strictEqual(env.claimByOther(3), env.H.Steward.BuffVerdict.Ok);
+    assert.deepStrictEqual(grids(env.plan()), [5, 7]);
+    env.T += env.CLAIM_MS + 1;
+    assert.deepStrictEqual(grids(env.plan()), [3, 5]);
+});
+
+t.test('a queued buff sends nothing once another engine claimed its grid', function () {
+    var env = setup({ buildings: [mine(3)] });
+    secondEngine(env);
+    var entry = named(env.plan(), 'mining.buffBuilding')[0];
+    env.T += env.CLAIM_MS + 1;
+    assert.strictEqual(env.claimByOther(3), env.H.Steward.BuffVerdict.Ok);
+    runBuff(env, entry.params);
+    assert.strictEqual(env.sent.actions.length, 0);
+    assert.strictEqual(logsMatching(env, 'log', 'another buff is on its way there').length, 1);
+});
+
+t.test('a dropped entry does not stop the next plan from queueing its grid', function () {
+    var env = setup({ buildings: [mine(3)] });
+    assert.deepStrictEqual(grids(env.plan()), [3]);
+    assert.deepStrictEqual(grids(env.plan()), [3]);
+});
