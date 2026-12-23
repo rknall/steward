@@ -91,6 +91,14 @@
     <dd>The tile shows "Off". Steward starts and claims nothing. The quest switches keep their positions.</dd>
   </dl>
 </div>
+<figure class="ug-shot" data-shot="quests-tab.png">
+  <div class="ug-shot-box">Screenshot to come</div>
+  <figcaption>The Quests tab with a running quest and its open steps.</figcaption>
+</figure>
+<figure class="ug-shot" data-shot="quests-picker.png">
+  <div class="ug-shot-box">Screenshot to come</div>
+  <figcaption>An adventure step with the template list.</figcaption>
+</figure>
 <h2>What steward does with a step</h2>
 <ul>
   <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It pays the costs of a quest with resources (Coins included) and free units.</li>
@@ -113,6 +121,9 @@
   <li>Steward orders missing items only in the Provision House, not in the Rarity Provision House. A new order goes behind the running order. Steward never cancels a running order. The automatic row waits during this time, unless a resource is short.</li>
   <li>To recognize quest items, steward needs a Rarity Provision House on your island. Steward does not use that building. Without it, steward does not make or use quest items. Such a step shows "Not supported yet" or "Waiting".</li>
   <li>Steward uses items one at a time.</li>
+  <li>Do not reload scripts or restart the client from the time steward orders an item until the item is used. After a reload, steward can make one item too many.</li>
+  <li>Do not order a quest item yourself while steward waits for the same item. This can also make one item too many.</li>
+  <li>If you cancel some of several queued quest items, steward counts them as on the way for some time. It orders again 10 minutes after the last one leaves the queue.</li>
   <li>If the row shows "Applied, but not counted by the game", check in the game that the item was used. To let steward try again, switch the quest off and on. This can use one more item.</li>
   <li>Steward makes and uses only items that the game links to the quest. It never orders ordinary buffs.</li>
   <li>When "Apply quest items" is off, steward still makes the items for a step that wants them used. If steward does not see an order arrive, it can repeat the order after 10 minutes.</li>
@@ -120,6 +131,8 @@
 <h2>Adventure runs</h2>
 <ul>
   <li>If you select no template, the step shows "User runs the map". You can play the adventure yourself. The game counts it.</li>
+  <li>If a template is selected for a step, do not play that adventure yourself. First select "Choose a template..." and press Save. If you do not, steward can run one map more than the step needs.</li>
+  <li>A step that asks for several adventures can get one run too many. This occurs if another adventure counts for the step while a run is active.</li>
   <li>Steward waits while a run of your own is active or an adventure is open. It never replaces a run or takes over an open adventure. The badge tells you why steward waits.</li>
   <li>"Finished, waiting for the game to count it" is normal for a short time after a run.</li>
   <li>"Template problem" means that the selected template cannot run. It is missing, it does not count for the step, or steward cannot use it. Read the text after the colon. A template that does not count shows "(does not fit)" in the list. Select another template and press Save.</li>
@@ -163,6 +176,7 @@
 </div>
 <h2>Notes</h2>
 <ul>
+  <li>Some functions are not yet confirmed in the game: an order for a quest item in the Provision House, an adventure run for a step, the full run of "The Little Panda" and the four other quests. Watch the first run of each.</li>
   <li>Steward works quests on the home island only. When you are away, the card shows "Away from home" and keeps your switches.</li>
   <li>If the quest does not show within two minutes after a start, the row shows "User interaction required" with "Start sent, quest not seen". Steward does not start that quest again until you switch it off and on. A script reload does not change this.</li>
   <li>After a script reload, steward still knows about a start whose quest it has not seen. It forgets other starts. If such a quest is not in the quest book after the reload, steward starts it again. This uses one more start item.</li>

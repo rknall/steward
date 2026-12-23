@@ -66,10 +66,8 @@ That's a complete module. After `npm run build` it'll be bundled into `user_stew
         id:       'collect',
         priority: S.Priority.Normal,
         boot:     function () {
-            // Seed defaults if this is the first run
-            if (!S.kernel.settings.read('collect')) {
-                S.kernel.settings.write('collect', S.modules.collect.defaultSettings);
-            }
+            // Store each default key that is missing
+            S.kernel.settings.seed('collect', S.modules.collect.defaultSettings);
         },
         isReady:  function (ctx) {
             var s = settings();
@@ -152,15 +150,15 @@ Keep exactly one reader per module, in the file that owns it. Other files call t
 
 ```js
 boot: function () {
-    if (!Steward.kernel.settings.read('collect')) {
-        Steward.kernel.settings.write('collect', Steward.modules.collect.defaultSettings);
-    }
+    Steward.kernel.settings.seed('collect', Steward.modules.collect.defaultSettings);
 }
 ```
 
+`seed` writes only if nothing usable is stored or a default key is missing. A stored value always wins.
+
 Eager is friendlier for debugging — you can inspect `settings.json` and see what every module expects. Prefer it.
 
-`write` deep-merges into the stored object, so a key or array entry that was stored once is not removed by a later `write` that leaves it out. Records a module creates and deletes (for example adventure run templates, one JSON file per record) do not belong in settings. Keep them in files under `Steward.kernel.files.stewardDir('<module>/<folder>')`, which returns `{ dir, where }` or `null`, and write each one with `Steward.kernel.files.writeText`. A module's run state that must survive a client restart is the same case (the adventures run file, `run.json`): it goes in a steward file written with `writeText`, not in settings.
+`write` deep-merges into the stored object, so a key or array entry that was stored once is not removed by a later `write` that leaves it out. Records a module creates and deletes (for example adventure run templates, one JSON file per record) do not belong in settings. Keep them in files under `Steward.kernel.files.stewardDir('<module>/<folder>')`, which returns `{ dir, where }` or `null`, and write each one with `Steward.kernel.files.writeText`. A module's run state that must survive a client restart is the same case (the adventures run file, `run.json`): it goes in a steward file written with `writeText`, not in settings. A small record can use its own settings namespace (quests uses `questsState`). Publish the name as `STATE_NS` on the module's `S.modules` entry. Then the settings backups do not include it, and a restore keeps it.
 
 ## Enqueueing actions
 

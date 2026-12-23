@@ -184,10 +184,10 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 |---|---|---|
 | Quest list (`getQuests(regex)`) | `core.quests.list`, `read`, `definition` | ✓ |
 | Letter quests (SharpClaw, StrangeIdols, Annoholics, SilkCat, Miranda, BartTheBarter, Vigilante, SettlersBandits, LostCompass, AThreat) | — (#17) | ✗ |
-| Mini quests (LittlePanda, MysteriousCoin, WeddingInvitation, ANewStone, SaveTheDeers, WolfPuppy) | — (#17) | ✗ |
+| Mini quests (LittlePanda, MysteriousCoin, WeddingInvitation, ANewStone, SaveTheDeers, WolfPuppy) | `modules/quests` (#281). Seen in the client: WeddingInvitation and the first part of LittlePanda. The others are not confirmed | ✓ |
 | Other (Daily, DailyGuild, Weekly, Ghost, PathFinder, Starfall) | — (#17) | ✗ |
-| Order-execution engine (buffapplied, resourceproduced, soldgoods, …) | — (#17); adventure quests use `core.quests.itemWant`, click/destroy names | ✗ |
-| `payQuest` (skip with rubies) | — (#17) | ✗ |
+| Order-execution engine (buffapplied, resourceproduced, soldgoods, …) | Partial: `modules/quests` applies quest items, pays costs and runs a picked adventure; it waits for the other step types. Adventure quests use `core.quests.itemWant`, click/destroy names | Partial |
+| `payQuest` (skip with rubies) | — (#17). Steward pays step costs (`core.quests.pay`) but never Gems | ✗ |
 | `completeQuest` action | `core.quests.claim` (verified action; used by adventures and mining) | ✓ |
 | `finishAdventureQuests` (auto-claim mid-adventure) | `modules/adventures` (`away.js`, `executor.js`) claims quests during runs | ✓ |
 

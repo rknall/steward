@@ -38,6 +38,7 @@ Steward stands on the work of others, and a big thank you goes to them:
 | mail | Opens the mail types you choose (loot and treasure finds, geologist finds, adventure loot, adventure shipments, gifts, battle reports) on the home island, from a card on the Mail tab. |
 | mining | Builds, upgrades, pauses and buffs the mines and masons on the home island. |
 | production | Keeps the timed production queues of the home island busy with automatic orders and buffs, managed in its own Steward production window. |
+| quests | Runs the home-island quests you switch on: starts and reads them, makes and uses quest items, pays costs, claims rewards and can run an adventure template you pick. |
 | updater | Checks GitHub Releases, installs a chosen release and steps down to an older one. |
 
 ## Install

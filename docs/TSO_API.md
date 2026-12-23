@@ -107,6 +107,9 @@ Host calls behind the core write actions (each is wrapped by `Steward.core.packe
 | `SendServerAction(107, 1 or 0, grid, 0, null)`. Sets an absolute state (1 resume, 0 pause), so a retry is safe. Verified by `IsProductionActive()` on the building | `production.setActive` |
 | `quest.SetQuestMode(1)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 1`, `data` a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below) and `responder = game.createResponder(onResult, onFault)` (`ServerState::ResponderSimple`). The claim is verified by the server's result callback for the current send, or by the quest leaving the zone's pool (a claimed quest stays in the pool for a while). A fault, a stale callback or `isFinished` turning false is never a success | `quests.claim` |
 | `quest.SetQuestMode(3)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 0` (`SERVER_STACK_QUEST_BUTTON_OK`) and `data` a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below). This is what the client's `QuestOkButtonPressedFromGui` sends when the player opens a quest in mode 2 ("New Quest", unread). The read is verified by the server's result callback for the current send, or by new quests entering the zone's pool. Mode 3 alone is never proof | `quests.read` |
+| `quest.SetQuestMode(10)`, then `SendMessagetoServer(100, ...)` with `type = 5` (`SERVER_STACK_PAY_FOR_QUEST_FINISH`), the client's own "Pay" button. One message pays every open pay step. Never retried. Verified by the quest reading finished outside mode 10, or by all paid steps reading closed. Seen in the client | `quests.pay` |
+| `SendServerAction(61, 0, 8825, 0, <entry uid>)` with a `QuestStart_` item: starts the quest. Never retried. Verified by the stock of the item going down. Seen in the client | `buffs.questStart` |
+| `SendServerAction(61, 0, <building grid>, 0, <entry uid>)` with an item of buff type 2 (acts at once). Never retried. Verified by the stock of the item going down. Seen in the client | `effectbuffs.apply` |
 | `AdventureManager.removeAdventure(zoneId)` | `adventures.close` |
 | `game.getResources().GetResourceAmount(name)` and `.GetFree()` | `resources.amount`, `resources.freePopulation` |
 | `game.getResources().GetPlayerResources_vector('')`, entries with `name_string` and `amount` (not yet confirmed in steward logs beyond the April 2026 storehouse dump) | `resources.list`, `events.heldResources` |
@@ -235,7 +238,8 @@ logs; the unit is unverified).
 q.IsQuestActive();
 q.IsActive();                 // the client's gate for the read: a quest not active is never read
 q.mQuestMode;                 // 0 failed, 1 claim pending, 2 waits for "New Quest" (unread),
-                              // 3 running, 4-12 reward and housekeeping
+                              // 3 running, 4-12 reward and housekeeping (10 payment sent,
+                              // 11 deactivated, 12 collected)
 q.GetQuestDefinition().questTriggers_vector[k];   // .triggerIdx, .type, .condition, .name_string
 // type 1 with condition 9 = click on a named map object
 q.mQuestTriggersFinished_vector[triggerIdx].status; // 0 = open
@@ -465,6 +469,7 @@ Read from the client bytecode and the host scripts of one client build; re-check
 | page | the def's `GetGroup()` (timed defs also `GetType()`); the title is the loca key `BuffGroup<g>` for buffs and `<TIMED_PRODUCTION_TYPE.toString(type)>Group<g>` for timed types |
 
 - A recipe-locked item is greyed in the client and cannot be ordered. The buff list from `GetProduceableBuffDefinitions` is already filtered by event and quest.
+- A quest's own item is a timed definition whose `requiresQuest` names the quest (one text, names separated by commas). The timed list of type 5 (the Rarity Provision House) holds such definitions, and also most produceable buffs. Thus the list does not tell where an item is made. Steward takes the queue from the buff group, as for every buff (see Scenario items), so a quest item goes to queue 1. An order for a quest item is not yet confirmed in the client.
 - A book's price is the level whose `amountProduced` the player's lifetime `producedAmount` of that book has reached. A finished head entry (VO `producedItems` 1) needs message 141.
 - `culturebuilding` has a cooldown, `productionBuilding.getRemainingCooldown()`, not a queue. When the enum name cannot be read, a queue whose building has that method is treated the same way.
 - Profiles marked not confirmed order with no retry and at most one entry in the queue, so a wrong assumption costs one order.
