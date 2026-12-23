@@ -102,9 +102,14 @@
  * count, and left compares its amount with the units at home, free or with a
  * general.
  *
- * A trigger that asks to train units (type 7, condition 15) was never seen in the
- * game. It is read like the produce triggers of resources and buffs, which use
- * the same condition. Any other condition of type 7 is Unknown.
+ * The game asks to train units with the end condition produceditemlist, which
+ * names what to make. Naming one unit and nothing else makes it a UnitProduced
+ * step; several names, or anything but a unit, stay ItemsProduced, as which of
+ * them to make is the player's choice. A unit the client does not know, or whose
+ * definition cannot be read now, is ItemsProduced for that read only: the kind is
+ * worked out anew each time. The trigger form (type 7, condition 15) was never
+ * seen in the game. It is read like the produce triggers of resources and buffs,
+ * which use the same condition. Any other condition of type 7 is Unknown.
  *
  * A specialist task comes in two forms. The end condition counts finished tasks:
  * closed ones in dumps show exactly their amount. The trigger (type 34, condition
@@ -756,8 +761,8 @@
     var END_TRIGGER_TYPE = 45;
 
     // What an end condition asks for by its action. paid marks the actions
-    // that can name what a payment trigger takes. onmaplist and
-    // completeadventurelist name several things at once, separated by commas.
+    // that can name what a payment trigger takes. onmaplist, produceditemlist
+    // and completeadventurelist name several things at once, separated by commas.
     var ACTION_STEPS = [
         { action: 'resource', kind: S.QuestStep.ResourceOwned },
         { action: 'onmap', kind: S.QuestStep.BuildingOwned },
@@ -790,8 +795,24 @@
         return null;
     }
 
+    // A comma list as the client splits it: entries are not trimmed.
+    function splitList(text) {
+        return text === '' ? [] : text.split(',');
+    }
+
+    // True for a text that names one unit and nothing else.
+    function isOneUnit(item) {
+        return typeof item === 'string' && splitList(item).length === 1 && !!S.core.army.unitBase(item);
+    }
+
+    // The kind of a step whose trigger points at its end condition.
+    function endKind(end) {
+        var kind = actionKind(end, false) || S.QuestStep.Unknown;
+        return kind === S.QuestStep.ItemsProduced && isOneUnit(end.item) ? S.QuestStep.UnitProduced : kind;
+    }
+
     function stepKind(trigger, end) {
-        if (trigger.type === END_TRIGGER_TYPE) return actionKind(end, false) || S.QuestStep.Unknown;
+        if (trigger.type === END_TRIGGER_TYPE) return endKind(end);
         if (trigger.type === PAY_TRIGGER_TYPE) return actionKind(end, true) || S.QuestStep.Paid;
         for (var i = 0; i < TRIGGER_STEPS.length; i++) {
             var row = TRIGGER_STEPS[i];
@@ -904,7 +925,9 @@
     ];
 
     // Kinds whose end condition has its count in amount, while min reads 0.
-    var IN_AMOUNT = [S.QuestStep.AdventureCompleted, S.QuestStep.SpecialistTask];
+    var IN_AMOUNT = [
+        S.QuestStep.AdventureCompleted, S.QuestStep.SpecialistTask, S.QuestStep.ItemsProduced, S.QuestStep.UnitProduced
+    ];
 
     // Kinds that compare the whole amount with what is owned. The caller
     // subtracts the stock.
@@ -1002,11 +1025,6 @@
     function tasksLeft(step) {
         if (step.kind !== S.QuestStep.SpecialistTask || step.left === null) return null;
         return countsTasks(step) ? step.left : Math.min(1, step.left);
-    }
-
-    // A comma list as the client splits it: entries are not trimmed.
-    function splitList(text) {
-        return text === '' ? [] : text.split(',');
     }
 
     // What a completed-adventure step accepts: { names, types, modes, level },

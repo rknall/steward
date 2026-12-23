@@ -113,7 +113,7 @@
 <ul>
   <li>Steward pays all costs of a part in one payment. It does this after it has all the things and all other steps of the part are done.</li>
   <li>Steward pays only free units, never units that a general holds. When steward cannot read the unit list of the client, a unit can show as short. Steward trains missing units. See "Units".</li>
-  <li>Steward sends no payment that takes units during an adventure run. If it did, the run could train the paid units again. The step shows "Waiting for the adventure run to end". Payments without units continue.</li>
+  <li>Steward sends no payment that takes units during an adventure run. If it did, the run could train the paid units again. The step shows "Waiting for the adventure run to end". <strong>Stop run</strong> clears a stopped run. Payments without units continue.</li>
   <li>Each run of "The Little Panda" costs 500 Bread, 1000 Water, 50 Coins and a cage. Each run of "Wedding Invitation" costs a cake. If there is no cake in the Star, steward needs 3000 Flour and 250 Gold Ore to make one.</li>
   <li>Steward never pays Gems and never uses the Trade Office.</li>
   <li>After a payment, the row shows "Payment sent, waiting for the game".</li>
@@ -165,8 +165,9 @@
   <li>A step can ask you to have, train or hand in units, for example 200 Recruits. Steward trains only the units that are missing. It uses the barracks or the elite barracks.</li>
   <li><strong>Training uses your resources and free settlers.</strong> If the stock does not cover the full order, steward trains nothing. The step then shows "Short of" the resource or the settlers. Steward does not use buffs to get more settlers and does not pay Gems.</li>
   <li>A new order goes behind the orders that are in the barracks. Units in the barracks count, also when you ordered them.</li>
-  <li>Steward trains no units while an adventure run is requested, active, paused or stopped with a reason, or while its troops travel home. The step shows "Waiting for the adventure run to end". <strong>Stop run</strong> clears a stopped run.</li>
-  <li>If you play an adventure yourself, units that are away can count as missing. Steward can then train more units than you need. To prevent this, switch "Make quest items" off during the adventure.</li>
+  <li>Steward also trains units during an adventure run, when the client shows your home island.</li>
+  <li>An adventure run counts new units of a quest as its own. If the run loses units of the same type, it can retrain too few of them. After the run, check your troops.</li>
+  <li>If troops are away on an adventure, they can count as missing. Steward can then train more units than you need. To prevent this, switch "Make quest items" off during the adventure.</li>
   <li>A payment takes only free units. If your generals hold the units, steward trains new ones. To use the units that you have, unload the generals first.</li>
   <li>Steward cannot train units of other buildings, for example expedition units. Such a step shows "Not orderable yet".</li>
   <li>Steward cannot see which units you have unlocked. If a step asks for a unit that you have not unlocked, it can show "Ordered" although the barracks train nothing.</li>

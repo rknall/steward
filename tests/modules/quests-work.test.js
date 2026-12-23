@@ -43,7 +43,8 @@ var TRIGGER = 100;
 
 // A running quest whose steps are [action, item, amount]; the action 'pay' is a
 // payment trigger, 'have' and 'train' are the triggers that ask for units, 'sell'
-// asks to sell goods, 'friend' to buff a friend, every other one is an end condition.
+// asks to sell goods, 'friend' to buff a friend, every other one is an end condition,
+// which has its count in min, or in amount for a list of items to make.
 var TRIGGERS = { pay: [18, 0], have: [7, 3], train: [7, 15], other: [7, 4], sell: [2, 18], friend: [16, 14] };
 
 function questOf(key, name, steps) {
@@ -56,7 +57,8 @@ function questOf(key, name, steps) {
         }),
         ends: steps.map(function (s, i) {
             return {
-                triggerIdx: i, action_string: s[0], item_string: s[1], name_string: '', amount: 0, min: s[2] || 1
+                triggerIdx: i, action_string: s[0], item_string: s[1], name_string: '',
+                amount: s[0] === 'produceditemlist' ? s[2] : 0, min: s[0] === 'produceditemlist' ? 0 : s[2] || 1
             };
         }).filter(function (e) { return !TRIGGERS[e.action_string]; }),
         statuses: steps.map(function () { return { status: 0, deltaStart: 0 }; })
@@ -1553,6 +1555,8 @@ t.test('only a step that makes an item of the three tabs orders it, and only wit
      [['buffproduced', PIKE, 150], {}, 'BuffProduced: Waiting'],
      [['buffproduced', SNACK, 5], {}, 'BuffProduced: Waiting'],
      [['produceditemlist', SANDWICH + ',' + BASKETS, 5], {}, 'ItemsProduced: Waiting'],
+     [['produceditemlist', SANDWICH, 5], {}, 'ItemsProduced: Waiting'],
+     [['produceditemlist', 'Recruit,Swordsman', 5], {}, 'ItemsProduced: Waiting'],
      [['buffproduced', GRANITE, 50], { produce: false }, 'BuffProduced: Making quest items is off'],
      [['buffapplied', SANDWICH, 5], {}, 'BuffApplied: Not supported yet'],
      [['buffapplied', BASKETS, 25], {}, 'BuffApplied: Not supported yet'],
@@ -1699,33 +1703,110 @@ t.test('short of settlers or of a resource nothing is trained, and the row says 
     assert.strictEqual(notes(gem, WEDDING), 'UnitOwned: NotOrderable');
 });
 
-t.test('no unit is trained while an adventure run is there or has troops on their way home', function () {
-    var b = army([['have', 'Recruit', 200], ['pay', 'Recruit', 200]]);
-    var rs = b.S.modules.adventures.state.current();
+// What the adventures module can have going on: [name, state fields].
+function runStates(b) {
     var R = b.S.RunStatus;
     var away = [{ from: 1, army: { Recruit: 200 }, until: b.clock.t + 9000000 }];
-    [{ request: { label: 'x' }, run: null }, { run: null, fileUnread: true },
-     { run: { status: R.Running } }, { run: { status: R.Paused } }, { run: { status: R.Done, stopReason: 'x' } },
-     { run: { status: R.Done, transit: away } }].forEach(function (c, i) {
-        rs.request = c.request || null;
-        rs.run = c.run;
-        rs.fileUnread = c.fileUnread === true;
-        plan(b);
-        assert.strictEqual(orders(b), '', 'case ' + i);
-        assert.strictEqual(ledger(b).needs + ledger(b).holds, '', 'case ' + i);
-        assert.strictEqual(notes(b, WEDDING), 'UnitOwned: AfterRun; Paid: AfterRun', 'case ' + i);
+    return [['none', {}], ['requested', { request: { label: 'x' } }], ['unread', { fileUnread: true }],
+        ['running', { run: { status: R.Running } }], ['paused', { run: { status: R.Paused } }],
+        ['stopped', { run: { status: R.Done, stopReason: 'x' } }],
+        ['going home', { run: { status: R.Done, transit: away } }]];
+}
+
+function setRun(b, fields) {
+    var rs = b.S.modules.adventures.state.current();
+    rs.request = fields.request || null;
+    rs.run = fields.run || null;
+    rs.fileUnread = fields.fileUnread === true;
+}
+
+t.test('only what is queued holds units back, whoever ordered it, and no adventure run does', function () {
+    [['produceditemlist', 'UnitProduced'], ['train', 'UnitProduced'], ['have', 'UnitOwned']].forEach(function (c) {
+        [[0, '0: 8x25 Recruit'], [50, '0: 6x25 Recruit'], [190, '0: 1x10 Recruit'], [200, ''], [250, '']].forEach(function (q) {
+            for (var i = 0; i < 7; i++) {
+                var b = army([[c[0], 'Recruit', 200]], {
+                    barracks: q[0] ? [{ type: 'Bowman', amount: 300, produced: 0 }, { type: 'Recruit', amount: q[0], produced: 0 }] : []
+                });
+                var run = runStates(b)[i];
+                var name = c[0] + ', ' + q[0] + ' queued, run ' + run[0];
+                setRun(b, run[1]);
+                plans(b, 4, 60000);
+                assert.strictEqual(orderSends(b), q[1], name);
+                assert.strictEqual(notes(b, WEDDING), c[1] + ': Ordered', name);
+            }
+        });
     });
-    rs.run = { status: R.Done };
-    // A run that begins between the look and the send stops the order too.
+});
+
+t.test('a run that begins between the look and the send does not stop an order of units', function () {
+    var b = army([['have', 'Recruit', 200]]);
     b.mod.plan();
     assert.strictEqual(b.H.queued().length, 1);
-    rs.run = { status: R.Running };
+    setRun(b, { run: { status: b.S.RunStatus.Running } });
     AC.drive(b.H);
-    assert.strictEqual(orders(b), '');
-    rs.run = { status: R.Done };
-    b.clock.t += b.api.RETRY_MS;
-    plan(b);
-    assert.strictEqual(barracks(b), 200);
+    assert.strictEqual(orderSends(b), '0: 8x25 Recruit');
+});
+
+t.test('missing units to hand in are trained during a run, and handed in after it', function () {
+    var b = army([['pay', 'Recruit', 200]]);
+    setRun(b, { run: { status: b.S.RunStatus.Running } });
+    plans(b, 2, 60000);
+    assert.strictEqual(orderSends(b), '0: 8x25 Recruit');
+    assert.strictEqual(notes(b, WEDDING), 'Paid: Ordered');
+    trained(b);
+    plans(b, 3, 60000);
+    assert.strictEqual(notes(b, WEDDING), 'Paid: AfterRun');
+    assert.strictEqual(triggers(b, 5), '');
+    setRun(b, {});
+    plans(b, 2, 60000);
+    assert.strictEqual(triggers(b, 5), 'w');
+    assert.strictEqual(orders(b), 'Recruit 25');
+});
+
+t.test('A New Stone part 3 trains its 200 Recruits once and closes when the game has counted them', function () {
+    var STONE = 'BuffQuestNewStone';
+    var id = 'ANewStone';
+    var b = boot({
+        on: [id], stock: { Beer: 5000 }, free: { Recruit: 4000 },
+        quests: [questOf('main', STONE, [['questcomplete', STONE + '_Sub3']]),
+            questOf('part', STONE + '_Sub3', [['produceditemlist', 'Recruit', 200]])]
+    });
+    var made = [];
+    var order = b.S.core.production.order;
+    b.S.core.production.order = function (item, runs) {
+        made.push(item + ' ' + runs);
+        return order.apply(null, arguments);
+    };
+    setRun(b, { run: { status: b.S.RunStatus.Running } });
+    plans(b, 3, 60000);
+    assert.strictEqual(made.join(), 'Recruit 200');
+    assert.strictEqual(orderSends(b), '0: 8x25 Recruit');
+    assert.strictEqual(notes(b, id), 'UnitProduced: Ordered');
+    // The batches finish one by one, each counted a while after it left the queue.
+    for (var n = 1; n <= 8; n++) {
+        b.w.queues[0].shift();
+        b.army.free.Recruit += 25;
+        plans(b, 2, 60000);
+        quest(b, 'part').statuses[0].deltaStart = n * 25;
+        if (n < 8) plans(b, 2, 60000);
+    }
+    close(quest(b, 'part'), 0);
+    plans(b, 4, 60000);
+    assert.strictEqual(made.join(), 'Recruit 200');
+    assert.strictEqual(triggers(b, 1), 'part,main');
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+});
+
+t.test('a unit that cannot be read is not ordered as anything, and is ordered once it can be', function () {
+    var b = army([['produceditemlist', 'Recruit', 200]]);
+    var unitBase = b.S.core.army.unitBase;
+    b.S.core.army.unitBase = function () { return null; };
+    plans(b, 2, 60000);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(notes(b, WEDDING), 'ItemsProduced: Waiting');
+    b.S.core.army.unitBase = unitBase;
+    plans(b, 2, 60000);
+    assert.strictEqual(orderSends(b), '0: 8x25 Recruit');
 });
 
 t.test('a payment that takes units waits for an adventure run, one without units does not', function () {

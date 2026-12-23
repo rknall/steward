@@ -29,10 +29,13 @@
  * Units are trained for a step that asks to have, to train or to hand in some, as
  * many as are missing. The steps of one chain that ask for the same unit share
  * them: one unit can be had first and handed in later. For a payment only free
- * units count, as only those are paid. None are trained while an adventure run is
- * requested, goes, or still has troops on their way home: its troops would read as
- * missing, and the run counts its losses against a number taken before. For the
- * same reason no payment that takes units goes out then: the run would train them
+ * units count, as only those are paid. What is in the queue counts too, whoever
+ * ordered it, so only the rest is ordered. An adventure run does not stop the
+ * training: the player wants it to go on, although troops that are away can read
+ * as missing, and the run can take the new units for its own and retrain fewer of
+ * its losses. So the hold a run puts on units in the ledger is passed over (see
+ * heldFrom). Only a payment that takes units waits while a run is requested,
+ * goes, or still has troops on their way home: the run would train the paid ones
  * again as losses, or miss them when it loads its troops. A series
  * that stopped with a reason counts as such a run until the player clears it.
  * Settlers are a cost like any other, and no buff is used to get more.
@@ -132,7 +135,7 @@
     // Precheck refusal for a passing read fault, so it is tried again soon.
     var ITEM_UNREADABLE = S.kernel.read.readRefusal('quest item unreadable');
 
-    // Refusal of an order or a payment of units, asked right before the send.
+    // Refusal of a payment of units, asked right before the send.
     var RUN_OUT = 'an adventure run has troops away';
 
     // Kinds that need nothing from steward but time.
@@ -530,6 +533,14 @@
         return r.status === D.Held ? work(S.QuestWork.WaitQueue) : null;
     }
 
+    // The hold that keeps an order of the quests back, or null. Units are never held:
+    // only adventures hold them, for the time of a run, and that must not stop the
+    // training for a quest. The production module still keeps to that hold.
+    function heldFrom(kind, item, type) {
+        if (kind === S.ProductionKind.Units) return null;
+        return S.core.production.demand.isHeld(kind, item, OWNER, type);
+    }
+
     // Prices the needs this pass declared, with everything else in the ledger, and
     // takes their notes, holds and orders from that one answer.
     function priceNeeds(next) {
@@ -540,7 +551,7 @@
         if (!any) return;
         // Not limited to one order, so that an order that waits after a refusal
         // does not stand in front of the others. Only one is started.
-        var got = P.plan(P.demand.list(), { actFor: OWNER });
+        var got = P.plan(P.demand.list(), { actFor: OWNER, isHeld: heldFrom });
         for (i = 0; i < got.rows.length; i++) {
             var r = got.rows[i];
             if (r.owner !== OWNER || !has(next.asked, r.key)) continue;
@@ -643,7 +654,7 @@
         noteItems(items, star, produce ? want(look, item, items, star, next) : null);
     }
 
-    // True while units at home may be fewer only because an adventure run has them.
+    // True while an adventure run has troops away, or may take or count them soon.
     // Only a run that is done without a reason to stop gives way, as for the start
     // of a run. A state file that could not be read may hold a run.
     function isRunOut() {
@@ -705,10 +716,6 @@
         var makeWay = uncountedWay(look, item, S.QuestStep.UnitProduced, asked.make, queued, way, next);
         var n = haveWay === null || makeWay === null || unpaid === null ? null :
             Math.max(0, asked.have - haveWay, asked.make - makeWay, unpaid - way);
-        if (n !== null && n > queued && isRunOut()) {
-            noteItems(open, null, work(S.QuestWork.AfterRun));
-            return;
-        }
         noteItems(open, null, declare(look, { item: item, unit: true, items: open, star: total }, n, queued,
             Math.max(way, haveWay, makeWay), next));
     }
@@ -1040,7 +1047,6 @@
         if (main.present === false) return S.core.quests.NOT_FOUND;
         if (main.finished === null) return S.core.quests.UNREADABLE;
         if (main.finished === true) return 'quest finished';
-        if (need.unit && isRunOut()) return RUN_OUT;
         var can = canOrder(need.item, need.unit);
         if (can === true) return null;
         return can === false ? 'item not orderable' : ITEM_UNREADABLE;
