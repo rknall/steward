@@ -1126,3 +1126,19 @@ t.test('byName records a null-grid hit so the caller can drop it', function () {
     t.assert.strictEqual(reads[0].path, 'list');
     t.assert.ok(reads[0].b === blind);
 });
+
+t.test('isWorkyard: true, false, and null when the kind cannot be read', function () {
+    var H = harness.boot();
+    var is = H.Steward.core.buildings.isWorkyard;
+    function withContainer(c) { return { GetGOContainer: function () { return c; } }; }
+    t.assert.strictEqual(is(withContainer({ ui: 'workyard' })), true);
+    t.assert.strictEqual(is(withContainer({ ui: 'residence' })), false);
+    t.assert.strictEqual(is(withContainer({})), null);
+    t.assert.strictEqual(is(withContainer(null)), null);
+    t.assert.strictEqual(is({}), null);
+    t.assert.strictEqual(is(null), null);
+    t.assert.strictEqual(is({ GetGOContainer: function () { throw new Error('boom'); } }), null);
+    var bad = {};
+    Object.defineProperty(bad, 'ui', { get: function () { throw new Error('boom'); } });
+    t.assert.strictEqual(is(withContainer(bad)), null);
+});

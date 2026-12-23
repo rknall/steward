@@ -273,6 +273,18 @@
         } catch (e) { return null; }
     }
 
+    // Whether the building is a workyard, the kind a buff's Workyard target
+    // stands for: null when its container or that field could not be read. The
+    // only place that knows the host's word for it.
+    function isWorkyard(b) {
+        var c = goContainer(b);
+        if (!c) return null;
+        try {
+            var ui = c.ui;
+            return typeof ui === 'string' ? ui === 'workyard' : null;
+        } catch (e) { return null; }
+    }
+
     // True while the host still lets the object be clicked. A clicked map
     // object drops this flag, so it is the positive sign that a click landed.
     function isSelectable(b) {
@@ -974,6 +986,7 @@
         // state predicates
         isMine:       isMine,
         isEnemy:      isEnemy,
+        isWorkyard:   isWorkyard,
         isAttackable: isAttackable,
         hasArmy:      hasArmy,
         isUpgradable: isUpgradable,

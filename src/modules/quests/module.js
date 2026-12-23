@@ -33,7 +33,9 @@
  *   sync(looks)             in every plan(), before any action is picked.
  *   plan(looks, tools)      only when no claim, read or start is due. It starts
  *                           at most one action, through tools.run(entry, action,
- *                           key, def, part) and tools.parked(entry, action, key).
+ *                           key, def, part, judge) and tools.parked(entry,
+ *                           action, key). judge is optional: a function that gets
+ *                           the action result before the module judges it.
  *                           looks leaves out the quests in their SETTLE_MS, and
  *                           parked answers for them too, as an order picked in
  *                           sync() may be for one of them. tools.resting is true
@@ -78,8 +80,12 @@
  *
  * The same namespace holds a second record, runs: { <step key>: { ... } }, the
  * adventure runs started for a quest step. runs.js owns what is in it, and its
- * header tells when an entry ends. Both maps are read and written through
- * storedState and storeState only.
+ * header tells when an entry ends.
+ *
+ * The third record is rare: { <item>: { ... } }, what is out of the orders in
+ * the Rarity Provision House. rare.js owns what is in it, and its header tells
+ * what the fields mean. All three maps are read and written through storedState
+ * and storeState only.
  *
  * A failed action waits RETRY_MS. A refusal that only means a read failed, or
  * that the quest this plan just saw was not in the pool at the send, waits
@@ -96,7 +102,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
- * loads first, then list.js, this file, runs.js, settings.js, ui.js, and work.js
+ * loads first, then list.js, this file, rare.js, runs.js, settings.js, ui.js, and work.js
  * where present. Only the surface (the ui and menu specs dashboard.js sets) is
  * read while this file loads; every other name is read through
  * S.modules.quests.* at call time.
@@ -321,13 +327,18 @@
     }
 
     // Runs one action. True when it was queued. key is the uid key of the quest
-    // it is for, part that quest's name when it may be a sub-quest.
-    function run(entry, action, key, def, part) {
+    // it is for, part that quest's name when it may be a sub-quest. judge(result),
+    // when given, runs first when the action has ended.
+    function run(entry, action, key, def, part, judge) {
         // The core read and claim defs ask no gate, as adventures use them too.
         def.heldByForeign = S.ForeignHold.Quests;
+        var done = onDone(entry, action, key, part);
         var started = false;
         try {
-            started = S.core.actions.attempt(def, onDone(entry, action, key, part)) === true;
+            started = S.core.actions.attempt(def, typeof judge !== 'function' ? done : function (result) {
+                judge(result);
+                done(result);
+            }) === true;
         } catch (e) {
             S.kernel.error('quests', 'quest ' + nameOf(entry, part) + ': ' + action + ' threw:', e);
         }

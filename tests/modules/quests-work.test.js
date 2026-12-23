@@ -24,6 +24,7 @@ var HUNTER = 'FillDeposit_Hunter';
 var FISHFOOD = 'FillDeposit_Fishfood';
 var BASKETS = 'ProductivityBuffLvl3';
 var SANDWICH = 'ProductivityBuffLvl2';
+var STEAK = 'ProductivityBuffLvl23';
 var GRANITE = 'AddResource_ConvertMarbleToGranite';
 // Items of an adventure page, of an event page and of another building.
 var DYNAMITE = 'BattleBuffHurt_BuffAd_SmallDynamite';
@@ -44,8 +45,9 @@ var TRIGGER = 100;
 // A running quest whose steps are [action, item, amount]; the action 'pay' is a
 // payment trigger, 'have' and 'train' are the triggers that ask for units, 'sell'
 // asks to sell goods, 'friend' to buff a friend, every other one is an end condition,
-// which has its count in min, or in amount for a list of items to make.
-var TRIGGERS = { pay: [18, 0], have: [7, 3], train: [7, 15], other: [7, 4], sell: [2, 18], friend: [16, 14] };
+// which has its count in min, or in amount for a list of items to make. 'use' asks to
+// apply a buff without an end condition. A fourth entry is the text of the buildings.
+var TRIGGERS = { use: [8, 16], pay: [18, 0], have: [7, 3], train: [7, 15], other: [7, 4], sell: [2, 18], friend: [16, 14] };
 
 function questOf(key, name, steps) {
     return {
@@ -58,18 +60,27 @@ function questOf(key, name, steps) {
         ends: steps.map(function (s, i) {
             return {
                 triggerIdx: i, action_string: s[0], item_string: s[1], name_string: '',
-                amount: s[0] === 'produceditemlist' ? s[2] : 0, min: s[0] === 'produceditemlist' ? 0 : s[2] || 1
+                amount: s[0] === 'produceditemlist' ? s[2] : 0, min: s[0] === 'produceditemlist' ? 0 : s[2] || 1,
+                target_string: s[3] || ''
             };
         }).filter(function (e) { return !TRIGGERS[e.action_string]; }),
         statuses: steps.map(function () { return { status: 0, deltaStart: 0 }; })
     };
 }
 
+// A workyard that produces, with these fields changed.
+function yard(name, grid, more) {
+    var b = { name: name, grid: grid, ui: 'workyard', state: 0 };
+    for (var k in more) b[k] = more[k];
+    return b;
+}
+
 // opts: on, quests, star ({ item: n }), stock ({ resource: n }), free (units),
 // queue (entries of the item queue), split (the cage has a queue of its own).
 // The Rarity Provision House always works on an order. Also
 // settings (extra keys), held (units a general holds), barracks (entries), items
-// (more quest items, { name, group, quest, target }).
+// (more quest items, { name, group, quest, target }), buildings (more of them, as yard
+// gives).
 function boot(opts) {
     opts = opts || {};
     var clock = { t: 1000000 };
@@ -93,16 +104,20 @@ function boot(opts) {
         buffMap: {
             EffectBuffWeddingCake: { target: 'Mayorhouse', group: '', type: 2 },
             EffectBuffPandaCage: { target: 'Mayorhouse', group: '', type: 2 },
-            Basket: { target: 'Farm', group: '', type: 0 }
+            Basket: { target: 'Farm', group: '', type: 0 },
+            ProductivityBuffLvl2: { target: 'Workyard', group: '', type: 0 },
+            ProductivityBuffLvl3: { target: 'Workyard', group: '', type: 0 },
+            ProductivityBuffLvl23: { target: 'Workyard,Residence', group: '', type: 0 },
+            ProductivityBuff_ChristmasCard: { target: 'Workyard', group: '', type: 0 }
         },
         timed: { 5: [
             { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' },
             { name: SNACK, group: '2', yield: 1, costs: [], requiresQuest: '' }
         ].concat(own) },
         buildings: [
-            { name: 'ProvisionHouse', grid: 11, type: 1 }, { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, { name: 'Farm', grid: 20 },
+            { name: 'ProvisionHouse', grid: 11, type: 1 }, { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, yard('Farm', 20),
             { name: 'WeaponSmith', grid: 13, type: 6 }
-        ]
+        ].concat(opts.buildings || [])
     });
     (opts.items || []).forEach(function (d) { w.buffMap[d.name] = { target: d.target, group: '', type: 2 }; });
     var H = harness.boot({ now: function () { return clock.t; }, host: { swmmo: w.swmmo } });
@@ -181,6 +196,10 @@ function put(b, item, n) {
     var s = starOf(b, item);
     if (s) s.amount += n;
     else b.w.star.push({ type: item, amount: n });
+}
+
+function at(b, grid) {
+    return b.w.buildings.filter(function (x) { return x.grid === grid; })[0] || null;
 }
 
 function quest(b, key) {
@@ -274,6 +293,7 @@ function serve(b) {
         }
         if (b.mute.apply) return;
         put(b, item, -1);
+        if (b.w.buffMap[item].type === 0) at(b, grid).buff = item;
         if (!b.mute.count) countUse(b, item);
     };
     var msgs = gi.mClientMessages;
@@ -475,7 +495,7 @@ t.test('a missing cage goes behind the running order of the Provision House, onc
     assert.strictEqual(triggers(b, 1), 'cage,panda');
 });
 
-t.test('the Rarity Provision House is neither held nor used', function () {
+t.test('a quest\'s own item never goes to the Rarity Provision House', function () {
     var b = panda();
     var P = b.S.core.production;
     function isHeld(kind, item, type) { return P.demand.isHeld(kind, item, 'production', type) !== null; }
@@ -1167,7 +1187,7 @@ t.test('making off orders nothing and using off uses nothing, both say so, and p
     assert.strictEqual(triggers(b, 5), 'cage');
 });
 
-t.test('a normal buff is waited for, never ordered and never used', function () {
+t.test('a normal buff of another page is waited for and never ordered, and is used when a step asks for that', function () {
     var b = plain([['buffproduced', 'Basket']]);
     b.quests[0].ends[0].min = 25;
     plans(b, 2);
@@ -1175,9 +1195,8 @@ t.test('a normal buff is waited for, never ordered and never used', function () 
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Running);
     b = plain([['buffapplied', 'Basket']], { star: { Basket: 50 } });
     plans(b, 2);
-    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Not supported yet');
-    assert.strictEqual(sends(b), 0);
-    assert.strictEqual(ledger(b).needs, '');
+    assert.strictEqual(applies(b).map(function (a) { return a.p2; }).join(), '20');
+    assert.strictEqual(orders(b) + ledger(b).needs, '');
 });
 
 // ---- letter quests ---------------------------------------------------------------
@@ -1553,13 +1572,10 @@ t.test('only a step that makes an item of the three tabs orders it, and only wit
     [[['buffproduced', DYNAMITE, 2], {}, 'BuffProduced: Waiting'],
      [['buffproduced', CARD, 9], {}, 'BuffProduced: Waiting'],
      [['buffproduced', PIKE, 150], {}, 'BuffProduced: Waiting'],
-     [['buffproduced', SNACK, 5], {}, 'BuffProduced: Waiting'],
      [['produceditemlist', SANDWICH + ',' + BASKETS, 5], {}, 'ItemsProduced: Waiting'],
      [['produceditemlist', SANDWICH, 5], {}, 'ItemsProduced: Waiting'],
      [['produceditemlist', 'Recruit,Swordsman', 5], {}, 'ItemsProduced: Waiting'],
      [['buffproduced', GRANITE, 50], { produce: false }, 'BuffProduced: Making quest items is off'],
-     [['buffapplied', SANDWICH, 5], {}, 'BuffApplied: Not supported yet'],
-     [['buffapplied', BASKETS, 25], {}, 'BuffApplied: Not supported yet'],
      [['buffowned', BASKETS, 25], {}, 'BuffOwned: Waiting'],
      [['buffproduced', BASKETS, 25], { produce: false }, 'BuffProduced: Making quest items is off'],
      [['buffapplied', HUNTER, 200], {}, 'BuffApplied: Not supported yet'],
@@ -1573,6 +1589,455 @@ t.test('only a step that makes an item of the three tabs orders it, and only wit
         assert.strictEqual(ledger(b).needs + ledger(b).holds, '', c[2]);
         assert.strictEqual(notes(b, WEDDING), c[2]);
     });
+});
+
+// ---- ordinary buffs a step asks to apply ------------------------------------------
+
+// Wedding with one step that asks to apply this many of a buff. star: how many there
+// are, yards: more buildings, target: the buildings the step names.
+function using(item, amount, star, yards, target, opts) {
+    opts = opts || {};
+    opts.star = opts.star || {};
+    if (star) opts.star[item] = star;
+    opts.buildings = yards;
+    return plain([['buffapplied', item, amount, target]], opts);
+}
+
+function grids(b) { return applies(b).map(function (a) { return a.p2; }).join(); }
+
+// n free workyards that are neither mine, mason nor farm, from this grid on.
+function huts(n, from) {
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(yard('WoodcutterHut', from + i));
+    return out;
+}
+
+t.test('a buff goes on free workyards: mines and masons, then farms, then the others', function () {
+    var b = using(STEAK, 25, 30, huts(20, 100).concat([
+        yard('Mason', 500), yard('MarbleMason', 501), yard('IronMine', 400), yard('BioFarm', 30), yard('SunflowerFarm', 32),
+        yard('ImprovedFarm', 31), yard('IronMine', 401, { upgrading: true }), yard('Mason', 502, { state: 2 }),
+        yard('Farm', 21, { buff: SANDWICH }), { name: 'Residence', grid: 40, ui: 'residence', state: 0 }
+    ]));
+    plans(b, 1);
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: ToApply');
+    plans(b, 27);
+    var want = [400, 500, 501, 20, 30, 31, 32];
+    for (var i = 100; i < 118; i++) want.push(i);
+    assert.strictEqual(grids(b), want.join());
+    assert.strictEqual(starOf(b, STEAK).amount, 5);
+    assert.strictEqual(orders(b), '');
+    assert.strictEqual(triggers(b, 1), 'w');
+    assert.strictEqual(at(b, 21).buff, SANDWICH);
+});
+
+t.test('a building that refuses the buff is passed over, and the step goes on', function () {
+    [['already buffed', { buff: SANDWICH }, { buff: null }], ['building changed', { name: 'Hunter' }, { name: 'Mason' }],
+        ['not producing', { state: 2 }, { state: 0 }]].forEach(function (c) {
+        var b = using(STEAK, 5, 9, [yard('Mason', 500), yard('Hunter', 100)]);
+        function set(fields) { for (var k in fields) at(b, 500)[k] = fields[k]; }
+        b.mod.plan();
+        set(c[1]);
+        AC.drive(b.H);
+        assert.strictEqual(b.results[0].status, b.S.ActionResult.Refused, c[0]);
+        assert.ok(b.results[0].reason.indexOf(c[0]) >= 0, b.results[0].reason);
+        set(c[2]);
+        plans(b, 4);
+        assert.strictEqual(grids(b), '20,100', c[0]);
+        b.clock.t += b.api.RETRY_MS - 1;
+        plan(b);
+        assert.strictEqual(grids(b), '20,100', c[0]);
+        b.clock.t += 1;
+        plan(b);
+        assert.strictEqual(grids(b), '20,100,500', c[0]);
+    });
+    // One whose effect never shows is held longer, and the next building is taken at once.
+    var b = using(STEAK, 5, 9, [yard('Mason', 500)]);
+    b.mute.apply = true;
+    plan(b);
+    assert.strictEqual(b.results[0].status, b.S.ActionResult.Failed);
+    b.mute.apply = false;
+    plan(b);
+    assert.strictEqual(grids(b), '500,20');
+});
+
+// Mining set to put this buff on masons, and the handler of its queue entries.
+function withMining(b, item) {
+    var mod = b.H.module('mining');
+    var queue = b.S.kernel.queue;
+    var action = queue.action;
+    var run = null;
+    queue.action = function (name, fn) { if (name === 'mining.buffBuilding') run = fn; };
+    mod.boot();
+    queue.action = action;
+    b.H.settings.write('mining', {
+        enabled: true, actionDelay: 0, buffVersion: 1,
+        deposits: { Stone: { enabled: true, build: false, upgrade: false, pause: false, buff: item, refill: '' } }
+    });
+    b.H.clearQueued();
+    return {
+        // The queue entries of one plan of the module, taken off the queue.
+        plan: function () {
+            mod.plan({ zone: { isHome: true } });
+            var all = b.H.queued().filter(function (q) { return q.name === 'mining.buffBuilding'; });
+            b.H.clearQueued();
+            return all;
+        },
+        run: function (entry) {
+            run(entry.params);
+            AC.drive(b.H);
+        }
+    };
+}
+
+t.test('mining and a quest never send a buff to the same building', function () {
+    var b = using(STEAK, 5, 9, [yard('Mason', 500)]);
+    var mining = withMining(b, STEAK);
+    // Mining plans first; its entry still waits when the quest plans.
+    var entries = mining.plan();
+    assert.strictEqual(entries.map(function (q) { return q.params[0]; }).join(), '500');
+    plan(b);
+    assert.strictEqual(grids(b), '20');
+    mining.run(entries[0]);
+    assert.strictEqual(grids(b), '20,500');
+
+    // The quest plans first.
+    b = using(STEAK, 5, 9, [yard('Mason', 500)]);
+    mining = withMining(b, STEAK);
+    b.mod.plan();
+    var own = b.H.queued();
+    b.H.clearQueued();
+    assert.strictEqual(mining.plan().length, 0);
+    own.forEach(function (q) { b.S.core.actions.step(q.params); });
+    AC.drive(b.H);
+    assert.strictEqual(grids(b), '500');
+
+    // The buff of mining was not seen, so it may be there.
+    b = using(STEAK, 5, 9, [yard('Mason', 500)]);
+    mining = withMining(b, STEAK);
+    b.mute.apply = true;
+    mining.run(mining.plan()[0]);
+    b.mute.apply = false;
+    b.sent.actions.length = 0;
+    plans(b, 3);
+    assert.strictEqual(grids(b), '20');
+    b.clock.t += b.S.core.buffing.HOLD_MS - 1;
+    plan(b);
+    assert.strictEqual(grids(b), '20');
+    b.clock.t += 1;
+    plan(b);
+    assert.strictEqual(grids(b), '20,500');
+});
+
+t.test('a building another buff was claimed for between the plan and the send gets no second one', function () {
+    var b = using(STEAK, 5, 9, []);
+    var other = b.S.core.buffing.create({ category: 'x' });
+    b.mod.plan();
+    b.clock.t += b.S.core.buffing.CLAIM_MS;
+    assert.strictEqual(other.claim(20), true);
+    AC.drive(b.H);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(b.S.core.actions.refusalOf(b.results[0].reason), 'another buff is on its way to this building');
+    assert.strictEqual(b.api.work.buffEngine.claim(20), false, 'the claim of the other one stands');
+});
+
+t.test('a buff somebody else applies counts for the step, with at most one too many', function () {
+    var b = using(STEAK, 5, 9, huts(9, 100));
+    plan(b);
+    countUse(b, STEAK);
+    plans(b, 6);
+    assert.strictEqual(applies(b).length, 4);
+    assert.strictEqual(triggers(b, 1), 'w');
+    // Counted while one of the quest was sent and not counted yet.
+    b = using(STEAK, 5, 9, huts(9, 100));
+    b.mute.count = true;
+    plan(b);
+    b.mute.count = false;
+    countUse(b, STEAK);
+    plans(b, 6);
+    assert.strictEqual(applies(b).length, 5);
+});
+
+t.test('with too few free buildings the step uses those there are and waits for the next', function () {
+    var b = using(STEAK, 5, 9, [yard('Mason', 500, { buff: BASKETS }), yard('Hunter', 100)]);
+    plans(b, 4);
+    assert.strictEqual(grids(b), '20,100');
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Waiting');
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Running);
+    b.clock.t += 2 * b.api.work.COUNT_MS;
+    at(b, 500).buff = null;
+    plan(b);
+    assert.strictEqual(grids(b), '20,100,500');
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: ToApply');
+});
+
+t.test('a step without a free building walks over them once per pass', function () {
+    var b = using(STEAK, 5, 9, huts(9, 100).map(function (y) { y.buff = BASKETS; return y; }));
+    at(b, 20).buff = BASKETS;
+    var asked = 0;
+    var block = b.S.core.buildings.buffBlock;
+    b.S.core.buildings.buffBlock = function (x) {
+        asked++;
+        return block(x);
+    };
+    plan(b);
+    assert.strictEqual(asked, 10);
+    assert.strictEqual(sends(b), 0);
+});
+
+t.test('a step that names buildings uses the buff only there', function () {
+    var more = [yard('Mason', 500), yard('BioFarm', 30), yard('Hunter', 100)];
+    var b = using(STEAK, 5, 9, more, 'farm');
+    plans(b, 3);
+    assert.strictEqual(grids(b), '20');
+    b = using(STEAK, 5, 9, more, 'hunter, MASON');
+    plans(b, 4);
+    assert.strictEqual(grids(b), '500,100');
+    // One the player has not: nothing is made for it either.
+    [9, 0].forEach(function (star) {
+        b = using(SANDWICH, 5, star, more, 'SteelForge');
+        plans(b, 2);
+        assert.strictEqual(sends(b), 0);
+        assert.strictEqual(notes(b, WEDDING), 'BuffApplied: No building to use it on');
+        assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+    });
+});
+
+t.test('an unread building or name of a building sends nothing', function () {
+    [function (b) { b.quests[0].ends[0].target_string = undefined; }, function (b) { at(b, 20).ui = undefined; }].forEach(function (spoil, i) {
+        [9, 0].forEach(function (star) {
+            var b = using(SANDWICH, 5, star);
+            spoil(b);
+            plans(b, 2);
+            assert.strictEqual(sends(b), 0, 'case ' + i);
+            assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Target building unreadable', 'case ' + i);
+        });
+    });
+    // What was needed before stays for that pass.
+    var b = using(SANDWICH, 5, 0, [], '', { queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
+    planOnly(b);
+    var before = ledger(b);
+    assert.strictEqual(before.needs, WEDDING + '|' + SANDWICH + ' 5');
+    at(b, 20).ui = undefined;
+    plan(b);
+    assert.deepStrictEqual(ledger(b), before);
+    assert.strictEqual(sends(b), 0);
+});
+
+t.test('the older form of a step to apply a buff is worked on as well', function () {
+    var b = plain([['use', STEAK, 1]], { star: { ProductivityBuffLvl23: 3 }, buildings: [yard('Mason', 500)] });
+    plans(b, 3);
+    assert.strictEqual(grids(b), '500');
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Counting');
+});
+
+t.test('what is missing to apply is made once and used as it arrives', function () {
+    var b = using(SANDWICH, 25, 10, huts(29, 100), '', { queue: [{ type: SANDWICH, amount: 5, produced: 0 }] });
+    plans(b, 14, 1000);
+    assert.strictEqual(applies(b).length, 10);
+    assert.strictEqual(orderSends(b), '1: 1x10 ' + SANDWICH);
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Ordered');
+    assert.strictEqual(ledger(b).holds, '1');
+    b.w.queues[TYPE] = [];
+    put(b, SANDWICH, 5);
+    plans(b, 7, 1000);
+    assert.strictEqual(applies(b).length, 15);
+    put(b, SANDWICH, 10);
+    plans(b, 12, 1000);
+    assert.strictEqual(applies(b).length, 25);
+    assert.strictEqual(orders(b), SANDWICH + ' 10');
+    assert.strictEqual(triggers(b, 1), 'w');
+});
+
+t.test('a buff of an event page is used from the star menu and never ordered', function () {
+    var b = using(CARD, 5, 2, huts(9, 100));
+    plans(b, 4, 60000);
+    assert.strictEqual(applies(b).length, 2);
+    assert.strictEqual(orders(b) + ledger(b).needs, '');
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: NotOrderable');
+});
+
+t.test('steps to make and to use the same buff share one need', function () {
+    var b = plain([['buffproduced', SANDWICH, 5], ['buffapplied', SANDWICH, 5]], { buildings: huts(9, 100) });
+    plan(b);
+    assert.strictEqual(ledger(b).needs, WEDDING + '|' + SANDWICH + ' 5');
+    assert.strictEqual(orders(b), SANDWICH + ' 5');
+    plans(b, 2, 1000);
+    b.w.queues[TYPE] = [];
+    put(b, SANDWICH, 5);
+    // All are used before the game counts them as made.
+    plans(b, 7, 1000);
+    assert.strictEqual(applies(b).length, 5);
+    close(b.quests[0], 0);
+    plans(b, 3, 60000);
+    assert.strictEqual(orders(b), SANDWICH + ' 5');
+    assert.strictEqual(triggers(b, 1), 'w');
+});
+
+t.test('each switch stops its own part of a step to apply a buff', function () {
+    var b = using(SANDWICH, 5, 9, [], '', { settings: { apply: false } });
+    plans(b, 2);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Applying quest items is off');
+    b = using(SANDWICH, 5, 0, [], '', { settings: { produce: false } });
+    plans(b, 2);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Making quest items is off');
+    b = using(SANDWICH, 5, 1, [], '', { settings: { produce: false } });
+    plan(b);
+    assert.strictEqual(applies(b).length, 1);
+});
+
+t.test('with applying off no buff is made to be used, and only the steps that make it order', function () {
+    var b = using(SANDWICH, 25, 0, [], '', { settings: { apply: false } });
+    plans(b, 3, 60000);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Applying quest items is off');
+
+    b = using(SANDWICH, 25, 0, []);
+    planOnly(b);
+    assert.strictEqual(ledger(b).needs, WEDDING + '|' + SANDWICH + ' 25');
+    var s = b.H.settings.read('quests');
+    s.apply = false;
+    b.H.settings.write('quests', s);
+    plan(b);
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+    assert.strictEqual(sends(b), 0);
+
+    b = plain([['buffproduced', SANDWICH, 5], ['buffapplied', SANDWICH, 25]], { settings: { apply: false } });
+    plans(b, 3, 60000);
+    assert.strictEqual(orders(b), SANDWICH + ' 5');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered; BuffApplied: Applying quest items is off');
+    change(b, 'apply', true);
+    plans(b, 3, 60000);
+    assert.strictEqual(orders(b), SANDWICH + ' 5,' + SANDWICH + ' 20');
+});
+
+t.test('while applying is paused no buff goes out, orders and payments do', function () {
+    var b = plain([['buffapplied', STEAK, 5], ['buffproduced', SANDWICH, 5]], { star: { ProductivityBuffLvl23: 9 } });
+    b.quests.push(questOf('p', PANDA_QUEST, [['pay', 'Coin', 5]]));
+    var on = b.H.settings.read('quests');
+    on.quests[PANDA] = true;
+    b.H.settings.write('quests', on);
+    var breaker = b.api.work.buffEngine.breaker;
+    for (var i = 0; i < breaker.MISSES; i++) breaker.miss();
+    plans(b, 4, 1000);
+    assert.strictEqual(applies(b).length, 0);
+    assert.strictEqual(orders(b), SANDWICH + ' 5');
+    assert.strictEqual(triggers(b, 5), 'p');
+    b.clock.t += breaker.COOLDOWN_MS;
+    plan(b);
+    assert.strictEqual(applies(b).length, 1);
+    assert.strictEqual(breaker.isOpen(), false);
+});
+
+t.test('buffs the game does not count block the step, and a late count lets it finish', function () {
+    var b = using(STEAK, 5, 9, huts(9, 100));
+    b.mute.count = true;
+    plans(b, 3, 90000);
+    assert.strictEqual(applies(b).length, 2);
+    assert.strictEqual(row(b, WEDDING).reason, 'Applied, but not counted by the game');
+    b.quests[0].statuses[0].deltaStart = 2;
+    b.mute.count = false;
+    plans(b, 6);
+    assert.strictEqual(applies(b).length, 5);
+    assert.strictEqual(triggers(b, 1), 'w');
+});
+
+t.test('a buff the Provision House does not offer is used, and the step says when there is none', function () {
+    var b = using(STEAK, 2, 1, [yard('Mason', 500)]);
+    b.api.rare = undefined;
+    plan(b);
+    assert.strictEqual(applies(b).length, 1);
+    plans(b, 2, 60000);
+    assert.strictEqual(applies(b).length, 1);
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: NotOrderable');
+    assert.strictEqual(sends(b), 1);
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+});
+
+// What makes an item under another name in the Rarity Provision House, as far as
+// work.js asks for it. The queue is read like any other.
+function rareMaker(b, order) {
+    var P = b.S.core.production;
+    var rare = { out: 0, most: 1, lost: [], forgot: [] };
+    b.H.host.game.def('global').timedProductions_vector[RARE].push({
+        name_string: order, requiresQuest: '', GetGroup: function () { return '0'; },
+        GetType: function () { return order; }, GetProductionName_string: function () { return order; },
+        GetProductionAmount: function () { return 1; }, GetCosts_vector: function () { return []; }
+    });
+    rare.makerOf = function (item) { return item === STEAK ? { type: RARE, order: order, rare: true } : false; };
+    rare.look = function (entry, item, maker) { return { queued: P.queuedItemsIn(maker.type, maker.order), way: rare.out }; };
+    rare.batch = function (item, maker, n) { return Math.min(n, rare.most); };
+    rare.profile = function (type) {
+        var p = P.profile(type);
+        if (type === RARE) p.maxEntries = null;
+        return p;
+    };
+    rare.orderDef = function (entry, item, maker, n) {
+        return {
+            label: 'x', category: 'quests', timeoutMs: 1000, retries: 0,
+            precheck: function () { return null; },
+            send: function () {
+                b.w.queues[RARE].push({ type: maker.order, amount: n, produced: 0 });
+                rare.sent = (rare.sent || 0) + n;
+                return true;
+            },
+            check: function () { return true; }
+        };
+    };
+    rare.lose = function (item) {
+        rare.lost.push(item);
+        rare.most = 0;
+    };
+    rare.forget = function (id) { rare.forgot.push(id); };
+    rare.PAGES = ['0', '2'];
+    b.api.rare = rare;
+    return rare;
+}
+
+t.test('what only the Rarity Provision House makes goes behind its queue one order at a time, without a hold', function () {
+    var b = using(STEAK, 5, 0, [yard('Mason', 500)]);
+    var rare = rareMaker(b, 'RaritySteak');
+    plan(b);
+    assert.strictEqual(ledger(b).needs, WEDDING + '|' + STEAK + ' 1');
+    assert.strictEqual(ledger(b).holds, '');
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: WaitQueue');
+    plans(b, 3, 60000);
+    assert.strictEqual(rare.sent, 1);
+    assert.strictEqual(b.w.queues[RARE].map(function (e) { return e.type; }).join(), 'Manuscript,RaritySteak');
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Ordered');
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+    // Out of the queue and still on its way, then there.
+    b.w.queues[RARE].pop();
+    rare.out = 1;
+    plans(b, 2, 60000);
+    assert.strictEqual(rare.sent, 1);
+    rare.out = 0;
+    rare.most = 2;
+    put(b, STEAK, 1);
+    plans(b, 2, 60000);
+    assert.strictEqual(grids(b), '500');
+    assert.strictEqual(rare.sent, 3);
+    // Unknown numbers order nothing.
+    b.w.queues[RARE].pop();
+    rare.out = null;
+    plans(b, 2, 60000);
+    assert.strictEqual(rare.sent, 3);
+    offAndOn(b, WEDDING);
+    assert.strictEqual(rare.forgot.indexOf(WEDDING) >= 0, true);
+});
+
+t.test('a batch of the Rarity Provision House that no step counts is reported once and not made again', function () {
+    var b = plain([['buffproduced', STEAK, 5]]);
+    var rare = rareMaker(b, 'RaritySteak');
+    plans(b, 2, 60000);
+    b.w.queues[RARE].pop();
+    put(b, STEAK, 1);
+    plans(b, 30, 60000);
+    assert.strictEqual(rare.lost.join(), STEAK);
+    assert.strictEqual(rare.sent, 1);
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: NotOrderable');
 });
 
 // ---- units --------------------------------------------------------------------

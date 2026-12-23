@@ -22,6 +22,8 @@
  *
  * S.core.deposits.mineKind(depositName, buildingName) tells a type's regular
  * mine from its special (industrial, arctic, event) variants.
+ * S.core.deposits.typeOfBuilding(buildingName) names the type a mine or mason
+ * works on.
  */
 
 (function (S) {
@@ -135,6 +137,17 @@
         if (typeof buildingName !== 'string' || !buildingName) return null;
         if (buildingName === mineName) return S.MineKind.Regular;
         if (buildingName.indexOf(mineName) !== -1) return S.MineKind.Special;
+        return null;
+    };
+
+    // The deposit type whose mine (regular or special) or mason this building
+    // is; null for any other building, a depleted shell included.
+    S.core.deposits.typeOfBuilding = function (buildingName) {
+        if (typeof buildingName !== 'string' || !buildingName) return null;
+        for (var i = 0; i < TABLE.length; i++) {
+            if (TABLE[i].masonName === buildingName ||
+                S.core.deposits.mineKind(TABLE[i].name, buildingName) !== null) return TABLE[i].name;
+        }
         return null;
     };
 

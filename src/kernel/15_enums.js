@@ -226,7 +226,7 @@
 
     // Verdict of the shared buff engine's eligible() check. Ok buffs now, Skip
     // tries the next building, Stop ends the pass (breaker open, no probe due).
-    // Users: core/buffing.js, modules/mining, modules/production.
+    // Users: core/buffing.js, modules/mining, modules/production, modules/quests.
     S.BuffVerdict = {
         Ok:   'BuffOk',
         Skip: 'BuffSkip',

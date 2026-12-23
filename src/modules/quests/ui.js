@@ -20,7 +20,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it this file loads after
- * dashboard.js, list.js, module.js, runs.js and settings.js, and before work.js where
+ * dashboard.js, list.js, module.js, rare.js, runs.js and settings.js, and before work.js where
  * present. Names from those files are read through S.modules.quests.* at call
  * time.
  */
@@ -233,7 +233,8 @@
     // the items already, and while the page, the yield or the progress cannot be read.
     function itemsLeftText(step) {
         if (!S.modules.quests.isBuffToMake(step) || !S.kernel.is.finite(step.done)) return '';
-        var per = S.core.production.yieldOf(step.item);
+        var maker = S.modules.quests.makerOf(step.item);
+        var per = S.core.production.yieldIn(maker.type, maker.order);
         if (!S.kernel.is.finite(per) || per === 1) return '';
         return ', ' + S.kernel.text.plural(Math.ceil((step.amount - step.done) / per), 'item') + ' left';
     }
@@ -482,10 +483,15 @@
 
     function settingsCard(h) {
         var $card = h.card({ icon: '❖', title: 'Quest settings' });
+        var rare = S.modules.quests.rare;
         $card.append(h.field('Make quest items', 'Order missing quest items in the Provision House. Also order the items of its tabs ' +
-            S.modules.quests.makePagesText() + ' that a quest asks you to make, and train the units it asks for in the barracks.',
+            S.modules.quests.makePagesText() + ' that a quest asks you to make, and the buffs it asks you to apply. ' +
+            (rare ? 'The Rarity Provision House makes items of its tabs ' + S.modules.quests.makePagesText(rare.PAGES) +
+                ' that the Provision House does not offer. ' : '') +
+            'Train the units a quest asks for in the barracks.',
             h.toggle({ ns: 'quests', path: 'produce', label: 'Make quest items' })));
-        $card.append(h.field('Apply quest items', 'Use quest items on your buildings.',
+        $card.append(h.field('Apply quest items', 'Use quest items on your buildings. Also use the buffs from your Star that a ' +
+            'quest asks you to apply, on mines and masons first, then on farms, then on other workyards.',
             h.toggle({ ns: 'quests', path: 'apply', label: 'Apply quest items' })));
         return $card;
     }

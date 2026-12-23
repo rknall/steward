@@ -22,7 +22,10 @@
  *   buffMap     { name: { target, group, type } } for map_BuffName_BuffDefinition
  *   groups      { group: [buildingName, ...] } for targetGroups.groupContains
  *   star        [{ type, amount }] star-menu buffs
- *   buildings   [{ name, grid, level, type, buff, state, rcThrows }]; type is
+ *   buildings   [{ name, grid, level, type, buff, state, rcThrows, ui,
+ *               upgrading }]; ui is the kind its GetGOContainer() names (no
+ *               container unless given), upgrading what IsUpgradeInProgress()
+ *               answers (no such method unless given); type is
  *               the queue type (omit for continuous producers), buff a running
  *               buff name, state a GetProductionState number. A building with
  *               a type and no state has the live queue-building shape:
@@ -180,6 +183,8 @@ function buildingFake(spec, index) {
         GetUpgradeLevel:        function () { return typeof spec.level === 'number' ? spec.level : 1; },
         IsProductionActive:     function () { return spec.active !== false; }
     };
+    if (has(spec, 'ui')) b.GetGOContainer = function () { return { ui: spec.ui }; };
+    if (has(spec, 'upgrading')) b.IsUpgradeInProgress = function () { return spec.upgrading; };
     if (typeof spec.type === 'number') b.productionQueue = { mProductionType: spec.type };
     if (spec.buff) {
         b.productionBuff = {

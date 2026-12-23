@@ -17,14 +17,14 @@
 | `Steward.core.army`        | Free troop pool, squads, composition checks, supply plan. |
 | `Steward.core.battles`     | Battle-file loader and validator against the army.    |
 | `Steward.core.buffs`       | Star-menu buff stock (including adventure maps), buff definitions, building production buffs and the start of a quest from its start item. |
-| `Steward.core.effectbuffs` | Items that act at once on a building: which buildings an item can go to, and the apply action. |
+| `Steward.core.effectbuffs` | Items that act at once on a building: which buildings an item can go to, and the apply action. With `opts.workyards`, `targets()` also lists the workyards that an ordinary production buff can go to. |
 | `Steward.core.breaker`     | Run counter and probe cooldown; named instances for the send guard and mining buffs. |
 | `Steward.core.actions`     | Runs write actions: send, verify by observation, retry once. |
 | `Steward.core.quests`      | Quest pool reads, `named()` (does a quest of one of these names exist, null when unreadable), click-trigger and pick-up names, quest steps and chains, and the read, claim and payment actions. |
 | `Steward.core.pickups`     | Clickable quest objects and collectibles of the viewed zone, and the click action. |
 | `Steward.core.tributes`    | Tribute buildings of the home island (Christmas Tree, Balloon Market, Flying House, Ghost Ship), their ready / cooling / unknown state and the click that takes one. |
 | `Steward.core.production`  | Queue profiles and entries per production type, item info, generic order and complete actions, the on/off action, the planner and the demand ledger. |
-| `Steward.core.buffing`     | Shared building-buff engine: verified apply, per-grid hold after an unseen apply, one breaker per owner. |
+| `Steward.core.buffing`     | Shared building-buff engine: verified apply, per-grid hold after an unseen apply, claims between owners, one breaker per owner. |
 | `Steward.core.construction` | Place and upgrade action defs for one grid, verified by observation, never retried, and `capacity()`, the Result of build-queue slots and building licences. |
 | `Steward.core.resources`   | Resource amount and free population reads.            |
 | `Steward.core.mail`        | Inbox headers and bodies as Results, shared single-flight refresh, subscribe/news, and verified mail actions: dismiss, trade, own-trade collect, invite; every write held while the game's mail window is open. |
@@ -222,6 +222,7 @@ Alerts go through `Steward.kernel.ui.notify(text)`, which adds the `Steward:` pr
 - To find where a quest stands, ask `S.core.quests.state(name)` or `chain(name)`. A payment can still be out when the client calls the quest finished. Because of this, ask `state()` before you claim.
 - `stepsOf` gives the steps. `adventureRule(step)` gives what an adventure step accepts, and `S.core.adventures.counts(rule, definition)` compares the two. `tasksLeft(step)` gives the number of specialist tasks that a step surely still needs. An answer of null never means yes.
 - `S.core.quests.read`, `claim` and `pay`, `S.core.buffs.questStart` and `S.core.effectbuffs.apply` are action defs. `pay`, `questStart` and `apply` spend goods and are never sent twice.
+- For a step that asks to apply an ordinary production buff, get the buildings from `S.core.effectbuffs.targets(item, { workyards: true })`. The def is `S.core.buffs.building(item, grid, buildingName, true)`. It spends the buff and is never sent twice.
 - If a precheck does not find the quest in a complete pool, it answers `S.core.quests.NOT_FOUND`. This answer is not a read refusal.
 - The reason of a refused retry has a prefix. Before you compare a reason, pass it through `S.core.actions.refusalOf(reason)`.
 
@@ -273,7 +274,15 @@ The breaker part of the guard is `Steward.core.breaker`: a factory that makes na
 with their own run counter, open state and probe cooldown. The send guard holds one instance
 for explorers and geologists. Mining buffs hold a separate instance, so a failing buff never
 pauses specialist dispatch, and a specialist failure never pauses buffing. Each instance logs
-its open and close transitions once. Production orders and production buffs hold two more instances. The buff side runs through `Steward.core.buffing.create()`, which mining shares. Because each owner has its own instance, it pauses only itself. `buffing.create().eligible(b, assigned)` answers one `Steward.BuffVerdict`: `Ok` to buff now, `Skip` to try the next building, `Stop` when the breaker is open and no probe is due. Mining build and upgrade sends hold their own breaker instance and a 30 min per-grid hold persisted in `steward/mining/holds.json`, so a reload does not resend a build that the grid has not shown yet. `holds.json` (version 3) keeps the data of each home player apart: the holds, and `built`, a per-grid build guard with no expiry. The guard is set when any building is seen on a deposit grid (also of a mine type that is off, while Mining is on) or our mine is verified there. It is lifted only inside the send, after about 2 min of consistent empty reads on a settled home map. Leaving home or turning Mining off drops that evidence. A send that does not confirm puts the lifted guard back. An older file names no player, so the first home player whose id can be read takes over its data. Production orders set their 30 min hold in memory right before the send and clear it on verify or refusal, so an attempt that the queue drops after the send still holds the building. An order not seen in time is watched while that hold stands: the module runs the def's own `check` each pass, and a late sighting counts as a verify (hold cleared, breaker closed, rider buff queued). Unlike the mining hold, that hold is not persisted, and a reload clears it.
+its open and close transitions once. Production orders and production buffs hold two more instances, and quest buffs hold one more. The buff side runs through `Steward.core.buffing.create()`, which mining and quests share. Because each owner has its own instance, it pauses only itself. `buffing.create().eligible(b, assigned)` answers one `Steward.BuffVerdict`: `Ok` to buff now, `Skip` to try the next building, `Stop` when the breaker is open and no probe is due. Mining build and upgrade sends hold their own breaker instance and a 30 min per-grid hold persisted in `steward/mining/holds.json`, so a reload does not resend a build that the grid has not shown yet. `holds.json` (version 3) keeps the data of each home player apart: the holds, and `built`, a per-grid build guard with no expiry. The guard is set when any building is seen on a deposit grid (also of a mine type that is off, while Mining is on) or our mine is verified there. It is lifted only inside the send, after about 2 min of consistent empty reads on a settled home map. Leaving home or turning Mining off drops that evidence. A send that does not confirm puts the lifted guard back. An older file names no player, so the first home player whose id can be read takes over its data. Production orders set their 30 min hold in memory right before the send and clear it on verify or refusal, so an attempt that the queue drops after the send still holds the building. An order not seen in time is watched while that hold stands: the module runs the def's own `check` each pass, and a late sighting counts as a verify (hold cleared, breaker closed, rider buff queued). Unlike the mining hold, that hold is not persisted, and a reload clears it.
+
+The owners of buff engines plan apart but share the buildings, so the engines also share claims on grids:
+
+- An `Ok` from `eligible()` claims the grid. Call it only immediately before you queue the apply.
+- `eligible()` answers `Skip` for a grid that another engine claimed. A claim ends when the apply is verified or refused, or after `Steward.core.buffing.CLAIM_MS`. After a failed apply, the claim lasts as long as the hold.
+- `apply()` sends nothing and returns false when another engine has a live claim on the grid.
+- An owner that starts the attempt itself calls `claim(grid)` immediately before the send. It gives the result to the function from `judge(grid, buildingName, buffName)`.
+- Take the grids that other scripts in the client work on from `Steward.core.buffing.foreignClaims()`.
 
 ## Rule 6.5: the production demand ledger
 
@@ -289,6 +298,9 @@ Several owners order into the same host queues, so none of them spends the wareh
 - Send each order with `Steward.core.production.orderIn`. The planner sends nothing.
 - `Steward.core.production.isQuestItem(item, quest)` answers true if the item is the quest's own item, false if it is not, and null if that cannot be read. It does not tell where the item is made. `order` picks the queue, as for every buff.
 - `Steward.core.production.provisionPage(item)` answers the page of an item in the Provision House as text (its buff group). It answers false if the Provision House does not offer the item, and null if the page cannot be read. Compare the page, never its title, because the title is a text in the language of the player.
+- `Steward.core.production.madeAs(type, item)` answers `{ order, page }`: the name and page under which a timed queue makes a buff. The name in the queue can differ from the buff name. It takes the definition with the buff name, or else the one definition with the same text. `page` is null if the definition names no page. It answers false if no one definition of the type fits, and for a quest's own item. It answers null if a read failed or you are away from the home island.
+- `Steward.core.production.madeStock(item)` answers how many of a buff the star menu holds, in the form that its runs arrive. A deposit refill arrives as units of its resource, which all refills of that resource share. It answers null if a read failed.
+- `Steward.core.production.orderIn` takes `opts.behind: true`. If the queue holds none of the item, the order then goes behind the entries of other items, also past the entry limit of the type. `Steward.core.production.QUEUE_RARE` is the queue of the Rarity Provision House.
 - `Steward.core.production.onTheWay(rec, queued, stock)` counts ordered items that show in neither the queue nor the star menu. To decide that an order is lost, use it and `ORDER_LOST_MS`. Do not write a second formula.
 - `Steward.core.production.producer(name)` is the building a name's queue runs at (highest level, then lowest grid). Order into and buff only that one.
 - `Steward.core.production.isActive(b)` reads the on/off state and returns null when unknown.
@@ -340,6 +352,7 @@ Do not wrap calls just to swallow their errors. autoTSO had 237 silent try/catch
 | Anti-pattern                                   | Use instead                                              |
 |-----------------------------------------------|----------------------------------------------------------|
 | `building.GetGOContainer().mIsAttackable`     | `Steward.core.buildings.isAttackable(building)`          |
+| `building.GetGOContainer().ui === 'workyard'` | `Steward.core.buildings.isWorkyard(building)`             |
 | `loca.GetText('BUI', name)`                   | `Steward.core.locale.bui(name)`                          |
 | `if (status === 'IDLE')`                      | `if (status === Steward.SpecialistStatus.Idle)`          |
 | Reaching into another module's settings       | Do not, except a read-only settings read; see below.     |

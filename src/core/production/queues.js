@@ -75,6 +75,16 @@
  * timed list holds the item, which for one that is no produceable buff now means
  * that another building makes it.
  *
+ * A timed list can hold a buff under another name than the star menu gives it:
+ * RarityProductivityBuffLvl23 is the order of ProductivityBuffLvl23. Only the text
+ * the game shows ties the two together, as no rule on the names holds for all of
+ * them. madeAs(type, item) reads this pair.
+ *
+ * What a run makes shows in the star menu under the item's name, except a deposit
+ * refill: the game stores every FillDeposit_* as type FillDeposit, bound to the
+ * resource its definition names, with the units as amount. madeStock(item) reads
+ * the stock of an item where its runs arrive.
+ *
  * Unconfirmed profiles (confirmed false) order with retries 0 and at most one
  * entry in the queue, so a wrong assumption costs one order, not a loop.
  *
@@ -103,6 +113,7 @@
     var CULTURE_ENUM        = 'culturebuilding';
     var ADVENTURE_BUFFS     = 'BuffSystem::BuffAdventureController';
     var REQUIREMENTS_HELPER = 'Utils::RequirementsHelper';
+    var REFILL_TYPE         = 'FillDeposit';
 
     function P() { return S.core.production; }
 
@@ -879,6 +890,73 @@
         return anyListHas(function (def) { return defIs(def, item); });
     }
 
+    // Production type and item -> the pair madeAs found. Only a found one is kept: a
+    // text or a def that is not there now can be there later.
+    var madePairs = {};
+
+    // The host's text of an item for a comparison, '' when it has none.
+    function itemText(item) {
+        return S.kernel.text.plain(S.core.locale.known('RES', item));
+    }
+
+    // One timed def as madeAs needs it, null when a member cannot be read. The page
+    // may be null, as for itemsOf.
+    function orderDefOf(def) {
+        try {
+            var name = def.name_string;
+            var owner = def.requiresQuest;
+            if (typeof name !== 'string' || typeof owner !== 'string') return null;
+            return { order: name, page: timedPage(def), owned: S.kernel.is.trim(owner) !== '' };
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function findMadeAs(type, item) {
+        // Off the home zone nothing was read, which says nothing about the item.
+        if (S.core.zone.isHome() !== true) return null;
+        var types = queueTypes();
+        if (types === null) return null;
+        if (!types.some(function (t) { return t.type === type; })) return false;
+        var vec = timedDefs(type);
+        if (vec === null) return null;
+        var text = itemText(item);
+        var same = [];
+        var unknown = false;
+        for (var i = 0; i < vec.length; i++) {
+            var rec = orderDefOf(vec[i]);
+            if (rec === null) {
+                unknown = true;
+                continue;
+            }
+            if (rec.order === item) return rec.owned ? false : { order: rec.order, page: rec.page };
+            if (!rec.owned && text !== '' && itemText(rec.order) === text) same.push(rec);
+        }
+        if (same.length === 1) return { order: same[0].order, page: same[0].page };
+        return same.length === 0 && unknown ? null : false;
+    }
+
+    // Under which name a building of a timed type makes an item: { order, page }, the
+    // def of the item's own name, else the one def with the same text; page is null
+    // when the def names none. false when there is no such building or def, when more
+    // than one def has the text, and for a quest's own item, which is no choice of
+    // the player. null when that cannot be read.
+    function madeAs(type, item) {
+        if (typeof type !== 'number' || typeof item !== 'string' || !item) return null;
+        var key = type + '|' + item;
+        if (S.kernel.is.has(madePairs, key)) return madePairs[key];
+        return S.kernel.hostRead.cached('production.madeAs|' + key, function () {
+            var got;
+            try { got = findMadeAs(type, item); }
+            catch (e) {
+                S.kernel.warn('production', 'madeAs(' + key + ') threw:', e);
+                return null;
+            }
+            if (got && got.page !== null) madePairs[key] = got;
+            return got;
+        });
+    }
+
     // The price of the next book: the highest level whose amountProduced the
     // player's producedAmount has reached. level is the index into
     // levels_vector. null when unreadable or when no level is reached.
@@ -959,6 +1037,27 @@
         if (pr.kind === K.Buffs) return S.core.buffs.stock(item, '');
         if (pr.kind === K.Timed) return S.core.resources.amount(item, { quiet: true });
         return S.core.resources.amount(item);
+    }
+
+    // The resource a deposit refill is bound to, by its buff definition, or null when
+    // that cannot be read.
+    function refillResource(item) {
+        try {
+            var g = hostGlobal();
+            var res = call(g.map_BuffName_BuffDefinition[item], 'GetResourceName_string');
+            return typeof res === 'string' && res ? res : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // How many of an item the star menu holds under the name its runs arrive with:
+    // units for a deposit refill, shared by every refill of that resource. null when
+    // unreadable.
+    function madeStock(item) {
+        if (item === REFILL_TYPE || item.indexOf(REFILL_TYPE) !== 0) return S.core.buffs.stock(item, '');
+        var res = refillResource(item);
+        return res === null ? null : S.core.buffs.stock(REFILL_TYPE, res);
     }
 
     // Queue capacity is not known for any type: neither the host nor the
@@ -1046,6 +1145,8 @@
     P0.yieldIn     = yieldIn;
     P0.bookInfo    = bookInfo;
     P0.stockOf     = stockOf;
+    P0.madeAs      = madeAs;
+    P0.madeStock   = madeStock;
     P0.capacity    = capacity;
     P0.complete    = complete;
     // The host enum that names a timed production type; the diagnostics dump reads it from here.

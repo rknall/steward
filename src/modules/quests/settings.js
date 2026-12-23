@@ -7,7 +7,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
- * loads first, then list.js, module.js, runs.js, this file, ui.js, and work.js where
+ * loads first, then list.js, module.js, rare.js, runs.js, this file, ui.js, and work.js where
  * present. Names from the other files are read through
  * S.modules.quests.* at call time.
  */
@@ -28,8 +28,9 @@
         // so a removed key would keep its old value.
         quests: {},
 
-        // Whether what quests ask for is made (quest items, ordinary buffs of the
-        // Provision House and units), and whether quest items are applied.
+        // Whether what quests ask for is made (quest items, ordinary buffs to make or
+        // to apply, and units), and whether quest items and the ordinary buffs a step
+        // asks to apply are used. Without apply no buff is made just to be used.
         produce: true,
         apply: true,
 

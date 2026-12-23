@@ -14,10 +14,20 @@
  *   refused   logs at debug only (the def's own checks said no).
  *
  * create() returns an independent engine per owner: mines and masons
- * (mining) own one, timed production buildings (production) another, so
- * a run of unseen applies pauses only the owner that sent them. Each
- * engine keeps one S.core.breaker instance and a map grid -> hold until,
- * both memory only, so a script reload resets them.
+ * (mining) own one, timed production buildings (production) another, the
+ * buffs a quest step asks for (quests) a third, so a run of unseen applies
+ * pauses only the owner that sent them. Each engine keeps one
+ * S.core.breaker instance and a map grid -> hold until, both memory only,
+ * so a script reload resets them.
+ *
+ * The owners plan apart but share the buildings, and a queued apply shows
+ * nothing on its building yet. So all engines share one map of claims
+ * (grid -> engine and end time): eligible() claims the grid it says Ok to
+ * and skips one another engine claimed, and an apply holds the claim until
+ * it is judged. A claim runs out by itself, so a queue entry that was
+ * dropped frees its grid again, and no engine takes over a live claim of
+ * another one. An owner that starts its attempts itself asks claim() right
+ * before the send and passes the result through judge().
  *
  * Bundle slot: core, loads after breaker.js and before buffs.js. The top
  * level only assigns S.core.buffing; every other core (breaker, buffs,
@@ -30,6 +40,49 @@
     // unseen is not paid for twice.
     var HOLD_MS = 1800000;
 
+    // How long a claim lasts without a renewal: longer than a queued apply
+    // normally waits for its turn and is watched, short enough that a dropped
+    // entry does not block its building for long.
+    var CLAIM_MS = 120000;
+
+    // grid -> { by: engine, until: end on S.kernel.now() }, for all engines.
+    // The engines' breaker clocks may differ, so claims use the kernel's.
+    var claims = {};
+
+    // Whether an engine other than this one has a live claim on the grid.
+    function claimedByOther(grid, engine) {
+        var c = claims[grid];
+        return !!c && c.by !== engine && c.until > S.kernel.now();
+    }
+
+    // Sets or renews the engine's claim; false while another one's stands.
+    function setClaim(grid, engine, ms) {
+        if (claimedByOther(grid, engine)) return false;
+        claims[grid] = { by: engine, until: S.kernel.now() + ms };
+        return true;
+    }
+
+    function releaseClaim(grid, engine) {
+        if (claims[grid] && claims[grid].by === engine) delete claims[grid];
+    }
+
+    // The grids another script in this client is working on, as claims
+    // { <grid>: true }. drunkenMiner sends no buffs, but a mine it is about
+    // to stop or upgrade would waste a buff, so those grids start the pass
+    // claimed and no phase touches them. Only the grids are skipped, not
+    // the buff phase: drunkenMiner can stay busy for hours. Empty while
+    // Settings lets steward run alongside it, and on a failed read.
+    function foreignClaims() {
+        var out = {};
+        try {
+            var grids = S.kernel.foreign.busyGrids();
+            for (var i = 0; i < grids.length; i++) out[grids[i]] = true;
+        } catch (e) {
+            return {};
+        }
+        return out;
+    }
+
     // opts: { category, label, missText, pausedText, resumeText, holdMs? }.
     // The texts go to the breaker's open/closed log lines.
     function create(opts) {
@@ -37,6 +90,7 @@
         var category = o.category || 'buffing';
         var holdMs   = o.holdMs > 0 ? o.holdMs : HOLD_MS;
         var holds    = {};             // grid -> hold until, on the breaker clock
+        var engine   = {};             // the returned object, which its claims name
 
         var breaker = S.core.breaker.create({
             category:   category,
@@ -51,29 +105,46 @@
             return holds;
         }
 
+        // Claims the grid for this engine or renews its claim. False while
+        // another engine's claim stands: a buff is on its way there.
+        function claim(grid) {
+            return setClaim(grid, engine, CLAIM_MS);
+        }
+
         // S.BuffVerdict.Ok when the building may be buffed now, S.BuffVerdict.Skip to try the next
         // one, S.BuffVerdict.Stop when the breaker is open and no probe is due, so the
         // caller ends the whole pass. The cheap per-building checks run
         // before admit(), because admit() spends the probe. A caller that
         // already read the grid passes it as knownGrid, so the building is not read again.
+        // Ok claims the grid, so call it only right before the apply is queued.
         function eligible(b, assigned, knownGrid) {
             var grid = typeof knownGrid === 'number' ? knownGrid : S.core.buildings.grid(b);
             if (grid === null || typeof grid === 'undefined') return S.BuffVerdict.Skip;
             if (assigned && assigned[grid]) return S.BuffVerdict.Skip;          // another phase claimed it
             if (holds[grid] > breaker.clock()) return S.BuffVerdict.Skip;       // last apply was not seen
+            if (claimedByOther(grid, engine)) return S.BuffVerdict.Skip;        // another owner's buff is on its way
             if (S.core.buildings.buffBlock(b) !== null) return S.BuffVerdict.Skip;
             if (breaker.admit(1) === 0) return S.BuffVerdict.Stop;              // open and no probe due
+            claim(grid);
             return S.BuffVerdict.Ok;
         }
 
-        // Sends one verified apply. onResult(r) gets the action result after
-        // the engine has judged it. False when the attempt could not start.
-        function apply(grid, bName, buffName, workyard, onResult) {
+        // The function that judges the result of one buff attempt on the grid:
+        // hold, breaker, claim and log line. For an owner that starts the
+        // attempt itself; apply() uses it for its own.
+        function judge(grid, bName, buffName) {
             // Display text for log lines; the def and grids keep the raw keys.
             var bShown = S.core.locale.buiNamed(bName);
             var fShown = S.core.locale.resNamed(buffName);
-            function onDone(r) {
+            return function (r) {
                 var R = S.ActionResult;
+                if (r.status === R.Verified || r.status === R.Refused) {
+                    releaseClaim(grid, engine);
+                } else if (r.status === R.Failed) {
+                    // The buff may have landed unseen, so the other owners
+                    // leave the building alone as long as this one does.
+                    setClaim(grid, engine, holdMs);
+                }
                 if (r.status === R.Verified && r.sends > 0) {
                     delete holds[grid];
                     breaker.verify(bShown + ' grid ' + grid);
@@ -93,11 +164,31 @@
                     S.kernel.debug(category, fShown, 'on', bShown, 'grid', grid,
                                    'refused:', r.reason);
                 }
+            };
+        }
+
+        // Sends one verified apply. onResult(r) gets the action result after
+        // the engine has judged it. False when the attempt could not start, or
+        // when another engine claimed the grid while this apply waited in the
+        // queue: then nothing is held or counted, onResult is not called, and
+        // the owner's next pass plans the building again.
+        function apply(grid, bName, buffName, workyard, onResult) {
+            var bShown = S.core.locale.buiNamed(bName);
+            var fShown = S.core.locale.resNamed(buffName);
+            if (!claim(grid)) {
+                S.kernel.log(category, fShown, 'on', bShown, 'grid', grid,
+                             'not sent: another buff is on its way there, left for a later pass');
+                return false;
+            }
+            var judged = judge(grid, bName, buffName);
+            function onDone(r) {
+                judged(r);
                 if (typeof onResult === 'function') onResult(r);
             }
 
             if (!S.core.actions.attempt(
                     S.core.buffs.building(buffName, grid, bName, workyard), onDone)) {
+                releaseClaim(grid, engine);
                 S.kernel.error(category, 'could not start buff', fShown, 'on', bShown,
                                'grid', grid);
                 return false;
@@ -105,18 +196,21 @@
             return true;
         }
 
-        return {
-            HOLD_MS:  holdMs,
-            breaker:  breaker,
-            holds:    getHolds,
-            eligible: eligible,
-            apply:    apply
-        };
+        engine.HOLD_MS  = holdMs;
+        engine.breaker  = breaker;
+        engine.holds    = getHolds;
+        engine.claim    = claim;
+        engine.eligible = eligible;
+        engine.judge    = judge;
+        engine.apply    = apply;
+        return engine;
     }
 
     S.core.buffing = {
-        HOLD_MS: HOLD_MS,
-        create:  create
+        HOLD_MS:       HOLD_MS,
+        CLAIM_MS:      CLAIM_MS,
+        create:        create,
+        foreignClaims: foreignClaims
     };
 
 }(Steward));

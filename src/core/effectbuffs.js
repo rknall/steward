@@ -10,6 +10,10 @@
  * (S.core.buffs.reaches). A definition or building list that cannot be read is
  * reported as null, never as "no building", and nothing is sent on it.
  *
+ * targets() also serves the ordinary production buffs a quest step names: with
+ * opts.workyards it lists the workyards such a buff may go to. They are applied
+ * with S.core.buffs.building, not with apply here.
+ *
  * apply gives an action def for S.core.actions.attempt. It spends the item, so
  * it is never sent twice.
  */
@@ -26,24 +30,35 @@
     // read and none is a target; null means that is not known. An empty list is
     // not known either, since an island still loading reads as empty. One pass,
     // so the definition is read once however many buildings stand.
-    function targets(item) {
-        return S.kernel.hostRead.pass(function () { return targetsNow(item); });
+    // opts.workyards: only workyards count, and the item's Workyard target
+    // matches them as well.
+    function targets(item, opts) {
+        var workyards = !!opts && opts.workyards === true;
+        return S.kernel.hostRead.pass(function () { return targetsNow(item, workyards); });
     }
 
-    function targetsNow(item) {
+    function targetsNow(item, workyards) {
         var buildings = S.core.buildings;
         var lr = buildings.nonEmptyListRead();
         if (!S.kernel.read.isOk(lr)) return null;
         var judged = {};
+        var yards = {};
         var out = [];
         var unknown = false;
         for (var i = 0; i < lr.value.length; i++) {
             var name = buildings.name(lr.value[i]);
             // Prefixed, so no building name can meet an inherited key.
             var key = 'n:' + name;
-            if (judged[key] === undefined) judged[key] = S.core.buffs.reaches(item, name);
+            if (judged[key] === undefined) judged[key] = S.core.buffs.reaches(item, name, workyards);
             if (judged[key] === null) unknown = true;
             if (judged[key] !== true) continue;
+            if (workyards) {
+                // Same name, same kind: read again only while no building of
+                // the name gave an answer.
+                if (typeof yards[key] !== 'boolean') yards[key] = buildings.isWorkyard(lr.value[i]);
+                if (yards[key] === null) unknown = true;
+                if (yards[key] !== true) continue;
+            }
             var grid = buildings.grid(lr.value[i]);
             if (S.kernel.is.num(grid) && grid > 0) out.push({ name: name, grid: grid });
             else unknown = true;
