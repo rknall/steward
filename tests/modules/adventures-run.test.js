@@ -2855,6 +2855,137 @@ t.test('Retrain: a reload after the send sends no second order', function () {
     assert.deepStrictEqual(ordersOf(w), ['Knight 4', 'Rifle 10']);
 });
 
+// Retrain at 10 lost Rifle with only 4 free settlers.
+function shortSettlers(o) {
+    o = o || {};
+    var w = homeWorld({ free: { Rifle: 10 }, pop: 4, population: o.population,
+        settings: o.settings || { retrain: true } });
+    series(w, { step: w.S.RunStep.Retrain, run: { snapshot: { Rifle: 20 } } });
+    return w;
+}
+
+function assertToppedUp(w) {
+    drive(w, { until: at('Next') });
+    assertStep(w, 'Next');
+    assert.deepStrictEqual(popBuffs(w), [6]);
+    assert.deepStrictEqual(ordersOf(w), ['Rifle 10']);
+    assert.strictEqual(countOf(w, 'Retrain', 'Population'), 1);
+    assert.strictEqual(countOf(w, 'Population', 'Retrain'), 1);
+    assert.strictEqual(countOf(w, 'Retrain', 'Next'), 1);
+}
+
+t.test('Retrain: short of settlers goes back to Population, tops up and orders once', function () {
+    assertToppedUp(shortSettlers());
+});
+
+t.test('Retrain: Resume of a RetrainFailed pause tops up the settlers and orders', function () {
+    var w = shortSettlers();
+    w.st.pause(w.S.RunPause.RetrainFailed, 'test');
+    assert.strictEqual(w.S.modules.adventures.run.resume(), true);
+    assertToppedUp(w);
+});
+
+t.test('Retrain: short of settlers with no population buff pauses or skips by the Population rules', function () {
+    var w = shortSettlers({ population: 0 });
+    drive(w);
+    assertPaused(w, w.S.RunPause.RetrainShort);
+    assert.strictEqual(countOf(w, 'Retrain', 'Population'), 1);
+    assert.strictEqual(popBuffs(w).length, 0);
+    assert.strictEqual(w.productionOrders.length, 0);
+
+    w = shortSettlers({ population: 0, settings: { retrain: true, retrainSettlersOnly: true } });
+    drive(w, { until: at('Next') });
+    assertStep(w, 'Next');
+    assert.ok(logged(w, /retraining skipped: not enough settlers/));
+    assert.strictEqual(popBuffs(w).length, 0);
+    assert.strictEqual(w.productionOrders.length, 0);
+});
+
+t.test('Retrain: with a population limit decision it does not go back and pauses RetrainFailed', function () {
+    var w = homeWorld({ free: { Rifle: 10, Bow: 0 }, pop: 4 });
+    series(w, { step: w.S.RunStep.Retrain, run: { snapshot: { Rifle: 20, Bow: 5 }, retrainSkip: ['Bow'] } });
+    drive(w);
+    assertPaused(w, w.S.RunPause.RetrainFailed, /cannot afford: Population/);
+    assert.strictEqual(countOf(w, 'Retrain', 'Population'), 0);
+    assert.strictEqual(popBuffs(w).length, 0);
+});
+
+t.test('Retrain: while a sent order is unseen, a settler shortage changes no step and sends nothing', function () {
+    var w = homeWorld({ free: { Rifle: 10 } });
+    var send = w.gi.mClientMessages.SendMessagetoServer;
+    w.gi.mClientMessages.SendMessagetoServer = function (id, zone, data) {
+        if (id !== 91) return send.apply(this, arguments);
+        w.productionOrders.push({ unit: data.type_string, amount: data.amount * data.stacks, t: w.t });
+    };
+    series(w, { step: w.S.RunStep.Retrain, run: { snapshot: { Rifle: 20 } } });
+    tick(w);
+    play(w, function () { return w.productionOrders.length === 1; });
+    inFlight(w);
+    w.kernelPause();
+    w.pop = 0;
+    drive(w, { max: 200 });
+    assertPaused(w, w.S.RunPause.NotObserved, /order of Rifle/);
+    assert.strictEqual(stepName(w), 'Retrain');
+    assert.strictEqual(countOf(w, 'Retrain', 'Population'), 0);
+    assert.strictEqual(popBuffs(w).length, 0);
+    assert.deepStrictEqual(ordersOf(w), ['Rifle 10']);
+});
+
+t.test('Retrain: one unreadable queue at the precheck retries, no pause, one order goes out', function () {
+    var w = homeWorld({ free: { Rifle: 10 } });
+    var unreadable = w.S.core.production.QUEUE_UNREADABLE;
+    assert.strictEqual(typeof unreadable, 'string');
+    var refused = 0;
+    var base = w.S.core.production.order;
+    w.S.core.production.order = function () {
+        var def = base.apply(this, arguments);
+        var pre = def.precheck;
+        def.precheck = function () {
+            if (refused < 1) {
+                refused++;
+                return unreadable;
+            }
+            return pre.apply(this, arguments);
+        };
+        return def;
+    };
+    series(w, { step: w.S.RunStep.Retrain, run: { snapshot: { Rifle: 20 } } });
+    drive(w, { until: at('Next') });
+    assertStep(w, 'Next');
+    assert.strictEqual(refused, 1, 'the precheck refused once');
+    assert.deepStrictEqual(ordersOf(w), ['Rifle 10']);
+});
+
+t.test('Population: a late order in the queue does not count as troops landing from transit', function () {
+    var w = homeWorld({ free: { Rifle: 10 }, pop: 4 });
+    series(w, { step: w.S.RunStep.Population, run: {
+        snapshot: { Rifle: 30 },
+        transit: travelling({ Rifle: 8 }, w.t + LONG_MS),
+        marks: { 'order:Rifle': { sentAt: null, seen: false, sentOnce: true } }
+    } });
+    tick(w);
+    w.queues[0].entries.push({ type: 'Rifle', amount: 12 });
+    drive(w, { until: at('Next') });
+    assertStep(w, 'Next');
+    assert.strictEqual(w.productionOrders.length, 0);
+    assert.deepStrictEqual(transitOf(w)[0].army, { Rifle: 8 });
+});
+
+t.test('Retrain: unreadable free population waits, then goes on once it reads', function () {
+    var w = homeWorld({ free: { Rifle: 10 } });
+    w.pop = 'unreadable';
+    series(w, { step: w.S.RunStep.Retrain, run: { snapshot: { Rifle: 20 } } });
+    tick(w);
+    play(w);
+    assertStep(w, 'Retrain');
+    waiting(w, /free population not readable/);
+    assert.strictEqual(w.productionOrders.length, 0);
+    w.pop = 100;
+    drive(w, { until: at('Next') });
+    assertStep(w, 'Next');
+    assert.deepStrictEqual(ordersOf(w), ['Rifle 10']);
+});
+
 // ---- 18. Repetition ------------------------------------------------------------------
 
 t.test('Repetition: End repetition during map 2 of x3 stops after map 2', function () {

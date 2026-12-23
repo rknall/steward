@@ -1532,6 +1532,29 @@
         return out.join('; ');
     }
 
+    // The rows of a joint shortfall, split into the free settlers, which a
+    // population buff can cover, and every other cost, which it cannot:
+    // { pop: row or null, others: [rows] }.
+    function splitShort(list) {
+        var out = { pop: null, others: [] };
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].name === S.core.resources.POPULATION) out.pop = list[i];
+            else out.others.push(list[i]);
+        }
+        return out;
+    }
+
+    // Whether a retrain order of this run went out and still has its mark.
+    // Resume clears only the send time of an order that was not seen, so
+    // sentOnce still tells that it can reach the queue late.
+    function orderWentOut(r) {
+        for (var name in (r.marks || {})) {
+            if (has(r.marks, name) && name.indexOf(ORDER) === 0 && r.marks[name] &&
+                    r.marks[name].sentOnce === true) return true;
+        }
+        return false;
+    }
+
     // Tops up free population to what the retrain orders need, with as few
     // buffs as the stock allows. The ask of a buff is saved on its mark
     // (count) together with the free population read before it (popBase).
@@ -1549,13 +1572,18 @@
     // and free population that drops for another reason between popBase and
     // the judgement makes a full buff look short; both are judged as the
     // limit, which spends nothing and only narrows this run's retrain.
+    // Retrain comes back here when free settlers no longer cover its orders,
+    // so these rules decide every shortage of settlers.
     function population(r, inv) {
         var RS = S.RunStep;
         if (!retrainOn()) {
             st().go(RS.Next, 'retrain off');
             return;
         }
-        settleTransit(r, inv);
+        // An order that went out can still raise the queue late. That rise is
+        // not a landing, so troops in transit are not settled against it.
+        if (orderWentOut(r)) r.transitBase = null;
+        else settleTransit(r, inv);
         var m = missing(r, inv);
         if (!m.ok) {
             ld().waitRead(r, 'troops or production queues');
@@ -1576,12 +1604,9 @@
             ld().waitRead(r, 'unit costs');
             return;
         }
-        var popLine = null;
-        var others = [];
-        for (var i = 0; i < j.length; i++) {
-            if (j[i].name === S.core.resources.POPULATION) popLine = j[i];
-            else others.push(j[i]);
-        }
+        var split = splitShort(j);
+        var popLine = split.pop;
+        var others = split.others;
         if (popLine && popLine.have === null) {
             ld().waitRead(r, 'free population');
             return;
@@ -1683,7 +1708,9 @@
     // barracks). An order whose units reached the queue drops out of the
     // recomputed plan, and its mark with it. A verified order keeps its mark
     // until then, so a queue that lags gets no second order. Types the
-    // population limit left out are not ordered.
+    // population limit left out are not ordered. When free settlers do not
+    // cover a new round of orders, the run goes back to Population, which tops
+    // them up, skips the retrain or pauses by its own rules.
     function retrain(r, inv) {
         var RS = S.RunStep;
         if (!retrainOn()) {
@@ -1731,6 +1758,27 @@
             st().pause(S.RunPause.RetrainFailed, 'order ' + unit + ' failed: ' + f.reason);
         }, 'retrain', open);
         if (next !== 'new') return;
+        // Checked only here because no order is in flight at this point, so
+        // the step can change without losing one. Not after a population
+        // limit decision: no buff can help then, and Population would return
+        // at once. It cannot loop, because Population prices the same orders
+        // with the same check and returns only when the settlers cover them.
+        if (!S.kernel.is.array(r.retrainSkip)) {
+            var j = S.core.production.jointShortfalls(orders);
+            if (j === null) {
+                ld().waitRead(r, 'unit costs');
+                return;
+            }
+            var pop = splitShort(j).pop;
+            if (pop && pop.have === null) {
+                ld().waitRead(r, 'free population');
+                return;
+            }
+            if (pop) {
+                st().go(RS.Population, 'not enough settlers: ' + shortText([pop]));
+                return;
+            }
+        }
         log('retrain: ' + S.core.army.text(want));
         var round = ld().startRound(r, RS.Retrain, []);
         for (i = 0; i < orders.length; i++) orderOne(r, round, orders[i]);

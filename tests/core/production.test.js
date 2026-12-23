@@ -275,6 +275,73 @@ t.test('a late first order verifies on the retry without a second send', functio
     assert.strictEqual(r.results[0].sends, 1);
 });
 
+// Units the messages from index from on order.
+function ordered(b, from) {
+    return b.sent.messages.slice(from || 0).reduce(function (sum, m) {
+        return sum + m.data.amount * m.data.stacks;
+    }, 0);
+}
+
+t.test('a queue count below the baseline never raises the order above n', function () {
+    var b = setup();
+    b.world.free = 1000;
+    b.world.stock.Gold = 100000;
+    b.world.queues[0].entries.push({ type: 'Rifleman', amount: 1506 });
+    var def = b.P.order('Rifleman', 241);
+    var send = def.send;
+    def.send = function (base) {
+        b.world.queues[0].entries[0].amount = 1405;
+        return send.call(def, base);
+    };
+    def.retries = 0;
+    b.H.clearLogs();
+    run(b, def);
+    assert.strictEqual(ordered(b), 241);
+    var lines = b.H.logs().filter(function (l) {
+        return l.category === 'production' && String(l.args[0]).indexOf('below the 1506 before the order') !== -1;
+    });
+    assert.strictEqual(lines.length, 1);
+});
+
+t.test('a retry after an older entry left the queue orders at most n', function () {
+    var b = setup();
+    b.world.queues[0].entries.push({ type: 'Rifleman', amount: 100 });
+    var firstSend = 0;
+    var r = run(b, b.P.order('Rifleman', 50), function (n) {
+        // The older entry ends and nothing of the first order arrives.
+        if (n === 1) {
+            firstSend = b.sent.messages.length;
+            b.world.queues[0].entries.length = 0;
+        }
+    });
+    assert.strictEqual(r.results[0].sends, 2);
+    assert.strictEqual(ordered(b, firstSend), 50);
+});
+
+t.test('a queue unreadable at the first send sends nothing and refuses', function () {
+    var b = setup();
+    var def = b.P.order('Rifleman', 5);
+    var send = def.send;
+    def.send = function (base) {
+        b.world.unreadable = true;
+        return send.call(def, base);
+    };
+    var r = run(b, def);
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Refused);
+    assert.strictEqual(r.results[0].reason, b.S.core.actions.NOT_SENT);
+    assert.strictEqual(r.results[0].sends, 0);
+    assert.strictEqual(b.sent.messages.length, 0);
+});
+
+t.test('the unreadable queue refusal is registered as a failed read', function () {
+    var b = setup();
+    assert.strictEqual(typeof b.P.QUEUE_UNREADABLE, 'string');
+    assert.strictEqual(b.S.kernel.read.isReadRefusal(b.P.QUEUE_UNREADABLE), true);
+    b.world.unreadable = true;
+    var r = run(b, b.P.order('Rifleman', 5));
+    assert.strictEqual(r.results[0].reason, b.P.QUEUE_UNREADABLE);
+});
+
 t.test('jointShortfalls reports units that fit alone but not together', function () {
     var b = setup();
     b.world.free = 10;
