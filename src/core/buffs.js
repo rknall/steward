@@ -71,6 +71,11 @@
     // target but are not production buffs, so only this type is offered.
     var PRODUCTION_BUFF_TYPE = 0;
 
+    // GetBuffType() of an item that acts at once and is then gone: it never
+    // stays on the building, so the building needs no free buff slot and shows
+    // no running buff afterwards.
+    var INSTANT_BUFF_TYPE = 2;
+
     // Target-description token that stands for every workyard, which covers
     // every mine and mason, industrial (Epic*) mines included (confirmed in
     // game).
@@ -587,37 +592,52 @@
         } catch (e) { return null; }
     }
 
-    // Quest target names of a buff definition (its target description is a
-    // comma list). Targets only widen the quest match, so any failure is [].
-    function targetsOf(name) {
-        var out = [];
+    // Target names of a buff definition (its target description is a comma
+    // list), or null when they could not be read: definition or method missing,
+    // a throw, or a text that is no string. [] is a readable "names nothing".
+    function targetsRead(name) {
         try {
             var text = defOf(name).GetTargetDescription_string();
-            var parts = String(text).split(',');
+            if (typeof text !== 'string') return null;
+            var out = [];
+            var parts = text.split(',');
             for (var i = 0; i < parts.length; i++) {
                 var p = parts[i].replace(/^\s+|\s+$/g, '');
                 if (p) out.push(p);
             }
-        } catch (e) { return []; }
-        return out;
+            return out;
+        } catch (e) { return null; }
     }
 
-    // Target group of a buff definition, trimmed; '' when it has none or it
-    // cannot be read.
-    function groupOf(name) {
+    // targetsRead for callers whose targets only widen a match, so any failure
+    // is [].
+    function targetsOf(name) {
+        return targetsRead(name) || [];
+    }
+
+    // Target group of a buff definition, trimmed: '' when it has none, null
+    // when it could not be read.
+    function groupRead(name) {
         try {
             var g = defOf(name).GetTargetGroup_string();
-            return typeof g === 'string' ? g.replace(/^\s+|\s+$/g, '') : '';
-        } catch (e) { return ''; }
+            return typeof g === 'string' ? g.replace(/^\s+|\s+$/g, '') : null;
+        } catch (e) { return null; }
     }
 
-    // Whether the host puts this building in the target group. Any failure is
-    // no match, so an unreadable group never widens what a buff may target.
+    // groupRead with '' for a failure too.
+    function groupOf(name) {
+        return groupRead(name) || '';
+    }
+
+    // Whether the host puts this building in the target group; null when the
+    // group container is missing, throws or gives no answer. No group is a
+    // readable false.
     function groupContains(group, buildingName) {
         if (!group) return false;
         try {
-            return !!game.def(TARGET_GROUPS_DEF).targetGroups.groupContains(group, buildingName);
-        } catch (e) { return false; }
+            var v = game.def(TARGET_GROUPS_DEF).targetGroups.groupContains(group, buildingName);
+            return v === undefined || v === null ? null : !!v;
+        } catch (e) { return null; }
     }
 
     // GetBuffType() of a buff definition as a number; null when the
@@ -654,7 +674,8 @@
         return out;
     }
 
-    // groupContains, shared across the buildings of one host-read pass.
+    // groupContains, shared across the buildings of one host-read pass. The
+    // null of a failed read is kept.
     function groupHas(group, buildingName) {
         return S.kernel.hostRead.cached('buffs.groupContains|' + group + '|' + buildingName, function () {
             return groupContains(group, buildingName);
@@ -663,12 +684,31 @@
 
     // How a buff's definition reaches this building: 'name', 'workyard' (the
     // Workyard token, only for a workyard), 'group' or null. The one place
-    // this rule exists, shared by the candidate scan and the single-name match.
+    // this rule exists, shared by the candidate scan, the single-name match and
+    // reaches. An unreadable group is no match, so it never widens what a buff
+    // may target.
     function viaOf(targets, group, buildingName, workyard) {
         if (targets.indexOf(buildingName) !== -1) return 'name';
         if (workyard && targets.indexOf(WORKYARD_TARGET) !== -1) return 'workyard';
-        if (groupHas(group, buildingName)) return 'group';
+        if (groupHas(group, buildingName) === true) return 'group';
         return null;
+    }
+
+    // Whether the definition of this item names this building or its group:
+    // true, false, or null when that could not be read. A match stands even
+    // when another part was unreadable; without one, any unreadable part leaves
+    // the answer open. The pass makes the rule and the null test below see the
+    // same group read, and lets a caller's own pass judge many buildings on one
+    // read of the definition.
+    function reaches(name, buildingName) {
+        if (typeof buildingName !== 'string' || !buildingName) return null;
+        return S.kernel.hostRead.pass(function () {
+            var targets = S.kernel.hostRead.cached('buffs.targetsRead|' + name, function () { return targetsRead(name); });
+            var group = S.kernel.hostRead.cached('buffs.groupRead|' + name, function () { return groupRead(name); });
+            if (viaOf(targets || [], group || '', buildingName, false) !== null) return true;
+            if (targets === null || group === null || groupHas(group, buildingName) === null) return null;
+            return false;
+        });
     }
 
     // Every buff whose definition targets this building: by name, through the
@@ -1217,6 +1257,7 @@
         adventureItem: adventureItem,
         adventureBurst: adventureBurst,
         targetsOf:     targetsOf,
+        reaches:       reaches,
         adventureTarget: adventureTarget,
         buffTypeOf:    buffTypeOf,
         buildingBuffCandidates: candidatesOnce,
@@ -1224,6 +1265,7 @@
         buildingBuffMatch: buildingBuffMatch,
         building:      building,
         PRODUCTION_BUFF_TYPE: PRODUCTION_BUFF_TYPE,
+        INSTANT_BUFF_TYPE: INSTANT_BUFF_TYPE,
         WORKYARD_TARGET: WORKYARD_TARGET,
         population:    population,
         populationStock: populationStock,

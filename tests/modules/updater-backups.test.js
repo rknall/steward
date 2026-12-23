@@ -345,3 +345,43 @@ t.test('read returns the namespaces or the reason', function () {
     assert.strictEqual(bad.ok, false);
     assert.strictEqual(typeof bad.message, 'string');
 });
+
+// ---- runtime state of the other modules -------------------------------------------------------
+
+t.test('create leaves out the runtime state of every module', function () {
+    var s = setup();
+    seedSettings(s);
+    s.S.modules.thirdOne = { STATE_NS: 'thirdState' };
+    s.S.modules.noState = {};
+    s.host.settings['steward.questsState'] = { starts: { WeddingInvitation: true } };
+    s.host.settings['steward.thirdState'] = { a: 1 };
+    var res = s.B.create('0.11.0', '0.12.0');
+    assert.deepStrictEqual(Object.keys(fileBody(s, res.path).namespaces).sort(), ['kernel', 'mining']);
+});
+
+t.test('restore keeps the stored runtime state, whatever the file holds', function () {
+    var s = setup();
+    seedSettings(s);
+    s.S.modules.thirdOne = { STATE_NS: 'thirdState' };
+    var res = s.B.create('0.11.0', '0.12.0');
+    // A file of a build that still backed the state up.
+    var body = fileBody(s, res.path);
+    body.namespaces.questsState = { starts: { WeddingInvitation: false, SharpClaw: true } };
+    body.namespaces.thirdState = { a: 'old' };
+    body.namespaces.updaterState = { lastCheck: 1 };
+    s.fs.disk[res.path] = JSON.stringify(body);
+    var stored = { starts: { WeddingInvitation: true, TheLittlePanda: false } };
+    s.host.settings['steward.questsState'] = plain(stored);
+    s.host.settings['steward.thirdState'] = { a: 'new' };
+    assert.strictEqual(s.B.restore(res.record, { state: { lastCheck: 7 } }), true);
+    assert.deepStrictEqual(plain(s.host.settings['steward.questsState']), stored);
+    assert.deepStrictEqual(plain(s.host.settings['steward.thirdState']), { a: 'new' });
+    assert.deepStrictEqual(plain(s.host.settings['steward.updaterState']), { lastCheck: 7 });
+
+    delete s.host.settings['steward.questsState'];
+    s.host.settings['steward.thirdState'] = 'junk';
+    assert.strictEqual(s.B.restore(res.record, {}), true);
+    assert.strictEqual('steward.questsState' in s.host.settings, false);
+    assert.strictEqual('steward.thirdState' in s.host.settings, false);
+    assert.strictEqual('steward.updaterState' in s.host.settings, false);
+});

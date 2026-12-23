@@ -12,8 +12,10 @@
  *                re-puts every pass; an entry not re-put within TTL_MS is
  *                gone, so an owner that stops running stops reserving.
  *   - holds:     hold(owner, key, h), with the same TTL. A hold names a
- *                production kind (S.ProductionKind) or one item that other
- *                owners must not order while it is live.
+ *                production kind (S.ProductionKind), one item or one production
+ *                type (a number, one host queue) that other owners must not
+ *                order while it is live. release(owner, key) ends one hold
+ *                early; drop removes needs only.
  *   - providers: provide(owner, fn) is pulled on every read. State that
  *                persists elsewhere (a paused run whose module plan does not
  *                run) is reported through it without any re-put.
@@ -24,7 +26,7 @@
  *
  * Every read returns copies, so a caller cannot change the stored entries.
  * The ledger knows nothing about queues or buildings; isHeld takes the
- * profile kind from its caller.
+ * profile kind and the production type from its caller.
  *
  * State is memory only and built fresh each time this file runs, so a script
  * reload empties every need, hold and provider; owners re-put on their next
@@ -82,7 +84,11 @@
     function holdProblem(owner, key, h) {
         if (missing(owner) || missing(key)) return 'missing owner or key';
         if (!h || typeof h !== 'object') return 'no hold';
-        if (missing(h.kind) && missing(h.item)) return 'hold names neither kind nor item';
+        // A type that no need can match would hold nothing without a trace.
+        if (!missing(h.type) && (typeof h.type !== 'number' || !isFinite(h.type))) {
+            return 'type ' + h.type + ' is not a number';
+        }
+        if (missing(h.kind) && missing(h.item) && missing(h.type)) return 'hold names no kind, item or type';
         return null;
     }
 
@@ -105,7 +111,8 @@
             key:   String(key),
             label: h.label,
             kind:  missing(h.kind) ? null : h.kind,
-            item:  missing(h.item) ? null : h.item
+            item:  missing(h.item) ? null : h.item,
+            type:  missing(h.type) ? null : h.type
         };
     }
 
@@ -138,6 +145,11 @@
     function drop(owner, key) {
         owner = String(owner);
         if (has(needs, owner)) delete needs[owner][String(key)];
+    }
+
+    function release(owner, key) {
+        owner = String(owner);
+        if (has(holdMap, owner)) delete holdMap[owner][String(key)];
     }
 
     // The provider stays registered: it reports state the owner keeps
@@ -244,9 +256,9 @@
         return out;
     }
 
-    // The first live hold of another owner that covers this item or kind, or
-    // null. An owner never blocks itself: its own holds guard its own work.
-    function isHeld(kind, item, exceptOwner) {
+    // The first live hold of another owner that covers this item, kind or
+    // type, or null. An owner never blocks itself: its own holds guard its own work.
+    function isHeld(kind, item, exceptOwner, type) {
         var all = holds();
         var except = missing(exceptOwner) ? null : String(exceptOwner);
         for (var i = 0; i < all.length; i++) {
@@ -254,6 +266,7 @@
             if (except !== null && h.owner === except) continue;
             if (h.item !== null && !missing(item) && h.item === item) return h;
             if (h.kind !== null && !missing(kind) && h.kind === kind) return h;
+            if (h.type !== null && !missing(type) && h.type === type) return h;
         }
         return null;
     }
@@ -265,6 +278,7 @@
     api.drop      = drop;
     api.dropOwner = dropOwner;
     api.hold      = hold;
+    api.release   = release;
     api.provide   = provide;
     api.list      = list;
     api.holds     = holds;

@@ -78,6 +78,8 @@
     STEPS[S.QuestStep.ResourceProduced]  = 'Produce {0}';
     STEPS[S.QuestStep.GoodsBought]       = 'Buy goods at the Trade Office';
     STEPS[S.QuestStep.GoodsSold]         = 'Sell goods at the Trade Office';
+    STEPS[S.QuestStep.ResourceOwned]     = 'Own {0}';
+    STEPS[S.QuestStep.BuildingOwned]     = 'Have {0}';
     STEPS[S.QuestStep.UnitOwned]         = 'Have {0}';
     STEPS[S.QuestStep.UnitPaid]          = 'Hand in {0}';
     STEPS[S.QuestStep.ResourcePaid]      = 'Pay {0}';
@@ -88,6 +90,7 @@
     STEPS[S.QuestStep.ItemsProduced]     = 'Make {0}';
     STEPS[S.QuestStep.FriendBuffed]      = 'Buff a friend';
     STEPS[S.QuestStep.SpecialistTask]    = 'Send a specialist';
+    STEPS[S.QuestStep.AdventureCompleted] = 'Complete adventure {0}';
     STEPS[S.QuestStep.BuildingDestroyed] = 'Destroy a building';
     STEPS[S.QuestStep.SubQuest]          = 'Finish another quest';
     STEPS[S.QuestStep.ClickObject]       = 'Click an object';

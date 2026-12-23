@@ -1,0 +1,202 @@
+'use strict';
+
+var t = require('../runner');
+var harness = require('../harness');
+var A = require('../stubs/army');
+var AC = require('../stubs/actions');
+
+var assert = t.assert;
+
+var CAKE = 'QuestBuff_WeddingCake';
+
+function plain(v) { return JSON.parse(JSON.stringify(v)); }
+
+function boom() { throw new Error('boom'); }
+
+// A building stand-in with a name and a grid.
+function bui(name, grid) {
+    return {
+        GetBuildingName_string: function () { return name; },
+        GetGrid: function () { return grid; }
+    };
+}
+
+function def(type, targets, group) {
+    return {
+        GetBuffType: function () { return type; },
+        GetTargetDescription_string: function () { return targets; },
+        GetTargetGroup_string: function () { return group || ''; }
+    };
+}
+
+// A booted home island with a Mayorhouse at 300, the packet recorder and the
+// given stock. env.list is the building list (null: unreadable), env.onSend
+// runs when a packet goes out.
+function setup(amount) {
+    var H = harness.boot();
+    var S = H.Steward;
+    var buff = { type: CAKE, amount: amount };
+    var defs = { };
+    defs[CAKE] = def(2, 'Mayorhouse');
+    A.install(H, { buffs: [buff], buffDefs: defs });
+    var sent = AC.wire(H);
+    var env = { home: true, onSend: null, list: [bui('Bakery', 100), bui('Mayorhouse', 300)] };
+    var gi = H.host.game.gi;
+    var send = gi.SendServerAction;
+    gi.SendServerAction = function () {
+        send.apply(this, arguments);
+        if (env.onSend) env.onSend();
+    };
+    gi.isOnHomzone = function () { return env.home; };
+    S.core.buildings.nonEmptyListRead = function () {
+        if (!env.list || !env.list.length) return S.kernel.read.unreadable('building list unreadable');
+        return S.kernel.read.ok(env.list);
+    };
+    S.core.buildings.byGrid = function (g) {
+        for (var i = 0; i < env.list.length; i++) if (env.list[i].GetGrid() === g) return env.list[i];
+        return null;
+    };
+    return { H: H, S: S, E: S.core.effectbuffs, sent: sent, env: env, buff: buff, defs: defs };
+}
+
+function run(s, d) {
+    var res = null;
+    s.S.core.actions.attempt(d, function (r) { res = r; });
+    AC.drive(s.H);
+    return res;
+}
+
+function apply(s, name) { return run(s, s.E.apply(CAKE, 300, name || 'Mayorhouse')); }
+
+function refused(s, reason) {
+    var res = apply(s);
+    assert.strictEqual(res.status, s.S.ActionResult.Refused);
+    assert.strictEqual(res.reason, reason);
+    assert.strictEqual(s.sent.actions.length, 0);
+}
+
+function breakStock(s) {
+    s.H.host.game.gi.mCurrentPlayer.getAvailableBuffs_vector = boom;
+}
+
+t.test('targets: the matching buildings, lowest grid first, on one read of the definition', function () {
+    var s = setup(1);
+    var reads = 0;
+    s.defs[CAKE].GetTargetDescription_string = function () { reads++; return 'Mayorhouse, Tavern'; };
+    s.env.list = [bui('Tavern', 900), bui('Bakery', 100), bui('Mayorhouse', 1000), bui('Tavern', 50)];
+    assert.deepStrictEqual(plain(s.E.targets(CAKE)), [
+        { name: 'Tavern', grid: 50 }, { name: 'Tavern', grid: 900 }, { name: 'Mayorhouse', grid: 1000 }
+    ]);
+    assert.strictEqual(reads, 1);
+});
+
+t.test('targets: each building name is judged once', function () {
+    var s = setup(1);
+    var asked = [];
+    var reaches = s.S.core.buffs.reaches;
+    s.S.core.buffs.reaches = function (item, name) { asked.push(name); return reaches(item, name); };
+    s.env.list = [bui('Bakery', 1), bui('Bakery', 2), bui('Mayorhouse', 3), bui('Bakery', 4)];
+    s.E.targets(CAKE);
+    assert.deepStrictEqual(asked, ['Bakery', 'Mayorhouse']);
+});
+
+t.test('targets: [] only when every building answered no', function () {
+    var s = setup(1);
+    s.env.list = [bui('Bakery', 100)];
+    assert.deepStrictEqual(plain(s.E.targets(CAKE)), []);
+    s.env.list = [bui('Bakery', 100), bui('', 200)];
+    assert.strictEqual(s.E.targets(CAKE), null, 'a building without a readable name');
+    s.env.list = [bui('Mayorhouse', null)];
+    assert.strictEqual(s.E.targets(CAKE), null, 'a target without a readable grid');
+    s.env.list = [];
+    assert.strictEqual(s.E.targets(CAKE), null, 'an empty list proves nothing');
+    s.env.list = null;
+    assert.strictEqual(s.E.targets(CAKE), null, 'an unreadable list');
+});
+
+t.test('targets: an unreadable definition is null, an unreadable group beside a match is not', function () {
+    var s = setup(1);
+    s.defs[CAKE].GetTargetGroup_string = boom;
+    assert.deepStrictEqual(plain(s.E.targets(CAKE)), [{ name: 'Mayorhouse', grid: 300 }]);
+    s.defs[CAKE].GetTargetDescription_string = boom;
+    assert.strictEqual(s.E.targets(CAKE), null);
+    assert.strictEqual(s.E.targets('Missing'), null);
+});
+
+t.test('apply: one packet 61 with amount 0 to the building, verified by the stock drop', function () {
+    var s = setup(2);
+    s.env.onSend = function () { s.buff.amount = 1; };
+    var d = s.E.apply(CAKE, 300, 'Mayorhouse');
+    var res = run(s, d);
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.sent.actions[0].id, 61);
+    assert.strictEqual(s.sent.actions[0].p2, 300);
+    assert.strictEqual(s.sent.actions[0].p3, 0);
+    assert.strictEqual(s.sent.actions[0].data.toKeyString(), CAKE);
+    assert.strictEqual(d.describe({ stock: 2 }), 'stock 2 -> 1');
+    assert.strictEqual(d.describe({ stock: null }), 'stock ? -> 1');
+});
+
+t.test('apply: never sends twice when the effect is not seen', function () {
+    var s = setup(2);
+    var res = apply(s);
+    assert.strictEqual(res.status, s.S.ActionResult.Failed);
+    assert.strictEqual(res.sends, 1);
+    assert.strictEqual(s.sent.actions.length, 1);
+});
+
+t.test('apply: an unreadable stock never verifies', function () {
+    var s = setup(2);
+    s.env.onSend = function () { breakStock(s); };
+    assert.strictEqual(apply(s).status, s.S.ActionResult.Failed);
+    assert.strictEqual(s.sent.actions.length, 1);
+    var d = s.E.apply(CAKE, 300, 'Mayorhouse');
+    var fresh = setup(0).E.apply(CAKE, 300, 'Mayorhouse');
+    assert.strictEqual(d.check({ stock: 2 }), false);
+    assert.strictEqual(fresh.check({ stock: null }), false);
+    assert.strictEqual(fresh.check({ stock: 1 }), true);
+});
+
+t.test('apply: refuses off home, a bad grid, another type, no stock and unreadable stock', function () {
+    var s = setup(1);
+    s.env.home = false;
+    refused(s, 'not on the home island');
+    s.env.home = true;
+    assert.strictEqual(run(s, s.E.apply(CAKE, 0, 'Mayorhouse')).reason, 'no target grid');
+    s.defs[CAKE].GetBuffType = function () { return 0; };
+    refused(s, 'item does not act at once');
+    s.defs[CAKE].GetBuffType = function () { return 2; };
+    s.buff.amount = 0;
+    refused(s, 'no item in stock');
+    breakStock(s);
+    refused(s, s.S.core.buffs.STOCK_UNREADABLE);
+});
+
+t.test('apply: refuses a changed building and an item that does not target it', function () {
+    var s = setup(1);
+    s.env.list = [bui('Bakery', 300)];
+    refused(s, 'building changed');
+    s.env.list = [];
+    refused(s, 'building changed');
+    s.env.list = [bui('Bakery', 300)];
+    var res = apply(s, 'Bakery');
+    assert.strictEqual(res.reason, 'item does not target Bakery');
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('apply: an unreadable type or target is a read refusal and sends nothing', function () {
+    var s = setup(1);
+    s.defs[CAKE].GetTargetDescription_string = boom;
+    refused(s, s.E.TARGET_UNREADABLE);
+    s.defs[CAKE].GetBuffType = boom;
+    refused(s, s.E.TYPE_UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(s.E.TARGET_UNREADABLE), true);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(s.E.TYPE_UNREADABLE), true);
+});
+
+t.test('apply: waits while autoTSO runs in this client', function () {
+    var s = setup(1);
+    s.H.ctx.aQueue = { queue: [], last: s.S.kernel.now() };
+    refused(s, s.S.kernel.foreign.HELD);
+});

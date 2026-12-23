@@ -58,11 +58,18 @@ function column(r, key) {
 
 [
     [1, 9, 'ClickObject'],
+    [1, 3, 'BuildingOwned'],
+    [2, 3, 'ResourceOwned'],
     [2, 14, 'ResourceGathered'],
     [2, 15, 'ResourceProduced'],
     [2, 17, 'GoodsBought'],
     [2, 18, 'GoodsSold'],
     [7, 0, 'UnitOwned'],
+    [8, 15, 'BuffProduced'],
+    [8, 16, 'BuffApplied'],
+    [8, 14, 'Unknown'],
+    [10, 14, 'AdventureCompleted'],
+    [10, 12, 'Unknown'],
     [16, 3, 'FriendBuffed'],
     [18, 0, 'Paid'],
     [1, 12, 'Unknown'],
@@ -86,6 +93,9 @@ function column(r, key) {
 });
 
 [
+    ['resource', 'ResourceOwned'],
+    ['onmap', 'BuildingOwned'],
+    ['onmaplist', 'BuildingOwned'],
     ['resourcegathered', 'ResourceGathered'],
     ['resourceproduced', 'ResourceProduced'],
     ['resourcepaid', 'ResourcePaid'],
@@ -170,15 +180,105 @@ t.test('a step carries the plain values of its trigger, end condition and status
         triggers: [{ triggerIdx: 0, type: 45, condition: 2, name_string: 'n', amount: 0, min: 1,
             item_string: 'i', type_string: 'ts', target_string: 'tg' }],
         ends: [{ triggerIdx: 0, action_string: 'buffapplied', item_string: 'Cake', name_string: 'en',
-            amount: 0, min: 2, type: 8, target_string: 'et' }],
+            amount: 0, min: 2, type: 8, target_string: 'et', type_string: 'et1', mode_string: 'em', tier: 3 }],
         statuses: [{ status: 0, deltaStart: 5 }]
     }));
     t.assert.strictEqual(JSON.stringify(r.steps[0]), JSON.stringify({
-        idx: 0, kind: b.S.QuestStep.BuffApplied, open: true, item: 'Cake', amount: 2,
+        idx: 0, kind: b.S.QuestStep.BuffApplied, open: true, item: 'Cake', amount: 2, left: 0,
         trigger: { type: 45, condition: 2, name: 'n', amount: 0, min: 1, item: 'i', typeString: 'ts', target: 'tg' },
-        end: { action: 'buffapplied', item: 'Cake', name: 'en', amount: 0, min: 2, type: 8, target: 'et' },
+        end: { action: 'buffapplied', item: 'Cake', name: 'en', amount: 0, min: 2, type: 8, target: 'et',
+            typeString: 'et1', modeString: 'em', tier: 3 },
         status: 0, delta: 5, total: null, remaining: null
     }));
+});
+
+// ---- completed adventures ----------------------------------------------------
+
+function adventure(end, status) {
+    var en = { triggerIdx: 0, action_string: 'completeadventurelist', item_string: '', amount: 0, min: 0 };
+    Object.keys(end).forEach(function (k) { en[k] = end[k]; });
+    return stepsOf({
+        triggers: [{ triggerIdx: 0, type: 45, condition: 0, name_string: '', amount: 0 }],
+        ends: [en], statuses: status ? [status] : []
+    }).steps[0];
+}
+
+t.test('an adventure step takes its count from the end condition amount and counts up', function () {
+    var kinds = boot([]).S.QuestStep;
+    var s = adventure({ item_string: 'OldFriends,MoreSecludedExperiments', amount: 3 }, { status: 0, deltaStart: 1 });
+    t.assert.strictEqual(s.kind, kinds.AdventureCompleted);
+    t.assert.strictEqual(s.item, 'OldFriends,MoreSecludedExperiments');
+    t.assert.strictEqual(s.amount, 3);
+    t.assert.strictEqual(s.left, 2);
+    s = adventure({ item_string: 'TheSiege', amount: 1 }, { status: 1, deltaStart: 1 });
+    t.assert.strictEqual(s.left, 0);
+    // min is no count here, so without an amount nothing is known.
+    s = adventure({ item_string: 'TheSiege', min: 3 }, { status: 0, deltaStart: 0 });
+    t.assert.strictEqual(s.amount, null);
+    t.assert.strictEqual(s.left, null);
+});
+
+t.test('an adventure step without an item carries its filters, null when missing', function () {
+    var s = adventure({ amount: 2, type_string: 'Mini', mode_string: 'pve', tier: 4 });
+    t.assert.strictEqual(s.item, null);
+    t.assert.strictEqual(JSON.stringify([s.end.typeString, s.end.modeString, s.end.tier]), '["Mini","pve",4]');
+    t.assert.strictEqual(s.left, 2);
+    s = adventure({ amount: 2 });
+    t.assert.strictEqual(JSON.stringify([s.end.typeString, s.end.modeString, s.end.tier]), '[null,null,null]');
+});
+
+t.test('other actions keep min as their count although they carry an amount', function () {
+    ['produceditemlist', 'buffappliedonfriend', 'specialisttaskfinished'].forEach(function (action) {
+        t.assert.strictEqual(adventure({ action_string: action, item_string: 'X', amount: 5 }).amount, null, action);
+    });
+});
+
+// ---- left --------------------------------------------------------------------
+
+[
+    ['ResourceProduced', 2, 15, null, 7],
+    ['BuffProduced', 45, 0, 'buffproduced', 7],
+    ['BuffApplied', 45, 0, 'buffapplied', 7],
+    ['AdventureCompleted', 10, 14, null, 7],
+    ['BuffOwned', 45, 0, 'buffowned', 10],
+    ['ResourceOwned', 45, 0, 'resource', 10],
+    ['BuildingOwned', 1, 3, null, 10],
+    ['Paid', 18, 0, null, 10],
+    ['ResourcePaid', 18, 0, 'resourcepaid', 10],
+    ['UnitPaid', 18, 0, 'unitpaid', 10],
+    ['BuffPaid', 18, 0, 'buffpaid', 10],
+    ['ClickObject', 1, 9, null, null],
+    ['ResourceGathered', 2, 14, null, null],
+    ['GoodsBought', 2, 17, null, null],
+    ['GoodsSold', 2, 18, null, null],
+    ['UnitOwned', 7, 0, null, null],
+    ['ItemsProduced', 45, 0, 'produceditemlist', null],
+    ['FriendBuffed', 16, 0, null, null],
+    ['SpecialistTask', 45, 0, 'specialisttaskfinished', null],
+    ['BuildingDestroyed', 45, 0, 'buildingdestroyed', null],
+    ['SubQuest', 45, 0, 'questcomplete', null],
+    ['Unknown', 99, 0, null, null]
+].forEach(function (row) {
+    t.test('left of a ' + row[0] + ' step', function () {
+        var counted = row[4] === 7;
+        function of(statuses, amount) {
+            var b = boot([]);
+            var s = b.Q.stepsOf(quest({
+                triggers: [{ triggerIdx: 0, type: row[1], condition: row[2], name_string: 'T', amount: amount }],
+                ends: row[3] ? [{ triggerIdx: 0, action_string: row[3], item_string: 'T', amount: amount, min: amount }] : [],
+                statuses: statuses
+            })).steps[0];
+            t.assert.strictEqual(s.kind, b.S.QuestStep[row[0]]);
+            return s.left;
+        }
+        t.assert.strictEqual(of([{ status: 0, deltaStart: 3 }], 10), row[4]);
+        t.assert.strictEqual(of([{ status: 0, deltaStart: 12 }], 10), counted ? 0 : row[4]);
+        t.assert.strictEqual(of([], 10), row[4] === null ? null : 10);
+        t.assert.strictEqual(of([{ status: 0 }], 10), counted ? null : row[4]);
+        t.assert.strictEqual(of([{ status: 1, deltaStart: 0 }], 10), 0);
+        t.assert.strictEqual(of(null, 10), null);
+        t.assert.strictEqual(of([{ status: 0, deltaStart: 0 }], 0), null);
+    });
 });
 
 // ---- open --------------------------------------------------------------------

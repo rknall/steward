@@ -2129,3 +2129,63 @@ t.test('labels and the burst log print the host name with the key', function () 
     var text = JSON.stringify(bursts(s)[0]);
     assert.ok(text.indexOf('item T:ItemA (ItemA) burst x') !== -1, text);
 });
+
+// ---- reaches --------------------------------------------------------------------
+
+function throwing() { throw new Error('boom'); }
+
+t.test('reaches: a name or a group match is true, a fully read miss is false', function () {
+    var s = setup({ buffs: [], buffDefs: BDEFS });
+    withGroups(s);
+    assert.strictEqual(s.buffs.reaches('ByName', 'IronMine'), true);
+    assert.strictEqual(s.buffs.reaches('ByGroup', 'IronMine'), true);
+    assert.strictEqual(s.buffs.reaches('ByGroup', 'Bakery'), false);
+    // No group is a readable none, and the Workyard token is no building.
+    assert.strictEqual(s.buffs.reaches('Elsewhere', 'IronMine'), false);
+    assert.strictEqual(s.buffs.reaches('ByWorkyard', 'IronMine'), false);
+    assert.strictEqual(s.buffs.reaches('ByName', ''), null);
+    assert.strictEqual(s.buffs.INSTANT_BUFF_TYPE, 2);
+});
+
+t.test('reaches: an unreadable part without a match is null, beside a match it is true', function () {
+    var noText = bdef(2, '', '');
+    noText.GetTargetDescription_string = throwing;
+    var oddText = bdef(2, '', '');
+    oddText.GetTargetDescription_string = function () { return undefined; };
+    var noGroup = bdef(2, 'Bakery', '');
+    noGroup.GetTargetGroup_string = throwing;
+    var s = setup({ buffs: [], buffDefs: { NoText: noText, OddText: oddText, NoGroup: noGroup, NoMethods: {} } });
+    assert.strictEqual(s.buffs.reaches('Missing', 'Bakery'), null);
+    assert.strictEqual(s.buffs.reaches('NoMethods', 'Bakery'), null);
+    assert.strictEqual(s.buffs.reaches('NoText', 'Bakery'), null);
+    assert.strictEqual(s.buffs.reaches('OddText', 'Bakery'), null);
+    assert.strictEqual(s.buffs.reaches('NoGroup', 'Bakery'), true);
+    assert.strictEqual(s.buffs.reaches('NoGroup', 'IronMine'), null);
+    var s2 = setup({ buffs: [], buffDefs: null });
+    assert.strictEqual(s2.buffs.reaches('ByName', 'Bakery'), null);
+});
+
+t.test('reaches: a missing or throwing group container is null, and one failed read decides one call', function () {
+    var s = setup({ buffs: [], buffDefs: { Both: bdef(2, 'Bakery', 'Mines') } });
+    assert.strictEqual(s.buffs.reaches('Both', 'IronMine'), null);
+    assert.strictEqual(s.buffs.reaches('Both', 'Bakery'), true);
+    var game = s.H.host.game;
+    var prev = game.def;
+    var calls = 0;
+    game.def = function (name) {
+        if (name === 'BuffSystem.cBuffDefinition') {
+            return { targetGroups: { groupContains: function () {
+                calls++;
+                if (calls === 1) throw new Error('boom');
+                return false;
+            } } };
+        }
+        return prev.apply(this, arguments);
+    };
+    assert.strictEqual(s.buffs.reaches('Both', 'IronMine'), null);
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(s.buffs.reaches('Both', 'IronMine'), false);
+    // The candidate match still takes an unreadable group as no match.
+    calls = 0;
+    assert.strictEqual(s.buffs.buildingBuffMatch('Both', 'IronMine', false), false);
+});

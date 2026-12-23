@@ -1469,3 +1469,49 @@ t.test('a late sighting closes an open order breaker', function () {
     assert.strictEqual(snap.open, false);
     assert.strictEqual(snap.run, 0);
 });
+
+// --- a type held for another owner --------------------------------------
+
+function twoQueues() {
+    return setup({
+        types: [{ type: 0, buildings: BARRACKS }, { type: 2, buildings: BOOKBINDER }],
+        buildings: { Barracks: row('Rifleman', 5, 'BarBuff'), Bookbinder: row('Manuscript') }
+    });
+}
+
+t.test('a type hold of quests holds the automatic queue of that type only, until released', function () {
+    var env = twoQueues();
+    var S = env.S;
+    var demand = S.core.production.demand;
+    demand.hold('quests', 'q', { type: 0, label: 'Quest' });
+    var orders = named(env.plan(), 'production.order');
+    assert.deepStrictEqual(orders.map(function (e) { return e.params[4]; }), ['Bookbinder']);
+    var mine = env.mod.lastPass().rows.filter(function (r) { return r.key === 'Barracks'; })[0];
+    assert.strictEqual(mine.status, S.DemandStatus.Held);
+
+    demand.release('quests', 'q');
+    orders = named(env.plan(), 'production.order');
+    assert.deepStrictEqual(orders.map(function (e) { return e.params[4]; }).sort(), ['Barracks', 'Bookbinder']);
+});
+
+t.test('an order queued before a hold of its type is skipped; other types still go out', function () {
+    var env = twoQueues();
+    var orders = named(env.plan(), 'production.order');
+    assert.strictEqual(orders.length, 2);
+    env.S.core.production.demand.hold('quests', 'q', { type: 0, label: 'Quest' });
+    orders.forEach(function (e) { env.handlers['production.order'](e.params); });
+    assert.deepStrictEqual(env.world.orders.map(function (o) { return o.type; }), [2]);
+    assert.strictEqual(env.world.attempts.length, 1);
+    assert.strictEqual(logsOf(env, 'log', 'is held for Quest').length, 1);
+});
+
+t.test('an order queued before a hold of its kind or item is skipped too', function () {
+    [{ item: 'Rifleman' }, { kind: 'units' }].forEach(function (h) {
+        var env = twoQueues();
+        if (h.kind) h = { kind: env.S.ProductionKind.Units };
+        var order = named(env.plan(), 'production.order').filter(function (e) { return e.params[0] === 0; })[0];
+        env.S.core.production.demand.hold('adventures', 'run', h);
+        env.handlers['production.order'](order.params);
+        assert.strictEqual(env.world.orders.length, 0);
+    });
+});

@@ -322,6 +322,8 @@
         ResourceProduced:  'QuestStepResourceProduced',
         GoodsBought:       'QuestStepGoodsBought',
         GoodsSold:         'QuestStepGoodsSold',
+        ResourceOwned:     'QuestStepResourceOwned',
+        BuildingOwned:     'QuestStepBuildingOwned',
         UnitOwned:         'QuestStepUnitOwned',
         UnitPaid:          'QuestStepUnitPaid',
         ResourcePaid:      'QuestStepResourcePaid',
@@ -332,6 +334,7 @@
         ItemsProduced:     'QuestStepItemsProduced',
         FriendBuffed:      'QuestStepFriendBuffed',
         SpecialistTask:    'QuestStepSpecialistTask',
+        AdventureCompleted: 'QuestStepAdventureCompleted',
         BuildingDestroyed: 'QuestStepBuildingDestroyed',
         SubQuest:          'QuestStepSubQuest',
         ClickObject:       'QuestStepClickObject',
@@ -353,6 +356,24 @@
         Blocked:     'QuestStateBlocked',
         Finished:    'QuestStateFinished',
         Unknown:     'QuestStateUnknown'
+    };
+
+    // What steward does about one open quest step. ToApply and ToPay: its next
+    // action. Ordered: the item is queued or on its way to the star menu.
+    // WaitQueue: the item is ordered once its queue is free. Short: a resource
+    // the item costs is missing. NotOrderable: the game does not offer the item
+    // now. Counting: the item was used and the game has not counted it yet.
+    // Waiting: nothing to do but wait for the player or the island.
+    // Users: modules/quests (work.js writes it, ui.js names it).
+    S.QuestWork = {
+        ToApply:      'QuestWorkToApply',
+        ToPay:        'QuestWorkToPay',
+        Ordered:      'QuestWorkOrdered',
+        WaitQueue:    'QuestWorkWaitQueue',
+        Short:        'QuestWorkShort',
+        NotOrderable: 'QuestWorkNotOrderable',
+        Counting:     'QuestWorkCounting',
+        Waiting:      'QuestWorkWaiting'
     };
 
     // How a listed quest is grouped. The values are the plain group names the

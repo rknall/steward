@@ -8,8 +8,10 @@
 var t = require('../runner');
 var harness = require('../harness');
 var A = require('../stubs/army');
+var airfs = require('../stubs/airfs');
 var AC = require('../stubs/actions');
 var hostStubs = require('../stubs/host');
+var QC = require('../stubs/quest-chain');
 
 var assert = t.assert;
 
@@ -20,7 +22,6 @@ var PANDA_QUEST = 'BuffQuestTheLittlePanda';
 var HOME = { zone: { isHome: true } };
 
 var UNREAD_MODE = 2;
-var READ_MODE = 3;
 var READ_TYPE = 0;
 var CLAIM_TYPE = 1;
 var START_ACTION = 61;
@@ -29,29 +30,19 @@ function itemOf(id) {
     return 'QuestStart_' + id;
 }
 
-// The live object of one pool entry: { key, name, mode, finished, triggers, ends, statuses }.
-function fake(q) {
-    return {
-        GetUniqueId:          function () { return hostStubs.uid(q.key); },
-        getQuestName_string:  function () { return q.name; },
-        isFinished:           function () { return q.finished === true; },
-        IsActive:             function () { return true; },
-        IsQuestActive:        function () { return true; },
-        SetQuestMode:         function (m) { q.mode = m; },
-        mQuestMode:           q.mode === undefined ? READ_MODE : q.mode,
-        mQuestTriggersFinished_vector: q.statuses || [],
-        mQuestDefinition: q.noDef ? null : {
-            specialType_string: '', questTriggers_vector: q.triggers || [], endConditions_vector: q.ends || []
-        }
-    };
-}
-
 // opts: on (ids switched on), quests (pool entries), stock ({ id: amount }),
-// settings (replaces the stored settings).
+// settings (replaces the stored settings), store (a settings host that several
+// boots share, as a script reload does; it merges like the client's), air (a
+// file system fake).
 function boot(opts) {
     opts = opts || {};
     var clock = { t: 1000000 };
-    var H = harness.boot({ now: function () { return clock.t; } });
+    var H = harness.boot({
+        now: function () { return clock.t; }, realSettings: !!opts.store,
+        host: opts.store ? { settings: opts.store, air: opts.air } : {}
+    });
+    // The module alone; a case that needs the step work sets a stub.
+    delete H.Steward.modules.quests.work;
     var stock = opts.stock || {};
     var buffs = Object.keys(stock).map(function (id) { return { type: itemOf(id), amount: stock[id] }; });
     A.install(H, { buffs: buffs });
@@ -65,7 +56,7 @@ function boot(opts) {
         GetQuestPool: function () {
             if (b.broken) throw new Error('pool failed');
             return { GetQuest_vector: function () {
-                return b.quests.map(function (q) { return q === null ? null : fake(q); });
+                return b.quests.map(function (q) { return q === null ? null : QC.live(q); });
             } };
         }
     };
@@ -901,4 +892,529 @@ t.test('the switch filter ignores the module switch and entries that are not rea
     assert.strictEqual(b.api.questsOn(s).length, 0);
     s.enabled = true;
     assert.strictEqual(b.api.questsOn(s).length, 1);
+});
+
+// ---- chains ----------------------------------------------------------------------------
+
+var CUB_QUEST = 'BuffQuestThePandaCub';
+var CAGE_QUEST = 'BuffQuestTravelCage';
+var CAKE_QUEST = 'BuffQuestWeddingCake';
+var BOTH = [WEDDING, PANDA];
+
+function answerAll(b) {
+    b.sent.messages.forEach(function (m) {
+        if (!m.done && m.responder) {
+            m.done = true;
+            m.responder.ok({});
+        }
+    });
+}
+
+// A plan whose sent messages the server answers.
+function planAnswered(b) {
+    b.mod.plan();
+    AC.drive(b.H, { max: 200, onStep: function () { answerAll(b); } });
+}
+
+function entryOf(b, key) {
+    return b.quests.filter(function (q) { return q.key === key; })[0];
+}
+
+// The row steps as kind (without the common prefix), part, state, listed, blocked.
+function shape(b, id) {
+    return row(b, id).steps.map(function (s) {
+        return [s.kind.replace('QuestStep', ''), s.part, s.state, s.listed, s.blocked];
+    });
+}
+
+function same(a, b, msg) {
+    assert.strictEqual(JSON.stringify(a), JSON.stringify(b), msg);
+}
+
+// The card's reader must give the row the plan gave.
+function agreesOn(b, id) {
+    same(read(b, id), row(b, id), 'plan() and readRow agree on ' + id);
+}
+
+t.test('a freshly started chain: main quests and sub-quests are read, nothing is claimed or started', function () {
+    var b = boot({ on: BOTH, quests: QC.unread(), stock: { WeddingInvitation: 3, TheLittlePanda: 3 } });
+    for (var i = 0; i < 8; i++) {
+        b.clock.t += b.api.ABSENT_MS;
+        planAnswered(b);
+    }
+    assert.strictEqual(triggers(b, READ_TYPE).sort().join(','), 'cake,cub,panda,wedding');
+    assert.strictEqual(triggers(b, READ_TYPE).length, 4);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).length, 0);
+    assert.strictEqual(starts(b).length, 0);
+    assert.ok(lines(b, 'log').some(function (l) {
+        return l.indexOf(CUB_QUEST) >= 0 && l.indexOf(PANDA) >= 0 && l.indexOf('read done') >= 0;
+    }), 'the log names the sub-quest and its quest');
+});
+
+t.test('finished sub-quests are claimed before the main quest is read, and only once while they stay', function () {
+    var b = boot({ on: BOTH, quests: QC.firstPartsDone() });
+    planAnswered(b);
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).sort().join(','), 'cake,cub');
+    assert.strictEqual(triggers(b, READ_TYPE).length, 0);
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).join(','), 'wedding');
+    b.clock.t += 2 * b.api.RETRY_MS;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).length, 2);
+    // The sub-quest still lingers; the main quest's own claim goes out.
+    entryOf(b, 'panda').finished = true;
+    entryOf(b, 'panda').mode = 5;
+    planAnswered(b);
+    b.clock.t += 2 * b.api.RETRY_MS;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).filter(function (k) { return k === 'panda'; }).length, 1);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).length, 3);
+});
+
+t.test('the next part is read once it is open', function () {
+    var b = boot({ on: [PANDA], quests: QC.cageOpen() });
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).join(','), 'cage');
+    assert.strictEqual(sends(b), 1);
+});
+
+t.test('the main quest is claimed once when every part is done', function () {
+    var b = boot({ on: [PANDA], quests: QC.mainDone(), stock: { TheLittlePanda: 3 } });
+    planAnswered(b);
+    b.clock.t += 2 * b.api.RETRY_MS;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'panda');
+    assert.strictEqual(starts(b).length, 0);
+});
+
+t.test('the deepest sub-quest is claimed first', function () {
+    var b = boot({ on: [WEDDING], quests: [
+        chained('m', WEDDING_QUEST, ['A']), chained('a', 'A', ['B'], true), chained('b', 'B', [], true)
+    ] });
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'b');
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'b,a');
+});
+
+// A quest whose steps wait for the named quests.
+function chained(key, name, subs, finished) {
+    return {
+        key: key, name: name, finished: !!finished,
+        triggers: subs.map(function (s, i) { return { triggerIdx: i, type: 45 }; }),
+        ends: subs.map(function (s, i) {
+            return { triggerIdx: i, action_string: 'questcomplete', item_string: s, min: 1 };
+        }),
+        statuses: subs.map(function () { return { status: 0 }; })
+    };
+}
+
+t.test('a sub-quest that is missing or once missed starts nothing, and other home quests are not touched', function () {
+    var b = boot({ on: [PANDA], quests: QC.unread(), stock: { TheLittlePanda: 5, WeddingInvitation: 5 } });
+    entryOf(b, 'panda').mode = 3;
+    b.quests.push({ key: 'x', name: 'BuffQuestSomethingElse', finished: true });
+    b.quests.push({ key: 'y', name: 'BuffQuestAnother', mode: UNREAD_MODE });
+    var pool = b.quests;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).join(','), 'cub');
+    b.quests = pool.filter(function (q) { return q.key !== 'cub'; });
+    for (var i = 0; i < 6; i++) {
+        b.clock.t += b.api.ABSENT_MS;
+        planAnswered(b);
+    }
+    assert.strictEqual(sends(b), 1);
+    assert.strictEqual(row(b, PANDA).state, b.S.QuestState.Running);
+    b.quests = pool;
+    planAnswered(b);
+    assert.strictEqual(sends(b), 1);
+});
+
+t.test('row steps list a sub-quest with its steps, and the reader agrees', function () {
+    var b = boot({ on: BOTH, quests: QC.unread() });
+    var Q = b.S.QuestState;
+    b.mod.plan();
+    same(shape(b, PANDA), [
+        ['SubQuest', null, Q.Unread, true, null],
+        ['Paid', CUB_QUEST, null, false, 'Not supported yet'],
+        ['Paid', CUB_QUEST, null, false, 'Not supported yet'],
+        ['SubQuest', null, null, false, 'Not unlocked yet']
+    ]);
+    assert.strictEqual(row(b, PANDA).state, Q.Unread);
+    agreesOn(b, PANDA);
+    agreesOn(b, WEDDING);
+});
+
+t.test('the row of a running main quest follows its sub-quests', function () {
+    function check(quests, state, reason, prepare) {
+        var b = boot({ on: [PANDA], quests: quests });
+        if (prepare) prepare(b);
+        b.mod.plan();
+        assert.strictEqual(row(b, PANDA).state, b.S.QuestState[state]);
+        assert.strictEqual(row(b, PANDA).reason, reason);
+        agreesOn(b, PANDA);
+        return b;
+    }
+    function part(key, change) {
+        var pool = QC.unread().filter(function (q) { return q.key === 'panda' || q.key === 'cub'; });
+        pool[0].mode = 3;
+        change(pool[1]);
+        return pool;
+    }
+    // Steward's own next action counts as moving.
+    check(part('cub', function () {}), 'Running', null);
+    check(QC.firstPartsDone(), 'Running', null);
+    // Read, and nothing can be done for it.
+    var b = check(part('cub', function (q) { q.mode = 3; }), 'Blocked', 'Not supported yet');
+    assert.strictEqual(row(b, PANDA).steps[0].state, b.S.QuestState.Blocked);
+    // One step that can be worked on is enough.
+    check(part('cub', function (q) { q.mode = 3; }), 'Running', null, function (x) {
+        x.api.work = { canDo: function (s) { return s.item === 'Water' ? true : 'Short of ' + s.item; } };
+    });
+    check(part('cub', function (q) { q.mode = 3; }), 'Blocked', 'Short of Bread', function (x) {
+        x.api.work = { canDo: function (s) { return 'Short of ' + s.item; } };
+    });
+    // A part that should be there by now.
+    b = check(part('cub', function (q) { q.name = 'BuffQuestOther'; }), 'Running', b.api.REASON.PartNotSeen);
+    same(shape(b, PANDA)[0], ['SubQuest', null, null, false, b.api.REASON.PartNotSeen]);
+    // Unreadable, and one that neither runs nor is finished.
+    b = check(part('cub', function (q) { q.noDef = true; q.mode = 3; }), 'Unknown', 'quest definition missing');
+    same(shape(b, PANDA)[0], ['SubQuest', null, 'QuestStateUnknown', false, 'quest definition missing']);
+    b = check(part('cub', function (q) { q.mode = 1; }), 'Blocked', 'Quest is not running');
+    same(shape(b, PANDA)[0][4], 'Quest is not running');
+    // Every step of the part closed: the game finishes it.
+    check(part('cub', function (q) {
+        q.mode = 3;
+        q.statuses.forEach(function (s) { s.status = 1; });
+    }), 'Running', null);
+    // Everything closed on the main quest.
+    b = check([QC.cageOpen()[0]].map(function (q) {
+        q.statuses.forEach(function (s) { s.status = 1; });
+        return q;
+    }), 'Running', null);
+    same(shape(b, PANDA), [['SubQuest', null, null, false, null], ['SubQuest', null, null, false, null]]);
+    // A step without a name, or with one that leads back into the chain.
+    check([chained('p', PANDA_QUEST, [''])], 'Blocked', 'Unknown step');
+    check([chained('p', PANDA_QUEST, [PANDA_QUEST])], 'Blocked', 'Unknown step');
+    // Whether the step is open is unreadable, so a missing part may be a claimed one.
+    var q = chained('p', PANDA_QUEST, [CUB_QUEST]);
+    q.statuses = [{ status: 'junk' }];
+    check([q], 'Blocked', 'Step status unreadable');
+});
+
+t.test('a failed read or claim of a sub-quest shows on the row and is not repeated at once', function () {
+    [['unread', READ_TYPE], ['firstPartsDone', CLAIM_TYPE]].forEach(function (c) {
+        var pool = QC[c[0]]().filter(function (q) { return q.key === 'panda' || q.key === 'cub'; });
+        pool[0].mode = 3;
+        var b = boot({ on: [PANDA], quests: pool });
+        b.S.core.quests[c[1] === READ_TYPE ? 'read' : 'claim'] = function (key) {
+            return { label: key, category: 'quests', timeoutMs: 1000, precheck: function () { return 'refused here'; },
+                send: function () { return true; }, check: function () { return false; } };
+        };
+        plan(b);
+        plan(b);
+        assert.strictEqual(sends(b), 0);
+        assert.strictEqual(row(b, PANDA).state, b.S.QuestState.Running);
+        assert.ok(String(row(b, PANDA).reason).indexOf('refused here') >= 0, String(row(b, PANDA).reason));
+        assert.strictEqual(b.H.queued().length, 0);
+        agreesOn(b, PANDA);
+    });
+});
+
+t.test('a step shows how much of it is done', function () {
+    function one(b, action, min, status, delta) {
+        b.quests = [{
+            key: 'z', name: WEDDING_QUEST, triggers: [{ triggerIdx: 0, type: 45 }],
+            ends: [{ triggerIdx: 0, action_string: action[0], item_string: action[1], min: min }],
+            statuses: [{ status: status, deltaStart: delta }]
+        }];
+        b.mod.plan();
+        agreesOn(b, WEDDING);
+        return row(b, WEDDING).steps[0].done;
+    }
+    var b = boot({ on: [WEDDING] });
+    b.S.core.resources.amount = function (name) { return name === 'Fish' ? 70 : null; };
+    b.S.core.buffs.stock = function () { return 9; };
+    var list = true;
+    b.S.core.buildings.readable = function () { return list; };
+    b.S.core.buildings.byName = function () { return [{}, {}]; };
+    assert.strictEqual(one(b, ['buffapplied', 'Cake'], 5, 0, 2), 2);
+    assert.strictEqual(one(b, ['buffproduced', 'Cake'], 5, 0, 7), 5);
+    assert.strictEqual(one(b, ['buffproduced', 'Cake'], 5, 0, 'junk'), null);
+    assert.strictEqual(one(b, ['resourceproduced', 'Fish'], 5, 1, 0), 5);
+    assert.strictEqual(one(b, ['buffowned', 'Cake'], 4, 0, 0), 4);
+    assert.strictEqual(one(b, ['buffowned', 'Cake'], 12, 0, 0), 9);
+    assert.strictEqual(one(b, ['resource', 'Fish'], 100, 0, 0), 70);
+    assert.strictEqual(one(b, ['resource', 'Junk'], 100, 0, 0), null);
+    assert.strictEqual(one(b, ['resource', 'Junk'], 100, 1, 0), 100, 'closed is done');
+    assert.strictEqual(one(b, ['onmap', 'Farm'], 3, 0, 0), 2);
+    assert.strictEqual(one(b, ['onmaplist', 'Farm,Mill'], 3, 0, 0), null);
+    list = false;
+    assert.strictEqual(one(b, ['onmap', 'Farm'], 3, 0, 0), null);
+    assert.strictEqual(one(b, ['unitowned', 'Recruit'], 3, 0, 1), null);
+});
+
+// ---- payments in flight -------------------------------------------------------------------
+
+t.test('a sub-quest whose payment is out is not claimed until the game finished it', function () {
+    var pool = QC.cageOpen();
+    pool[1].mode = 10;
+    var b = boot({ on: [PANDA], quests: pool, stock: { TheLittlePanda: 5 } });
+    for (var i = 0; i < 4; i++) {
+        planAnswered(b);
+        assert.strictEqual(sends(b), 0);
+        assert.strictEqual(row(b, PANDA).state, b.S.QuestState.Running);
+        assert.strictEqual(row(b, PANDA).reason, 'Payment sent, waiting for the game');
+        assert.strictEqual(row(b, PANDA).steps[1].state, b.S.QuestState.Running);
+        agreesOn(b, PANDA);
+        b.clock.t += b.api.RETRY_MS;
+    }
+    pool[1].mode = 5;
+    pool[1].finished = true;
+    planAnswered(b);
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'cage');
+    assert.strictEqual(sends(b), 1);
+});
+
+t.test('a main quest whose payment is out is neither claimed nor over', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    var q = { key: 'pay', name: WEDDING_QUEST, triggers: [{ triggerIdx: 0, type: 18, name_string: 'Coin', amount: 5 }],
+        statuses: [{ status: 0 }] };
+    startsWell(b, q);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    q.mode = 10;
+    for (var i = 0; i < 4; i++) {
+        planAnswered(b);
+        assert.strictEqual(triggers(b, CLAIM_TYPE).length, 0);
+        assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Running);
+        assert.strictEqual(row(b, WEDDING).reason, b.api.REASON.Paying);
+        assert.strictEqual(row(b, WEDDING).steps[0].blocked, null);
+        agreesOn(b, WEDDING);
+        b.clock.t += b.api.RETRY_MS;
+    }
+    remove(b, 'pay');
+    planGone(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+    assert.strictEqual(row(b, WEDDING).reason, 'Quest gone, end not seen');
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('a paid main quest is claimed once when the game finished it', function () {
+    var q = { key: 'pay', name: WEDDING_QUEST, mode: 10 };
+    var b = boot({ on: [WEDDING], quests: [q] });
+    planAnswered(b);
+    assert.strictEqual(sends(b), 0);
+    q.mode = 5;
+    q.finished = true;
+    planAnswered(b);
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'pay');
+});
+
+// ---- a start is remembered over a reload ------------------------------------------------------
+
+function sharedStore() {
+    return hostStubs.makeSettingsHost({ merge: true });
+}
+
+// A start whose quest never shows, on a store that a later boot can take over.
+function lostStart(store) {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 }, store: store });
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    return b;
+}
+
+function reboot(store, quests) {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 }, store: store, quests: quests });
+    b.mod.boot();
+    b.H.clearLogs();
+    return b;
+}
+
+function record(b) {
+    var s = b.H.settings.read(b.api.STATE_NS);
+    return s ? s.starts[WEDDING] : undefined;
+}
+
+t.test('a start never seen is not repeated after a script reload', function () {
+    var store = sharedStore();
+    var b = lostStart(store);
+    assert.strictEqual(record(b), true);
+    b = reboot(store);
+    planGone(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Starting);
+    b.clock.t += b.api.START_SEEN_MS;
+    planGone(b);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 0);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+    assert.strictEqual(row(b, WEDDING).reason, 'Start sent, quest not seen');
+    var warns = lines(b, 'warn');
+    assert.strictEqual(warns.length, 1);
+    assert.ok(warns[0].indexOf('not known after a script reload') >= 0, warns[0]);
+    set(b, WEDDING, false);
+    assert.strictEqual(record(b), false);
+    set(b, WEDDING, true);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('the record is written before the packet goes out', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 }, store: sharedStore() });
+    var seen = null;
+    b.onStart = function () { seen = record(b); };
+    planGone(b);
+    assert.strictEqual(seen, true);
+});
+
+t.test('a quest seen in the pool leaves no record, so a reload changes nothing for it', function () {
+    var store = sharedStore();
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 }, store: store });
+    var q = { key: 'w1', name: WEDDING_QUEST };
+    startsWell(b, q);
+    planGone(b);
+    plan(b);
+    assert.strictEqual(record(b), false);
+    q.finished = true;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).length, 1);
+    b = reboot(store);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    // Seen only after the reload.
+    b = reboot(store, [{ key: 'w2', name: WEDDING_QUEST }]);
+    assert.strictEqual(record(b), true);
+    plan(b);
+    assert.strictEqual(record(b), false);
+});
+
+t.test('restoring an older settings backup does not forget a start', function () {
+    var store = sharedStore();
+    var fs = airfs.make();
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 }, store: store, air: fs.air });
+    b.H.ctx.settingsFile = 'settings.json';
+    var backups = b.S.modules.updater.backups;
+    var made = backups.create('0.1.0', '0.2.0');
+    assert.strictEqual(made.ok, true, made.message);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    assert.strictEqual(backups.restore(made.record, {}), true);
+    b = reboot(store);
+    planGone(b);
+    b.clock.t += b.api.START_SEEN_MS;
+    planGone(b);
+    assert.strictEqual(starts(b).length, 0);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+});
+
+t.test('a start that sent nothing leaves no record', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 }, store: sharedStore() });
+    var questStart = b.S.core.buffs.questStart;
+    b.S.core.buffs.questStart = function (item) {
+        var def = questStart(item);
+        def.send = function () { return b.S.core.actions.NOT_SENT; };
+        return def;
+    };
+    planGone(b);
+    assert.strictEqual(record(b), false);
+});
+
+t.test('switching only the module off keeps the record', function () {
+    var b = lostStart(sharedStore());
+    enable(b, false);
+    enable(b, true);
+    assert.strictEqual(record(b), true);
+});
+
+t.test('the warning names the home quests that are new since the start', function () {
+    [[[], '(new in the quest book: none)'],
+     [[{ key: 'n', name: 'BuffQuestWrongName' }, { key: 'o', name: 'DailyQuest' }],
+         '(new in the quest book: BuffQuestWrongName)']].forEach(function (c) {
+        var b = boot({
+            on: [WEDDING], stock: { WeddingInvitation: 9 }, quests: [{ key: 'old', name: 'BuffQuestOld' }]
+        });
+        startsWell(b, null);
+        planGone(b);
+        b.quests = b.quests.concat(c[0]);
+        b.clock.t += b.api.START_SEEN_MS;
+        plan(b);
+        plan(b);
+        var warns = lines(b, 'warn');
+        assert.strictEqual(warns.length, 1);
+        assert.ok(warns[0].indexOf(c[1]) >= 0, warns[0]);
+        assert.strictEqual(starts(b).length, 1);
+        assert.strictEqual(triggers(b, READ_TYPE).length, 0);
+    });
+});
+
+// ---- work hooks ----------------------------------------------------------------------------------
+
+t.test('sync runs in every pass and before a claim, plan only when nothing is due', function () {
+    var b = boot({ on: [PANDA], quests: QC.firstPartsDone() });
+    var calls = [];
+    b.api.work = {
+        canDo: function () { return true; },
+        sync: function (looks) { calls.push(['sync', looks, b.H.queued().length]); },
+        plan: function (looks, tools) { calls.push(['plan', looks, tools]); }
+    };
+    b.mod.plan();
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0][0], 'sync');
+    assert.strictEqual(calls[0][2], 0, 'before the claim is queued');
+    assert.strictEqual(b.H.queued().length, 1);
+    b.H.clearQueued();
+    calls = [];
+    b.quests = QC.cageOpen();
+    b.quests[1].mode = 3;
+    b.mod.plan();
+    assert.strictEqual(calls.map(function (c) { return c[0]; }).join(','), 'sync,plan');
+    var look = calls[1][1][0];
+    assert.strictEqual(look.entry.id, PANDA);
+    assert.strictEqual(look.s.name, PANDA_QUEST);
+    assert.strictEqual(look.subs[0].quest, CAGE_QUEST);
+    assert.strictEqual(look.row, b.api.status().rows[0]);
+    // The open steps of running quests, each with its row step.
+    same(look.items.map(function (it) { return [it.s.name, it.step.item, it.row.item]; }), [
+        [PANDA_QUEST, CAGE_QUEST, CAGE_QUEST],
+        [CAGE_QUEST, 'EffectBuffPandaCage', 'EffectBuffPandaCage'],
+        [CAGE_QUEST, 'Coin', 'Coin']
+    ]);
+    look.items.forEach(function (it) { assert.ok(look.row.steps.indexOf(it.row) >= 0); });
+    // run and parked share the module's waits.
+    var tools = calls[1][2];
+    assert.strictEqual(tools.parked(look.entry, 'apply', 'cage'), null);
+    tools.run(look.entry, 'apply', 'cage', {
+        label: 'x', category: 'quests', timeoutMs: 1000, precheck: function () { return 'not now'; },
+        send: function () { return true; }, check: function () { return false; }
+    }, CAGE_QUEST);
+    drive(b);
+    assert.ok(tools.parked(look.entry, 'apply', 'cage').reason.indexOf('not now') >= 0);
+});
+
+t.test('steps of a quest that is not running are no items', function () {
+    [2, 10].forEach(function (mode) {
+        var b = boot({ on: [PANDA], quests: QC.cageOpen() });
+        b.quests[1].mode = mode;
+        var looks = null;
+        b.api.work = { canDo: function () { return true; }, sync: function (l) { looks = l; } };
+        b.mod.plan();
+        assert.strictEqual(looks[0].items.length, 1, 'only the main quest\'s step');
+        assert.strictEqual(looks[0].items[0].s.name, PANDA_QUEST);
+    });
+});
+
+t.test('work forgets a quest only with its own switch', function () {
+    var b = boot({ on: [WEDDING] });
+    var ids = [];
+    b.api.work = { forget: function (id) { ids.push(id); } };
+    b.api.applySettings();
+    enable(b, false);
+    enable(b, true);
+    assert.strictEqual(ids.indexOf(WEDDING), -1);
+    set(b, WEDDING, false);
+    assert.ok(ids.indexOf(WEDDING) >= 0);
 });

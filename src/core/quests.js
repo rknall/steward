@@ -1,10 +1,10 @@
 /*
- * Quests: listing, reading and claiming.
+ * Quests: listing, reading, paying and claiming.
  *
  * Reads the quest pool of the current zone and builds the defs that read one
- * unread quest or claim one finished quest through message 100. Run a def
- * with S.core.actions.attempt(def, onDone); this file decides nothing about
- * which quest to read or claim or when.
+ * unread quest, pay for one running quest or claim one finished quest through
+ * message 100. Run a def with S.core.actions.attempt(def, onDone); this file
+ * decides nothing about which quest to read, pay or claim or when.
  *
  * The pool is read through the quests.pool source of S.kernel.read, memoized
  * per read pass and viewed zone. It is partial when quest entries could not be
@@ -88,8 +88,36 @@
  * what cannot be read, and a problem text instead of an empty step list, so an
  * unreadable quest never passes for one with nothing to do. A trigger that fits
  * no known shape is Unknown; its kind is never guessed from a name. The status
- * entry's deltaStart is passed on raw and is not progress: a completed trigger
- * and an untouched one can both show 1.
+ * entry's deltaStart is passed on raw as delta. It counts up what was done for
+ * applied and produced steps and for completed adventures, and only there: on
+ * other kinds a completed trigger and an untouched one can show the same value.
+ * step.left turns it into how many are still to do. The host's own counts
+ * (total, remaining) are no help: for a trigger that points at an end condition
+ * remaining is a filler value, and for a payment it is the amount minus the
+ * stock.
+ *
+ * A payment in flight is not a finished quest. Paying sets PAY_MODE on the
+ * client, and the client's isFinished is true in that mode too, before the
+ * server has answered. So state().finished is false while a payment is out
+ * (state().paying is true) and null when the mode cannot be read. The pool
+ * entries, list(), finished() and claim() keep the client's plain isFinished:
+ * the adventure side uses them, and an adventure's last quest that waits in
+ * that mode must stay claimable there. Whoever pays must ask state() before it
+ * claims.
+ *
+ * chain() follows a quest's open sub-quest steps to the quests they name. Those
+ * are pool entries of their own, which are read, worked and claimed one by one,
+ * and each enters the pool only once the step before it is closed. The names
+ * come only from the definitions, never from a search of the pool, so a quest
+ * nobody asked for is never found this way.
+ *
+ * payment() says whether the pay steps of a quest can be paid now. One message
+ * pays all of them at once, resources and units together, and the game takes
+ * the goods even while another step of the quest is still open. So it is ready
+ * only when every other step is surely closed and the stock covers every
+ * payment. Gems and buff items are never paid. pay() sends it, once: goods are
+ * spent, so there is no retry, and neither the server's callback nor the mode
+ * the send sets counts as proof.
  *
  * Bundle slot: core, after production.js and before resources.js (core files
  * load in name order). Everything here runs at call time; the top level only
@@ -111,21 +139,26 @@
     // specialType_string of the adventure's final quest contains this marker.
     var LAST_QUEST_MARK = 'lastQuest';
 
-    // Message that carries both the read and the claim of a quest
+    // Message that carries the read, the claim and the payment of a quest
     // (COMMAND.QUEST_TRIGGER), and the server-action types it carries:
     // SERVER_STACK_QUEST_BUTTON_OK for the read, SERVER_STACK_REWARD_BUTTON_OK
-    // for the claim.
+    // for the claim, SERVER_STACK_PAY_FOR_QUEST_FINISH for the payment.
     var TRIGGER_MESSAGE = 100;
     var READ_TYPE = 0;
     var CLAIM_TYPE = 1;
+    var PAY_TYPE = 5;
 
     // Quest modes. The client sets CLAIM_MODE when a claim is sent and
     // READ_MODE (QUEST_MODE_RUNNING) when a read is sent. UNREAD_MODE
     // (QUEST_MODE_START_WINDOW_DESCRIPTION_WAIT_FOR_BUTTON_PRESSED) is a quest
-    // that waits for the player's "New Quest" click.
+    // that waits for the player's "New Quest" click. PAY_MODE is set when a
+    // payment is sent. Old quests stay in the pool deactivated or collected.
     var CLAIM_MODE = 1;
     var UNREAD_MODE = 2;
     var READ_MODE = 3;
+    var PAY_MODE = 10;
+    var DEACTIVATED_MODE = 11;
+    var COLLECTED_MODE = 12;
 
     var TRIGGER_TIMEOUT_MS = 15000;
 
@@ -200,6 +233,16 @@
         } catch (e) {
             return null;
         }
+    }
+
+    // Whether a quest is finished, from the client's isFinished and the mode:
+    // false in PAY_MODE, where isFinished is true before the server has
+    // answered the payment, and null when isFinished is true but the mode that
+    // would tell the two apart cannot be read.
+    function finishedIn(fin, mode) {
+        if (fin !== true) return false;
+        if (mode === null) return null;
+        return mode !== PAY_MODE;
     }
 
     // True when the client counts the quest as active. IsActive is the
@@ -666,11 +709,16 @@
     // condition fits every condition of the type.
     var TRIGGER_STEPS = [
         { type: CLICK_TRIGGER_TYPE, condition: CLICK_TRIGGER_CONDITION, kind: S.QuestStep.ClickObject },
+        { type: CLICK_TRIGGER_TYPE, condition: 3, kind: S.QuestStep.BuildingOwned },
+        { type: 2, condition: 3, kind: S.QuestStep.ResourceOwned },
         { type: 2, condition: 14, kind: S.QuestStep.ResourceGathered },
         { type: 2, condition: 15, kind: S.QuestStep.ResourceProduced },
         { type: 2, condition: 17, kind: S.QuestStep.GoodsBought },
         { type: 2, condition: 18, kind: S.QuestStep.GoodsSold },
         { type: 7, kind: S.QuestStep.UnitOwned },
+        { type: 8, condition: 15, kind: S.QuestStep.BuffProduced },
+        { type: 8, condition: 16, kind: S.QuestStep.BuffApplied },
+        { type: 10, condition: 14, kind: S.QuestStep.AdventureCompleted },
         { type: 16, kind: S.QuestStep.FriendBuffed }
     ];
 
@@ -680,8 +728,13 @@
     var END_TRIGGER_TYPE = 45;
 
     // What an end condition asks for by its action. paid marks the actions
-    // that can name what a payment trigger takes.
+    // that can name what a payment trigger takes. onmaplist and
+    // completeadventurelist name several things at once, separated by commas.
     var ACTION_STEPS = [
+        { action: 'resource', kind: S.QuestStep.ResourceOwned },
+        { action: 'onmap', kind: S.QuestStep.BuildingOwned },
+        { action: 'onmaplist', kind: S.QuestStep.BuildingOwned },
+        { action: 'completeadventurelist', kind: S.QuestStep.AdventureCompleted },
         { action: 'resourcegathered', kind: S.QuestStep.ResourceGathered },
         { action: 'resourceproduced', kind: S.QuestStep.ResourceProduced },
         { action: 'resourcepaid', kind: S.QuestStep.ResourcePaid, paid: true },
@@ -720,6 +773,16 @@
         return S.QuestStep.Unknown;
     }
 
+    // True for a step that hands something in: a payment trigger, or an end
+    // condition whose action is a payment.
+    function isPayStep(step) {
+        if (step.kind === S.QuestStep.Paid) return true;
+        for (var i = 0; i < ACTION_STEPS.length; i++) {
+            if (ACTION_STEPS[i].paid === true && ACTION_STEPS[i].kind === step.kind) return true;
+        }
+        return false;
+    }
+
     // One host member as it reads, null when it is missing. May throw.
     function rawOf(o, key) {
         var v = o[key];
@@ -738,7 +801,9 @@
     // The end condition of the trigger with this index as plain values, or
     // null. The two vectors are matched by triggerIdx, not by position. A
     // condition that throws is passed over: its trigger then has none and
-    // reads as Unknown or Paid.
+    // reads as Unknown or Paid. typeString, modeString and tier narrow which
+    // adventures a completeadventurelist condition counts; they are passed on
+    // raw.
     function endOf(ends, idx) {
         if (!ends || typeof idx !== 'number') return null;
         for (var i = 0; i < ends.length; i++) {
@@ -748,7 +813,9 @@
                 return {
                     action: rawOf(en, 'action_string'), item: rawOf(en, 'item_string'),
                     name: rawOf(en, 'name_string'), amount: rawOf(en, 'amount'),
-                    min: rawOf(en, 'min'), type: rawOf(en, 'type'), target: rawOf(en, 'target_string')
+                    min: rawOf(en, 'min'), type: rawOf(en, 'type'), target: rawOf(en, 'target_string'),
+                    typeString: rawOf(en, 'type_string'), modeString: rawOf(en, 'mode_string'),
+                    tier: rawOf(en, 'tier')
                 };
             } catch (e) {
                 S.kernel.debug('quests', 'end condition ' + i + ' threw:', e);
@@ -802,11 +869,35 @@
         }
     }
 
+    // Kinds whose status entry counts up what was done.
+    var COUNTED = [
+        S.QuestStep.BuffApplied, S.QuestStep.BuffProduced, S.QuestStep.ResourceProduced,
+        S.QuestStep.AdventureCompleted
+    ];
+
+    // Kinds that compare the whole amount with what is owned. The caller
+    // subtracts the stock.
+    var OWNED = [S.QuestStep.BuffOwned, S.QuestStep.ResourceOwned, S.QuestStep.BuildingOwned];
+
+    // How many are still to do, 0 for a closed step. null when that cannot be
+    // told: the step's state, amount or count is unreadable, or its kind counts
+    // in a way that is not known. A payment is made whole, never in parts.
+    function leftOf(step) {
+        if (step.open === false) return 0;
+        if (step.open === null || step.amount === null) return null;
+        if (inList(OWNED, step.kind) || isPayStep(step)) return step.amount;
+        if (!inList(COUNTED, step.kind)) return null;
+        // An open step without a status has no entry yet: nothing was counted.
+        if (step.status === null) return step.amount;
+        if (!S.kernel.is.finite(step.delta)) return null;
+        return Math.max(0, step.amount - step.delta);
+    }
+
     // The step of one trigger. A trigger that throws gives an Unknown step
     // that is neither open nor done, so it still shows that something is asked.
     function stepOf(t, ends, statuses) {
         var step = {
-            idx: null, kind: S.QuestStep.Unknown, open: null, item: null, amount: null,
+            idx: null, kind: S.QuestStep.Unknown, open: null, item: null, amount: null, left: null,
             trigger: null, end: null, status: null, delta: null, total: null, remaining: null
         };
         var trigger;
@@ -830,20 +921,26 @@
             trigger.type === END_TRIGGER_TYPE && end ? end.item : null,
             trigger.item, trigger.name, trigger.typeString
         ]);
-        // An end condition carries its count in min; its amount reads 0.
-        step.amount = firstCount([trigger.amount, end ? end.min : null, trigger.min]);
+        // An end condition carries its count in min. Completed adventures are the
+        // exception: there min reads 0 and amount is the count. Such a step
+        // without an item asks for any adventure only when typeString, modeString
+        // and tier of its end condition are empty too.
+        step.amount = trigger.type === END_TRIGGER_TYPE && step.kind === S.QuestStep.AdventureCompleted ?
+            firstCount([end.amount]) :
+            firstCount([trigger.amount, end ? end.min : null, trigger.min]);
         readStatus(step, statuses);
+        step.left = leftOf(step);
         return step;
     }
 
     // What a live host quest asks for: { steps, problem }, one step per trigger
     // in the definition's order. A step is { idx, kind, open, item, amount,
-    // trigger, end, status, delta, total, remaining }: trigger and end are plain
-    // copies of the trigger and of its end condition, open is null when it
-    // cannot be told. problem is a text, with no steps, when the definition or
+    // left, trigger, end, status, delta, total, remaining }: trigger and end are
+    // plain copies of the trigger and of its end condition, open is null when it
+    // cannot be told, left is leftOf's answer. problem is a text, with no steps, when the definition or
     // its triggers cannot be read. opts.host also asks the host for total and
-    // remaining. Those are for dumps only: what the host counts there is not
-    // confirmed, so nothing may decide on them.
+    // remaining. Those are for dumps only: they do not say how much is left to
+    // do, so nothing may decide on them.
     function stepsOf(q, opts) {
         var def = definition(q).def;
         if (!def) return { steps: [], problem: 'quest definition missing' };
@@ -863,16 +960,35 @@
         return { steps: out, problem: null };
     }
 
+    // The pool entry of the quest with this name, or null. An old run of a quest
+    // can stay in the pool next to the current one, so with several entries the
+    // first that is neither deactivated nor collected counts, else the first.
+    function currentOf(all, name) {
+        var hits = [];
+        var i;
+        for (i = 0; i < all.length; i++) {
+            if (all[i].name === name) hits.push(all[i]);
+        }
+        if (hits.length < 2) return hits.length ? hits[0] : null;
+        for (i = 0; i < hits.length; i++) {
+            var q = findQuest(hits[i].key);
+            var mode = q ? modeOf(q) : COLLECTED_MODE;
+            if (mode !== DEACTIVATED_MODE && mode !== COLLECTED_MODE) return hits[i];
+        }
+        return hits[0];
+    }
+
     // Where the quest with this name stands. present is named()'s answer: false
     // only when the quest is surely not there, null when that cannot be told.
     // The other fields come from its pool entry and are null without one;
     // problem then says why, unless the quest is surely absent. running is the
     // strict gate of isRunning: the client's own IsRunning() is also true for a
-    // quest that still waits to be read.
+    // quest that still waits to be read. finished is finishedIn's answer and
+    // paying is true while a payment is out, null when the mode is unreadable.
     function state(name) {
         var out = {
             present: named([name]), key: null, name: null, mode: null, unread: null,
-            running: null, finished: null, last: null, steps: null, problem: null
+            running: null, finished: null, paying: null, last: null, steps: null, problem: null
         };
         if (out.present === false) return out;
         if (out.present === null) {
@@ -881,10 +997,7 @@
         }
         var r = pool();
         var all = R.has(r) ? r.value : [];
-        var entry = null;
-        for (var i = 0; i < all.length && entry === null; i++) {
-            if (all[i].name === name) entry = all[i];
-        }
+        var entry = currentOf(all, name);
         var q = entry ? findQuest(entry.key) : null;
         if (!q) {
             out.problem = 'quest not found in the pool';
@@ -894,7 +1007,8 @@
         out.name = entry.name;
         out.mode = modeOf(q);
         out.unread = entry.unread;
-        out.finished = entry.finished;
+        out.finished = finishedIn(entry.finished, out.mode);
+        out.paying = out.mode === null ? null : out.mode === PAY_MODE;
         out.last = entry.last;
         var read = stepsOf(q);
         out.steps = read.steps;
@@ -904,6 +1018,117 @@
         } catch (e) {
             out.problem = 'quest state unreadable';
         }
+        return out;
+    }
+
+    // Adds the sub-quests the open steps of one quest name to out, depth first.
+    // seen holds the names already in the chain, so quests that name each other
+    // end the walk. A closed step is passed over: its quest was claimed and has
+    // left the pool, so looking it up would only find it missing.
+    function addSubs(of, s, seen, out) {
+        var steps = s.steps || [];
+        var waits = false;
+        for (var i = 0; i < steps.length; i++) {
+            var step = steps[i];
+            if (step.open === false) continue;
+            if (step.kind === S.QuestStep.SubQuest && firstText([step.item]) !== null && !hasOwn(seen, step.item)) {
+                seen[step.item] = true;
+                var sub = S.core.quests.state(step.item);
+                out.push({ quest: step.item, of: of, idx: step.idx, waits: waits, s: sub });
+                if (sub.present === true) addSubs(step.item, sub, seen, out);
+            }
+            waits = true;
+        }
+    }
+
+    // The quest with this name and the sub-quests it still waits for:
+    // { main, subs: [{ quest, of, idx, waits, s }] }. main and s are state()
+    // answers, of and idx name the parent and its step. waits is true while an
+    // earlier step of the same parent is not surely closed; the game may not
+    // have put such a sub-quest into the pool yet, so its absence is expected.
+    function chain(name) {
+        var seen = {};
+        seen[name] = true;
+        var out = { main: S.core.quests.state(name), subs: [] };
+        addSubs(name, out.main, seen, out.subs);
+        return out;
+    }
+
+    // Why a payment is not made. The unreadable ones are passing read faults.
+    var NO_GEMS = 'gems are never paid';
+    var NOT_PAYABLE = 'not a payment steward can make';
+    var AMOUNT_UNREADABLE = R.readRefusal('payment amount unreadable');
+    var PAY_STOCK_UNREADABLE = R.readRefusal('payment stock unreadable');
+    var STEPS_UNREADABLE = R.readRefusal('quest steps unreadable');
+    var OTHER_STEPS_OPEN = 'other steps still open';
+    var NOTHING_TO_PAY = 'nothing to pay';
+
+    // How much there is of what a pay step takes, or null when unreadable. A
+    // payment trigger does not say whether it takes a resource or a unit; the
+    // client's unit list tells. Only free units count, never those with a
+    // general, and a type missing from a readable pool is none.
+    function stockToPay(step) {
+        if (step.kind === S.QuestStep.UnitPaid ||
+            (step.kind === S.QuestStep.Paid && S.core.army.unitBase(step.item))) {
+            var free = S.core.army.readFreeArmy();
+            if (!free) return null;
+            return hasOwn(free, step.item) ? free[step.item] : 0;
+        }
+        return S.core.resources.amount(step.item, { quiet: true });
+    }
+
+    // Why steward does not pay this open step, or null when it may. The stock
+    // only has to be readable; payment() compares it with the amount.
+    function payable(step) {
+        if (!isPayStep(step) || step.kind === S.QuestStep.BuffPaid) return NOT_PAYABLE;
+        if (step.item === S.core.resources.GEMS) return NO_GEMS;
+        if (step.item === null || step.amount === null) return AMOUNT_UNREADABLE;
+        return S.kernel.is.finite(stockToPay(step)) ? null : PAY_STOCK_UNREADABLE;
+    }
+
+    // Whether the pay steps among a quest's steps can be paid now: { open,
+    // ready, missing, reason }. open: a pay step is still open. ready: one
+    // payment message may go out. missing: [{ name, need, have }], what the stock
+    // does not cover, need being the sum over all steps that take it. reason: the
+    // first thing in the way, null when ready.
+    function payment(steps) {
+        var out = { open: false, ready: false, missing: [], reason: null };
+        var wants = [];
+        var byName = {};
+        var i;
+        function blocked(reason) {
+            if (out.reason === null) out.reason = reason;
+        }
+        for (i = 0; i < (steps ? steps.length : 0); i++) {
+            var step = steps[i];
+            if (step.open === false) continue;
+            if (step.open !== true) {
+                blocked(STEPS_UNREADABLE);
+                continue;
+            }
+            if (!isPayStep(step)) {
+                blocked(OTHER_STEPS_OPEN);
+                continue;
+            }
+            out.open = true;
+            var why = payable(step);
+            if (why !== null) {
+                blocked(why);
+                continue;
+            }
+            if (!hasOwn(byName, step.item)) {
+                byName[step.item] = { name: step.item, need: 0, have: stockToPay(step) };
+                wants.push(byName[step.item]);
+            }
+            byName[step.item].need += step.amount;
+        }
+        for (i = 0; i < wants.length; i++) {
+            if (wants[i].have >= wants[i].need) continue;
+            out.missing.push(wants[i]);
+            blocked('short of ' + wants[i].name);
+        }
+        if (!out.open) blocked(NOTHING_TO_PAY);
+        out.ready = out.reason === null;
         return out;
     }
 
@@ -1055,6 +1280,90 @@
         };
     }
 
+    // Def that pays every open pay step of the running quest with this uid key,
+    // as the client's own "Pay" button does. The button is only offered when
+    // payment() would be ready, and the game does not check that again, so the
+    // precheck does. No retry, since a payment spends goods; after a send the
+    // quest is in PAY_MODE, no longer running, and a further payment is refused.
+    // Verified when the quest reads finished outside PAY_MODE, or when every
+    // step the payment was for is surely closed: only the server writes those.
+    // The server's callback also may fire for a payment it refused, PAY_MODE
+    // comes from the send itself, and a quest that left the pool shows nothing
+    // about the payment, so none of them is proof.
+    function pay(key) {
+        var label = 'pay for quest ' + key;
+        var ss = S.core.packets.sendState();
+
+        return {
+            label:     label,
+            category:  'quests',
+            timeoutMs: TRIGGER_TIMEOUT_MS,
+            retries:   0,
+            heldByForeign: S.ForeignHold.Quests,
+
+            precheck: function () {
+                var off = S.core.zone.homeRefusal(LIVE);
+                if (off) return off;
+                var r = pool(LIVE);
+                if (!R.has(r)) return UNREADABLE;
+                var entry = entryOf(r, key);
+                if (!entry) return R.isOk(r) ? 'quest not found' : UNREADABLE;
+                var q = findQuest(key);
+                if (!q) return UNREADABLE;
+                var fin = finishedIn(entry.finished, modeOf(q));
+                if (fin === null) return UNREADABLE;
+                if (fin) return 'quest already finished';
+                if (!isRunning(q)) return 'quest not running';
+                var read = stepsOf(q);
+                if (read.problem) return STEPS_UNREADABLE;
+                return payment(read.steps).reason;
+            },
+
+            // The steps this payment is for, by their index.
+            baseline: function () {
+                var q = findQuest(key);
+                var steps = q ? stepsOf(q).steps : [];
+                var paid = [];
+                for (var i = 0; i < steps.length; i++) {
+                    if (isPayStep(steps[i]) && steps[i].open === true) paid.push(steps[i]);
+                }
+                return { zoneId: S.core.zone.id(), paid: paid };
+            },
+
+            send: function () {
+                return sendTrigger(key, PAY_MODE, PAY_TYPE, label, ss);
+            },
+
+            check: function (base) {
+                if (!base) return false;
+                var zoneId = S.core.zone.id();
+                if (typeof zoneId !== 'number' || zoneId !== base.zoneId) return false;
+                var q = findQuest(key);
+                if (!q) return false;
+                if (finishedIn(S.kernel.hostRead.call(q, 'isFinished'), modeOf(q)) === true) return true;
+                if (!base.paid.length) return false;
+                var closed = {};
+                var steps = stepsOf(q).steps;
+                var i;
+                for (i = 0; i < steps.length; i++) {
+                    if (steps[i].open === false) closed[steps[i].idx] = true;
+                }
+                for (i = 0; i < base.paid.length; i++) {
+                    if (closed[base.paid[i].idx] !== true) return false;
+                }
+                return true;
+            },
+
+            describe: function (base) {
+                var out = [];
+                for (var i = 0; base && i < base.paid.length; i++) {
+                    out.push(base.paid[i].amount + ' ' + S.core.locale.resNamed(base.paid[i].item));
+                }
+                return 'payment: ' + (out.join(', ') || 'unreadable');
+            }
+        };
+    }
+
     if (!S.core.quests) S.core.quests = {};
     S.core.quests.LAST_QUEST_MARK = LAST_QUEST_MARK;
     S.core.quests.UNREADABLE = UNREADABLE;
@@ -1072,5 +1381,9 @@
     S.core.quests.itemWant = itemWant;
     S.core.quests.stepsOf  = stepsOf;
     S.core.quests.state    = state;
+    S.core.quests.chain    = chain;
+    S.core.quests.payable  = payable;
+    S.core.quests.payment  = payment;
+    S.core.quests.pay      = pay;
 
 }(Steward));

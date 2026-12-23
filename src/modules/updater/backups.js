@@ -10,9 +10,13 @@
  * File body (JSON, 2-space indent):
  *   { format: 1, kind: 'steward-settings-backup', fromVersion, toVersion,
  *     profile, time, namespaces }
- * `namespaces` has the shape of S.kernel.settings.all(), minus the updater's
- * runtime state namespace (S.modules.updater.STATE_NS): an old lastCheck or
- * pending notice must never come back with a restore.
+ * `namespaces` has the shape of S.kernel.settings.all(), minus the runtime
+ * state of every module. A module that stores runtime state publishes the name
+ * of its namespace as STATE_NS on its S.modules entry; there is no list here.
+ * Such state must never come back from an older file: an old lastCheck or
+ * pending notice would be wrong, and an old record of the quests module could
+ * forget a start that was sent and let it spend a second item. So a backup
+ * leaves it out, and a restore keeps what is stored now.
  *
  * All profiles share one steward/ folder (the host picks the settings file
  * per profile through its `settingsFile` global), so every record carries its
@@ -38,6 +42,18 @@
 
     function stateNs() {
         return U().STATE_NS;
+    }
+
+    // The runtime state namespaces of all modules, the updater's own included.
+    // Collected at call time, when every module file has loaded.
+    function stateNamespaces() {
+        var out = [];
+        for (var id in S.modules) {
+            if (!S.kernel.is.has(S.modules, id)) continue;
+            var ns = S.modules[id] ? S.modules[id].STATE_NS : null;
+            if (typeof ns === 'string' && ns !== '') out.push(ns);
+        }
+        return out;
     }
 
     function nowMs() {
@@ -79,12 +95,15 @@
         return loc && loc.dir ? loc.dir : null;
     }
 
-    // Deep copy of the namespaces without the updater's runtime state. JSON
-    // round trip, because the host stores plain JSON anyway.
+    // Deep copy of the namespaces without any module's runtime state, for the
+    // file and for a restore alike: a file written before a module published its
+    // STATE_NS may still hold it. JSON round trip, because the host stores plain
+    // JSON anyway.
     function copyNamespaces(map) {
         var copy = JSON.parse(JSON.stringify(map || {}));
         if (!isPlainObject(copy)) copy = {};
-        delete copy[stateNs()];
+        var states = stateNamespaces();
+        for (var i = 0; i < states.length; i++) delete copy[states[i]];
         return copy;
     }
 
@@ -233,7 +252,9 @@
     // Replaces all steward namespaces with the backup in one host save. The
     // current pause flag and updater state are carried over: the restore runs
     // right before a script reload, and the user's pause and the pending
-    // install notice must survive it.
+    // install notice must survive it. The runtime state of every other module
+    // stays as it is stored now. The updater's own comes only from carry.state,
+    // which the install just changed.
     function restore(record, carry) {
         if (!record || typeof record.path !== 'string') return false;
         var r = read(record.path);
@@ -248,6 +269,11 @@
         carry = carry || {};
         if (!isPlainObject(map.kernel)) map.kernel = {};
         if (typeof carry.paused === 'boolean') map.kernel.paused = carry.paused;
+        var stored = S.kernel.settings.all();
+        var states = stateNamespaces();
+        for (var i = 0; i < states.length; i++) {
+            if (states[i] !== stateNs() && isPlainObject(stored[states[i]])) map[states[i]] = stored[states[i]];
+        }
         if (isPlainObject(carry.state)) map[stateNs()] = carry.state;
         var ok = S.kernel.settings.replaceAll(map);
         if (ok) S.kernel.log('updater', 'settings restored from ' + record.path);

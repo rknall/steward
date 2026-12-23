@@ -28,6 +28,8 @@ function boot(opts) {
     jq.install(H);
     var sent = AC.wire(H);
     var S = H.Steward;
+    // The card with stub rows; what works on the steps has its own tests.
+    delete S.modules.quests.work;
     var b = { H: H, S: S, api: S.modules.quests, sent: sent, rows: [], hold: null, home: true, stock: 5 };
     S.core.zone.isHome = function () { return b.home; };
     S.core.buffs.stock = function () { return b.stock; };

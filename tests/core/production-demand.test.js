@@ -218,3 +218,48 @@ t.test('isHeld matches by kind and by item and skips the excepted owner', functi
     t.assert.strictEqual(env.d.isHeld(env.K.Timed, undefined, 'production'), null,
         'a missing item never matches a kind-only hold by item');
 });
+
+t.test('a type hold matches that type only, type 0 included, and never its owner', function () {
+    var env = setup();
+    t.assert.strictEqual(env.d.hold('quests', 'q', { type: 0, label: 'Quest' }), true);
+    var h = env.d.isHeld(env.K.Units, 'Recruit', 'production', 0);
+    t.assert.ok(h);
+    t.assert.strictEqual(h.owner, 'quests');
+    t.assert.strictEqual(h.label, 'Quest');
+    t.assert.strictEqual(h.type, 0);
+    t.assert.strictEqual(env.d.isHeld(env.K.Buffs, 'Fish', 'production', 1), null);
+    t.assert.strictEqual(env.d.isHeld(env.K.Units, 'Recruit', 'production'), null,
+        'a caller that names no type is not matched by a type hold');
+    t.assert.strictEqual(env.d.isHeld(env.K.Units, 'Recruit', 'quests', 0), null);
+});
+
+t.test('a hold whose type is not a number is refused', function () {
+    var env = setup();
+    t.assert.strictEqual(env.d.hold('quests', 'q', { type: '1' }), false);
+    t.assert.strictEqual(env.d.hold('quests', 'q', { type: NaN, item: 'Fish' }), false);
+    t.assert.strictEqual(env.d.hold('quests', 'q', { type: null }), false);
+    t.assert.strictEqual(env.d.holds().length, 0);
+    t.assert.strictEqual(warns(env).length, 3);
+});
+
+t.test('a type hold expires with the TTL', function () {
+    var env = setup();
+    env.d.hold('quests', 'q', { type: 1 });
+    env.T += env.d.TTL_MS - 1;
+    t.assert.ok(env.d.isHeld(null, null, 'production', 1));
+    env.T += 1;
+    t.assert.strictEqual(env.d.isHeld(null, null, 'production', 1), null);
+});
+
+t.test('release removes one hold and no need; drop removes no hold', function () {
+    var env = setup();
+    env.d.put('quests', 'a', need(env));
+    env.d.hold('quests', 'a', { type: 1 });
+    env.d.hold('quests', 'b', { type: 2 });
+    env.d.release('nobody', 'a');
+    env.d.release('quests', 'a');
+    t.assert.deepStrictEqual(keys(env.d.holds()), ['quests/b']);
+    t.assert.deepStrictEqual(keys(env.d.list()), ['quests/a']);
+    env.d.drop('quests', 'b');
+    t.assert.deepStrictEqual(keys(env.d.holds()), ['quests/b']);
+});
