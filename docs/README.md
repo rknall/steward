@@ -19,6 +19,7 @@ Start here if you're new to the codebase.
 | [`TSO_API.md`](TSO_API.md) | TSO client globals: `game`, `swmmo`, `loca`, `air.*`, host UI helpers. |
 | [`LOGGING.md`](LOGGING.md) | `Steward.kernel.log` contract, file rotation, configuration. |
 | [`RELEASING.md`](RELEASING.md) | Version sources, the `Bump:` commit trailer, CI and manual releases. |
+| [`STYLE.md`](STYLE.md) | Wording rules for the documentation, based on ASD-STE100. |
 
 ## User guide
 

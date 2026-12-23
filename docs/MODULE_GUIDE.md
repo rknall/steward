@@ -377,6 +377,8 @@ Name screenshots `<id>-<what>.png` and keep them in `guide/img/`.
 against these rules. `node scripts/userguide.js --out <dir>` builds a preview of the
 whole guide into `<dir>`.
 
+Follow [STYLE.md](STYLE.md) for the wording of the page.
+
 ## Testing
 
 Steward has a small custom test runner at `tests/runner.js`. Tests load source files into a fresh `vm` context per test, with stubbed host globals — pure logic and planner decisions can be exercised without an AIR client.

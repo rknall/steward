@@ -53,6 +53,7 @@ reload scripts from the client menu. Runtime output goes to
 - [docs/SCENARIOS.md](docs/SCENARIOS.md): scenario runs, file format, known limits.
 - [docs/userguide/](docs/userguide/) (general pages) and `src/modules/<id>/guide/` (one page per module): end-user guide, kept current by the so-documenter stage.
 - [docs/TSO_API.md](docs/TSO_API.md), [docs/LOGGING.md](docs/LOGGING.md).
+- [docs/STYLE.md](docs/STYLE.md): wording rules for all documentation (based on ASD-STE100).
 
 ## Workflow
 
@@ -76,6 +77,11 @@ order: `Fixes #N`/`Refs #N`, an optional `Bump:` line, then `Assisted-by: Claude
 main is protected: every change lands through a PR, squash-merged. Bring a
 branch up to date by rebasing on `origin/main` (then force-push), never by
 merging main into it.
+
+Documentation wording: every agent and session follows
+[docs/STYLE.md](docs/STYLE.md) for text it writes or changes in `README.md`,
+`docs/` and `src/modules/<id>/guide/`. Do not reword text that your task does
+not change.
 
 Issues: every `gh issue create` passes `--label` with one type label
 (`bug`, `enhancement`, `documentation` or `question`), at least one area
