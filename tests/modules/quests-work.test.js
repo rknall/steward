@@ -177,6 +177,7 @@ function boot(opts) {
         }
     };
     serve(b);
+    mergeState(b.S);
     b.S.kernel.queue.cancelByModule = function () { H.clearQueued(); return 0; };
     var attempt = b.S.core.actions.attempt;
     b.S.core.actions.attempt = function (def, onDone) {
@@ -422,6 +423,27 @@ function change(b, key, value) {
 function offAndOn(b, id) {
     change(b, id, false);
     change(b, id, true);
+}
+
+// The client merges what is stored, so one map of the stored state leaves the others.
+function mergeState(S) {
+    var write = S.kernel.settings.write;
+    S.kernel.settings.write = function (id, value) {
+        var all = id === S.modules.quests.STATE_NS && S.kernel.settings.read(id) || {};
+        return write(id, Object.assign({}, all, value));
+    };
+}
+
+// The scripts are loaded again: only settings and game stay.
+function reload(b) {
+    var kept = JSON.parse(JSON.stringify(b.H.settings.store));
+    b.H = harness.reload(b.H);
+    Object.keys(kept).forEach(function (k) { b.H.settings.store[k] = kept[k]; });
+    b.S = b.H.Steward;
+    b.mod = b.H.module('quests');
+    b.api = b.S.modules.quests;
+    mergeState(b.S);
+    b.S.kernel.queue.cancelByModule = function () { b.H.clearQueued(); return 0; };
 }
 
 // Panda in its last part, already read. star and the rest as for boot().
@@ -2032,31 +2054,167 @@ function refillsMade(b) {
     b.w.queues[TYPE].splice(0).forEach(function (e) { put(b, e.type, e.amount * 100); });
 }
 
+function linesWith(b, text) {
+    return b.H.logs().map(function (l) { return l.args.join(' '); }).filter(function (l) { return l.indexOf(text) >= 0; });
+}
+
 [['buffapplied', refilling('Meat', 16000)], ['trigger', ['refill', 'Meat', 16000]]].forEach(function (form) {
-    t.test('a refill step (' + form[0] + ' form) uses 100 units first, then up to 1000 at a time, to the exact amount', function () {
+    t.test('a refill step (' + form[0] + ' form) gets all its units in one send', function () {
         var b = refill([form[1]], 16050, 500);
         b.mute.count = true;
         plan(b);
-        assert.deepStrictEqual(refillsSent(b), ['Meat 100 @702']);
+        assert.deepStrictEqual(refillsSent(b), ['Meat 16000 @702']);
         assert.strictEqual(b.api.status().rows[0].steps[0].refill, 'Meat');
+        assert.deepStrictEqual(linesWith(b, 'grid 702'), ['refilled the Meat deposit on grid 702 with 16000 units']);
         plans(b, 5, 10000);
         assert.strictEqual(applies(b).length, 1);
         assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Counting');
         b.mute.count = false;
-        countRefill(b, 'Meat', 100);
-        plans(b, 25, 1000);
-        assert.strictEqual(unitsSent(b), 16000);
-        assert.strictEqual(applies(b).length, 17);
-        applies(b).slice(1).forEach(function (a) { assert.ok(a.p3 <= 1000); });
-        [700, 701, 702].forEach(function (grid) { assert.ok(grids(b).indexOf(grid) >= 0, grid); });
+        countRefill(b, 'Meat', 16000);
+        plans(b, 5, 1000);
+        assert.strictEqual(applies(b).length, 1);
         assert.strictEqual(starOf(b, HUNTER).amount, 50);
         assert.strictEqual(starOf(b, FISHFOOD).amount, 500);
         assert.strictEqual(orders(b), '');
         assert.strictEqual(triggers(b, 1), 'w');
-        assert.strictEqual(b.H.logs().filter(function (l) {
-            return l.args.join(' ').indexOf('the game counted the first refill (Meat, count 0 -> 100, 50 s') >= 0;
-        }).length, 1);
+        assert.strictEqual(linesWith(b, 'the game counted a refill (Meat, count 0 -> 16000, 0 units not counted yet)').length, 1);
     });
+});
+
+t.test('the log line of a refill has the host name of the resource', function () {
+    var b = refill([refilling('Meat', 90)], 500);
+    b.H.host.loca.GetText = function (cat, key) { return cat === 'RES' && key === 'Meat' ? 'Fleisch' : '[undefined text]'; };
+    plan(b);
+    assert.deepStrictEqual(linesWith(b, 'refilled'), ['refilled the Fleisch (Meat) deposit on grid 702 with 90 units']);
+});
+
+// A step of 16000 whose one refill went out and is not counted.
+function sentAll(more) {
+    var b = refill([refilling('Meat', 16000)].concat(more || []), 50000);
+    b.mute.count = true;
+    plans(b, 1, 1000);
+    assert.deepStrictEqual(refillsSent(b), ['Meat 16000 @702']);
+    return b;
+}
+
+// Nothing more goes out, and the count of the refill then ends the step.
+function onlyOnce(b, ms) {
+    plans(b, 4, ms || 5000);
+    assert.strictEqual(unitsSent(b), 16000);
+    b.mute.count = false;
+    countRefill(b, 'Meat', 16000);
+    plans(b, 4, 5000);
+    assert.strictEqual(unitsSent(b), 16000);
+    assert.strictEqual(orders(b), '');
+}
+
+// [what is odd for one look, change, change back]
+[['the quest is absent', function (b) { b.kept = b.quests; b.quests = []; }, function (b) { b.quests = b.kept; }],
+    ['another uid key', function (b) { b.quests[0].key = 'junk'; }, function (b) { b.quests[0].key = 'w'; }],
+    ['an old quest of that name', function (b) {
+        b.kept = b.quests;
+        b.quests = [questOf('old', WEDDING_QUEST, [refilling('Meat', 16000)])];
+    }, function (b) { b.quests = b.kept; }],
+    ['the step closed', function (b) { b.quests[0].statuses[0].status = 1; }, function (b) { b.quests[0].statuses[0].status = 0; }],
+    ['no status entry', function (b) { b.kept = b.quests[0].statuses; b.quests[0].statuses = [undefined]; },
+        function (b) { b.quests[0].statuses = b.kept; }]
+].forEach(function (c) {
+    t.test('a refill is not sent again after one odd look: ' + c[0], function () {
+        // The step that stays open keeps a closed one from ending the quest.
+        var b = sentAll([['buffapplied', 'BuffNobodyKnows', 1]]);
+        c[1](b);
+        plans(b, 1, 5000);
+        c[2](b);
+        onlyOnce(b);
+        // The same once it was counted.
+        c[1](b);
+        if (c[0] === 'no status entry') plans(b, 3, 5000);
+        assert.strictEqual(applies(b).length, 1);
+    });
+});
+
+t.test('a refill is not sent again after a reload, or off and on, while it may still be counted', function () {
+    [reload, function (b) { offAndOn(b, WEDDING); }].forEach(function (again) {
+        var b = sentAll();
+        again(b);
+        onlyOnce(b);
+        // Also with an odd look right after it.
+        b = sentAll();
+        again(b);
+        b.quests[0].key = 'junk';
+        plans(b, 1, 5000);
+        b.quests[0].key = 'w';
+        onlyOnce(b);
+    });
+});
+
+t.test('an unseen refill is not sent again, at once, after a reload or off and on', function () {
+    [function () {}, reload, function (b) { offAndOn(b, WEDDING); }].forEach(function (again) {
+        var b = refill([refilling('Meat', 16000)], 50000);
+        b.mute.apply = true;
+        plan(b);
+        assert.strictEqual(b.results[0].status, b.S.ActionResult.Failed);
+        assert.strictEqual(linesWith(b, 'refill of 16000 units on Meat deposit grid 702 was not seen').length, 1);
+        again(b);
+        onlyOnce(b);
+    });
+});
+
+t.test('a refill not counted in time stops the step, and off and on then allows one more', function () {
+    var b = sentAll();
+    plans(b, 40, 60000);
+    assert.strictEqual(unitsSent(b), 16000);
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Applied, but not counted by the game');
+    offAndOn(b, WEDDING);
+    plans(b, 40, 60000);
+    assert.deepStrictEqual(refillsSent(b), ['Meat 16000 @702', 'Meat 16000 @700']);
+});
+
+t.test('a refill counted in part keeps the rest open', function () {
+    var b = sentAll();
+    for (var i = 0; i < 5; i++) {
+        countRefill(b, 'Meat', 1);
+        plans(b, 1, 5000);
+        if (i === 2) reload(b);
+    }
+    assert.strictEqual(unitsSent(b), 16000);
+    assert.strictEqual(b.api.storedState('refills')[WEDDING_QUEST + '|0'].sent, 15995);
+    plans(b, 5, 60000);
+    assert.strictEqual(unitsSent(b), 16000);
+    assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Applied, but not counted by the game');
+});
+
+t.test('no packet leaves no note, and without a stored note no packet goes out', function () {
+    var b = refill([refilling('Meat', 16000)], 50000);
+    var send = b.S.core.buffs.sendStack;
+    b.S.core.buffs.sendStack = function () { return b.S.core.actions.NOT_SENT; };
+    plan(b);
+    assert.strictEqual(b.api.storedState('refills')[WEDDING_QUEST + '|0'], false);
+    b.S.core.buffs.sendStack = send;
+    b.clock.t += b.api.RETRY_MS;
+    plan(b);
+    assert.strictEqual(unitsSent(b), 16000);
+
+    b = refill([refilling('Meat', 16000)], 50000);
+    var write = b.S.kernel.settings.write;
+    b.S.kernel.settings.write = function () { return false; };
+    plans(b, 3, b.api.RETRY_MS);
+    assert.strictEqual(sends(b), 0);
+    b.S.kernel.settings.write = write;
+    plan(b);
+    assert.strictEqual(unitsSent(b), 16000);
+});
+
+t.test('the note is stored before the packet leaves', function () {
+    var b = refill([refilling('Meat', 16000)], 50000);
+    var send = b.S.core.buffs.sendStack;
+    var seen = null;
+    b.S.core.buffs.sendStack = function () {
+        seen = b.api.storedState('refills')[WEDDING_QUEST + '|0'];
+        return send.apply(this, arguments);
+    };
+    plan(b);
+    assert.strictEqual(seen.sent + ' ' + seen.key, '16000 w');
 });
 
 t.test('a deposit above its maximum is refilled too', function () {
@@ -2078,60 +2236,43 @@ t.test('units in the star menu are used, and only the missing ones are made', fu
     assert.strictEqual(triggers(b, 1), 'w');
 });
 
-t.test('without stock one run is made first, and the rest once it was counted', function () {
-    var b = refill([refilling('Meat', 16000)]);
-    plans(b, 4, 60000);
-    assert.strictEqual(orders(b), HUNTER + ' 1');
-    b.w.queues[TYPE] = [];
-    plans(b, 3, 60000);
-    assert.strictEqual(orders(b), HUNTER + ' 1', 'on its way');
-    put(b, HUNTER, 100);
-    plan(b);
-    assert.strictEqual(unitsSent(b), 100);
-    plans(b, 5, 60000);
-    assert.strictEqual(runs(b, HUNTER), 159);
-    b.w.queues[TYPE].splice(0, 3).forEach(function () {});
-    plans(b, 5, 60000);
-    assert.strictEqual(runs(b, HUNTER), 84, 'on their way');
-});
-
-t.test('a refill the game never counts is not repeated, and nothing is made for it', function () {
-    [100, 5000].forEach(function (meat) {
-        var b = refill([refilling('Meat', 16000)], meat);
-        b.mute.count = true;
-        plans(b, 60, 60000);
-        assert.strictEqual(unitsSent(b), 100);
-        assert.strictEqual(orders(b) + ledger(b).needs, '');
-        assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Applied, but not counted by the game');
-        if (meat === 100) return;
-        // A late count lets it go on.
-        b.mute.count = false;
-        countRefill(b, 'Meat', 100);
-        plan(b);
-        assert.strictEqual(unitsSent(b), 1100);
-    });
+t.test('short of stock, what is there goes out, the rest is made and then sent', function () {
     var b = refill([refilling('Meat', 16000)], 5000);
+    plans(b, 6, 60000);
+    assert.deepStrictEqual(refillsSent(b), ['Meat 5000 @702']);
+    assert.strictEqual(runs(b, HUNTER), 110);
+    refillsMade(b);
+    plans(b, 6, 1000);
+    assert.deepStrictEqual(refillsSent(b), ['Meat 5000 @702', 'Meat 11000 @700']);
+    assert.strictEqual(runs(b, HUNTER), 0);
+    assert.strictEqual(triggers(b, 1), 'w');
+
+    // While what went out is not counted, only the missing rest is made and nothing sent.
+    b = refill([refilling('Meat', 16000)], 5000);
     b.mute.count = true;
-    plans(b, 5, 60000);
-    offAndOn(b, WEDDING);
-    plans(b, 5, 60000);
-    assert.strictEqual(unitsSent(b), 200);
+    plans(b, 6, 1000);
+    assert.strictEqual(runs(b, HUNTER), 110);
+    refillsMade(b);
+    plans(b, 6, 1000);
+    assert.strictEqual(unitsSent(b), 5000);
 });
 
-t.test('an unseen refill keeps its deposit alone, and does not stop the ordinary buffs', function () {
-    var b = refill([refilling('Meat', 16000)], 5000);
-    b.mute.apply = true;
-    plan(b);
-    assert.strictEqual(b.results[0].status, b.S.ActionResult.Failed);
-    plans(b, 3, 1000);
-    assert.strictEqual(applies(b).length, 1);
-    // It landed after all.
+t.test('for a refill the game does not count nothing more is made', function () {
+    var b = refill([refilling('Meat', 16000)], 100, 0, { settings: { produce: false } });
+    b.mute.count = true;
+    plans(b, 4, 60000);
+    change(b, 'produce', true);
+    plans(b, 4, 60000);
+    assert.strictEqual(unitsSent(b), 100);
+    assert.strictEqual(orders(b) + ledger(b).needs, '');
+    // A late count lets it go on.
     countRefill(b, 'Meat', 100);
-    b.mute.apply = false;
-    plan(b);
-    assert.deepStrictEqual(refillsSent(b), ['Meat 100 @702', 'Meat 1000 @700']);
+    plans(b, 5, 1000);
+    assert.strictEqual(runs(b, HUNTER), 159);
+});
 
-    b = refill([refilling('Meat', 16000), ['buffapplied', STEAK, 1]], 5000);
+t.test('an open breaker of the refills does not stop the ordinary buffs', function () {
+    var b = refill([refilling('Meat', 16000), ['buffapplied', STEAK, 1]], 5000);
     put(b, STEAK, 1);
     for (var i = 0; i < b.api.work.refillEngine.breaker.MISSES; i++) b.api.work.refillEngine.breaker.miss();
     plan(b);
@@ -2167,7 +2308,7 @@ t.test('what a refill step needs but cannot be read sends nothing and keeps the 
         var b = refill([refilling('Meat', 300)], 0, 0, { queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
         planOnly(b);
         var before = ledger(b);
-        assert.strictEqual(before.needs, WEDDING + '|' + HUNTER + ' 100');
+        assert.strictEqual(before.needs, WEDDING + '|' + HUNTER + ' 300');
         c[0](b);
         plan(b);
         assert.deepStrictEqual(ledger(b), before, c[1]);
@@ -2233,7 +2374,7 @@ t.test('steps to make and to use the same refill share one need, others have the
     b = refill([refilling('Meat', 300), refilling('Fish', 300)], 0, 0, { queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
     planOnly(b);
     assert.strictEqual(ledger(b).needs.split(',').sort().join(), [FISHFOOD, HUNTER].map(function (x) {
-        return WEDDING + '|' + x + ' 100';
+        return WEDDING + '|' + x + ' 300';
     }).join());
 });
 
@@ -2285,32 +2426,18 @@ t.test('the refill item comes from the Provision House, costs no gems, and stays
     });
 });
 
-t.test('only one first refill goes out over all steps and quests', function () {
-    function quests(two) {
-        if (!two) return refill([refilling('Meat', 300), refilling('Fish', 300)], 500, 500);
-        var b = refill([refilling('Meat', 300)], 500, 500);
-        b.quests.push(questOf('p', PANDA_QUEST, [refilling('Fish', 300)]));
-        change(b, PANDA, true);
-        return b;
-    }
-    [false, true].forEach(function (two) {
-        var b = quests(two);
-        b.mute.count = true;
-        plans(b, 3, 1000);
-        // Panda is before Wedding in the list.
-        assert.deepStrictEqual(refillsSent(b), [two ? 'Fish 100 @800' : 'Meat 100 @702']);
-        assert.strictEqual(two ? notes(b, PANDA) + '; ' + notes(b, WEDDING) : notes(b, WEDDING),
-            'BuffApplied: Counting; BuffApplied: Waiting');
-        plans(b, 10, 60000);
-        assert.strictEqual(applies(b).length, 1);
-        b.mute.count = false;
-        countRefill(b, two ? 'Fish' : 'Meat', 100);
-        plans(b, 4, 1000);
-        assert.strictEqual(unitsSent(b), 600);
-        assert.strictEqual(orders(b), '');
-    });
-    // A def that still waits asks again.
-    var b = quests(true);
+t.test('refills for other steps and quests do not wait for one that is not counted', function () {
+    var b = refill([refilling('Meat', 300)], 500, 500);
+    b.quests.push(questOf('p', PANDA_QUEST, [refilling('Fish', 300)]));
+    change(b, PANDA, true);
+    b.mute.count = true;
+    plans(b, 5, 1000);
+    // Panda is before Wedding in the list.
+    assert.deepStrictEqual(refillsSent(b), ['Fish 300 @800', 'Meat 300 @702']);
+});
+
+t.test('a def that still waits asks again before it sends', function () {
+    var b = refill([refilling('Meat', 16000)], 50000);
     b.mute.count = true;
     b.mod.plan();
     var own = b.H.queued();
@@ -2319,64 +2446,38 @@ t.test('only one first refill goes out over all steps and quests', function () {
     plan(b);
     own.forEach(function (q) { b.S.core.actions.step(q.params); });
     AC.drive(b.H);
-    assert.strictEqual(applies(b).length, 1);
+    assert.strictEqual(unitsSent(b), 16000);
 });
 
-t.test('a first refill that closes its step counts, and one whose quest left the pool does not', function () {
-    var b = refill([refilling('Meat', 40), refilling('Fish', 3000)], 500, 5000);
-    plans(b, 3, 1000);
-    assert.deepStrictEqual(refillsSent(b), ['Meat 40 @702', 'Fish 1000 @800', 'Fish 1000 @800']);
-
-    b = refill([refilling('Meat', 300)], 500);
-    b.mute.count = true;
-    plan(b);
+t.test('a new round of a quest gets its refill once the old one is surely over', function () {
+    var b = sentAll();
     var q = b.quests[0];
-    // One read of the pool misses the quest.
-    b.quests = [];
-    plans(b, 1, 1000);
-    b.quests = [q];
-    plans(b, 3, 1000);
-    assert.strictEqual(applies(b).length, 1);
-    // Now it is gone, and the next round starts with a first refill again.
     b.quests = [];
     plans(b, 4, b.api.ABSENT_MS / 2);
     b.quests = [questOf('w2', WEDDING_QUEST, [refilling('Meat', 300)])];
     plans(b, 2, 1000);
-    assert.strictEqual(refillsSent(b).join(), 'Meat 100 @702,Meat 100 @702');
-});
+    assert.deepStrictEqual(refillsSent(b).slice(1), ['Meat 300 @700'], 'was gone');
 
-t.test('a first refill for a part of a chain is given up only when the part is over', function () {
-    function parts() {
-        var b = boot({
-            on: [WEDDING], star: { FillDeposit_Hunter: 500, FillDeposit_Fishfood: 500 }, deposits: [
-                { name: 'Meat', grid: 700, amount: 1 }, { name: 'Fish', grid: 800, amount: 1 }],
-            quests: [questOf('main', WEDDING_QUEST, [['questcomplete', 'Part1', 1], refilling('Fish', 300)]),
-                questOf('part', 'Part1', [['refill', 'Meat', 300]])]
-        });
-        b.mute.count = true;
-        // Only the part is worked on first.
-        b.quests[0].statuses[1].status = 1;
-        plan(b);
-        assert.deepStrictEqual(refillsSent(b), ['Meat 100 @700']);
-        b.quests[0].statuses[1].status = 0;
-        return b;
-    }
-    var b = parts();
-    var part = b.quests.pop();
-    plans(b, 5, 60000);
-    assert.strictEqual(applies(b).length, 1, 'absent, but its step is open');
-    b.quests.push(part);
-    plans(b, 2, 1000);
+    // Never seen as gone: the other object must stand as long.
+    b = sentAll();
+    q = b.quests[0];
+    b.quests = [questOf('w2', WEDDING_QUEST, [refilling('Meat', 300)])];
+    plans(b, 5, 10000);
+    b.quests = [q];
+    plans(b, 1, 10000);
+    b.quests = [questOf('w2', WEDDING_QUEST, [refilling('Meat', 300)])];
+    plans(b, 5, 10000);
     assert.strictEqual(applies(b).length, 1);
-    b.quests.pop();
-    b.quests[0].statuses[0].status = 1;
-    plans(b, 1, 1000);
-    assert.deepStrictEqual(refillsSent(b), ['Meat 100 @700', 'Fish 100 @800'], 'over, and nothing proven');
+    plans(b, 3, 10000);
+    assert.strictEqual(applies(b).length, 2);
 
-    b = parts();
-    b.quests[1] = questOf('part2', 'Part1', [['refill', 'Meat', 300]]);
+    // Counted in full, so nothing is waited for.
+    b = refill([refilling('Meat', 300)], 5000);
     plans(b, 1, 1000);
-    assert.strictEqual(applies(b).length, 2, 'another one of its name');
+    planOnly(b);
+    b.quests = [questOf('w2', WEDDING_QUEST, [refilling('Meat', 300)])];
+    plans(b, 1, 1000);
+    assert.strictEqual(unitsSent(b), 600);
 });
 
 // What makes an item under another name in the Rarity Provision House, as far as

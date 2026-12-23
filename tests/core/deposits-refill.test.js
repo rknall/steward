@@ -202,7 +202,7 @@ t.test('apply: an unreadable star menu or a bad unique id is a read refusal', fu
 t.test('a deposit above its maximum and an empty one are targets and get units', function () {
     var s = setup({ deposits: [{ grid: 700, amount: 0, max: 200 }, { grid: 500, amount: 12151, max: 972 }] });
     assert.deepStrictEqual(plain(s.R.targets('Meat')), [
-        { grid: 500, amount: 12151, max: 972 }, { grid: 700, amount: 0, max: 200 }
+        { grid: 700, amount: 0, max: 200 }, { grid: 500, amount: 12151, max: 972 }
     ]);
     run(s, s.R.apply('Meat', 500, 100));
     run(s, s.R.apply('Meat', 700, 100));
@@ -302,15 +302,15 @@ t.test('targets: [] when all was read, null when not known, else what could be r
     assert.strictEqual(s.R.ranked('Meat'), null);
 });
 
-t.test('ranked: deposits a building draws on first, then the emptiest, then the lowest grid', function () {
+t.test('ranked: the smallest amount first, 0 included, and of equal ones the first in the list', function () {
     var s = setup({
         deposits: [
             { grid: 100, amount: 5 }, { grid: 200, amount: 300 }, { grid: 300, amount: 80 },
-            { grid: 400, amount: 1 }, { grid: 50, amount: 5 }
+            { grid: 400, amount: 0 }, { grid: 50, amount: 5 }
         ],
+        // What the buildings draw on does not count.
         buildings: [{ name: 'Hunter', grid: 10, depositGrid: 200 }, { name: 'Hunter', grid: 11, depositGrid: 300 }]
     });
-    assert.deepStrictEqual(grids(s.R.ranked('Meat')), [300, 200, 400, 50, 100]);
-    s.S.core.buildings.depositGrid = function () { return null; };
-    assert.deepStrictEqual(grids(s.R.ranked('Meat')), [400, 50, 100, 300, 200]);
+    assert.deepStrictEqual(grids(s.R.ranked('Meat')), [400, 100, 50, 300, 200]);
 });
+

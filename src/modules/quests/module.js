@@ -84,8 +84,11 @@
  *
  * The third record is rare: { <item>: { ... } }, what is out of the orders in
  * the Rarity Provision House. rare.js owns what is in it, and its header tells
- * what the fields mean. All three maps are read and written through storedState
- * and storeState only.
+ * what the fields mean.
+ *
+ * The fourth record is refills: { <quest and step>: { ... } }, the refills used for a
+ * step, with the units the game has not counted yet. work.js owns what is in it. All
+ * four maps are read and written through storedState and storeState only.
  *
  * A failed action waits RETRY_MS. A refusal that only means a read failed, or
  * that the quest this plan just saw was not in the pool at the send, waits

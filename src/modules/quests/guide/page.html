@@ -155,12 +155,12 @@
 <ul>
   <li>A step can ask you to put units of refills on one type of deposit, for example 16000 units on your Meat deposits. The step shows "Refill Meat deposits" with its progress. Steward uses the refill units from your Star.</li>
   <li><strong>The units are used up.</strong> Units that the step does not need stay in the Star.</li>
-  <li>Steward first fills the deposits that your buildings use. Then it fills the others. In each group, the deposit with the fewest units comes first.</li>
+  <li>Steward refills the deposit with the smallest amount, also when it is empty. If several deposits have the same amount, steward takes the first one.</li>
   <li>By the client code, a deposit can go above its maximum.</li>
   <li>Steward does not refill a deposit under a mine that takes nothing from it, because the game refuses the refill.</li>
-  <li><strong>The first refill after you load the scripts is at most 100 units.</strong> Until the game counts it, steward sends no other refill for any quest. After that, one send has at most 1000 units.</li>
-  <li>If the game does not count the first refill, its step shows "Applied, but not counted by the game". Then no quest gets a refill. Check the deposit and the step in the game. To let steward try again, switch that quest off and on, or reload the scripts. This can use up to 100 more units.</li>
-  <li>If your Star does not hold enough units, steward makes the missing refills in the Provision House. If the Provision House does not offer a refill for the deposit, it uses the Rarity Provision House. Before the game counts the first refill, steward makes only enough for 100 units. A production run can give more.</li>
+  <li><strong>Steward puts all units that the step still needs on one deposit at the same time.</strong> If your Star holds fewer units, steward uses all of them. Then it waits until the game counts them before it sends more for this step.</li>
+  <li>If the game does not count the refill within two minutes, the step shows "Applied, but not counted by the game". Then steward sends no more units for this step. Check the deposit and the step in the game. To let steward try again, switch the quest off and on. This can use all the units again. A script reload does not start a new try.</li>
+  <li>If your Star does not hold enough units, steward makes the missing refills in the Provision House. If the Provision House does not offer a refill for the deposit, it uses the Rarity Provision House.</li>
   <li>A step that asks you to make refills of the same type shares these orders.</li>
   <li>If steward cannot make a refill and your Star has no units, the step shows "Not orderable yet".</li>
   <li>"No deposit to refill" means that no deposit of this type on your home island can take a refill. Steward then makes no refills for the step. "Deposits unreadable" means that steward could not read the deposits. It reads them again later.</li>
@@ -268,12 +268,11 @@
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>A whole run of "A New Stone" is confirmed in the game, with buffs that steward applied for a step. These quest parts are also confirmed: "Save the Deers" (parts 1 to 5) and "Wolf Puppy" (part 1).</li>
+  <li>A whole run of "A New Stone" is confirmed in the game, with buffs that steward applied for a step. Refills on your deposits are also confirmed, with 16000 units of Meat for the last part of "Save the Deers". These quest parts are also confirmed: "Save the Deers" (all parts) and "Wolf Puppy" (part 1).</li>
   <li>These functions are not yet confirmed in the game. Watch the first run of each.
     <ul>
-      <li>A whole run of "Save the Deers" or "Wolf Puppy".</li>
+      <li>A whole run of "Wolf Puppy".</li>
       <li>The quest "Mysterious Coin" and the letter quests.</li>
-      <li>Refills on your deposits.</li>
       <li>Orders in the Rarity Provision House.</li>
       <li>Orders for items of the tab "Resources" of the Provision House.</li>
       <li>Geologist searches and adventure runs for a step.</li>

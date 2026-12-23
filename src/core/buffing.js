@@ -138,11 +138,13 @@
 
         // The function that judges the result of one buff attempt on the grid:
         // hold, breaker, claim and log line. For an owner that starts the
-        // attempt itself; apply() uses it for its own.
-        function judge(grid, bName, buffName) {
+        // attempt itself; apply() uses it for its own. texts is for a target that is no
+        // building: { target, buff, done }, what the log lines call the two, and the
+        // whole line of a success.
+        function judge(grid, bName, buffName, texts) {
             // Display text for log lines; the def and grids keep the raw keys.
-            var bShown = S.core.locale.buiNamed(bName);
-            var fShown = S.core.locale.resNamed(buffName);
+            var bShown = texts ? texts.target : S.core.locale.buiNamed(bName);
+            var fShown = texts ? texts.buff : S.core.locale.resNamed(buffName);
             return function (r) {
                 var R = S.ActionResult;
                 if (r.status === R.Verified || r.status === R.Refused) {
@@ -155,7 +157,8 @@
                 if (r.status === R.Verified && r.sends > 0) {
                     delete holds[grid];
                     breaker.verify(bShown + ' grid ' + grid);
-                    S.kernel.log(category, 'buffed', bShown, 'on grid', grid, 'with', fShown);
+                    if (texts) S.kernel.log(category, texts.done);
+                    else S.kernel.log(category, 'buffed', bShown, 'on grid', grid, 'with', fShown);
                 } else if (r.status === R.Failed && r.unseen) {
                     holds[grid] = breaker.clock() + holdMs;
                     breaker.miss();

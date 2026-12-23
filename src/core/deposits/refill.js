@@ -8,8 +8,8 @@
  * This file holds that rule: resourceOf(item), items(resource), stack(resource).
  *
  * targets(resource) lists the deposits that take a refill, ranked(resource) gives
- * them in the order to fill. The client sets no upper limit, so a deposit above
- * its maximum still fits. An endless mine on the grid takes nothing from its
+ * them with the smallest amount first. The client sets no upper limit, so a deposit
+ * above its maximum still fits. An endless mine on the grid takes nothing from its
  * deposit, and the game refuses a refill there. Every reader answers null when it
  * could not look, never "none".
  *
@@ -116,7 +116,7 @@
     }
 
     // The deposits that take a refill of this resource, as [{ grid, amount, max }]
-    // with the lowest grid first; max is null when the game gives none. An
+    // in the order of the game's list; max is null when the game gives none. An
     // unreadable deposit is left out. [] means all were read and none fits, null
     // that this is not known.
     function targets(resource) {
@@ -134,39 +134,18 @@
             if (j.fits === null) unknown = true;
             else if (j.fits) out.push({ grid: j.at.grid, amount: j.at.amount, max: j.at.max });
         }
-        if (!out.length && unknown) return null;
-        out.sort(function (a, b) { return a.grid - b.grid; });
-        return out;
+        return !out.length && unknown ? null : out;
     }
 
-    // targets() in the order to fill: the deposits a building draws on first, as
-    // units elsewhere wait unused, then the emptiest, then the lowest grid. When
-    // the buildings cannot be read, only amount and grid count. This asks every
-    // building of the island for its deposit, so call it only when a send is due.
+    // targets() in the order to fill: the smallest amount first, 0 included, and of
+    // equal ones the first of the list. The place is compared too, as the sort of the
+    // client may swap equal entries.
     function ranked(resource) {
-        return S.kernel.hostRead.pass(function () {
-            var out = targets(resource);
-            if (!out || out.length < 2) return out;
-            var used = drawnOn();
-            out.sort(function (a, b) {
-                var ua = used[a.grid] ? 0 : 1;
-                var ub = used[b.grid] ? 0 : 1;
-                return (ua - ub) || (a.amount - b.amount) || (a.grid - b.grid);
-            });
-            return out;
-        });
-    }
-
-    // The deposit grids the buildings of the island draw on, as { <grid>: true }.
-    function drawnOn() {
-        var out = {};
-        var lr = S.core.buildings.nonEmptyListRead();
-        if (!S.kernel.read.isOk(lr)) return out;
-        for (var i = 0; i < lr.value.length; i++) {
-            var g = S.core.buildings.depositGrid(lr.value[i]);
-            if (g !== null) out[g] = true;
-        }
-        return out;
+        var list = targets(resource);
+        if (!list) return list;
+        return list.map(function (to, i) { return { to: to, at: i }; })
+            .sort(function (a, b) { return (a.to.amount - b.to.amount) || (a.at - b.at); })
+            .map(function (e) { return e.to; });
     }
 
     // The deposit of the resource on the grid, read live: { deposit, unknown }.

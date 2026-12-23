@@ -168,6 +168,32 @@ t.test('a verified apply logs the host names with their keys', function () {
         ['buffed', 'T:Bakery (Bakery)', 'on grid', 4, 'with', 'T:Fish (Fish)']);
 });
 
+t.test('judge uses the texts of the caller in every line, and the names without them', function () {
+    function said(texts) {
+        var env = setup();
+        env.H.host.loca.GetText = function (c, k) { return 'T:' + k; };
+        [{ status: R(env).Verified, sends: 1 }, unseen(env), { status: R(env).Failed, sends: 0, reason: 'threw' },
+            { status: R(env).Refused, sends: 0, reason: 'blocked' }].forEach(function (r) {
+            env.e.judge(4, 'Meat', 'Fish', texts)(r);
+        });
+        return ['log', 'warn', 'debug'].map(function (level) {
+            return lines(env, level).map(function (l) { return l.args.join(' '); });
+        }).reduce(function (a, b) { return a.concat(b); });
+    }
+    t.assert.deepStrictEqual(said({ target: 'Meat deposit', buff: 'refill of 9 units', done: 'refilled it' }), [
+        'refilled it',
+        'refill of 9 units on Meat deposit grid 4 was not seen to apply — holding the grid',
+        'refill of 9 units on Meat deposit grid 4 failed: threw — holding the grid',
+        'refill of 9 units on Meat deposit grid 4 refused: blocked'
+    ]);
+    t.assert.deepStrictEqual(said(undefined), [
+        'buffed T:Meat (Meat) on grid 4 with T:Fish (Fish)',
+        'T:Fish (Fish) on T:Meat (Meat) grid 4 was not seen to apply — holding the grid',
+        'T:Fish (Fish) on T:Meat (Meat) grid 4 failed: threw — holding the grid',
+        'T:Fish (Fish) on T:Meat (Meat) grid 4 refused: blocked'
+    ]);
+});
+
 // ---- claims between engines -------------------------------------------------
 
 // setup() plus a second engine and one clock for the breakers and the claims.

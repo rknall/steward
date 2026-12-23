@@ -65,11 +65,21 @@ function questOf(steps) {
     };
 }
 
+// The client merges what is stored, so one map of the stored state leaves the others.
+function mergeState(S) {
+    var write = S.kernel.settings.write;
+    S.kernel.settings.write = function (id, value) {
+        var all = id === S.modules.quests.STATE_NS && S.kernel.settings.read(id) || {};
+        return write(id, Object.assign({}, all, value));
+    };
+}
+
 // What the test host lacks once a harness is up, also after a reload.
 function wire(b) {
     b.S = b.H.Steward;
     b.api = b.S.modules.quests;
     b.mod = b.H.module('quests');
+    mergeState(b.S);
     b.S.kernel.queue.cancelByModule = function () { b.H.clearQueued(); return 0; };
 }
 
@@ -433,7 +443,7 @@ t.test('a refill made there for a step that uses one arrives, is used, and the n
     arrive(b, SNACK, 500);
     plans(b, 5);
     assert.strictEqual(b.quest.statuses[0].deltaStart, 500);
-    assert.strictEqual(b.sent.actions[0].p3, 100);
+    assert.strictEqual(b.sent.actions[0].p3, 500);
     assert.strictEqual(orders(b), [rare(SNACK, 1), rare(SNACK, 5)].join());
     assert.strictEqual(warns(b).length, 0);
 });

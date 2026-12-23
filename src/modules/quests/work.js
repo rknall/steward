@@ -38,14 +38,12 @@
  * no building for it; a step that asks to make the same buff is not affected.
  *
  * Refills for one deposit type are used and made as well. Such a step counts units, and
- * one send spends an exact number of them on one deposit: first those the player's
- * buildings draw on, then the emptiest. Until the game has counted one refill since the
- * scripts were loaded, one send of at most REFILL_TRIAL units goes out over all steps of
- * all quests, and no more than that is made to be used: how the server counts them is
- * not known until then, and a wrong guess must stay cheap. After that a send has up to
- * REFILL_MAX units. Refills have an engine of their own, so unseen ones do not pause the
- * ordinary buffs, but its claims stand against those of all others: a mine is on the
- * grid of its deposit.
+ * one send spends all it still needs, as far as the star menu holds them, on the
+ * deposit with the smallest amount. A refill cannot be taken back and may be large, so
+ * the note of one that went out is the guard against a second: see "applied" below.
+ * Refills have an engine of their own, so unseen ones do not pause the ordinary buffs,
+ * but its claims stand against those of all others: a mine is on the grid of its
+ * deposit.
  *
  * A step to use refills names the deposit, not an item to make. refillItem() picks the
  * item, and the step joins the steps that ask to make that one, so both share one need.
@@ -102,10 +100,13 @@
  * needs, and for those it passes over the maximum it keeps on the map. Explorer
  * searches are left to the player.
  *
- * What is remembered, in memory only:
+ * What is remembered, in memory only but for the refills:
  *   applied  per quest object and step, how many items were used that the game
  *            has not counted yet, so no more are used than the step asks for. For
- *            refills these are units.
+ *            refills these are units, and the note is stored too (STORE), as a reload
+ *            before the count would else send all of them again. No refill goes out
+ *            for the step until the count rose by all units sent, and none while the
+ *            count reads lower than before. So the note stays with nothing open.
  *   chosen   per deposit, which refill item is made for the steps that use one.
  *   paid     the quest objects a payment was sent for. None gets a second one.
  *   orders   per item, what was ordered and what was there before, as an entry
@@ -123,7 +124,9 @@
  * the goods.
  * forget() drops the applied and paid notes of one quest: when its main quest is
  * gone (look.gone), and when the player switches it off, which is what allows
- * another try. Order notes stay, the order is real. runs.js keeps its own notes,
+ * another try. Switching off keeps the note of a refill that can still be counted:
+ * only after COUNT_MS, when the step says it was not, is another one the player's
+ * choice. Order notes stay, the order is real. runs.js keeps its own notes,
  * and sync(), plan() and forget() pass every call on to it.
  * After a script reload the quest's own step status and mode are the guard, and
  * for an item its queue. One that left the queue before the first look after the
@@ -151,9 +154,9 @@
     // towards that time. Well above a tick, as a busy queue delays a plan.
     var ORDER_GAP_MS = 120000;
 
-    // The most units of one refill, before and after the game counted the first one.
-    var REFILL_TRIAL = 100;
-    var REFILL_MAX = 1000;
+    // The map of the module's stored state the notes of the refills are in: quest name
+    // and step index -> { id, quest, key, idx, sent, delta }, see applied.
+    var STORE = 'refills';
 
     // The groups of the steps that name an item, see groupOf.
     var ORDINARY = 'ordinary';
@@ -189,7 +192,7 @@
     var CLAIMED = 'another buff is on its way to this building';
 
     // Refusal of a refill, asked right before the send.
-    var TRIAL_OUT = 'the first refill is not counted yet';
+    var REFILL_OUT = 'the last refill for this step is not counted yet';
 
     // Refusal of a payment of units, asked right before the send.
     var RUN_OUT = 'an adventure run has troops away';
@@ -215,10 +218,9 @@
 
     // Uid key and step index -> { id, sent, delta, at, refill }: sent items since the
     // game's count read delta; at is the last progress. refill is null, or for units of
-    // a refill where the step is: { quest, key, idx, links }, see linksOf.
+    // a refill where the step is and since when the quest reads as another object:
+    // { quest, key, idx, since, last }, see settleRefills.
     var applied = {};
-    // True once the game counted a refill.
-    var refillCounted = false;
     // Deposit name -> refill item.
     var chosen = {};
     // Uid key -> quest id of the list.
@@ -331,43 +333,91 @@
         if (n === null || n <= applied[key].delta) return;
         var note = applied[key];
         var rest = uncounted(s, step);
-        if (note.refill && !refillCounted) noteCounted(note, step, n);
-        if (rest === 0) delete applied[key];
-        else applied[key] = { id: note.id, sent: rest, delta: n, at: S.kernel.now(), refill: note.refill };
-    }
-
-    // The first refill the game counted ends the trial.
-    function noteCounted(note, step, n) {
-        refillCounted = true;
-        S.kernel.log(OWNER, 'quest ' + S.modules.quests.nameOf(S.modules.quests.byId(note.id)) +
-            ': the game counted the first refill (' + S.modules.quests.refillOf(step) + ', count ' + note.delta +
-            ' -> ' + n + ', ' + Math.round((S.kernel.now() - note.at) / 1000) + ' s after the send)');
-    }
-
-    // How many refill units of all quests the game has not counted yet, as far as the
-    // latest look tells.
-    function refillsOpen() {
-        var sum = 0;
-        for (var key in applied) {
-            if (has(applied, key) && applied[key].refill) sum += applied[key].sent;
+        if (rest === 0 && !note.refill) {
+            delete applied[key];
+            return;
         }
-        return sum;
+        applied[key] = { id: note.id, sent: rest, delta: n, at: S.kernel.now(), refill: note.refill };
+        if (!note.refill) return;
+        storeRefill(applied[key]);
+        if (note.sent > 0) {
+            S.kernel.log(OWNER, 'quest ' + S.modules.quests.nameOf(S.modules.quests.byId(note.id)) +
+                ': the game counted a refill (' + S.modules.quests.refillOf(step) + ', count ' + note.delta +
+                ' -> ' + n + ', ' + rest + ' units not counted yet)');
+        }
     }
 
-    // True while the first refill waits for the game's count, so no other may go out.
-    function isTrialOut() { return !refillCounted && refillsOpen() > 0; }
+    // ---- Notes of refills ------------------------------------------------------
 
-    // The steps that wait for this quest of the chain, from its parent up to the main
-    // quest: [{ of, idx }], [] for the main quest. A parent comes before its children
-    // in subs, so one walk from the back meets them all.
-    function linksOf(look, name) {
-        var out = [];
-        for (var i = look.subs.length - 1; i >= 0; i--) {
-            if (look.subs[i].quest !== name) continue;
-            out.push({ of: look.subs[i].of, idx: look.subs[i].idx });
-            name = look.subs[i].of;
+    function storeKeyOf(from) { return (from.quest + '|' + from.idx).replace(/\./g, '_'); }
+
+    // Stores the note of a refill; false when that failed.
+    function storeRefill(note) {
+        var from = note.refill;
+        return S.modules.quests.storeState(STORE, storeKeyOf(from), {
+            id: note.id, quest: from.quest, key: from.key, idx: from.idx, sent: note.sent, delta: note.delta
+        });
+    }
+
+    // Takes up the stored notes that are not known, after a script reload. How long ago
+    // the send was is not told, so the time to be counted starts anew.
+    function restoreRefills() {
+        var notes = S.modules.quests.storedState(STORE);
+        for (var k in notes) {
+            var n = has(notes, k) ? notes[k] : null;
+            if (!S.kernel.is.plainObject(n) || typeof n.key !== 'string' || !finite(n.sent) || !finite(n.delta)) continue;
+            var key = n.key + '|' + n.idx;
+            if (has(applied, key)) continue;
+            applied[key] = {
+                id: n.id, sent: n.sent, delta: n.delta, at: S.kernel.now(),
+                refill: { quest: n.quest, key: n.key, idx: n.idx, since: null, last: null }
+            };
         }
-        return out;
+    }
+
+    // Gives up a note.
+    function dropApplied(key) {
+        var from = applied[key].refill;
+        delete applied[key];
+        if (from) S.modules.quests.storeState(STORE, storeKeyOf(from), false);
+    }
+
+    // Notes units that go out now, before the packet, in place of an older note for the
+    // step. Answers what takes it back, null when the note could not be stored: without
+    // it a reload would send the same again.
+    function noteRefill(key, note) {
+        var was = null;
+        for (var k in applied) {
+            if (!has(applied, k) || !applied[k].refill || storeKeyOf(applied[k].refill) !== storeKeyOf(note.refill)) continue;
+            was = { key: k, note: applied[k] };
+            delete applied[k];
+        }
+        applied[key] = note;
+        function undo() {
+            dropApplied(key);
+            if (was === null) return;
+            applied[was.key] = was.note;
+            storeRefill(was.note);
+        }
+        if (storeRefill(note)) return undo;
+        undo();
+        return null;
+    }
+
+    // Why no refill may go out for this step now, or null. Units for another quest
+    // object of this name count too: which of the two the game means is not sure until
+    // that note is given up.
+    function refillRefusal(s, step) {
+        var key = stepKey(s, step);
+        if (has(applied, key)) {
+            var n = countOf(step);
+            if (n === null || n < applied[key].delta || uncounted(s, step) > 0) return REFILL_OUT;
+        }
+        for (var k in applied) {
+            if (!has(applied, k) || !applied[k].refill || applied[k].sent === 0) continue;
+            if (applied[k].refill.quest === s.name && applied[k].refill.key !== s.key) return REFILL_OUT;
+        }
+        return null;
     }
 
     // The state of a quest of the chain by its name, null when it is not in it.
@@ -387,30 +437,23 @@
         return null;
     }
 
-    // True when the quest a refill was for is surely over: another one of its name is
-    // there, or a step that waited for it is closed. Being absent is no proof, as one
-    // read of the pool may miss a quest; a main quest is given up through look.gone.
-    function isOver(look, from) {
-        var s = stateIn(look, from.quest);
-        if (s !== null && s.present === true && s.key !== null && s.key !== from.key) return true;
-        return from.links.some(function (link) {
-            var step = stepIn(stateIn(look, link.of), link.idx);
-            return step !== null && step.open === false;
-        });
-    }
-
-    // Brings the notes of the refills in line before any chain is looked at, as an open
-    // one holds up the refills of all quests. A step the refill closed is no item of a
-    // look any more, so nothing else would end its note.
+    // Brings the notes of the refills in line with this look, as a step the refill closed
+    // is no item of it any more. A note is given up here only when all looks show another
+    // quest of that name for as long as a quest must be absent to be gone. One look may
+    // read an old quest or miss it, and a closed step may read open again.
     function settleRefills(look) {
         for (var key in applied) {
             if (!has(applied, key) || !applied[key].refill || applied[key].id !== look.entry.id) continue;
             var from = applied[key].refill;
             var s = stateIn(look, from.quest);
-            var step = s !== null && s.key === from.key ? stepIn(s, from.idx) : null;
+            if (s === null || s.present !== true || s.key === null) continue;
+            if (s.key !== from.key) {
+                if (missedFor(from, S.modules.quests.ABSENT_MS)) dropApplied(key);
+                continue;
+            }
+            from.since = from.last = null;
+            var step = stepIn(s, from.idx);
             if (step !== null) settleApplied(s, step);
-            var isDone = step !== null && step.open === false && countOf(step) !== null;
-            if (isDone || isOver(look, from)) delete applied[key];
         }
     }
 
@@ -623,11 +666,14 @@
     // Whether what a record waits for was missed for its whole time. The time runs
     // from the first look that misses it, and only while looks follow each other.
     // rec is { since, last }, the first and the latest such look, null before one.
-    function overdue(rec) {
+    function overdue(rec) { return missedFor(rec, ORDER_SEEN_MS); }
+
+    // The same for a time of the caller.
+    function missedFor(rec, ms) {
         var now = S.kernel.now();
         if (rec.since === null || now - rec.last > lookGapMs()) rec.since = now;
         rec.last = now;
-        return now - rec.since >= ORDER_SEEN_MS;
+        return now - rec.since >= ms;
     }
 
     // Works out what is on its way. A note ends when its items arrived and none
@@ -788,9 +834,6 @@
             uncountedWay(look, item, maker, null, needs(made, star, 0), there.queued, way, next);
         var toMake = needs(made, star, makeWay);
         var toUse = needs(rest, star, way);
-        if (toUse !== null && !refillCounted && S.core.deposits.refill.resourceOf(item)) {
-            toUse = Math.min(toUse, Math.max(0, REFILL_TRIAL - star - way - refillsOpen()));
-        }
         return declare(look, { item: item, maker: maker, unit: false, items: items, star: star },
             toMake === null || toUse === null ? null : Math.max(toMake, toUse), there.queued, Math.max(way, makeWay), next);
     }
@@ -934,9 +977,7 @@
         if (step.kind === S.QuestStep.BuffApplied) {
             var open = uncounted(it.s, step);
             if (open > 0 && step.left !== null && step.left <= open) return work(S.QuestWork.Counting);
-            if (S.modules.quests.refillOf(step) && isTrialOut()) {
-                return work(open > 0 ? S.QuestWork.Counting : S.QuestWork.Waiting);
-            }
+            if (S.modules.quests.refillOf(step) && refillRefusal(it.s, step) !== null) return work(S.QuestWork.Counting);
             if (star > 0 && !asksToHave(it.s, step)) {
                 // Buffs run out by themselves, so a full island is only a wait.
                 return work(isPlainBuff(step.item) && !hasFreeTarget(step) ? S.QuestWork.Waiting : S.QuestWork.ToApply);
@@ -995,9 +1036,10 @@
 
     // Whether a step that uses an ordinary buff or refills asks for more: false when
     // steward may not use it or there is no target for it, null when its targets
-    // could not be read.
+    // could not be read. For refills the game does not count, no more are made.
     function wantsBuff(it) {
         var why = it.row.blocked;
+        if (why === REASON.NotCounted && S.modules.quests.refillOf(it.step) !== false) return false;
         if (why === REASON.ApplyOff || why === REASON.NoTarget || why === REASON.NoDeposit) return false;
         return why === REASON.TargetUnreadable || why === REASON.DepositUnreadable ? null : true;
     }
@@ -1359,10 +1401,11 @@
         var next = { needs: {}, asked: {}, holds: {}, keep: {}, keepTypes: {}, counted: {} };
         due = [];
         settleOrders();
+        restoreRefills();
         var i;
         for (i = 0; i < looks.length; i++) settleRefills(looks[i]);
         for (i = 0; i < looks.length; i++) {
-            if (looks[i].gone === true) forget(looks[i].entry.id);
+            if (looks[i].gone === true) drop(looks[i].entry.id, true);
             syncChain(looks[i], produce, next);
             // With making off no count is looked at, so no time passes.
             if (produce) ageUnseen(looks[i].entry.id, next);
@@ -1387,11 +1430,13 @@
     }
 
     // Runs note before the def's send. note answers the function that takes the
-    // note back, called only when nothing went out. A throw leaves the note.
+    // note back, called only when nothing went out, or null when nothing may go out.
+    // A throw leaves the note.
     function noted(def, note) {
         var send = def.send;
         def.send = function (base) {
             var undo = note();
+            if (undo === null) return S.core.actions.NOT_SENT;
             var sent = send(base);
             if (sent === S.core.actions.NOT_SENT) undo();
             return sent;
@@ -1411,7 +1456,8 @@
             var now = live.steps[i];
             if (now.idx !== step.idx) continue;
             if (now.open === null || (now.open === true && now.left === null)) return S.core.quests.UNREADABLE;
-            return now.open === true && now.left - uncounted(live, now) >= units ? null : 'step needs no more';
+            if (now.open !== true || now.left - uncounted(live, now) < units) return 'step needs no more';
+            return S.modules.quests.refillOf(now) === false ? null : refillRefusal(live, now);
         }
         return 'quest step missing';
     }
@@ -1421,7 +1467,7 @@
     // is one more refusal or null.
     function applyDef(core, look, s, step, units, check) {
         var refill = S.modules.quests.refillOf(step) === false ? null :
-            { quest: s.name, key: s.key, idx: step.idx, links: linksOf(look, s.name) };
+            { quest: s.name, key: s.key, idx: step.idx, since: null, last: null };
         var def = guard(core, function () {
             return applyRefusal(s, step, units) || (check ? check() : null);
         });
@@ -1431,10 +1477,12 @@
             var open = uncounted(s, step);
             // While earlier items still wait to be counted their time runs on, so
             // a step that counts nothing blocks however many it asks for.
-            applied[key] = {
+            var note = {
                 id: look.entry.id, sent: open + units, delta: countOf(step) || 0,
                 at: open > 0 ? was.at : S.kernel.now(), refill: refill
             };
+            if (refill) return noteRefill(key, note);
+            applied[key] = note;
             return function () {
                 if (was) applied[key] = was;
                 else delete applied[key];
@@ -1476,24 +1524,26 @@
         return tools.run(look.entry, APPLY, free.key, def, it.s.name, buffEngine.judge(to.grid, to.name, step.item));
     }
 
-    // Puts refill units on the first deposit that can take some now.
+    // Puts all refill units the step still needs on the first deposit that can take some.
     function tryRefill(look, it, resource, tools) {
         var R = S.core.deposits.refill;
         var step = it.step;
-        var stack = isTrialOut() ? null : R.stack(resource);
+        var stack = refillRefusal(it.s, step) === null ? R.stack(resource) : null;
         if (stack === null) return false;
-        var units = Math.min(step.left - uncounted(it.s, step), stack.largest, refillCounted ? REFILL_MAX : REFILL_TRIAL);
+        var units = Math.min(step.left, stack.largest);
         var free = firstFree(look, it, R.ranked(resource) || [], tools, function (grid, taken) {
             return refillEngine.eligibleAt(grid, taken, null);
         });
         if (free === null) return false;
         var grid = free.to.grid;
         var def = applyDef(R.apply(resource, grid, units), look, it.s, step, units, function () {
-            // Asked again, whoever queued another refill meanwhile.
-            if (isTrialOut()) return TRIAL_OUT;
             return refillEngine.claim(grid) ? null : CLAIMED;
         });
-        return tools.run(look.entry, APPLY, free.key, def, it.s.name, refillEngine.judge(grid, resource, step.item));
+        var deposit = S.core.locale.resNamed(resource) + ' deposit';
+        return tools.run(look.entry, APPLY, free.key, def, it.s.name, refillEngine.judge(grid, resource, step.item, {
+            target: deposit, buff: 'refill of ' + units + ' units',
+            done: 'refilled the ' + deposit + ' on grid ' + grid + ' with ' + units + ' units'
+        }));
     }
 
     function tryApply(look, tools) {
@@ -1647,12 +1697,20 @@
         if (!tools.resting) S.modules.quests.runs.plan(looks);
     }
 
+    // True for a note of refill units the game may still count.
+    function isFresh(note) {
+        return note.refill !== null && note.sent > 0 && S.kernel.now() - note.at < COUNT_MS;
+    }
+
     // Allows another apply, payment and adventure run for the quest with this list
-    // id.
-    function forget(id) {
+    // id, but no other refill while one may still be counted.
+    function forget(id) { drop(id, false); }
+
+    // gone: the quest itself is, so nothing of it is counted any more.
+    function drop(id, gone) {
         var key;
         for (key in applied) {
-            if (has(applied, key) && applied[key].id === id) delete applied[key];
+            if (has(applied, key) && applied[key].id === id && (gone || !isFresh(applied[key]))) dropApplied(key);
         }
         for (key in paid) {
             if (has(paid, key) && paid[key] === id) delete paid[key];
@@ -1665,8 +1723,6 @@
         REASON:        REASON,
         COUNT_MS:      COUNT_MS,
         ORDER_SEEN_MS: ORDER_SEEN_MS,
-        REFILL_TRIAL:  REFILL_TRIAL,
-        REFILL_MAX:    REFILL_MAX,
         buffEngine:    buffEngine,
         refillEngine:  refillEngine,
         canDo:  canDo,
