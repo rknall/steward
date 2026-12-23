@@ -37,8 +37,9 @@ Put the bump line above `Assisted-by: Claude`. Commit subjects carry no version 
 
 ## What CI does
 
-The Release workflow (`.github/workflows/release.yml`) runs lint and tests,
-then `scripts/release.js` decides.
+The Release workflow (`.github/workflows/release.yml`) runs lint and tests.
+`scripts/release.js` then calculates the next version and the notes, and the step
+"Plan release" of the workflow decides if there is a release.
 
 - Push to `main` with a pending minor or major bump and untagged HEAD: CI builds
   the bundle with `STEWARD_VERSION`. It then creates tag `vX.Y.Z` and a GitHub
@@ -50,8 +51,9 @@ then `scripts/release.js` decides.
   `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`. A pushed tag always
   produces the release for that tag.
 
-CI never commits or pushes to a branch. Only `contents: write` is granted, for
-the tag and release.
+CI never commits or pushes to a branch. The `release` job gets only
+`contents: write`, for the tag and the release. The other jobs that need a write
+permission are in "PR builds" and "User guide (GitHub Pages)".
 
 ## PR builds
 
@@ -89,8 +91,9 @@ git describe, then `package.json`.
 - On every PR, CI builds the guide and uploads it as the artifact
   `userguide-<version>`. Because of this, a broken page fails the PR, and you can
   preview the result.
-- On a release, the Release workflow builds the guide with the release version,
-  right after the bundle, and uploads it as the Pages artifact. A second job,
+- On a release, the Release workflow first creates the GitHub Release. It then
+  builds the guide with the release version and uploads it as the Pages
+  artifact. A second job,
   `pages`, then deploys it with `actions/deploy-pages`. It runs only when the
   release does, and it needs `pages: write` and `id-token: write`.
 - The guide is published at https://rknall.github.io/steward/.

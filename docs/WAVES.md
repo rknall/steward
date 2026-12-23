@@ -21,9 +21,17 @@ Supported:
 ## Optional waves
 
 A template wave entry is a file path string or `{ "file": "...", "optional": true }`.
-On an optional wave an unsent Attack line whose target camp is proven gone (list
-and grid both read it empty) is dropped with an info log ("optional drop") and the
-run goes on; other waves hold as before. A standing camp, a path problem or a
+On an optional wave, steward drops an unsent Attack or Buff line whose target camp
+is proven gone (list and grid both read it empty). The info log line ends with
+`gone, optional wave; line skipped`, and the run goes on.
+
+On other waves, steward drops such a line only if an earlier line of the run had the
+same target camp. It checks this at Gate, Reach and Settle, but not at Attack. If
+there was no such earlier line, the run waits in Settle and then pauses. If the camp
+falls after the last check and the send is refused, the run pauses at once. Resume
+starts the wave again at Gate.
+
+A standing camp, a path problem or a
 non-enemy target is never skipped, and a server refusal after a real send still
 pauses. `optional: false` is stored as the plain string. The run menu shows
 `name (optional)`.
@@ -40,6 +48,7 @@ pauses. `optional: false` is stored as the plain string. The run menu shows
 - Same wave, a Buff and then an Attack on the same camp, where the buff kills
   it. The attack is refused ("no building at") and the run pauses AttackRefused.
   Drop the attack line from the file, or move the buff to an earlier wave.
+  On an optional wave, steward drops the attack line and the run continues.
 
 ## Template steps
 

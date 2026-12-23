@@ -31,7 +31,7 @@
 
 Write actions are defs: plain objects with `precheck`, `send`, `check` and so on. The core that owns the action builds them, for example `S.core.army.raise`, `S.core.quests.claim`, `S.core.pickups.click`, `S.core.production.order`, `S.core.mail.dismiss` and `S.core.mail.trade`. They run through `S.core.actions.attempt(def, onDone)`, which verifies by positive observation: a failed read or a missing object never counts as success. Which action to run and when stays with the module. The cores stay policy-free. Readers that defs rely on report a failed read as `null`, never as zero or an empty list. A def may add `observable()`. While it returns false, no check runs and the wait does not use up the verify window, up to a fixed cap (`S.core.actions.HOLD_MAX_MS`).
 
-Detailed API per file lives in `docs/analysis/PLAN.md` (P2 file scopes). Once P2 lands, each `core/*.js` source file's IIFE will be the canonical reference.
+For the detailed API, read the source files in `src/core/`. They are the canonical reference.
 
 ## Rule 1: don't reach past the helpers
 
@@ -98,7 +98,9 @@ Why: per-profile separation (one settings file per game account, set in host ind
 
 ## Rule 3: respect the cache contract
 
-`Steward.core.buildings.list()` keeps its snapshot until `Steward.core.buildings.invalidate()` is called. Nothing clears it at the start of a tick, so call `invalidate()` before a read whose freshness matters. `byName` and `byGrid` read the host and are not served from that snapshot.
+`Steward.core.buildings.list()` keeps no snapshot across ticks. Inside a read pass (Rule 3.7), later calls use the first read of that pass. Each `plan()` runs in one read pass. Outside a pass, for example in a queued action, every call reads the host. `Steward.core.buildings.invalidate()` drops the building reads of the open pass, so the next call reads the host again.
+
+Without `opts.zone`, `byName` and `byGrid` ask the host first on every call. `byName` then adds the matches that only the building list has. Inside a pass, `byName` reads that list only once.
 
 If your module **mutates the building set** (places a mine, destroys a depleted deposit, upgrades a building), call:
 
@@ -106,7 +108,7 @@ If your module **mutates the building set** (places a mine, destroys a depleted 
 Steward.core.buildings.invalidate();
 ```
 
-Otherwise subsequent reads will return the stale snapshot.
+Otherwise, later reads in the same read pass can return the buildings from before the change. Outside a pass, there is nothing to drop.
 
 You do not need to invalidate after server packets that *trigger* an asynchronous mutation. Invalidation is for when you took an action and need to see its effect immediately. Most modules never need this.
 
@@ -115,7 +117,7 @@ You do not need to invalidate after server packets that *trigger* an asynchronou
 The specialist list leaves out an entry whose members are unreadable for a moment (see the AIR bridge note in `TSO_API.md`). A dropped entry is unknown, not absent:
 
 - `Steward.core.specialists.lookup(key)` returns `ok: false` when the key is missing from a read that dropped entries. `refind` reports the same case with the reason `Steward.core.specialists.UNREADABLE`. Treat both as "try again later".
-- A clean read that misses the key is read again, up to `Steward.core.specialists.LOOKUP_CLEAN_MISSES` times in the same call, before `lookup` reports "not listed" (`ok: true, spec: null`). A hit costs one read.
+- When a clean read misses the key, `lookup` reads again in the same call. It reports "not listed" (`ok: true, spec: null`) after `Steward.core.specialists.LOOKUP_CLEAN_MISSES` clean reads in a row without the key. A hit costs one read.
 - An empty (falsy) slot in the vector counts as a dropped entry, so a read that has one is not complete.
 - A member of a listed specialist can also vanish between a `typeof` check and the call. The army readers then answer unreadable without a warning (`readGeneralArmy`, `garrisonGrid` and `garrisonBlocking` return null, `isTravelling` returns false). The raise, attack and star prechecks then refuse with `Steward.core.specialists.UNREADABLE`. An unreadable free pool makes the raise precheck refuse with `Steward.core.army.FREE_POOL_UNREADABLE`, which is also a read refusal. A module that calls a member itself should, in its catch, ask `Steward.core.specialists.memberGone(spec, name)` and warn only when it returns false.
 - Around a count that drives a decision, read `Steward.core.specialists.dropped()` before and after the read, or check `listComplete()`. A count from a read with drops can be too low.
@@ -147,7 +149,7 @@ A host member can read as a function and then as undefined. A view that walks ma
 - A host member that several callers read has one home reader in its core file (specialist type, task, unique id and army, production and building grids, the home player, the home flag, `mEventManager`). Call that reader, and never add a second copy. The zone's home flag has one private reader (true, false or null when unreadable) behind `zone.isHome()` and the zone view. Because of this, modules and diagnostics ask `Steward.core.zone.isHome()`, never `game.gi.isOnHomzone()`.
 - `buffs.isRunning(name)` is `true`, `false` or null when the buff manager or `isBuffRunning` is unreadable. Test `=== true` for "running" and `!== null` for "known". An unreadable buff is not a stopped one.
 - `buffs.amount`, a candidate's or speed buff's `amount`, `mapCounts` and `populationStock` are null when unreadable. A view shows `?`, never 0.
-- `production.stockOf` passes a buff or resource stock's null on; the planner marks the row `stockUnknown` and orders nothing on it, and the buff that would go with an order is left out.
+- `production.stockOf` passes a buff or resource stock's null on, and the planner marks the row `stockUnknown`. A need with the basis `Stock` on such a row orders nothing, but one with the basis `Queue` can still order. If the stock of the buff that would go with an order cannot be read, the buff is left out.
 
 ```js
 var model = Steward.kernel.hostRead.pass(function () {
@@ -157,7 +159,7 @@ var model = Steward.kernel.hostRead.pass(function () {
 
 ## Rule 3.8: a read is a Result, not a bare value
 
-`Steward.kernel.read` tells "nothing there" from "could not look". A source returns `{ state, value, lost, why, zoneId }`, never null. Its `state` is one of `ok`, `partial` (the value holds what was read, and `lost` counts what was not), `unreadable` (value null) or `notReady` (the zone is still loading, value null). Core readers expose these Results next to the old readers: `zone.view()`, `buildings.listRead()`, `specialists.listRead()`, `adventures.ownRead()`, `quests.pool()` and `resources.listRead()`. All take `opts` (`{ live: true }` or `{ zone }` bypass the memo).
+`Steward.kernel.read` tells "nothing there" from "could not look". A source returns `{ state, value, lost, why, zoneId, epoch }`, never null. Its `state` is one of `ok`, `partial` (the value holds what was read, and `lost` counts what was not), `unreadable` (value null) or `notReady` (the zone is still loading, value null). Core readers expose these Results next to the old readers: `zone.view()`, `buildings.listRead()`, `specialists.listRead()`, `adventures.ownRead()`, `quests.pool()` and `resources.listRead()`. All take `opts` (`{ live: true }` or `{ zone }` bypass the memo).
 
 - `has(r)` is true for `ok` and `partial`: present facts are usable.
 - `isOk(r)` is true only for `ok`. `absent(r, test)` is true only for an `ok` list with no match, because a `partial` list may have lost the entry you look for. Never conclude "not there" from `has`.
@@ -186,7 +188,7 @@ Use `Steward.kernel.is.*` (`has`, `array`, `plainObject`, `str`, `trim`, `num`, 
 `Steward.core.zone` keeps one signal for the map the client shows. Every view read feeds it, so it is current on every call.
 
 - `zone.epoch()` is an integer that bumps on each map jump it sees: a loading to loaded change, a loaded to loading change, a different viewed zone id, or a different player-zone object. Stamp a cache with it and compare on use. A stale stamp means that the map changed. The epoch starts at 0, and `zone.epoch()` calls `view()` first.
-- `zone.homeHold()` is `null` when the home island is viewed, loaded and has stayed loaded for `TIMEOUTS.HOME_SETTLE_MS`. Otherwise, it returns a short reason (`connection lost`, `zone loading`, `zone unreadable`, `not on the home island`, `home still loading`, `home settling`, `home check threw`). `connection lost` is checked first and restarts the settle, so home work waits the full `HOME_SETTLE_MS` after a reconnect.
+- `zone.homeHold()` is `null` when the home island is viewed, loaded and has stayed loaded for `TIMEOUTS.HOME_SETTLE_MS`. Otherwise, it returns a short reason, for example `zone loading` or `home settling`. `homeHold()` in `src/core/zone.js` has all of them. `connection lost` is checked first and restarts the settle, so home work waits the full `HOME_SETTLE_MS` after a reconnect.
 - `zone.connectionLost()` is `true` only while the client reports a lost server connection (`game.gi.mConnectionLost === true`). A missing field, a non-boolean value or a throw reads as `false`. This is fail-open, unlike the home check, so a client build without the field never freezes steward. The scheduler and queue already hold on it, so a module normally does not call it.
 - `zone.isHomeReady()` is `homeHold() === null`.
 
@@ -232,12 +234,15 @@ var task     = Steward.core.specialists.pickTask(explorer);
 var deposits = Steward.core.specialists.pickDeposits(geologist);
 ```
 
+No module calls `pickDeposits` now, because the geologists module ranks geologists for the deposits that it wants. That module does not use the host defaults for geologists.
+
 These methods consult, in order:
 
-1. **Host per-type overrides** — `mainSettings.explDefTaskByType[GetType()]` for explorers and `geoDefTaskByType[GetType()]` for geologists. Both maps are keyed by the kind's `GetType()` number and hold a `'<taskId>,<subTaskId>'` string. For a geologist the pair is `'0,<index>'`, where `<index>` is the deposit's position in `S.core.deposits.types()`. If the user has configured a specific explorer's preferred task in the host UI, Steward respects it, provided the explorer can actually run that task; otherwise the lookup falls through.
-2. **Event-aware optimization** — for treasure events, picks the task with the best items-per-hour rate. For deposit-affecting events, returns the prioritized deposit list.
-3. **Host global default** — `mainSettings.explDefTask` / `geoDefTask`. For explorers, it applies only to explorers with no trait family, after steward's own `explorers.defaultTask`, and only when the explorer can run it.
-4. **Hard-coded baseline** — `ExplorerTask.Prolonged` for explorers, an empty list for geologists.
+1. **Host per-type overrides** — `mainSettings.explDefTaskByType[GetType()]` for explorers and `geoDefTaskByType[GetType()]` for geologists. Both maps are keyed by the kind's `GetType()` number and hold a `'<taskId>,<subTaskId>'` string. For a geologist the pair is `'0,<index>'`, where `<index>` is the deposit's position in `S.core.deposits.types()`. If the user has configured a preferred task for a kind of explorer in the host UI, Steward respects it, provided the explorer can actually run that task; otherwise the lookup falls through. During a treasure event, the event search of step 2 goes before the override for explorers, unless `eventBeatsHostDefault` or `forceTreasureOnEvents` is off in the settings of the explorers module.
+2. **Event-aware optimization** — for treasure events, picks the task with the best items-per-hour rate, or a task within `EVENT_BONUS_BAND` of that rate that has more bonus rolls. While `forceTreasureOnEvents` is on (the default), this applies to every explorer. Otherwise, it applies only to explorers of the treasure family. For deposit-affecting events, returns the prioritized deposit list.
+3. **Trait family** (explorers only) — for the adventure family, the longest adventure search. For the treasure family, a treasure search that needs a skill, if the explorer has the skill. Without the skill, the treasure family gets steward's own `explorers.defaultTask` if that is a treasure search, else `ExplorerTask.Prolonged`.
+4. **Host global default** — `mainSettings.explDefTask` / `geoDefTask`. For explorers, it applies only to explorers with no trait family, after steward's own `explorers.defaultTask`, and only when the explorer can run it.
+5. **Hard-coded baseline** — `ExplorerTask.Prolonged` for explorers, an empty list for geologists.
 
 For explorers, modules call `Steward.core.specialists.chooseTask(explorer)`, which wraps `pickTask` with the user's per-kind allowed searches (`steward.explorers.kinds`, keyed by GetType). The explorers module's full precedence is: its by-name override, then its template entry (only in Template mode and only while no treasure event is running), then the kind's allowed searches (`chooseTask`), then the `pickTask` steps above. A template entry is a client-imported explorer-to-task pair kept in steward settings. The module reads it directly, so `pickTask` never sees it. Geologists in Template mode follow their template entry's deposit in the same order, ahead of the auto pool, without using `pickDeposits`. An explorer that can run none of its kind's allowed searches (level or skill) is left idle and logged once per change. It is never sent on another task.
 
@@ -268,7 +273,7 @@ The breaker part of the guard is `Steward.core.breaker`: a factory that makes na
 with their own run counter, open state and probe cooldown. The send guard holds one instance
 for explorers and geologists. Mining buffs hold a separate instance, so a failing buff never
 pauses specialist dispatch, and a specialist failure never pauses buffing. Each instance logs
-its open and close transitions once. Production orders and production buffs hold two more instances. The buff side runs through `Steward.core.buffing.create()`, which mining shares. Because each owner has its own instance, it pauses only itself. `buffing.create().eligible(b, assigned)` answers one `Steward.BuffVerdict`: `Ok` to buff now, `Skip` to try the next building, `Stop` when the breaker is open and no probe is due. Mining build and upgrade sends hold their own breaker instance and a 30 min per-grid hold persisted in `steward/mining/holds.json`, so a reload does not resend a build that the grid has not shown yet. `holds.json` (v2) also keeps `built`, a per-grid build guard with no expiry. The guard is set when any building is seen on a deposit grid (also of a mine type that is off, while Mining is on) or our mine is verified there. It is lifted only inside the send, after about 2 min of consistent empty reads on a settled home map. Leaving home or turning Mining off drops that evidence. A send that does not confirm puts the lifted guard back. Older v1 files are read and rewritten. Production orders set their 30 min hold in memory right before the send and clear it on verify or refusal, so an attempt that the queue drops after the send still holds the building. An order not seen in time is watched while that hold stands: the module runs the def's own `check` each pass, and a late sighting counts as a verify (hold cleared, breaker closed, rider buff queued). Unlike the mining hold, that hold is not persisted, and a reload clears it.
+its open and close transitions once. Production orders and production buffs hold two more instances. The buff side runs through `Steward.core.buffing.create()`, which mining shares. Because each owner has its own instance, it pauses only itself. `buffing.create().eligible(b, assigned)` answers one `Steward.BuffVerdict`: `Ok` to buff now, `Skip` to try the next building, `Stop` when the breaker is open and no probe is due. Mining build and upgrade sends hold their own breaker instance and a 30 min per-grid hold persisted in `steward/mining/holds.json`, so a reload does not resend a build that the grid has not shown yet. `holds.json` (version 3) keeps the data of each home player apart: the holds, and `built`, a per-grid build guard with no expiry. The guard is set when any building is seen on a deposit grid (also of a mine type that is off, while Mining is on) or our mine is verified there. It is lifted only inside the send, after about 2 min of consistent empty reads on a settled home map. Leaving home or turning Mining off drops that evidence. A send that does not confirm puts the lifted guard back. An older file names no player, so the first home player whose id can be read takes over its data. Production orders set their 30 min hold in memory right before the send and clear it on verify or refusal, so an attempt that the queue drops after the send still holds the building. An order not seen in time is watched while that hold stands: the module runs the def's own `check` each pass, and a late sighting counts as a verify (hold cleared, breaker closed, rider buff queued). Unlike the mining hold, that hold is not persisted, and a reload clears it.
 
 ## Rule 6.5: the production demand ledger
 
@@ -338,13 +343,14 @@ Do not wrap calls just to swallow their errors. autoTSO had 237 silent try/catch
 | `loca.GetText('BUI', name)`                   | `Steward.core.locale.bui(name)`                          |
 | `if (status === 'IDLE')`                      | `if (status === Steward.SpecialistStatus.Idle)`          |
 | Reaching into another module's settings       | Do not, except a read-only settings read; see below.     |
-| Holding onto a `list()` result across ticks   | The cache is per-tick. Re-fetch every tick.              |
+| Holding onto a `list()` result across ticks   | Fetch the list again on every tick; see Rule 3.           |
 | Hard-coding deposit type names                | Add an entry to `Steward.Building` and use the enum.     |
 | Using `console.log`                           | Use `Steward.kernel.log('module-id', …)`.                |
 
-The one exception to the settings row is a read-only
+The first exception to the settings row is a read-only
 `Steward.kernel.settings.read('<other>')` whose absence errs toward doing
-nothing. All other communication between modules goes through the kernel. Today
+nothing. Apart from the exceptions in this section and the read-only dumps of the
+diagnostics module, communication between modules goes through the kernel. Today
 only adventures reads collect's `enabled`, `adventureZones` and `namePatterns`, to
 decide whether its Pickups step waits for collect. If you rename or reshape any of
 them, you must update that reader.
@@ -367,18 +373,21 @@ explorers module is absent, eventcalc falls back to `chooseTask`. If you rename
 
 The fifth runs from quests to adventures. Quests uses all of these at call time:
 
-- `S.modules.adventures.queues`: `options()`, `pickText`, `parsePick`, `entryRecord` and `KIND`, for the template picker.
+- `S.modules.adventures.queues`: `options()`, `pickText`, `parsePick`, `entryRecord` and `KIND`, for the picker of templates and scenarios.
 - `S.modules.adventures.run`: `canStart(pick)` and `questRun(tag)` only read. `startOne(pick, tag)` acts: it starts one run for a quest step and asks no question.
+- `S.modules.adventures.state`: `current()` and `transit(run)` only read. They tell whether a run may have troops away.
 - `S.modules.adventures.dialog.open()`, from a button on the Quests card.
 
 `startOne` refuses in each of these cases:
 
-- The template is missing or cannot be used.
+- The template or scenario is missing or cannot be used.
 - The viewed zone is not the home island.
 - There is another run or request. Only a finished run with no stop reason gives way.
+- No run or request is loaded, but the file of the saved run could not be read.
 - An adventure of your own is open, or the list of your own adventures cannot be read.
 - The foreign gate holds map starts.
 - The star menu has no map of the adventure, or the star menu cannot be read.
+- The specialist list (for a template) or the item definitions (for a scenario) cannot be read.
 
 A refusal is `{ ok: false, wait, noMap, message }`, and nothing is stored. If you rename one of the adventures names above or change its result, you must update quests.
 

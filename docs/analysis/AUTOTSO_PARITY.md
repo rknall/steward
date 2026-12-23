@@ -1,7 +1,7 @@
 # autoTSO ↔ Steward Feature Parity
 
-> Status: refreshed against the current `src/` (post v0.10). Every open gap
-> links to its issue under the master issue #16 (autoTSO parity).
+> Status: refreshed against the current `src/`. Most open gaps
+> link to their issue under the master issue #16 (autoTSO parity).
 > Source: `autoTSO/user_auto.js` (8174 lines, single file).
 >
 > Purpose: catalog every autoTSO subsystem, so that we do not ship Steward v1.0
@@ -10,15 +10,16 @@
 
 ## Dashboard scope (current)
 
-Steward's dashboard mirrors autoTSO's tab structure with one omission and
-one addition:
+Steward's dashboard has an Overview and tabs for the modules. `TAB_ORDER` in
+`src/kernel/92_ui_dashboard.js` is the list of the tabs.
 
-- **Status** — Steward-only. It shows the master pause, the modules that run,
-  the queue depth and live events. autoTSO has no equivalent.
-- **Specialists / Geologists / Quests / Buildings / Events** — mirror
-  autoTSO where it has the tab. Steward modules go into these tabs.
-- **Settings** — a separate dialog, not a tab. It holds the Logging,
-  Scheduler and `misc` sections.
+- **Overview** — Steward-only. It shows the master pause, the queue depth and
+  the tiles of the modules. autoTSO has no equivalent.
+- **Module tabs** — each module names its tab in its `ui` spec. A tab shows
+  only if a module uses it. The production module has its tab in a second
+  window, the Economy Advisor.
+- **Settings** — a separate dialog, not a tab. It holds the settings of the
+  kernel and the `misc` sections.
 - **Mail** — its own tab. The Mail module (#6) renders its card there. Trade is
   won't do (see aTrade).
 
@@ -44,9 +45,9 @@ These are the master on/off switches that autoTSO shows in the menu (`aUI.menu.f
 |---|---|---|---|---|
 | `Adventure` | aAdventure (auto-run an adventure) | `modules/adventures` (templates and scenarios, executor, runs) | ✓ | must |
 | `Explorers` | aSpecialists.manageExplorers (treasure searches) | `modules/explorers` | ✓ | must |
-| `Quests` | aQuests.manage (auto-complete daily/letter/event quests) | `core/quests` claims quests inside adventure runs; no home-island module (#17) | ~ | must |
-| `Deposits` | aBuildings.deposits.manage (geologists + mine build/upgrade) | `modules/geologists` + `modules/mining`; removing depleted deposits is open (#15) | ~ | must |
-| `Buildings` | aBuildings.manage (auto-toggle production) | — (#18) | ✗ | must |
+| `Quests` | aQuests.manage (auto-complete daily/letter/event quests) | `modules/quests` runs letter and mini quests on the home island; `modules/adventures` claims quests inside adventure runs. Open gaps: see aQuests | ~ | must |
+| `Deposits` | aBuildings.deposits.manage (geologists + mine build/upgrade) | `modules/geologists` + `modules/mining`; the removal of depleted deposits (`removeDepleted`) is not confirmed in the client | ~ | must |
+| `Buildings` | aBuildings.manage (auto-toggle production) | `modules/production` | ✓ | must |
 | `Mail` | aMail.manage (loot mail + pending trades + invites) | `modules/mail` (loot and gift mail, battle report deletion; invites #7) | ~ | must |
 | `OpenMysteryBoxs` | aBuffs.openLootables (open inventory mystery boxes) | — (#19) | ✗ | should |
 | `FromStarToStore` | aResources.transferFromStarToStore (move buffed resources to warehouse) | — (#20) | ✗ | should |
@@ -69,9 +70,9 @@ These are the master on/off switches that autoTSO shows in the menu (`aUI.menu.f
 | autoTSO | Steward | Status |
 |---|---|---|
 | Single JSON file under `auto/settings.json` | Delegates to host's `settings` global at `'steward.<id>'` | ✓ |
-| Deep `extend` merge with defaults | shallow merge per-module | ~ |
+| Deep `extend` merge with defaults | `settings.merged`: top level, and row by row for the maps that a module names | ~ |
 | Per-config nickname (`--clientconfig`) | per-profile via host's `settingsFile` | ✓ via host |
-| Migration helpers | none (bumped settings shape between releases — manual edit so far) | ~ |
+| Migration helpers | no shared helper; `modules/mining` and `modules/production` convert their older settings at boot | ~ |
 
 ### aDebug + aConsoleLogger — Logging
 | autoTSO | Steward | Status |
@@ -115,13 +116,13 @@ These are the master on/off switches that autoTSO shows in the menu (`aUI.menu.f
 | `lootables()` (filter `Loottable_*` buffs) | — (#19) | ✗ |
 | `applyOnFriend(buff, amount, friendId)` | — (#22) | ✗ |
 
-**Steward gap**: opening lootables (#19) and friend-island buffs (#22). `core/buffs.js` exists and is used by adventures and mining.
+**Steward gap**: opening lootables (#19) and friend-island buffs (#22). `core/buffs.js` is the shared code for buffs. To find the modules that use it, search `src/modules/` for `core.buffs`.
 
 ### aResources — Resource Management
 | autoTSO | Steward | Status |
 |---|---|---|
 | `getResourcesInfo` (list player resources, filter event-only) | `core.resources.list`, `eventName`, `uncategorized` | ✓ |
-| `runProduction(resource, total)` (start production runs) | `core.production.order` covers troop orders only; production manager is #18, one-off orders #36, queue cancel #37 | ~ |
+| `runProduction(resource, total)` (start production runs) | `core.production.orderIn` orders into the queue of a production type; `modules/production` keeps the queues busy. Open: one-off orders #36, queue cancel #37 | ~ |
 | `productionBuildings(resource)` | partial via `core/buildings` predicates and `core.production.queueIdFor` | ~ |
 | `getResourceFormStar` (transfer from star menu) | — (#20) | ✗ |
 | `transferFromStarToStore` | — (#20) | ✗ |
@@ -147,14 +148,14 @@ These are the master on/off switches that autoTSO shows in the menu (`aUI.menu.f
 | Buildings list / search / by-grid / by-name | `core.buildings.*` | ✓ |
 | Production toggle (`SetProductionActiveCommand` / `SendServerAction(107)`) | `core.production.setActive` (action 107, verified on `IsProductionActive`; mining uses it) | ✓ |
 | `aBuildings.production.{order, info, inProgress, affordable}` | `orderIn`, `itemsOf` / `itemInfo`, `queuedIn`, `jointShortfalls` (all with a production type) | ✓ |
-| `manage()` periodic auto-production | `modules/production`: automatic queues (one order while the queue is idle). A row's buff goes on the highest-level building of a name. It is sent only after an automatic-queue order of that row is verified, and only while the building shows no running buff (stricter than autoTSO, which buffs while the queue has entries). Bookbinder auto-complete follows the Bookbinder row and has a switch in the Settings tab. A Bookbinder automatic queue goes beyond autoTSO, which never orders books | ✓ |
+| `manage()` periodic auto-production | `modules/production`: automatic queues (one order while the queue is idle). A row's buff goes on the highest-level building of a name. It is sent after an automatic-queue order of that row is verified, or when the producer still works on the item of the row. It is sent only while the building shows no running buff. Bookbinder auto-complete follows the Bookbinder row and has a switch in the Settings tab. A Bookbinder automatic queue goes beyond autoTSO, which never orders books | ✓ |
 | `collectibles.{check, collect, lootables, buildings, manage}` | `modules/collect` (refined: pure-collectible focus, event-aware patterns) | ✓ |
-| `deposits.{removeDepleted, manage}` (geo dispatch + mine build/upgrade) | `modules/geologists` + `modules/mining` (build, upgrade, pause, buff); `removeDepleted` — (#15) | ~ |
+| `deposits.{removeDepleted, manage}` (geo dispatch + mine build/upgrade) | `modules/geologists` + `modules/mining` (build, upgrade, pause, buff); `removeDepleted` is a setting of `modules/geologists`, not confirmed in the client | ~ |
 | `production.getBook` (Bookbinder / skill book special handling) | `core.production.bookInfo`; completion (message 141) pending live confirmation | ~ |
 | Timed production viewer (host `6-timed.js`) | "Steward production" window: Production Manager, Queues and Settings tabs | ✓ |
 | Buff application during production | `modules/mining` `tryBuff` + `core/buffs.building` (mines and masons, per deposit type) | ✓ |
 
-Buffs on continuous (non-queue) production buildings, such as sawmills and farms, stay with `runProduction` (#17). The production module buffs only the producer of a queue that has entries. Adventures' Produce and Retrain steps are not yet on the planner and the demand ledger. Adventures only holds troops while a run is active.
+Steward does not apply production buffs to continuous (non-queue) production buildings, such as sawmills and farms, except the mines and masons of `modules/mining`. The production module buffs only the producer of a queue that has entries. Adventures' Produce and Retrain steps are not yet on the planner and the demand ledger. Adventures only holds troops while a run is active.
 
 ### aMail — Mail Automation
 | autoTSO | Steward | Status |
@@ -162,10 +163,10 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 | `getHeaders` | `core/mail.js` `refresh`, `headers` (base API only) | ~ |
 | `handleHeaders` | `core/mail.js` `kindOf`, `match`; `modules/mail` picks the openable kinds | ✓ |
 | `acceptLootMails` | `dismiss` in `core/mail.js`, driven by `modules/mail` (message 1201 awaits first live use) | ~ |
-| Pending trade tracking (`aSession.mail.pendingTrades`) | — (#21, won't do) | ✗ |
+| Pending trade tracking (`aSession.mail.pendingTrades`) | won't do (#21) | n/a |
 | Pending invite tracking | base `acceptInvite` in `core/mail.js`; invite automation still open (#7) | ✗ |
 | `getMailBody`, `setMonitor`, `manage` periodic check | `requestBody`, `body`, `subscribe`/`news` in `core/mail.js`; the periodic check is `modules/mail` (60 s, home island only) | ✓ |
-| Trade-log saved trades modal | — (#21, won't do) | ✗ |
+| Trade-log saved trades modal | won't do (#21) | n/a |
 
 ### aTrade — Trade Automation
 | autoTSO | Steward | Status |
@@ -184,16 +185,16 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 | autoTSO | Steward | Status |
 |---|---|---|
 | Quest list (`getQuests(regex)`) | `core.quests.list`, `read`, `definition` | ✓ |
-| Letter quests (SharpClaw, StrangeIdols, Annoholics, SilkCat, Vigilante) | `modules/quests` (#282, #283), not confirmed in the client. The player does the steps to sell goods, buff a friend or send an explorer. `modules/geologists` does the deposit searches | Partial |
+| Letter quests (SharpClaw, StrangeIdols, Annoholics, SilkCat, Vigilante) | `modules/quests` (#282, #283), not confirmed in the client. The player does the steps to sell goods, buff a friend or send an explorer. `modules/geologists` does the deposit searches | ~ |
 | Letter quests (Miranda, BartTheBarter, SettlersBandits, LostCompass, AThreat) | — (#282, #283) | ✗ |
-| Mini quests (LittlePanda, MysteriousCoin, WeddingInvitation, ANewStone, SaveTheDeers, WolfPuppy) | `modules/quests` (#281). Seen in the client: WeddingInvitation and LittlePanda. MysteriousCoin, ANewStone, SaveTheDeers and WolfPuppy are not confirmed | ✓ |
-| Other (Daily, DailyGuild, Weekly, Ghost, PathFinder, Starfall) | — (#17) | ✗ |
-| Order-execution engine (buffapplied, resourceproduced, soldgoods, …) | Partial: `modules/quests` applies quest items, pays costs and runs a picked adventure; it waits for the other step types. Adventure quests use `core.quests.itemWant`, click/destroy names | Partial |
-| `payQuest` (skip with rubies) | — (#17). Steward pays step costs (`core.quests.pay`) but never Gems | ✗ |
-| `completeQuest` action | `core.quests.claim` (verified action; used by adventures and mining) | ✓ |
-| `finishAdventureQuests` (auto-claim mid-adventure) | `modules/adventures` (`away.js`, `executor.js`) claims quests during runs | ✓ |
+| Mini quests (LittlePanda, MysteriousCoin, WeddingInvitation, ANewStone, SaveTheDeers, WolfPuppy) | `modules/quests` (#281). Full runs were seen in the client for WeddingInvitation and LittlePanda. A full run of the other four is not confirmed | ~ |
+| Other (Daily, DailyGuild, Weekly, Ghost, PathFinder, Starfall) | — (#282, without PathFinder) | ✗ |
+| Order-execution engine (buffapplied, resourceproduced, soldgoods, …) | `modules/quests` makes and applies quest items, makes some ordinary buffs, trains units, pays costs and runs a picked template or scenario. `modules/geologists` does the deposit searches. Steward waits for the other step types or leaves them to the player. Adventure quests use `core.quests.itemWant`, click/destroy names | ~ |
+| `payQuest` (pays the step costs of a quest) | `core.quests.pay` (resources, Coins and units, never Gems or buff items) | ✓ |
+| `completeQuest` action | `core.quests.claim` (verified action; used by adventures and quests) | ✓ |
+| `finishAdventureQuests` (auto-claim mid-adventure) | `modules/adventures` (`watcher.js`, and `away.js` for the last quest) claims quests during runs | ✓ |
 
-**Note**: aQuests is the largest subsystem (~2000 lines) and depends on aBuffs, aResources, aTrade, and aMail. Home-island automation is tracked in #17.
+**Note**: aQuests is the largest subsystem (~2000 lines) and depends on aBuffs, aResources, aTrade, and aMail. Home-island automation is tracked in #281.
 
 ### aAdventure — Adventures
 | autoTSO | Steward | Status |
@@ -201,20 +202,20 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 | Adventure templates (per-step plan) | `modules/adventures` run templates (one JSON file per template, dialog) | ✓ |
 | Speed buff selection | per template, starts at the first in stock by name (`core/buffs`) | ✓ |
 | Import autoTSO run templates (`auto/templates/*.json` + `auto/settings.json` labels) | — (#23) | ✗ |
-| Black Vortex toggle | — (#24) | ✗ |
+| Black Vortex toggle | `startBuffs` of a run template (Black Vortex, Doggy Bag): applied at home before the map start, when in stock. The Doggy Bag was tested in the client (#141). The Black Vortex is not confirmed | ~ |
 | Step-by-step execution | `modules/adventures/executor.js`, `steps.js`, `trips.js` | ✓ |
 | Camp elimination tracking | waves and kill-all steps, buff kill (see docs/WAVES.md) | ✓ |
 | Unit training / retraining | `core.production.order`, `core.army.raise` and `unload`; used by the executor and home loadout | ✓ |
-| Lost-army recovery | stuck-step home trip; zone refresh resync — (#12) | ~ |
+| Lost-army recovery | `modules/adventures/resolve.js`: a zone refresh while a busy general holds a wave gate; at a stuck step one zone refresh, then a home trip. The same refresh by hand cleared busy generals (#180). The effect of the refresh that steward sends is not confirmed in the client | ~ |
 | Adventure monitor UI | run dialog and run menu (`dialog.js`, `runmenu.js`) | ✓ |
-| `completeQuest` mid-adventure | `core.quests.claim` from the executor | ✓ |
+| `completeQuest` mid-adventure | `core.quests.claim` from the quest watcher (`watcher.js`) | ✓ |
 | `auto.start` / repeat counter | menu start with run count and End repetition, executed by the run engine (`run.js`, `state.js`) | ✓ |
 | Scenario adventures (produce/apply items, visit, collect pickups, return home) | `modules/adventures` scenario runs, one JSON file per scenario (see docs/SCENARIOS.md) | ✓ |
 | Template menu with map counts | `~Steward~ > Adventures` lists templates and scenarios in category folders with star-menu map counts | ✓ |
 | Extra template actions | home loadout, send generals, visit with quest claim, wait for departure, speed buff, produce/apply items, waves with kill-all, collect pickups, return home (#10, closed) | ✓ |
 | Ventures | — (#4) | ✗ |
 | Coop adventures (hosted and invited) | — (#3); sending generals between them (#11) | ✗ |
-| Queue different adventures in sequence | — (#8) | ✗ |
+| Queue different adventures in sequence | `modules/adventures/queues.js` (see docs/QUEUES.md). The change to the next entry was seen in the client (#134) | ✓ |
 | Auto-accept adventure invites | — (#7) | ✗ |
 
 **Note**: `aAdventure` is autoTSO's flagship feature (~1700 lines). Steward covers templates and scenarios; the open gaps are listed above.
@@ -239,7 +240,7 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 | Changelog modal | `modules/updater/ui.js` | ✓ |
 | **Plus security caveats**: autoTSO's update is base64-encoded URL with no signature verification | n/a — Steward verifies downloads (`19_sha256.js`) | n/a |
 
-**Steward decision**: auto-update ships as the opt-in `modules/updater`.
+**Steward decision**: auto-update ships as `modules/updater`. The automatic install is opt-in.
 
 ### Native process execution / restart
 | autoTSO | Steward | Status |
@@ -257,7 +258,7 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 | Master pause toggle persisted across restart | `90_ui_shell.js` |
 | DEBUG-level logging gating (off by default) | `20_logger.js` |
 | Carrier/Admiral classification (autoTSO collapses to "general") | `core/specialists.classify` |
-| Auto-derived event collectible patterns (no per-event maintenance) | `modules/collect/module.js:effectivePatterns` |
+| Auto-derived event collectible patterns (no per-event maintenance) | `core/pickups.js:patterns` |
 | Diagnostics module (read-only inspector for debugging) | `modules/diagnostics/*` |
 | Single-bundle delivery with deterministic load order | `scripts/build.js` |
 | AIR-32 ESLint enforcement at lint-staged + CI | `.eslintrc.json` |

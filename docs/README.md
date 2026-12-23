@@ -17,7 +17,11 @@ Start here if you are new to the codebase.
 |---|---|
 | [`COMPATIBILITY.md`](COMPATIBILITY.md) | Adobe AIR 32 JavaScript constraints. What is allowed, what crashes. |
 | [`TSO_API.md`](TSO_API.md) | TSO client globals: `game`, `swmmo`, `loca`, `air.*`, host UI helpers. |
+| [`analysis/HOST_INTEGRATION.md`](analysis/HOST_INTEGRATION.md) | How the AIR client loads userscripts and which globals it provides. |
 | [`LOGGING.md`](LOGGING.md) | `Steward.kernel.log` contract, file rotation, configuration. |
+| [`SCENARIOS.md`](SCENARIOS.md) | Scenario runs: file format and known limits. |
+| [`WAVES.md`](WAVES.md) | Wave runs: buff lines, optional waves, template steps, the star step. |
+| [`QUEUES.md`](QUEUES.md) | Adventure queues: file format, hand-over between entries, Skip entry. |
 | [`RELEASING.md`](RELEASING.md) | Version sources, the `Bump:` commit trailer, CI and manual releases. |
 | [`STYLE.md`](STYLE.md) | Wording rules for the documentation, based on ASD-STE100. |
 
@@ -31,7 +35,7 @@ Start here if you are new to the codebase.
 
 | Doc | What it covers |
 |---|---|
-| [`analysis/PLAN.md`](analysis/PLAN.md) | Architectural plan for v0.1. Phasing P0 → P3, file scopes, decisions and their rationale. |
+| [`analysis/PLAN.md`](analysis/PLAN.md) | The original architectural plan for v0.1 (historical). Phasing P0 → P3, file scopes, decisions and their rationale. |
 
 ## Reading order
 

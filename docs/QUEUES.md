@@ -29,10 +29,10 @@ field is ignored. Any valid file that you put in the folder is a queue:
 }
 ```
 
-- `kind`: `template` or `scenario`. An entry holds only its kind and id; its
-  label and adventure come from the template or scenario record, so renaming
-  one needs no queue edit. When the file loads, a kind that this build does not
-  know (a later `venture`) is kept. Because of this, an older build never
+- `kind`: `template` or `scenario`. An entry holds only its kind, id and
+  count. Its label and adventure come from the template or scenario record, so
+  renaming one needs no queue edit. When the file loads, a kind that this build
+  does not know (a later `venture`) is kept. Because of this, an older build never
   rewrites a newer file. The entry shows as broken, and the queue cannot start
   until the entry is removed.
 - `count`: runs of that entry, at least 1.
@@ -89,22 +89,25 @@ When the last run of an entry is done, the run state machine hands over at Next:
 - **Wait.** If the next entry's generals are not home yet, it waits in queue
   order (the Muster gather).
 - **Early.** This applies with `early` on, when a template entry finishes and the
-  next entry uses a different template (or is a scenario). The retrain of the
-  finished entry is then skipped, and the next entry starts while the generals
-  travel home. Before its map start, the next entry still waits for the map gap
+  next entry uses a different template (or is a scenario). The finished entry
+  then skips its retrain and does not move its generals back to their home grids.
+  The next entry starts while the generals travel home. Before its map start,
+  the next entry still waits for the map gap
   (`mapGapSeconds`, 180 s by default) after the last map.
 - **Map gap.** The first run of every entry goes through the same Muster and
   StartMap checks as a repeat. The run waits for the map gap after the last map (kept
   across entries, Stop and restart). It starts no map while the own adventures
   cannot be read.
-- **Retrain.** The `retrain` option decides for the whole queue. `settings`
-  reads the module setting as before.
+- **Retrain.** The `retrain` option decides for the whole queue. With
+  `settings`, the module setting decides.
 - **No map left.** With `noMap` `pause`, a missing map pauses at StartMap as
   for a single run (Skip entry moves on). With `skip`, an entry whose map count
-  is 0 in the star menu is skipped at hand-over with a log line and a notice. Also
+  is 0 (none in the star menu and none open) is skipped at hand-over with a log
+  line and a notice. Also
   with `skip`, if an entry runs out of maps, its remaining runs are dropped with a
   note. If every entry has no map while the queue loops, the queue pauses with "no map for
-  any queue entry".
+  any queue entry", unless it reaches its pass limit first. With `skip`, a queue
+  that does not loop ends after the current entry when no later entry has a map.
 
   At Start, `skip` begins at the first entry with a map and names the skipped
   entries. With `pause`, Start refuses as for a single run. A star menu or own
@@ -124,10 +127,13 @@ The command Skip entry is in `~Steward~ > Adventures`. It is enabled only in a
 queue, when the run is paused and at home:
 
 - Before the entry's map is out: the entry's remaining runs are dropped
-  uncounted, and the next entry begins. All these conditions must be true: the
-  run is at a step up to StartMap, the own adventures are read completely and
-  the map is not among them, no map start was sent (seen or not), and there is no
-  not-observed pause. A scenario run paused at Produce qualifies.
+  uncounted, and the next entry begins. All these conditions must be true:
+  - Another entry or pass follows, and End repetition was not used.
+  - The run is at a step up to StartMap.
+  - The own adventures are read completely and the map is not among them.
+  - No map start was sent (seen or not), and there is no not-observed pause.
+
+  A scenario run paused at Produce also qualifies if these conditions are true.
 - At Next with a broken-entry pause: that entry is skipped and the run
   resumes by itself, so no separate Resume is needed.
 

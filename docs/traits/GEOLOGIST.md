@@ -1,9 +1,9 @@
 # Geologist Traits — Live Findings
 
 > Status: in progress, snapshot 2026-04-28. The data comes from
-> `Settings → Diagnostics → Dump Specialists` runs (host script
-> `docs/analysis/dump_specialists.js`). Update as more types are
-> captured.
+> `Dump Specialists` runs. The standalone script
+> `docs/analysis/dump_specialists.js` adds this entry to the host's Tools
+> menu. Update as more types are captured.
 
 ## TL;DR
 
@@ -28,7 +28,7 @@ Two modifiers control the ranking today:
   (`mul<1` = faster, `mul>1` = slower). Multiplicative across stacked.
 
 Two more modifiers appear in the data, but steward's scoring
-(`src/core/specialists/geologists.js:106 geologistScoreFor`) does not
+(`geologistScoreFor` in `src/core/specialists/geologists.js`) does not
 use them yet:
 
 - **`findDeposit`** — appears with `add=1` and a chance below 1.0. It
@@ -87,7 +87,8 @@ spec.skills.getItems_vector()
 
 ### Newly catalogued from external dump (2026-04-28)
 
-The data comes from `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`.
+The data comes from `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`,
+a local file that is not in the repository.
 The display names are cross-referenced with
 [settlersonlinewiki.eu](https://settlersonlinewiki.eu/en/guides/geologist/),
 [tsomaps](https://en.tsomaps.com/handbook/geologs/), and
@@ -135,29 +136,36 @@ The "Verified?" column indicates how the row was confirmed:
    report `100` (i.e. 1.0× = vanilla baseline), even when their trait
    speeds up searches. The bonus appears to be a tier indicator (200% on
    `buriedTreasure`, vanilla `Geologist GetType=5`) rather than a real
-   speed multiplier. Mining-trait `iron_willed2`'s 100% with `mul=0.5`
-   confirms that the time bonus is independent of the trait modifiers.
+   speed multiplier. The Iron-Willed Geologist reports 100% although his
+   trait `iron_willed2` has `searchTime mul=0.5`. This confirms that the time
+   bonus is independent of the trait modifiers.
 
 4. **`thorough` and `Stargazinggeology` time penalty.** `mul=3` and
    `mul=2` searchTime, paired with capacity multipliers, look like a
-   classic trade-off. `geologistScoreFor` ranks capacity above time, so
+   classic trade-off. `rankGeologistsForDeposit` ranks capacity above time, so
    these geologists outrank vanilla even with the time penalty. It is worth
    confirming in-game whether this is the intended use, or whether the
    user's preference should be configurable per-geologist.
 
 ## Trait → recommended deposit (rough)
 
-For a deposit `D`, the routing module's `bestGeologistForDeposit(D)`
-returns the geologist with the highest `capacityFactor` (tiebreak: lower
+For a deposit `D`, `bestGeologistForDeposit(D)` in
+`src/core/specialists/geologists.js` returns the idle geologist with the
+highest `capacityFactor` (tiebreak: lower
 `timeFactor`). For traits whose effect set covers `D`, this works.
 Vanilla geos score 1.0/1.0 — any trait with `searchDepositCapacity > 1`
 on `D` outranks them.
 
 For traits whose effects do not affect `D` (e.g. `stone_cold` on Iron),
 `geologistScoreFor` returns 1.0/1.0 — equivalent to vanilla. The
-ranking falls back to insertion order in that case.
+order of geologists with equal scores is not guaranteed. If no idle
+geologist has a bonus for `D`, `bestGeologistForDeposit` returns null by
+default. The geologists module turns this off (`requirePositive: false`)
+and gets the first geologist of the ranking.
 
-The rough per-deposit "best trait" map (from current data):
+The rough per-deposit "best trait" map (from current data). It weighs speed
+and modifiers too. Steward compares only capacity, then time, so it ranks
+`thorough` (cap×3) above every trait here except `sooty` on Coal:
 
 | Deposit | Best trait | Notes |
 |---|---|---|
