@@ -13,6 +13,10 @@
  * A repeatable entry stands for a family of quests the game starts itself, so
  * it has match, a RegExp over the pool's quest names, and no quest or start.
  *
+ * A listed pool name that has not been seen in the game is a guess. A wrong one
+ * costs one start item at most: module.js notes a start and does not repeat it
+ * while the quest was not seen.
+ *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
  * loads first, then this file, module.js, settings.js, ui.js, and work.js where
@@ -57,11 +61,11 @@
         letter('LostCompass'),
         letter('AThreat'),
         mini('TheLittlePanda', true),
-        mini('MysteriousCoin'),
+        mini('MysteriousCoin', true),
         mini('WeddingInvitation', true),
-        mini('ANewStone', false, 'NewStone'),
-        mini('SaveTheDeers'),
-        mini('WolfPuppy'),
+        mini('ANewStone', true, 'NewStone'),
+        mini('SaveTheDeers', true),
+        mini('WolfPuppy', true),
         family('Daily', /^Dai[A-Z]/),
         family('GuildDaily', /^GuiDai[A-Z]/),
         family('WeeklyChallenge', /WeeklyChallenge.*Main/),

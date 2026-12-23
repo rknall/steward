@@ -1,4 +1,4 @@
-<p class="ug-lead">Steward starts the home-island quests you switch on from their start item in the star menu, opens them, shows their open steps and claims the reward.</p>
+<p class="ug-lead">Steward starts the home-island quests you switch on from their start item in the star menu, opens them, shows their open steps, makes and uses quest items, pays what they ask for and claims the reward.</p>
 <h2>What you can do</h2>
 <div class="ug-story">
   <p class="ug-want">You want a quest to be started and claimed for you.</p>
@@ -6,11 +6,11 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>Open the Steward dashboard and select the Quests tab.</li>
-      <li>In the "Quests" card, switch on the quest in the "On" column, then press Save. Every quest is off until you switch it on. "Wedding Invitation" and "The Little Panda" can be switched on; a quest marked "Not available yet" cannot.</li>
+      <li>In the "Quests" card, switch on the quest in the "On" column, then press Save. Every quest is off until you switch it on. Six quests can be switched on: "The Little Panda", "Wedding Invitation", "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". A quest marked "Not available yet" cannot.</li>
       <li>Stay on your home island.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd><strong>Each run spends one start item from the Star.</strong> The start is sent about a minute after steward first sees that the quest is not running. After the reward is claimed, the quest is started again while start items last, so switch it off if you want to keep the rest.</dd>
+    <dd><strong>Each run spends one start item from the Star.</strong> The start is sent about a minute after steward first sees that the quest is not running. After the reward is claimed, the quest is started again while start items last, so switch it off if you want to keep the rest. Payments are sent without asking again, and they can be large: switch these quests on one at a time.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -22,11 +22,24 @@
       <li>Read the "In Star", "State" and "Open steps" columns. Under a quest that is switched on, its open steps are listed.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>"Running", "Starting", "Unread", "Finished", "Not started" and "No start item" say where the quest is. A step marked "Not supported yet" is one steward cannot do. A quest whose open steps are all marked like that shows "Blocked": do the steps yourself in the game, and leave the reward to steward.</dd>
+    <dd><p>The state says where the quest is: "Running", "Starting", "Unread", "User interaction required", "Finished", "Not started", "No start item" or "Unknown". "User interaction required" means that steward cannot go on by itself; the line under the quest says why.</p>
+    <p>Each open step has a badge saying what stands in its way or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Short of" a resource, "Not orderable yet" or "Not supported yet". Some steps count their progress, for example "2 of 5 done".</p></dd>
   </dl>
 </div>
 <div class="ug-story">
-  <p class="ug-want">You claimed a quest reward yourself and the quest now shows "Blocked".</p>
+  <p class="ug-want">You want to work a quest that is made of parts.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Switch the quest on. It stays one row on the Quests tab.</li>
+      <li>Read the parts under the row, each with its own state and steps.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Steward reads, works and claims each part in turn. A part that is not open yet reads "Not unlocked yet" or "Waiting for the next part to appear", and a claimed one reads "Claimed". "Open steps" counts the steps of all parts that are listed.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You claimed a quest reward yourself and the quest now shows "User interaction required".</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
@@ -37,6 +50,7 @@
     <dd>The quest is started again while start items last. This costs a start item, so leave the quest off if you do not want another run.</dd>
   </dl>
   <p>The row reads "Quest gone, end not seen". Steward had started the quest, and it was claimed before steward saw it finished, for example by you or by autoTSO. Steward cannot tell a claimed quest from one that a read of the quest book missed, so it does not spend another start item by itself. Switching off the Quests tile does not clear this; only the quest's own switch or a script reload does.</p>
+  <p>The same applies to a row that reads "Start sent, quest not seen", except that a script reload does not clear that one: only the quest's own switch does.</p>
 </div>
 <div class="ug-story">
   <p class="ug-want">You want to pause all quests for a while.</p>
@@ -50,6 +64,28 @@
     <dd>The tile reads "Off" and nothing is started or claimed. The quest switches keep their choice.</dd>
   </dl>
 </div>
+<h2>What steward does with a step</h2>
+<ul>
+  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings, and it pays what a quest asks for, with resources, Coins included, and free units.</li>
+  <li><strong>It waits:</strong> producing, gathering, owning or having something is left to your economy. The step reads "Waiting".</li>
+  <li><strong>It leaves to you:</strong> training units, using your own buffs on your buildings, refilling deposits, adventures, the Trade Office, friends, specialists and destroying buildings. Such a step reads "Not supported yet", or "Waiting" where steward only has to see the result. Do it yourself; the game counts it.</li>
+  <li>The four quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy" ask for large payments, for example "Wolf Puppy": 56900 Wheat, 50900 Meat and 32900 Flour, and units such as 200 Recruits or 100 Bowmen. These figures come from a fan wiki, and the game's own list counts.</li>
+</ul>
+<h2>Payments</h2>
+<ul>
+  <li>All payments a part asks for go out in one payment, once everything is there and every other step of that part is done.</li>
+  <li>Only free units are paid, never units a general holds. While the client's unit list cannot be read, a unit can show as short.</li>
+  <li>Per run, "The Little Panda" costs 500 Bread, 1000 Water, 50 Coins and a cage. "Wedding Invitation" costs a cake; when none is in the Star, steward needs 3000 Flour and 250 Gold Ore to make one.</li>
+  <li>Gems are never paid and the Trade Office is never used.</li>
+  <li>After a payment the row reads "Payment sent, waiting for the game". If it later reads "Payment sent, result not seen", check in the game whether the goods left your stock and whether the step closed. Switching the quest off and on lets steward try again, which may spend the goods a second time.</li>
+</ul>
+<h2>Quest items</h2>
+<ul>
+  <li>Missing items are ordered in the Provision House after the running order. A running order is never cancelled. The automatic row waits meanwhile, unless a resource is short.</li>
+  <li>Items are used one at a time. If the row reads "Applied, but not counted by the game", check in the game whether the item was used. Switching the quest off and on lets steward try again, which may spend another item.</li>
+  <li>Steward only makes and uses items the game ties to the quest. It never orders ordinary buffs.</li>
+  <li>With "Apply quest items" off, steward still makes items that a step wants used. An order steward does not see arrive may be repeated after 10 minutes.</li>
+</ul>
 <h2>Settings</h2>
 <p>Every setting, what it changes and when to touch it.</p>
 <div class="ug-set">
@@ -67,21 +103,21 @@
 <div class="ug-set">
   <h3><code>produce</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Make quest items": order missing quest items in the Provision House. The switch is shown only once steward can make quest items. In this version it cannot, so make them yourself.</p>
-  <p><em>Change it when</em> the switch is shown and you want to make the items by hand.</p>
+  <p>"Make quest items": order missing quest items in the Provision House. The switch is in the "Quest settings" card.</p>
+  <p><em>Change it when</em> you want to make the items by hand.</p>
 </div>
 <div class="ug-set">
   <h3><code>apply</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Apply quest items": use quest items on your buildings. The switch is shown only once steward can apply quest items. In this version it cannot, so apply them yourself.</p>
-  <p><em>Change it when</em> the switch is shown and you want to apply the items by hand.</p>
+  <p>"Apply quest items": use quest items on your buildings. The switch is in the "Quest settings" card.</p>
+  <p><em>Change it when</em> you want to apply the items by hand.</p>
 </div>
 <h2>Notes</h2>
 <ul>
   <li>Quests are worked on the home island only. Away from it the card shows "Away from home" and keeps your switches.</li>
-  <li>If a start is sent and the quest does not show up within two minutes, the row shows "Blocked" with "Start sent, quest not seen". That quest is not started again until you switch it off and on as above, or reload scripts.</li>
-  <li>A script reload makes steward forget which starts it has sent. A quest that is not in the quest book after the reload is started again, which spends another start item.</li>
+  <li>If a start is sent and the quest does not show up within two minutes, the row shows "User interaction required" with "Start sent, quest not seen". That quest is not started again until you switch it off and on as above. Reloading scripts does not change this.</li>
+  <li>A script reload keeps a start whose quest has not been seen yet. It forgets the rest, such as a quest it has already seen: one that is not in the quest book after the reload is started again, which spends another start item.</li>
   <li>While autoTSO runs in the same client, quests wait, unless you turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>).</li>
-  <li>No gems are spent and nothing is finished for payment. Trade Office, friend-island and destroy-building steps are only shown as blocked.</li>
+  <li>No gems are spent. Trade Office, friend-island and destroy-building steps are only listed; do them yourself.</li>
   <li>A claim or read that fails is tried again after 10 minutes, and so is a start that was never sent. A start that may have gone out is not repeated.</li>
 </ul>

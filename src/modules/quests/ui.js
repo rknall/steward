@@ -3,8 +3,10 @@
  *
  * The card lists every quest of S.modules.quests.LIST under its group: a
  * switch, the name, the start items in the star menu, the state and the open
- * steps, each open step with what stands in its way. A quest the module cannot
- * run yet is listed with its switch disabled. A second card with the switches
+ * steps, each open step with what stands in its way or what steward does about
+ * it. A quest made of parts stays one row: each part is named with its state,
+ * and its steps stand under it. A quest the module cannot run yet is listed
+ * with its switch disabled. A second card with the switches
  * for making and applying quest items is drawn only when S.modules.quests.work
  * exists, so no control is shown that has no effect.
  *
@@ -62,7 +64,7 @@
         [S.QuestState.Running,     'Running',       'ok'],
         [S.QuestState.Starting,    'Starting',      'busy'],
         [S.QuestState.Unread,      'Unread',        'busy'],
-        [S.QuestState.Blocked,     'Blocked',       'paused'],
+        [S.QuestState.Blocked,     'User interaction required', 'paused'],
         [S.QuestState.Finished,    'Finished',      'ok'],
         [S.QuestState.NotStarted,  'Not started',   'off'],
         [S.QuestState.NoStartItem, 'No start item', 'off'],
@@ -97,6 +99,30 @@
     STEPS[S.QuestStep.Paid]              = 'Pay {0}';
     STEPS[S.QuestStep.Unknown]           = 'Unreadable trigger';
 
+    // Where the game has the name of a step's item; every other kind asks for
+    // something the resource texts name.
+    var ITEM_TEXTS = {};
+    ITEM_TEXTS[S.QuestStep.BuildingOwned]      = 'bui';
+    ITEM_TEXTS[S.QuestStep.BuildingDestroyed]  = 'bui';
+    ITEM_TEXTS[S.QuestStep.AdventureCompleted] = 'adn';
+
+    // Badge per thing steward does about an open step. {0} is the resource that
+    // is short.
+    var WORK = {};
+    WORK[S.QuestWork.ToApply]      = { text: 'To apply',                         kind: 'tag' };
+    WORK[S.QuestWork.ToPay]        = { text: 'To pay',                           kind: 'tag' };
+    WORK[S.QuestWork.Ordered]      = { text: 'Ordered',                          kind: 'busy' };
+    WORK[S.QuestWork.WaitQueue]    = { text: 'Waiting for the queue',            kind: 'tag' };
+    WORK[S.QuestWork.Short]        = { text: 'Short of {0}',                     kind: 'paused' };
+    WORK[S.QuestWork.NotOrderable] = { text: 'Not orderable yet',                kind: 'paused' };
+    WORK[S.QuestWork.Counting]     = { text: 'Waiting for the game to count it', kind: 'busy' };
+    WORK[S.QuestWork.Waiting]      = { text: 'Waiting',                          kind: 'busy' };
+
+    // A payment waits for every other step of its quest.
+    var OTHERS_FIRST = { text: 'Waiting for the other steps', kind: 'paused' };
+
+    var PART_INDENT = 'padding-left:32px';
+
     var AWAY_TEXT = 'Quests are worked on the home island only. The switches keep their choice.';
 
     function has(obj, key) {
@@ -113,16 +139,37 @@
         return has(STATES, state) ? STATES[state].text : S.kernel.enumKey(S.QuestState, state) || state;
     }
 
+    // The game's name of a step's item. A step that accepts several, as a comma
+    // list, shows the first.
+    function itemName(step) {
+        var texts = has(ITEM_TEXTS, step.kind) ? ITEM_TEXTS[step.kind] : 'res';
+        return S.kernel.text.plain(S.core.locale[texts](step.item.split(',')[0]));
+    }
+
+    function stepText(step) {
+        if (step.item && step.kind === S.QuestStep.Unknown) return 'Unknown step: ' + itemName(step);
+        if (!step.item && step.kind === S.QuestStep.AdventureCompleted) return 'Complete adventures';
+        return S.core.locale.format(STEPS[step.kind] || STEPS[S.QuestStep.Unknown],
+            [step.item ? itemName(step) : 'items']);
+    }
+
+    // With progress where it is known: what the game counts up is 'done', what
+    // only has to be there is just counted.
     function stepLabel(step) {
-        var item = step.item ? S.kernel.text.plain(S.core.locale.res(step.item)) : 'items';
-        var text = S.core.locale.format(STEPS[step.kind] || STEPS[S.QuestStep.Unknown], [item]);
+        var text = stepText(step);
+        if (S.kernel.is.finite(step.done) && step.amount > 0) {
+            return text + ': ' + step.done + ' of ' + step.amount +
+                (S.core.quests.isCounted(step) ? ' done' : '');
+        }
         return step.amount > 0 ? text + ' (' + step.amount + ')' : text;
     }
 
-    // A refusal as a player reads it.
+    // A refusal as a player reads it: without markup, and with a capital, as the
+    // core's reasons start in lower case.
     function reasonText(reason) {
         if (reason === S.core.quests.UNREADABLE) return 'Quest book not readable yet';
-        return S.core.actions.refusalOf(reason);
+        var text = S.kernel.text.plain(S.core.actions.refusalOf(reason));
+        return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
     function unknownRow(entry) {
@@ -154,37 +201,101 @@
         return { $: $('<span>', { 'class': 'steward-muted' }).text(DASH) };
     }
 
-    function openSteps(row) {
-        var n = 0;
-        for (var k = 0; k < row.steps.length; k++) {
-            if (row.steps[k].open !== false) n++;
-        }
-        return n;
+    // A part whose own steps are listed is not a step of its own: they are
+    // counted instead.
+    function isCountedStep(step) {
+        return !(step.kind === S.QuestStep.SubQuest && step.listed === true);
     }
 
-    function noteLine(h, text, $badge) {
-        var $d = $('<div>', { 'class': 'steward-note' }).append($('<span>').text(text));
-        if ($badge) $d.append(' ').append($badge);
+    function stepCounts(row) {
+        var open = 0;
+        var all = 0;
+        for (var k = 0; k < row.steps.length; k++) {
+            if (!isCountedStep(row.steps[k])) continue;
+            all++;
+            if (row.steps[k].open !== false) open++;
+        }
+        return open + ' of ' + all;
+    }
+
+    // The part's name, or its place among the parts of the same quest.
+    function partName(row, step) {
+        var known = step.item ? S.core.locale.known('QUL', step.item) : null;
+        if (known !== null) return S.kernel.text.plain(known);
+        var n = 0;
+        for (var k = 0; k < row.steps.length; k++) {
+            var other = row.steps[k];
+            if (other.kind === S.QuestStep.SubQuest && other.part === step.part) n++;
+            if (other === step) break;
+        }
+        return 'Quest part ' + n;
+    }
+
+    function reasonBadge(reason) {
+        var R = S.modules.quests.REASON;
+        var kind = 'paused';
+        if (reason === R.NotUnlocked) kind = 'tag';
+        else if (reason === R.PartNotSeen) kind = 'busy';
+        return { text: reasonText(reason), kind: kind };
+    }
+
+    // A part that is closed has been claimed, as the game closes it only then.
+    function partBadge(step) {
+        if (step.blocked !== null) return reasonBadge(step.blocked);
+        if (step.open === false) return { text: 'Claimed', kind: 'ok' };
+        return has(STATES, step.state) ? STATES[step.state] : null;
+    }
+
+    function hasOtherSteps(row, step) {
+        for (var k = 0; k < row.steps.length; k++) {
+            var other = row.steps[k];
+            if (other.part === step.part && other.open !== false && !S.core.quests.isPayStep(other)) return true;
+        }
+        return false;
+    }
+
+    // What stands in the step's way, else what steward does about it.
+    function stepBadge(row, step) {
+        if (step.blocked !== null) return reasonBadge(step.blocked);
+        if (!step.work || !has(WORK, step.work.state)) return null;
+        if (step.work.state === S.QuestWork.ToPay) {
+            // A payment that is out shows on the step it was for.
+            var paying = S.modules.quests.REASON.Paying;
+            if (row.reason === paying) return { text: reasonText(paying), kind: 'busy' };
+            if (hasOtherSteps(row, step)) return OTHERS_FIRST;
+        }
+        var work = WORK[step.work.state];
+        var short = step.work.detail ? S.kernel.text.plain(S.core.locale.res(step.work.detail)) : 'resources';
+        return { text: S.core.locale.format(work.text, [short]), kind: work.kind };
+    }
+
+    function noteLine(h, text, badge, indented) {
+        var attrs = { 'class': 'steward-note' };
+        if (indented) attrs.style = PART_INDENT;
+        var $d = $('<div>', attrs).append($('<span>').text(text));
+        if (badge) $d.append(' ').append(h.badge(badge.kind, badge.text));
         return $d;
     }
 
-    // The lines under a quest's row: its open steps, and the row's own reason
-    // where no step already gives it. Null when there is nothing to say.
+    // The lines under a quest's row: its parts, its open steps, and the row's own
+    // reason where no line already gives it. Null when there is nothing to say.
     function notes(h, row) {
         var lines = [];
         var said = false;
+        var openLines = 0;
+        var reason = row.reason === null ? null : reasonText(row.reason);
         for (var k = 0; k < row.steps.length; k++) {
             var step = row.steps[k];
-            if (step.open === false) continue;
-            var blocked = step.blocked;
-            if (blocked !== null && blocked === row.reason) said = true;
-            lines.push(noteLine(h, stepLabel(step),
-                blocked === null ? null : h.badge('paused', blocked)));
+            var isPart = step.kind === S.QuestStep.SubQuest;
+            if (!isPart && step.open === false) continue;
+            var badge = isPart ? partBadge(step) : stepBadge(row, step);
+            if (badge && badge.text === reason) said = true;
+            if (step.open !== false) openLines++;
+            lines.push(noteLine(h, isPart ? partName(row, step) : stepLabel(step), badge, !!step.part));
         }
-        if (row.reason !== null && !said) {
-            var blockedRow = row.state === S.QuestState.Blocked && lines.length === 0;
-            lines.push(noteLine(h, reasonText(row.reason),
-                blockedRow ? h.badge('paused', stateLabel(row.state)) : null));
+        if (reason !== null && !said) {
+            var blockedRow = row.state === S.QuestState.Blocked && openLines === 0;
+            lines.push(noteLine(h, reason, blockedRow ? STATES[row.state] : null, false));
         }
         if (lines.length === 0) return null;
         var $all = $('<div>');
@@ -213,7 +324,7 @@
             name,
             row.startStock === null ? dash() : String(row.startStock),
             { $: h.badge(state.kind, stateLabel(row.state)) },
-            !on || row.steps.length === 0 ? dash() : openSteps(row) + ' of ' + row.steps.length
+            !on || row.steps.length === 0 ? dash() : stepCounts(row)
         ];
     }
 
@@ -259,10 +370,10 @@
         $card.append(h.table({
             cols: [
                 { label: 'On',         width: '8%',  cls: 'steward-c' },
-                { label: 'Quest',      width: '30%' },
-                { label: 'In Star',    width: '12%', cls: 'steward-num' },
-                { label: 'State',      width: '18%' },
-                { label: 'Open steps', width: '32%' }
+                { label: 'Quest',      width: '28%' },
+                { label: 'In Star',    width: '10%', cls: 'steward-num' },
+                { label: 'State',      width: '28%' },
+                { label: 'Open steps', width: '26%' }
             ],
             rows: trs
         }));

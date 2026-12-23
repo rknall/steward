@@ -610,6 +610,97 @@ t.test('an order never seen is not repeated while it may still be made, an order
     assert.strictEqual(orders(b), CAGE + ' 1');
 });
 
+// Panda with its cage ordered and seen in the queue.
+function cageQueued() {
+    var b = panda();
+    plans(b, 2, 60000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+    assert.strictEqual(b.w.queues[TYPE].length, 1);
+    return b;
+}
+
+t.test('an item that left the queue during a pause is not ordered again', function () {
+    var HOUR = 3600000;
+    // Off the home island no plan runs at all.
+    var b = cageQueued();
+    b.w.queues[TYPE] = [];
+    b.clock.t += HOUR;
+    plans(b, 9, 60000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+    assert.strictEqual(notes(b, PANDA).split(';')[0], 'BuffOwned: Ordered');
+    put(b, CAGE, 1);
+    quest(b, 'cage').statuses[0].status = 1;
+    plans(b, 6);
+    assert.strictEqual(applies(b).length, 1);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+
+    // While autoTSO holds the module the plan answers without looking.
+    b = cageQueued();
+    var held = b.S.kernel.foreign.held;
+    b.S.kernel.foreign.held = function () { return b.S.kernel.foreign.HELD; };
+    b.w.queues[TYPE] = [];
+    plans(b, 60, 60000);
+    b.S.kernel.foreign.held = held;
+    plans(b, 9, 60000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+});
+
+t.test('the time until an order is given up starts over after a pause and then runs out', function () {
+    var b = cageQueued();
+    b.w.queues[TYPE] = [];
+    plans(b, 5, 60000);
+    b.clock.t += 3600000;
+    plans(b, 10, 60000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+    plan(b);
+    assert.strictEqual(orders(b), CAGE + ' 1,' + CAGE + ' 1', 'ten minutes after the first look');
+
+    // Seen queued once more, it starts over too.
+    b = cageQueued();
+    var entries = b.w.queues[TYPE];
+    b.w.queues[TYPE] = [];
+    plans(b, 9, 60000);
+    b.w.queues[TYPE] = entries;
+    plans(b, 1, 60000);
+    b.w.queues[TYPE] = [];
+    plans(b, 9, 60000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+
+    // A tick slower than the usual gap is no pause.
+    b = cageQueued();
+    b.S.kernel.scheduler.state.tickIntervalMs = 300000;
+    b.w.queues[TYPE] = [];
+    plans(b, 2, 300000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+    plan(b);
+    assert.strictEqual(orders(b), CAGE + ' 1,' + CAGE + ' 1');
+});
+
+t.test('an item that costs gems is never ordered', function () {
+    function price(b, name) {
+        b.w.timed[TYPE].filter(function (d) { return d.name === CAGE; })[0]
+            .costs.push({ name_string: name, amount: 1 });
+    }
+    var stock = { Titanium: 1000, Coin: 100, HardCurrency: 1000 };
+    var b = panda({ stock: stock });
+    price(b, 'HardCurrency');
+    plans(b, 2, b.api.RETRY_MS);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+    assert.strictEqual(notes(b, PANDA).split(';')[0], 'BuffOwned: NotOrderable');
+
+    // The price is asked again before the send, and an unreadable one stops it.
+    ['HardCurrency', undefined].forEach(function (name) {
+        b = panda({ stock: stock });
+        b.mod.plan();
+        assert.strictEqual(b.H.queued().length, 1);
+        price(b, name);
+        AC.drive(b.H);
+        assert.strictEqual(sends(b), 0, String(name));
+        assert.strictEqual(b.results[0].status, b.S.ActionResult.Refused);
+    });
+});
+
 t.test('needs: what the star menu, the queue gap and each kind of step leave to make', function () {
     var b = boot();
     var K = b.S.QuestStep;

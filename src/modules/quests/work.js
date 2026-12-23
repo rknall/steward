@@ -12,7 +12,8 @@
  *          of that quest is closed. Resources, Coins included, and free units.
  *   order  a missing quest item, in the queue that makes it.
  *
- * What is never done: gems are never paid and nothing is bought. Only an item
+ * What is never done: gems are never paid, neither to a quest nor as the price
+ * of an item to make, and nothing is bought. Only an item
  * the game itself ties to the running quest (S.core.production.questType) is
  * made or used. A normal buff a quest asks for is waited for, or left to the
  * player to use, so "Make quest items" never orders ordinary buffs. Units are
@@ -65,6 +66,9 @@
     // How long an ordered item that is no longer queued may take to show in the
     // star menu before it is given up and may be ordered again.
     var ORDER_SEEN_MS = S.core.production.ORDER_LOST_MS;
+    // The longest pause between two looks at a missing item that still counts
+    // towards that time. Well above a tick, as a busy queue delays a plan.
+    var ORDER_GAP_MS = 120000;
 
     // The actions, as retry keys and log words.
     var APPLY = 'apply';
@@ -106,9 +110,11 @@
     var applied = {};
     // Uid key -> quest id of the list.
     var paid = {};
-    // Item -> { type, count, queued, stock, at, way }: count items ordered while
-    // queued were in the queue and stock in the star menu, at when it was last
-    // seen queued, way how many are in neither place now, null when unreadable.
+    // Item -> { type, count, queued, stock, way, since, last }: count items
+    // ordered while queued were in the queue and stock in the star menu, way how
+    // many are in neither place now, null when unreadable. since and last are the
+    // first and the latest look of the run that found items in neither place and
+    // none queued, null outside of one.
     var orders = {};
     // What this file has in the demand ledger: need key -> { id, type }, and
     // held type -> true.
@@ -252,8 +258,15 @@
     // Works out what is on its way. A note ends when its items arrived and none
     // is queued any more, not before: while the entry is still queued nothing is
     // on its way yet, but the gap after it is still to come.
+    // The time until an order is given up runs from the first look that misses
+    // it, and only while looks follow each other: away from the home island, or
+    // while autoTSO holds the module, nobody sees when the entry leaves its queue,
+    // so after a long pause the item may have left it just now.
     function settleOrders() {
         var now = S.kernel.now();
+        // A tick set slower than the usual gap must still reach the end.
+        var tick = S.kernel.scheduler.state.tickIntervalMs;
+        var gap = finite(tick) ? Math.max(ORDER_GAP_MS, S.kernel.LIMITS.TICK_GAP_FACTOR * tick) : ORDER_GAP_MS;
         for (var item in orders) {
             if (!has(orders, item)) continue;
             var o = orders[item];
@@ -261,13 +274,32 @@
             var star = starStock(item);
             o.way = S.core.production.onTheWay(o, queued, star);
             if (o.way === null) continue;
-            if (queued > 0) o.at = now;
-            if (queued === 0 && (o.way === 0 || now - o.at >= ORDER_SEEN_MS)) delete orders[item];
+            if (queued > 0) {
+                o.since = o.last = null;
+                continue;
+            }
+            if (o.since === null || now - o.last > gap) o.since = now;
+            o.last = now;
+            if (o.way === 0 || now - o.since >= ORDER_SEEN_MS) delete orders[item];
         }
     }
 
     function onWay(item) {
         return has(orders, item) ? orders[item].way : 0;
+    }
+
+    // Whether steward may order the item: true or false, null when unreadable. An
+    // item that costs gems counts as one the game does not offer.
+    function canOrder(type, item) {
+        var P = S.core.production;
+        var can = P.isProducible(type, item);
+        if (can === false) return false;
+        var info = can === true ? P.itemInfo(type, item) : null;
+        if (!info || !info.costs) return null;
+        for (var i = 0; i < info.costs.length; i++) {
+            if (info.costs[i].name === S.core.resources.GEMS) return false;
+        }
+        return true;
     }
 
     function work(state, detail) {
@@ -288,8 +320,8 @@
         }
         var queued = P.queuedItemsIn(type, item);
         if (n === 0) return work(queued > 0 || onWay(item) > 0 ? S.QuestWork.Ordered : S.QuestWork.Waiting);
-        var can = P.isProducible(type, item);
-        if (can !== true && can !== false) {
+        var can = canOrder(type, item);
+        if (can === null) {
             next.keep[key] = true;
             return null;
         }
@@ -619,7 +651,7 @@
         if (main.present === false) return 'quest not found';
         if (main.finished === null) return S.core.quests.UNREADABLE;
         if (main.finished === true) return 'quest finished';
-        var can = S.core.production.isProducible(need.type, need.item);
+        var can = canOrder(need.type, need.item);
         if (can === true) return null;
         return can === false ? 'item not orderable' : ITEM_UNREADABLE;
     }
@@ -636,14 +668,13 @@
             var way = onWay(need.item);
             // Without these numbers the order could not be told from a missing one.
             if (!finite(per) || !finite(queued) || star === null || way === null) return ITEM_UNREADABLE;
-            rec = { type: need.type, count: way + runs * per, queued: queued, stock: star, at: 0, way: null };
+            rec = { type: need.type, count: way + runs * per, queued: queued, stock: star, way: null, since: null, last: null };
             return null;
         });
         // An item unseen in queue and star menu may still be made.
         def.retries = 0;
         return noted(def, function () {
             var was = has(orders, need.item) ? orders[need.item] : null;
-            rec.at = S.kernel.now();
             orders[need.item] = rec;
             return function () {
                 if (was) orders[need.item] = was;

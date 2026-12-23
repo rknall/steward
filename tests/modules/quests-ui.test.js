@@ -116,7 +116,7 @@ t.test('open steps show why they are blocked, without repeating the row reason',
         ]
     })];
     var $el = render(b);
-    assert.strictEqual(texts(cells($el, 'The Little Panda')), '3|Blocked|1 of 2');
+    assert.strictEqual(texts(cells($el, 'The Little Panda')), '3|User interaction required|1 of 2');
     assert.strictEqual(JSON.stringify(noteTexts($el)),
         JSON.stringify(['Destroy a building Not supported yet']));
 });
@@ -124,7 +124,7 @@ t.test('open steps show why they are blocked, without repeating the row reason',
 t.test('a row reason without a step is its own line', function () {
     var b = boot({ on: [WEDDING] });
     b.rows = [row(WEDDING, b.S.QuestState.Blocked, { reason: 'Start sent, quest not seen' })];
-    assert.strictEqual(noteTexts(render(b)).join(), 'Start sent, quest not seen Blocked');
+    assert.strictEqual(noteTexts(render(b)).join(), 'Start sent, quest not seen User interaction required');
     b.rows = [row(WEDDING, b.S.QuestState.Unknown, { reason: b.S.core.quests.UNREADABLE })];
     assert.strictEqual(noteTexts(render(b)).join(), 'Quest book not readable yet');
 });
@@ -197,12 +197,12 @@ t.test('with the module off a switched-on quest shows what the module holds, an 
         });
     };
     var $el = render(b);
-    assert.strictEqual(texts(cells($el, 'Wedding Invitation')), '3|Blocked|0 of 1');
-    assert.strictEqual(texts(cells($el, 'The Little Panda')), '3|Blocked|—');
-    assert.strictEqual(noteTexts($el).join('; '), 'Quest gone, end not seen Blocked');
+    assert.strictEqual(texts(cells($el, 'Wedding Invitation')), '3|User interaction required|0 of 1');
+    assert.strictEqual(texts(cells($el, 'The Little Panda')), '3|User interaction required|—');
+    assert.strictEqual(noteTexts($el).join('; '), 'Quest gone, end not seen User interaction required');
     buf.quests[WEDDING] = false;
     $el = render(b);
-    assert.strictEqual(texts(cells($el, 'Wedding Invitation')), '3|Blocked|—');
+    assert.strictEqual(texts(cells($el, 'Wedding Invitation')), '3|User interaction required|—');
     assert.strictEqual(noteTexts($el).length, 0);
 });
 
@@ -215,5 +215,180 @@ t.test('a quest with a planned row is not read again', function () {
     };
     b.rows = [row(WEDDING, b.S.QuestState.Running)];
     assert.strictEqual(texts(cells(render(b), 'Wedding Invitation')), '3|Running|—');
-    assert.strictEqual(asked.join(','), PANDA);
+    assert.strictEqual(asked.join(','), b.api.LIST.filter(function (e) {
+        return e.ready && e.id !== WEDDING;
+    }).map(function (e) { return e.id; }).join(','));
+});
+
+// ---- parts, progress and what steward does ------------------------------------
+
+// A row step as the module fills it.
+function full(b, kind, extra) {
+    var out = {
+        kind: b.S.QuestStep[kind], item: null, amount: null, open: true, blocked: null,
+        done: null, part: null, state: null, listed: false, work: null
+    };
+    for (var k in extra) out[k] = extra[k];
+    return out;
+}
+
+function work(b, state, detail) {
+    return { state: b.S.QuestWork[state], detail: detail || null };
+}
+
+// The card with one running Panda row of these steps.
+function panda(steps, extra) {
+    var b = boot({ on: [PANDA] });
+    var more = { steps: steps(b) };
+    for (var k in extra) more[k] = extra[k];
+    b.rows = [row(PANDA, b.S.QuestState.Running, more)];
+    b.$el = render(b);
+    return b;
+}
+
+function lines(steps, extra) {
+    return noteTexts(panda(steps, extra).$el);
+}
+
+function same(actual, expected) {
+    assert.strictEqual(JSON.stringify(actual), JSON.stringify(expected));
+}
+
+t.test('a part shows its name and state, its steps under it', function () {
+    var b = panda(function (b) {
+        return [
+            full(b, 'SubQuest', { item: 'Cub', state: b.S.QuestState.Running, listed: true }),
+            full(b, 'ResourcePaid', { item: 'Bread', amount: 500, part: 'Cub', work: work(b, 'ToPay') }),
+            full(b, 'ResourcePaid', { item: 'Water', amount: 1000, part: 'Cub', work: work(b, 'ToPay') }),
+            full(b, 'SubQuest', { item: 'Cage', blocked: b.api.REASON.NotUnlocked })
+        ];
+    });
+    same(noteTexts(b.$el), ['Quest part 1 Running', 'Pay Bread (500) To pay', 'Pay Water (1000) To pay',
+        'Quest part 2 Not unlocked yet']);
+    var $n = b.$el.find('.steward-note');
+    assert.ok(!$n.eq(0).attr('style'));
+    assert.ok($n.eq(1).attr('style'));
+    assert.strictEqual(texts(cells(b.$el, 'The Little Panda')), '3|Running|3 of 3');
+});
+
+t.test('a claimed part is named, and the steps of the next one are counted', function () {
+    var b = panda(function (b) {
+        b.S.core.locale.known = function (cat, key) { return key === 'Cage' ? 'Travel Cage' : null; };
+        return [
+            full(b, 'SubQuest', { item: 'Cub', open: false }),
+            full(b, 'SubQuest', { item: 'Cage', state: b.S.QuestState.Running, listed: true }),
+            full(b, 'BuffApplied', { item: 'Cage', amount: 1, done: 0, part: 'Cage', work: work(b, 'ToApply') }),
+            full(b, 'ResourcePaid', { item: 'Coin', amount: 50, part: 'Cage', work: work(b, 'ToPay') }),
+            full(b, 'BuffOwned', { item: 'Cage', amount: 1, done: 1, open: false, part: 'Cage' })
+        ];
+    });
+    same(noteTexts(b.$el), ['Quest part 1 Claimed', 'Travel Cage Running', 'Apply Cage: 0 of 1 done To apply',
+        'Pay Coin (50) Waiting for the other steps']);
+    assert.strictEqual(texts(cells(b.$el, 'The Little Panda')), '3|Running|2 of 4');
+});
+
+t.test('a part shows every state the module gives it', function () {
+    ['Finished', 'Unread', 'Unknown', 'Blocked'].forEach(function (k) {
+        var b = panda(function (b) { return [full(b, 'SubQuest', { item: 'Cub', state: b.S.QuestState[k] })]; });
+        same(noteTexts(b.$el), ['Quest part 1 ' + b.api.stateLabel(b.S.QuestState[k])]);
+        assert.strictEqual(texts(cells(b.$el, 'The Little Panda')), '3|Running|1 of 1');
+    });
+});
+
+t.test('a part the game has not shown yet says so once', function () {
+    var text = 'Waiting for the next part to appear';
+    same(lines(function (b) {
+        return [full(b, 'SubQuest', { item: 'Cub', blocked: b.api.REASON.PartNotSeen })];
+    }, { reason: text }), ['Quest part 1 ' + text]);
+});
+
+t.test('a row reason stands beside claimed parts', function () {
+    var b = boot({ on: [PANDA] });
+    b.rows = [row(PANDA, b.S.QuestState.Blocked, {
+        reason: b.api.REASON.NotRunning, steps: [full(b, 'SubQuest', { open: false })]
+    })];
+    same(noteTexts(render(b)),
+        ['Quest part 1 Claimed', 'Quest is not running User interaction required']);
+});
+
+t.test('counted steps are done, owned ones only counted', function () {
+    same(lines(function (b) {
+        return [
+            full(b, 'ResourceProduced', { item: 'Water', amount: 8300, done: 2100, work: work(b, 'Waiting') }),
+            full(b, 'ResourceOwned', { item: 'Bread', amount: 10000, done: 4000, work: work(b, 'Waiting') }),
+            full(b, 'ResourceProduced', { item: 'Beer', amount: 1500, work: work(b, 'Waiting') })
+        ];
+    }), ['Produce Water: 2100 of 8300 done Waiting', 'Own Bread: 4000 of 10000 Waiting',
+        'Produce Beer (1500) Waiting']);
+});
+
+t.test('every kind of work has a badge', function () {
+    var b = boot({ on: [PANDA] });
+    Object.keys(b.S.QuestWork).forEach(function (k) {
+        b.rows = [row(PANDA, b.S.QuestState.Running, {
+            steps: [full(b, 'BuffProduced', { item: 'Cake', work: work(b, k, 'Flour') })]
+        })];
+        var $badge = render(b).find('.steward-note .steward-badge');
+        assert.strictEqual($badge.length, 1, k);
+        assert.ok($badge.text().length > 0, k);
+        assert.ok($badge.text().indexOf('{0}') < 0 && $badge.text().indexOf('QuestWork') < 0, k);
+    });
+});
+
+t.test('a pay step is ready, short or sent', function () {
+    var pay = function (extra) {
+        return function (b) {
+            var more = { item: 'Water', amount: 10, work: work(b, 'ToPay') };
+            for (var k in extra) more[k] = extra[k];
+            return [full(b, 'ResourcePaid', more)];
+        };
+    };
+    same(lines(pay({})), ['Pay Water (10) To pay']);
+    same(lines(pay({ blocked: 'Short of Water', work: null })), ['Pay Water (10) Short of Water']);
+    var sent = 'Payment sent, waiting for the game';
+    same(lines(pay({}), { reason: sent }), ['Pay Water (10) ' + sent]);
+});
+
+t.test('both kinds of short read alike, and blocked wins over work', function () {
+    same(lines(function (b) {
+        return [
+            full(b, 'BuffProduced', { item: 'Cake', work: work(b, 'Short', 'Water') }),
+            full(b, 'ResourcePaid', { item: 'Water', blocked: 'Short of Water', work: work(b, 'ToPay') })
+        ];
+    }), ['Make Cake Short of Water', 'Pay Water Short of Water']);
+});
+
+t.test('a reason from the core starts with a capital', function () {
+    same(lines(function (b) {
+        return [full(b, 'ResourcePaid', { item: 'HardCurrency', blocked: 'gems are never paid' })];
+    }), ['Pay HardCurrency Gems are never paid']);
+});
+
+t.test('building and adventure names come from their own texts', function () {
+    same(lines(function (b) {
+        b.S.core.locale.bui = function (k) { return 'bui ' + k; };
+        b.S.core.locale.adn = function (k) { return 'adn ' + k; };
+        return [
+            full(b, 'BuildingOwned', { item: 'WellA,WellB', amount: 2 }),
+            full(b, 'AdventureCompleted', { item: 'Tikki', blocked: b.api.REASON.NotSupported }),
+            full(b, 'AdventureCompleted', {}),
+            full(b, 'Unknown', { item: 'Recruit', amount: 200 }),
+            full(b, 'Unknown', {})
+        ];
+    }), ['Have bui WellA (2)', 'Complete adventure adn Tikki Not supported yet', 'Complete adventures',
+        'Unknown step: Recruit (200)', 'Unreadable trigger']);
+});
+
+t.test('no text of the card or the tile says Blocked, and six quests can be switched on', function () {
+    var b = boot({ on: [WEDDING] });
+    b.rows = [row(WEDDING, b.S.QuestState.Blocked)];
+    var $el = render(b);
+    var tile = b.api.tiles(b.S.kernel.ui.helpers)[0].lines.join('; ');
+    assert.strictEqual(tile, '1 quest on; 1 user interaction required');
+    assert.ok(($el.text() + tile).indexOf('Blocked') < 0);
+    var enabled = 0;
+    b.api.LIST.forEach(function (e) {
+        if (cells($el, b.api.nameOf(e)).eq(0).find('input').attr('disabled') !== 'disabled') enabled++;
+    });
+    assert.strictEqual(enabled, 6);
 });

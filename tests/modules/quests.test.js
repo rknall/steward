@@ -152,7 +152,7 @@ function startsWell(b, quest) {
 
 // ---- list and settings ---------------------------------------------------------
 
-t.test('the list has every quest once, and only two are ready', function () {
+t.test('the list has every quest once, and the mini quests are ready', function () {
     var b = boot();
     var ids = {};
     var ready = [];
@@ -170,7 +170,8 @@ t.test('the list has every quest once, and only two are ready', function () {
         }
     });
     assert.strictEqual(JSON.stringify(groups), JSON.stringify({ letter: 8, mini: 6, repeatable: 5 }));
-    assert.strictEqual(ready.sort().join(','), [PANDA, WEDDING].join(','));
+    assert.strictEqual(ready.sort().join(','),
+        ['ANewStone', 'MysteriousCoin', 'SaveTheDeers', PANDA, WEDDING, 'WolfPuppy'].sort().join(','));
     assert.strictEqual(b.api.byId('SharpClaw').quest, 'BuffQuestSharpClawMain');
     assert.strictEqual(b.api.byId(WEDDING).quest, WEDDING_QUEST);
     assert.strictEqual(b.api.byId('ANewStone').quest, 'BuffQuestNewStone');
