@@ -282,6 +282,7 @@ Several owners order into the same host queues, so none of them spends the wareh
 - `Steward.core.production.itemsOf(type)` entries are `{ name, label, producible, why, page, pageLabel }`. `isProducible(type, item)` answers true, false or null for one item without building the whole list. null means a check could not be read and never hides an item.
 - Send each order with `Steward.core.production.orderIn`. The planner sends nothing.
 - `Steward.core.production.isQuestItem(item, quest)` answers true if the item is the quest's own item, false if it is not, and null if that cannot be read. It does not tell where the item is made. `order` picks the queue, as for every buff.
+- `Steward.core.production.provisionPage(item)` answers the page of an item in the Provision House as text (its buff group). It answers false if the Provision House does not offer the item, and null if the page cannot be read. Compare the page, never its title. The title is a text in the language of the player.
 - `Steward.core.production.onTheWay(rec, queued, stock)` counts ordered items that show in neither the queue nor the star menu. Use it, and `ORDER_LOST_MS`, to decide that an order is lost. Do not write a second formula.
 - `Steward.core.production.producer(name)` is the building a name's queue runs at (highest level, then lowest grid). Order into and buff only that one.
 - `Steward.core.production.isActive(b)` reads the on/off state and returns null when unknown.

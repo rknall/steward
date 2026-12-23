@@ -71,7 +71,9 @@
  * owns. isQuestItem(item, quest) reads this relation, and nothing else. The
  * timed lists also hold most produceable buffs, so the list a def stands in
  * does not say where its item is made: queueIdFor(item) does, for quest items
- * as for every other produceable buff.
+ * as for every other produceable buff. isTimedItem(item) tells whether any
+ * timed list holds the item, which for one that is no produceable buff now means
+ * that another building makes it.
  *
  * Unconfirmed profiles (confirmed false) order with retries 0 and at most one
  * entry in the queue, so a wrong assumption costs one order, not a loop.
@@ -664,6 +666,11 @@
         return S.core.locale.known('LAB', key) || 'Group ' + page;
     }
 
+    // The title of a page of a buff queue's building.
+    function buffPageTitle(page) {
+        return pageTitle('BuffGroup' + page, page);
+    }
+
     function timedPage(def) {
         var g;
         try { g = call(def, 'GetGroup'); }
@@ -684,7 +691,7 @@
             if (rec.queue !== type) continue;
             var page = rec.group || null;
             out.push(itemEntry(rec.name, buffAvail(type, rec), page,
-                page === null ? null : pageTitle('BuffGroup' + page, page)));
+                page === null ? null : buffPageTitle(page)));
         }
         return out;
     }
@@ -816,34 +823,40 @@
         }
     }
 
-    // Whether a type's list holds this quest's own item, or null when the list
-    // or a def that could be it cannot be read.
-    function listOwns(type, item, quest) {
+    // Whether one timed def is of this item, or null when it cannot be read.
+    function defIs(def, item) {
+        try { return typeof def.name_string === 'string' ? def.name_string === item : null; }
+        catch (e) { return null; }
+    }
+
+    // Whether a type's list holds a def that test accepts, or null when the list
+    // or a def that could be it cannot be read. test answers true, false or null.
+    function listHas(type, test) {
         var vec;
         try { vec = timedDefs(type); }
         catch (e) { return null; }
         if (vec === null) return null;
         var unknown = false;
         for (var i = 0; i < vec.length; i++) {
-            var own = defOfQuest(vec[i], item, quest);
-            if (own === true) return true;
-            if (own === null) unknown = true;
+            var fits = test(vec[i]);
+            if (fits === true) return true;
+            if (fits === null) unknown = true;
         }
         return unknown ? null : false;
     }
 
     // Off the home zone queueTypes() is empty because nothing was read, which
     // says nothing about the item.
-    function readQuestItem(item, quest) {
+    function anyListHas(test) {
         if (S.core.zone.isHome() !== true) return null;
         var types = queueTypes();
         if (types === null) return null;
         var unknown = false;
         for (var i = 0; i < types.length; i++) {
             if (types[i].kind !== S.ProductionKind.Timed) continue;
-            var own = listOwns(types[i].type, item, quest);
-            if (own === true) return true;
-            if (own === null) unknown = true;
+            var fits = listHas(types[i].type, test);
+            if (fits === true) return true;
+            if (fits === null) unknown = true;
         }
         return unknown ? null : false;
     }
@@ -856,8 +869,14 @@
     function isQuestItem(item, quest) {
         if (typeof item !== 'string' || !item || typeof quest !== 'string' || !quest) return null;
         return S.kernel.hostRead.cached('production.isQuestItem|' + item + '|' + quest, function () {
-            return readQuestItem(item, quest);
+            return anyListHas(function (def) { return defOfQuest(def, item, quest); });
         });
+    }
+
+    // Whether the timed list of any building on the island holds the item, null when
+    // that cannot be read.
+    function isTimedItem(item) {
+        return anyListHas(function (def) { return defIs(def, item); });
     }
 
     // The price of the next book: the highest level whose amountProduced the
@@ -1021,6 +1040,8 @@
     P0.itemsOf     = itemsOf;
     P0.isProducible = isProducible;
     P0.isQuestItem = isQuestItem;
+    P0.isTimedItem = isTimedItem;
+    P0.buffPageTitle = buffPageTitle;
     P0.itemInfo    = itemInfo;
     P0.yieldIn     = yieldIn;
     P0.bookInfo    = bookInfo;

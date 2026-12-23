@@ -1,7 +1,8 @@
 'use strict';
 
 // production.isQuestItem: whether an item is a quest's own, and when the answer
-// is "no" (false) rather than "could not be read" (null).
+// is "no" (false) rather than "could not be read" (null). Also provisionPage, the page
+// an item has in the Provision House, and isTimedItem.
 
 var t = require('../runner');
 var harness = require('../harness');
@@ -151,4 +152,33 @@ t.test('the list an item stands in does not say where it is made', function () {
     assert.strictEqual(b.P.queueIdFor(CAKE), 1);
     assert.strictEqual(b.P.isQuestItem('PandaCage', PANDA), true);
     assert.strictEqual(b.P.queueIdFor('PandaCage'), null, 'not offered now, so it has no queue');
+});
+
+t.test('provisionPage: the group in the Provision House, false elsewhere, null when unreadable', function () {
+    var b = setup();
+    b.w.buffs = b.w.buffs.concat([
+        { name: 'Platter', group: '0', yield: 1, costs: [] },
+        { name: 'Pike', group: '5', yield: 1, costs: [] },
+        { name: 'NoGroup', group: undefined, yield: 1, costs: [] }
+    ]);
+    assert.strictEqual(b.P.provisionPage('Platter'), '0');
+    assert.strictEqual(b.P.provisionPage(CAKE), '14');
+    assert.strictEqual(b.P.provisionPage('Pike'), false, 'made in another building');
+    assert.strictEqual(b.P.provisionPage('PlainRareBuff'), false, 'only in the Rarity Provision House');
+    assert.strictEqual(b.P.provisionPage('NoGroup'), null, 'its group is unreadable');
+    b.w.buffs = b.w.buffs.concat([null]);
+    assert.strictEqual(b.P.provisionPage('Platter'), '0');
+    assert.strictEqual(b.P.provisionPage('PlainRareBuff'), null, 'a definition is unreadable');
+    b.H.host.game.def('BuffSystem::cBuff').GetProduceableBuffDefinitions = function () { return null; };
+    assert.strictEqual(b.P.provisionPage('Platter'), null, 'the list is unreadable');
+});
+
+t.test('isTimedItem: any list of the island holds it, null while one cannot be read', function () {
+    var b = setup();
+    assert.strictEqual(b.P.isTimedItem('PlainRareBuff'), true);
+    assert.strictEqual(b.P.isTimedItem('Snack'), true);
+    assert.strictEqual(b.P.isTimedItem('BB_Fish'), false);
+    b.lists[18] = null;
+    assert.strictEqual(b.P.isTimedItem('PlainRareBuff'), true);
+    assert.strictEqual(b.P.isTimedItem('BB_Fish'), null);
 });

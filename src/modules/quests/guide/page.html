@@ -101,7 +101,7 @@
 </figure>
 <h2>What steward does with a step</h2>
 <ul>
-  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It also makes the refills "Musk Deer Fragrance" and "Fishfood", and "Aunt Irma's Gift Basket", when a step asks you to make them. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
+  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It also makes the items of the tabs "Buffs", "Resources" and "Deposits" in the Provision House, when a step asks you to make them. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
   <li><strong>It runs:</strong> an adventure, with the template that you selected for the step.</li>
   <li><strong>It searches:</strong> it sends geologists for the deposits that a step asks for, if the Geologists module is on. See "Geologist searches".</li>
   <li><strong>It waits:</strong> your economy must produce, gather, own or have the things. The step shows "Waiting".</li>
@@ -128,8 +128,17 @@
   <li>Do not order a quest item yourself while steward waits for the same item. This can also make one item too many.</li>
   <li>If you cancel some of several queued quest items, steward counts them as on the way for some time. It orders again 10 minutes after the last one leaves the queue.</li>
   <li>If the row shows "Applied, but not counted by the game", check in the game that the item was used. To let steward try again, switch the quest off and on. This can use one more item.</li>
-  <li>Steward makes and uses only items that the game links to the quest, and the refills and gift baskets below. It never orders other ordinary buffs.</li>
+  <li>Steward makes and uses only items that the game links to the quest, and the items of the three tabs below. It never orders other ordinary buffs.</li>
   <li>When "Apply quest items" is off, steward still makes the items for a step that wants them used. If steward does not see an order arrive, it can repeat the order after 10 minutes.</li>
+</ul>
+<h2>Items of the Provision House</h2>
+<ul>
+  <li>A step can ask you to make one item, for example "Solid Sandwich". Steward orders it if the item is on the tab "Buffs", "Resources" or "Deposits" of the Provision House.</li>
+  <li>Steward does not make the items of all other tabs, for example those of adventures and events. It also does not make an item that only the Rarity Provision House or another building makes. For such an item, the step shows "Waiting". Make the item yourself.</li>
+  <li>If the game does not offer the item to you now, the step shows "Not orderable yet". Steward then orders nothing.</li>
+  <li>If one step names several items, steward orders none of them. The step shows "Waiting".</li>
+  <li>The items of the tab "Resources" use up resources, for example "Granite Transformation" uses Marble. Steward does not use these items after it makes them. They stay in the Star for you.</li>
+  <li>To make these items yourself, switch "Make quest items" off.</li>
 </ul>
 <h2>Refills for meat and fish</h2>
 <ul>
@@ -210,7 +219,7 @@
 <div class="ug-set">
   <h3><code>produce</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Make quest items": steward orders missing quest items in the Provision House. It also orders the refills for meat and fish, and the gift baskets, that a quest asks you to make. It also trains the units that a quest asks for in the barracks. The switch is in the "Quest settings" card.</p>
+  <p>"Make quest items": steward orders missing quest items in the Provision House. It also orders the items of the tabs "Buffs", "Resources" and "Deposits" that a quest asks you to make. It also trains the units that a quest asks for in the barracks. The switch is in the "Quest settings" card.</p>
   <p><em>Change it when</em> you want to make the items or train the units yourself.</p>
 </div>
 <div class="ug-set">
@@ -221,7 +230,7 @@
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>Some functions are not yet confirmed in the game: an adventure run for a step, the orders for refills and gift baskets, the training of units, geologist searches for a step, the letter quests, and the quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". Watch the first run of each.</li>
+  <li>Some functions are not yet confirmed in the game: an adventure run for a step, the orders for items of the three tabs of the Provision House, the training of units, geologist searches for a step, the letter quests, and the quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". Watch the first run of each.</li>
   <li>Steward works quests on the home island only. When you are away, the card shows "Away from home" and keeps your switches.</li>
   <li>If the quest does not show within two minutes after a start, the row shows "User interaction required" with "Start sent, quest not seen". Steward does not start that quest again until you switch it off and on. A script reload does not change this.</li>
   <li>After a script reload, steward still knows about a start whose quest it has not seen. It forgets other starts. If such a quest is not in the quest book after the reload, steward starts it again. This uses one more start item.</li>

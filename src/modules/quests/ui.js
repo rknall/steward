@@ -227,10 +227,10 @@
             [step.item ? itemName(step) : 'items']);
     }
 
-    // The items still to make for a step that asks for refills, as the game counts
-    // those in deposit units. Empty for any other step, also for a buff of which one
-    // run yields one, where the counter tells the items already, and while the yield
-    // or the progress cannot be read.
+    // The items still to make for a step that asks for an ordinary buff, as the game
+    // counts what its runs yield, such as the deposit units of a refill. Empty for any
+    // other step, also for a buff of which one run yields one, where the counter tells
+    // the items already, and while the page, the yield or the progress cannot be read.
     function itemsLeftText(step) {
         if (!S.modules.quests.isBuffToMake(step) || !S.kernel.is.finite(step.done)) return '';
         var per = S.core.production.yieldOf(step.item);
@@ -482,8 +482,8 @@
 
     function settingsCard(h) {
         var $card = h.card({ icon: '❖', title: 'Quest settings' });
-        $card.append(h.field('Make quest items', 'Order missing quest items in the Provision House. Also order the refills for meat and fish ' +
-            'and Aunt Irma\'s Gift Baskets that a quest asks you to make, and train the units it asks for in the barracks.',
+        $card.append(h.field('Make quest items', 'Order missing quest items in the Provision House. Also order the items of its tabs ' +
+            S.modules.quests.makePagesText() + ' that a quest asks you to make, and train the units it asks for in the barracks.',
             h.toggle({ ns: 'quests', path: 'produce', label: 'Make quest items' })));
         $card.append(h.field('Apply quest items', 'Use quest items on your buildings.',
             h.toggle({ ns: 'quests', path: 'apply', label: 'Apply quest items' })));

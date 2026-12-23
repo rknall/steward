@@ -18,10 +18,11 @@
  * What is never done: gems are never paid, neither to a quest nor as the price
  * of an item to make, and nothing is bought. Only an item
  * the game itself ties to the running quest (S.core.production.isQuestItem) is
- * made or used. The one exception is a step that asks to make one of the few
- * ordinary buffs in list.js (isBuffToMake): it is made as a quest item is, but
- * never used. Any other normal buff a quest asks for is waited for, or left to
- * the player to use, so "Make quest items" never orders those.
+ * made or used. The one exception is a step that asks to make an ordinary buff of
+ * the Provision House pages in list.js (isBuffToMake): it is made as a quest item
+ * is, but never used. Any other normal buff a quest asks for is waited for, or left
+ * to the player to use, so "Make quest items" never orders those. While the page
+ * of an item cannot be read, nothing is ordered for the step.
  * Resources are not produced: such steps are waited for. A running order is never
  * cancelled.
  *
@@ -51,10 +52,10 @@
  * and runs out with the ledger's TTL, so one failed read does not let the
  * automatic queue in. Nothing is ordered from such a leftover.
  *
- * Amounts are what the game counts: deposit units for a refill, of which one run
- * yields many. The counter of a step, the queue readers and the planner all use
- * that unit, and only the planner turns it into runs, by the yield it reads. One
- * run of a unit is one unit.
+ * Amounts are what the game counts: for an ordinary buff what its runs yield, such
+ * as the deposit units of a refill, of which one run yields many. The counter of a
+ * step, the queue readers and the planner all use that unit, and only the planner
+ * turns it into runs, by the yield it reads. One run of a unit is one unit.
  *
  * A step that asks for geologist searches is worked on by the geologists module,
  * which does every send. It asks openSearches() how many more each deposit type
@@ -264,11 +265,19 @@
         return to.length > 0 ? true : REASON.NoTarget;
     }
 
+    // Whether the item of a step is the quest's own, null when unreadable. A step that
+    // may ask for an ordinary buff steward makes, but whose page is unread, is not
+    // known to ask for an item of the player.
+    function isOwnItem(step, entry) {
+        var own = S.core.production.isQuestItem(step.item, entry.quest);
+        return own === false && S.modules.quests.isBuffToMake(step) === null ? null : own;
+    }
+
     function canItem(step, s, entry) {
         if (S.modules.quests.isBuffToMake(step)) {
             return S.modules.quests.readSettings().produce === true ? true : REASON.MakeOff;
         }
-        var own = S.core.production.isQuestItem(step.item, entry.quest);
+        var own = isOwnItem(step, entry);
         if (own === null) return REASON.ItemUnreadable;
         // A normal buff: made or had by the player, never used by steward.
         if (own === false) return step.kind === S.QuestStep.BuffApplied ? S.modules.quests.REASON.NotSupported : true;
@@ -593,17 +602,33 @@
         }
     }
 
+    // True when a step asks to make an item that the Provision House does not offer now
+    // and no other building makes, so waiting alone brings nothing. items: the steps
+    // of one chain that ask for it.
+    function isNotOffered(item, items) {
+        var P = S.core.production;
+        var asked = false;
+        for (var i = 0; i < items.length; i++) asked = asked || items[i].step.kind === S.QuestStep.BuffProduced;
+        return asked && P.provisionPage(item) === false && P.queueIdFor(item) === null && P.isTimedItem(item) === false;
+    }
+
     // The steps of one chain that ask for the same item. A need declared here gets
     // its final note from priceNeeds.
     function syncItem(look, item, items, produce, next) {
-        var own = S.core.production.isQuestItem(item, look.entry.quest);
+        var own = false;
         var star = null;
         var make = null;
+        for (var i = 0; i < items.length && own !== null; i++) own = isOwnItem(items[i].step, look.entry);
         if (own === null) {
-            next.keep[look.entry.id + '|' + item] = true;
+            var key = look.entry.id + '|' + item;
+            next.keep[key] = true;
+            // Asked about, only not readable: its time must not run on.
+            next.counted[key] = true;
             return;
         }
-        if (own === false || !produce) make = work(S.QuestWork.Waiting);
+        if (own === false || !produce) {
+            make = work(produce && isNotOffered(item, items) ? S.QuestWork.NotOrderable : S.QuestWork.Waiting);
+        }
         if (own !== false) {
             star = starStock(item);
             if (produce) make = want(look, item, items, star, next);

@@ -18,9 +18,10 @@
  * costs one start item at most: module.js notes a start and does not repeat it
  * while the quest was not seen.
  *
- * BUFFS_TO_MAKE are the only ordinary buffs steward makes for a quest, and only for
- * a step that asks to make them: the refills for meat and fish deposits, and Aunt
- * Irma's Gift Basket.
+ * MAKE_PAGES are the pages of the Provision House whose items steward makes for a
+ * quest, and only for a step that asks to make them. The game sorts its items on
+ * these pages, so no item is named here. All other pages belong to an adventure, an
+ * event or a story.
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
@@ -79,12 +80,26 @@
         family('Starfall', /Starfall_Repeatable_.*_Main_lvl.*/)
     ];
 
-    var BUFFS_TO_MAKE = ['FillDeposit_Hunter', 'FillDeposit_Fishfood', 'ProductivityBuffLvl3'];
+    // Buffs, Resources and Deposits, by the number the game gives the page: its title
+    // is a text in the player's language.
+    var MAKE_PAGES = ['0', '1', '2'];
 
-    // True for a step that asks to make an ordinary buff steward may order. step is
-    // a step of S.core.quests or a row step.
+    // Whether a step asks to make an ordinary buff steward may order: true, false, or
+    // null while the page of the item cannot be read. step is a step of
+    // S.core.quests or a row step.
     function isBuffToMake(step) {
-        return step.kind === S.QuestStep.BuffProduced && BUFFS_TO_MAKE.indexOf(step.item) >= 0;
+        if (step.kind !== S.QuestStep.BuffProduced || typeof step.item !== 'string') return false;
+        var page = S.core.production.provisionPage(step.item);
+        return page === null ? null : MAKE_PAGES.indexOf(page) >= 0;
+    }
+
+    // The titles of those pages as the game shows them, for a text: 'A, B and C'.
+    function makePagesText() {
+        var names = MAKE_PAGES.map(function (page) {
+            return S.kernel.text.plain(S.core.production.buffPageTitle(page));
+        });
+        var last = names.pop();
+        return names.join(', ') + ' and ' + last;
     }
 
     // The deposit type a step's geologist search is for, or null: any other step,
@@ -109,6 +124,7 @@
     S.modules.quests.LIST = LIST;
     S.modules.quests.byId = byId;
     S.modules.quests.isBuffToMake = isBuffToMake;
+    S.modules.quests.makePagesText = makePagesText;
     S.modules.quests.depositOf = depositOf;
 
 }(Steward));

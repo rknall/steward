@@ -127,12 +127,13 @@
         if (skipped > 0) {
             S.kernel.debug('production', skipped + ' produceable buff definition(s) unreadable - skipped');
         }
-        return { list: list, byName: byName };
+        return { list: list, byName: byName, skipped: skipped };
     }
 
-    // The produceable buffs as { list: [rec], byName: { name: rec } } with
-    // rec = { name, def, group, queue }; group and queue are null when the
-    // group cannot be read. null when the list cannot be read. Read once per
+    // The produceable buffs as { list: [rec], byName: { name: rec }, skipped }
+    // with rec = { name, def, group, queue }; group and queue are null when the
+    // group cannot be read. skipped is the number of definitions without a readable
+    // name. null when the list cannot be read. Read once per
     // read pass; the table is shared, so callers never change it.
     function buffTable() {
         return S.kernel.hostRead.cached('production.buffTable', readBuffTable);
@@ -171,6 +172,20 @@
             return null;
         }
         return rec.queue;
+    }
+
+    // The page of the Provision House a buff is made on, as the text of its group:
+    // false when the list reads and the Provision House does not offer the item, null
+    // when the list, a definition that could be the item or its group cannot be
+    // read. Buildings with a queue of their own number their pages the same way, so a
+    // page alone names no building.
+    function provisionPage(name) {
+        var t = buffTable();
+        if (t === null) return null;
+        if (!has(t.byName, name)) return t.skipped > 0 ? null : false;
+        var rec = t.byName[name];
+        if (rec.queue === null) return null;
+        return rec.queue === BUFF_QUEUE_DEFAULT ? rec.group : false;
     }
 
     // Items one production run yields: 1 for a unit, the buff definition's
@@ -635,6 +650,7 @@
     P.queued              = queued;
     P.queuedIn            = queuedIn;
     P.isProduceable       = isProduceable;
+    P.provisionPage       = provisionPage;
     P.yieldOf             = yieldOf;
     P.queuedItems         = queuedItems;
     P.queuedItemsIn       = queuedItemsIn;

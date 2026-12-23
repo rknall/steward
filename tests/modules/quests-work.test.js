@@ -23,6 +23,14 @@ var CAGE = 'EffectBuffPandaCage';
 var HUNTER = 'FillDeposit_Hunter';
 var FISHFOOD = 'FillDeposit_Fishfood';
 var BASKETS = 'ProductivityBuffLvl3';
+var SANDWICH = 'ProductivityBuffLvl2';
+var GRANITE = 'AddResource_ConvertMarbleToGranite';
+// Items of an adventure page, of an event page and of another building.
+var DYNAMITE = 'BattleBuffHurt_BuffAd_SmallDynamite';
+var CARD = 'ProductivityBuff_ChristmasCard';
+var PIKE = 'AddResource_Combat3WeaponPike';
+// Only the Rarity Provision House makes it, on a page of the same number as refills.
+var SNACK = 'FillDeposit_Hunter3';
 
 // The Provision House, and the Rarity Provision House whose list holds the items.
 var TYPE = 1;
@@ -86,7 +94,8 @@ function boot(opts) {
             Basket: { target: 'Farm', group: '', type: 0 }
         },
         timed: { 5: [
-            { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' }
+            { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' },
+            { name: SNACK, group: '2', yield: 1, costs: [], requiresQuest: '' }
         ].concat(own) },
         buildings: [
             { name: 'ProvisionHouse', grid: 11, type: 1 }, { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, { name: 'Farm', grid: 20 },
@@ -120,11 +129,10 @@ function boot(opts) {
     var b = {
         H: H, S: H.Steward, mod: H.module('quests'), api: H.Steward.modules.quests, w: w, sent: sent, clock: clock,
         quests: opts.quests || [], mute: {}, results: [], cage: cage, army: army,
-        ordinary: [HUNTER, FISHFOOD, 'FillDeposit_Corn'].map(function (name) {
-            return { name: name, group: '2', yield: 100, costs: [{ name_string: 'Bread', amount: 10 }] };
-        }).concat([BASKETS, 'ProductivityBuffLvl2'].map(function (name) {
-            return { name: name, group: '0', yield: 1, costs: [{ name_string: 'Bread', amount: 10 }] };
-        }))
+        ordinary: [[HUNTER, '2', 100], [FISHFOOD, '2', 100], [BASKETS, '0', 1], [SANDWICH, '0', 1],
+            [GRANITE, '1', 50], [DYNAMITE, '12', 1], [CARD, '66', 1], [PIKE, '5', 1]].map(function (d) {
+            return { name: d[0], group: d[1], yield: d[2], costs: [{ name_string: 'Bread', amount: 10 }] };
+        })
     };
     // A quest item can be made while its main quest is unread or running.
     Object.defineProperty(w, 'quests', { get: function () {
@@ -1463,9 +1471,90 @@ t.test('the automatic row for baskets waits while the order for the step stands'
     assert.strictEqual(demand.isHeld(b.S.ProductionKind.Buffs, BASKETS, 'production', TYPE) !== null, true);
 });
 
-t.test('only a step that makes one of the listed buffs orders it, and only with making on', function () {
-    [[['buffproduced', 'FillDeposit_Corn', 200], {}, 'BuffProduced: Waiting'],
-     [['buffproduced', 'ProductivityBuffLvl2', 25], {}, 'BuffProduced: Waiting'],
+t.test('one item of each of the three tabs is made, in runs of what one yields', function () {
+    [[SANDWICH, 10, '1: 1x10 X'], [GRANITE, 120, '1: 1x3 X'], [FISHFOOD, 200, '1: 1x2 X']].forEach(function (c) {
+        var b = making(c[0], c[1]);
+        plans(b, 4, 60000);
+        assert.strictEqual(orderSends(b), c[2].replace(/X/g, c[0]));
+        assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered');
+        assert.strictEqual(applies(b).length, 0);
+    });
+});
+
+t.test('a step that counts items of the resources tab gets too few, not too many', function () {
+    var b = making(GRANITE, 5);
+    plans(b, 2, 60000);
+    assert.strictEqual(orders(b), GRANITE + ' 1');
+    b.w.queues[TYPE] = [];
+    // The star menu shows a resource item in a way that is not known.
+    b.quests[0].statuses[0].deltaStart = 1;
+    plans(b, 5, 60000);
+    assert.strictEqual(orders(b), GRANITE + ' 1');
+    plans(b, 8, 60000);
+    assert.strictEqual(orders(b), GRANITE + ' 1,' + GRANITE + ' 1');
+});
+
+// Makes the list of the Provision House unreadable, or readable again.
+function hideList(b, hidden) {
+    var defs = b.H.host.game.def('BuffSystem::cBuff');
+    if (!b.readList) b.readList = defs.GetProduceableBuffDefinitions;
+    defs.GetProduceableBuffDefinitions = hidden ? function () { return null; } : b.readList;
+}
+
+t.test('while the list or the page of the item is unreadable nothing is ordered, then it is', function () {
+    [[function (b) { hideList(b, true); }, function (b) { hideList(b, false); }],
+     [function (b) { b.list = b.ordinary; b.ordinary = [null]; }, function (b) { b.ordinary = b.list; }],
+     [function (b) { b.ordinary[3].group = undefined; }, function (b) { b.ordinary[3].group = '0'; }]
+    ].forEach(function (c, i) {
+        var b = making(SANDWICH, 25);
+        c[0](b);
+        plans(b, 2, 1000);
+        assert.strictEqual(sends(b), 0, 'case ' + i);
+        assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Quest item unreadable', 'case ' + i);
+        c[1](b);
+        plan(b);
+        assert.strictEqual(orders(b), SANDWICH + ' 25', 'case ' + i);
+        // A list that is lost while the order stands: hold and need stay, and what
+        // left the queue and reached the star menu meanwhile is not ordered again.
+        plan(b);
+        var before = ledger(b);
+        assert.strictEqual(before.holds, '1', 'case ' + i);
+        c[0](b);
+        plans(b, 1, 1000);
+        assert.deepStrictEqual(ledger(b), before, 'case ' + i);
+        b.w.queues[TYPE] = [];
+        put(b, SANDWICH, 25);
+        plans(b, 14, 60000);
+        c[1](b);
+        plans(b, 5, 60000);
+        assert.strictEqual(orders(b), SANDWICH + ' 25', 'case ' + i);
+    });
+});
+
+t.test('an item the game does not offer now is not ordered, and the step says so', function () {
+    // Locked by a recipe, or not in the list at all.
+    var b = making(SANDWICH, 25);
+    var can = b.S.core.production.isProducible;
+    b.S.core.production.isProducible = function (type, item) { return item === SANDWICH ? false : can(type, item); };
+    plans(b, 2, 60000);
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: NotOrderable');
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+
+    b = making('ProductivityBuffNew', 25);
+    plans(b, 2, 60000);
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: NotOrderable');
+    assert.strictEqual(sends(b), 0);
+});
+
+t.test('only a step that makes an item of the three tabs orders it, and only with making on', function () {
+    [[['buffproduced', DYNAMITE, 2], {}, 'BuffProduced: Waiting'],
+     [['buffproduced', CARD, 9], {}, 'BuffProduced: Waiting'],
+     [['buffproduced', PIKE, 150], {}, 'BuffProduced: Waiting'],
+     [['buffproduced', SNACK, 5], {}, 'BuffProduced: Waiting'],
+     [['produceditemlist', SANDWICH + ',' + BASKETS, 5], {}, 'ItemsProduced: Waiting'],
+     [['buffproduced', GRANITE, 50], { produce: false }, 'BuffProduced: Making quest items is off'],
+     [['buffapplied', SANDWICH, 5], {}, 'BuffApplied: Not supported yet'],
      [['buffapplied', BASKETS, 25], {}, 'BuffApplied: Not supported yet'],
      [['buffowned', BASKETS, 25], {}, 'BuffOwned: Waiting'],
      [['buffproduced', BASKETS, 25], { produce: false }, 'BuffProduced: Making quest items is off'],

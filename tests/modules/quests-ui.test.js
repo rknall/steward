@@ -372,29 +372,38 @@ t.test('a refill step tells how many items are left, where the yield can be read
     function text(kind, item, done, per) {
         return lines(function (b) {
             b.S.core.production.yieldOf = function () { return per; };
+            b.S.core.production.provisionPage = function (k) { return pages[k]; };
             return [full(b, kind, { item: item, amount: 16000, done: done })];
         })[0];
     }
     var name = 'FillDeposit_Hunter';
+    var pages = { FillDeposit_Hunter: '2', AddResource_X: '1', Cake: '14', Unread: null, Rare: false };
     assert.strictEqual(text('BuffProduced', name, 0, 100), 'Make ' + name + ': 0 of 16000 done, 160 items left');
     assert.strictEqual(text('BuffProduced', name, 15850, 100), 'Make ' + name + ': 15850 of 16000 done, 2 items left');
     assert.strictEqual(text('BuffProduced', name, 0, null), 'Make ' + name + ': 0 of 16000 done');
     assert.strictEqual(text('BuffProduced', name, null, 100), 'Make ' + name + ' (16000)');
-    assert.strictEqual(text('BuffProduced', 'Cake', 0, 100), 'Make Cake: 0 of 16000 done');
+    assert.strictEqual(text('BuffProduced', 'AddResource_X', 0, 50), 'Make AddResource_X: 0 of 16000 done, 320 items left');
+    ['Cake', 'Unread', 'Rare'].forEach(function (k) {
+        assert.strictEqual(text('BuffProduced', k, 0, 100), 'Make ' + k + ': 0 of 16000 done');
+    });
     assert.strictEqual(text('BuffApplied', name, 0, 100), 'Apply ' + name + ': 0 of 16000 done');
 });
 
-t.test('a basket step names the baskets and counts them once, and the setting names them', function () {
+t.test('a basket step names the baskets and counts them once, and the setting names the tabs', function () {
     assert.strictEqual(lines(function (b) {
         b.S.core.production.yieldOf = function () { return 1; };
+        b.S.core.production.provisionPage = function () { return '0'; };
         b.S.core.locale.res = function (k) { return k === 'ProductivityBuffLvl3' ? 'Aunt Irma\'s Gift Basket' : k; };
         return [full(b, 'BuffProduced', {
             item: 'ProductivityBuffLvl3', amount: 25, done: 5, work: work(b, 'Ordered')
         })];
     })[0], 'Make Aunt Irma\'s Gift Basket: 5 of 25 done Ordered');
+    // The titles are the ones the game has, in the player's language.
     var b = boot();
+    var titles = { BuffGroup0: 'Puffer', BuffGroup1: 'Rohstoffe', BuffGroup2: 'Vorkommen' };
+    b.S.core.locale.known = function (cat, k) { return cat === 'LAB' && titles[k] || null; };
     b.api.work = { canDo: function () { return false; }, plan: function () {} };
-    assert.ok(render(b).text().indexOf('Aunt Irma\'s Gift Baskets that a quest asks you to make') >= 0);
+    assert.ok(render(b).text().indexOf('its tabs Puffer, Rohstoffe and Vorkommen that a quest asks you to make') >= 0);
 });
 
 t.test('every kind of work has a badge', function () {

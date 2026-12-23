@@ -28,8 +28,8 @@
         // so a removed key would keep its old value.
         quests: {},
 
-        // Whether what quests ask for is made (quest items, refills and units), and
-        // whether quest items are applied.
+        // Whether what quests ask for is made (quest items, ordinary buffs of the
+        // Provision House and units), and whether quest items are applied.
         produce: true,
         apply: true,
 
