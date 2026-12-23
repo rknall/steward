@@ -200,9 +200,11 @@ t.test('boot stores the defaults, every quest off, and keeps stored values', fun
     assert.strictEqual(b.H.settings.read('quests').apply, true);
 });
 
-t.test('nothing is registered on screen without a surface', function () {
+t.test('the module is registered on the Quests tab', function () {
     var b = boot();
-    assert.strictEqual(b.mod.ui, null);
+    assert.strictEqual(b.mod.ui.tab, 'quests');
+    assert.strictEqual(b.mod.ui.section.title, 'Quests');
+    assert.strictEqual(typeof b.mod.ui.section.tiles, 'function');
     assert.strictEqual(b.mod.menu, null);
     assert.strictEqual(b.mod.homeOnly, true);
     assert.strictEqual(b.mod.priority, b.S.Priority.Idle);
@@ -543,7 +545,7 @@ t.test('a start that sent nothing is tried again later', function () {
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NotStarted);
     assert.strictEqual(row(b, WEDDING).reason, b.S.core.actions.NOT_SENT);
     b.clock.t += b.api.RETRY_MS;
-    plan(b);
+    planGone(b);
     assert.strictEqual(starts(b).length, 1);
 });
 
@@ -724,4 +726,27 @@ t.test('a quest whose steps cannot be read is Unknown with the reason', function
     plan(b);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Unknown);
     assert.strictEqual(row(b, WEDDING).reason, 'quest definition missing');
+});
+
+t.test('a long stretch without a plan starts the wait for an absent quest over', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 2 } });
+    startsWell(b, { key: '1.1', name: WEDDING_QUEST });
+    plan(b);
+    b.clock.t += 3600000;
+    plan(b);
+    assert.strictEqual(starts(b).length, 0, 'one reading after the gap is not enough');
+    b.clock.t += b.api.ABSENT_MS;
+    plan(b);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('a slow tick still reaches a start', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 2 } });
+    startsWell(b, { key: '1.1', name: WEDDING_QUEST });
+    var tick = 5 * b.api.ABSENT_MS;
+    b.S.kernel.scheduler.state.tickIntervalMs = tick;
+    plan(b);
+    b.clock.t += 2 * tick;
+    plan(b);
+    assert.strictEqual(starts(b).length, 1);
 });

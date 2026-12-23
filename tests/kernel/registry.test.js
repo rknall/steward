@@ -108,6 +108,14 @@ t.test('ui.tab production is accepted', function () {
     t.assert.strictEqual(notKnownTabWarnings(H).length, 0);
 });
 
+t.test('ui.tab quests is accepted', function () {
+    var H = harness.boot({ sections: ['kernel'] });
+    t.assert.strictEqual(H.Steward.kernel.register(uiSpec('qu', 'quests')), true);
+    t.assert.ok(H.Steward.kernel.registry.get('qu').ui);
+    t.assert.strictEqual(H.Steward.kernel.registry.byTab('quests').length, 1);
+    t.assert.strictEqual(notKnownTabWarnings(H).length, 0);
+});
+
 t.test('ui.tab misc is accepted', function () {
     var H = harness.boot({ sections: ['kernel'] });
     var s = validSpec('m');
@@ -132,7 +140,7 @@ function notKnownTabWarnings(H) {
     });
 }
 
-['tools', 'quests', 'overview'].forEach(function (tab) {
+['tools', 'overview'].forEach(function (tab) {
     t.test('ui.tab ' + tab + ' is rejected with a warning and the module still registers', function () {
         var H = harness.boot({ sections: ['kernel'] });
         t.assert.strictEqual(H.Steward.kernel.register(uiSpec('old', tab)), true);

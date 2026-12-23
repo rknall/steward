@@ -355,4 +355,13 @@
         Unknown:     'QuestStateUnknown'
     };
 
+    // How a listed quest is grouped. The values are the plain group names the
+    // list has always used, so stored or dumped entries keep their meaning.
+    // Users: modules/quests (list, and the view that groups its rows).
+    S.QuestGroup = {
+        Letter:     'letter',
+        Mini:       'mini',
+        Repeatable: 'repeatable'
+    };
+
 }(Steward));

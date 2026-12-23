@@ -16,7 +16,8 @@
  * quest is surely absent (an unreadable pool is never "absent"): two plans at
  * least ABSENT_MS apart read it as absent with no other reading in between, as
  * a single pool read may miss a running quest, and it is checked again right
- * before the send. And from the moment a start goes out the quest is awaited:
+ * before the send. A long stretch without any reading starts the wait over, as
+ * the quest may have been started in it. And from the moment a start goes out the quest is awaited:
  * it is not started again until it was seen finished and has left the pool. A
  * quest that never shows up, or leaves without having been seen finished, is
  * reported as blocked instead of costing a second item; switching that quest
@@ -37,9 +38,9 @@
  * again from the current settings.
  *
  * Bundle place: modules load in directory then file name order, so quests/
- * sits after production/ and before updater/; inside it a dashboard.js would
- * load first, then list.js, this file, settings.js, and then ui.js and work.js
- * where present. Only the surface (the ui and menu specs dashboard.js sets) is
+ * sits after production/ and before updater/; inside it dashboard.js
+ * loads first, then list.js, this file, settings.js, ui.js, and work.js where
+ * present. Only the surface (the ui and menu specs dashboard.js sets) is
  * read while this file loads; every other name is read through
  * S.modules.quests.* at call time.
  */
@@ -81,7 +82,8 @@
         // Quest id -> { at, seen, over, warned } from the start sent for it:
         // seen once it was in the pool, over once it was finished there.
         awaiting: {},
-        // Quest id -> when the current run of absent readings began.
+        // Quest id -> { since, last }: the first and the latest reading of the
+        // current run of absent readings.
         absentSince: {},
         // Quest id -> uid key of its claimed quest while that is in the pool.
         claimed: {},
@@ -229,7 +231,21 @@
     // True once the quest has read as absent for ABSENT_MS.
     function isGone(entry) {
         return has(state.absentSince, entry.id) &&
-            S.kernel.now() - state.absentSince[entry.id] >= ABSENT_MS;
+            S.kernel.now() - state.absentSince[entry.id].since >= ABSENT_MS;
+    }
+
+    // The longest pause between two readings of one run. Twice the tick
+    // interval, so a slow tick setting can still reach a start.
+    function maxGap() {
+        var tick = S.kernel.scheduler.state.tickIntervalMs;
+        return S.kernel.is.finite(tick) ? Math.max(ABSENT_MS, 2 * tick) : ABSENT_MS;
+    }
+
+    function noteAbsent(id) {
+        var now = S.kernel.now();
+        var run = has(state.absentSince, id) ? state.absentSince[id] : null;
+        if (!run || now - run.last > maxGap()) state.absentSince[id] = { since: now, last: now };
+        else run.last = now;
     }
 
     // Brings the memory of one quest in line with what the pool shows.
@@ -244,7 +260,7 @@
             delete state.absentSince[entry.id];
             return;
         }
-        if (!has(state.absentSince, entry.id)) state.absentSince[entry.id] = S.kernel.now();
+        noteAbsent(entry.id);
         // Gone after it was finished: that run is over and the next may start.
         if (wait && wait.over && isGone(entry)) delete state.awaiting[entry.id];
         delete state.claimed[entry.id];

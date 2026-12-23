@@ -1,0 +1,87 @@
+<p class="ug-lead">Steward starts the home-island quests you switch on from their start item in the star menu, opens them, shows their open steps and claims the reward.</p>
+<h2>What you can do</h2>
+<div class="ug-story">
+  <p class="ug-want">You want a quest to be started and claimed for you.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Steward dashboard and select the Quests tab.</li>
+      <li>In the "Quests" card, switch on the quest in the "On" column, then press Save. Every quest is off until you switch it on. "Wedding Invitation" and "The Little Panda" can be switched on; a quest marked "Not available yet" cannot.</li>
+      <li>Stay on your home island.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd><strong>Each run spends one start item from the Star.</strong> The start is sent about a minute after steward first sees that the quest is not running. After the reward is claimed, the quest is started again while start items last, so switch it off if you want to keep the rest.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want to see where a quest stands.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Quests tab.</li>
+      <li>Read the "In Star", "State" and "Open steps" columns. Under a quest that is switched on, its open steps are listed.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>"Running", "Starting", "Unread", "Finished", "Not started" and "No start item" say where the quest is. A step marked "Not supported yet" is one steward cannot do. A quest whose open steps are all marked like that shows "Blocked": do the steps yourself in the game, and leave the reward to steward.</dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You claimed a quest reward yourself and the quest now shows "Blocked".</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>On the Quests tab, switch that quest off, then press Save.</li>
+      <li>Open the tab again, switch the quest back on and press Save.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>The quest is started again while start items last. This costs a start item, so leave the quest off if you do not want another run.</dd>
+  </dl>
+  <p>The row reads "Quest gone, end not seen". Steward had started the quest, and it was claimed before steward saw it finished, for example by you or by autoTSO. Steward cannot tell a claimed quest from one that a read of the quest book missed, so it does not spend another start item by itself. Switching off the Quests tile does not clear this; only the quest's own switch or a script reload does.</p>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want to pause all quests for a while.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Overview tab.</li>
+      <li>Switch the Quests tile off.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>The tile reads "Off" and nothing is started or claimed. The quest switches keep their choice.</dd>
+  </dl>
+</div>
+<h2>Settings</h2>
+<p>Every setting, what it changes and when to touch it.</p>
+<div class="ug-set">
+  <h3><code>enabled</code></h3>
+  <p class="ug-def">Default: On</p>
+  <p>The switch on the Quests tile of the Overview. When off, no quest is started, opened or claimed. The quest switches are kept.</p>
+  <p><em>Change it when</em> you want to pause quests without losing your choices.</p>
+</div>
+<div class="ug-set">
+  <h3><code>quests</code></h3>
+  <p class="ug-def">Default: every quest off</p>
+  <p>The switches in the "On" column of the "Quests" card, one per quest. A quest that is off is never started, opened or claimed, even if it is running.</p>
+  <p><em>Change it when</em> you want steward to run a quest, or to stop spending its start items.</p>
+</div>
+<div class="ug-set">
+  <h3><code>produce</code></h3>
+  <p class="ug-def">Default: On</p>
+  <p>"Make quest items": order missing quest items in the Provision House. The switch is shown only once steward can make quest items. In this version it cannot, so make them yourself.</p>
+  <p><em>Change it when</em> the switch is shown and you want to make the items by hand.</p>
+</div>
+<div class="ug-set">
+  <h3><code>apply</code></h3>
+  <p class="ug-def">Default: On</p>
+  <p>"Apply quest items": use quest items on your buildings. The switch is shown only once steward can apply quest items. In this version it cannot, so apply them yourself.</p>
+  <p><em>Change it when</em> the switch is shown and you want to apply the items by hand.</p>
+</div>
+<h2>Notes</h2>
+<ul>
+  <li>Quests are worked on the home island only. Away from it the card shows "Away from home" and keeps your switches.</li>
+  <li>If a start is sent and the quest does not show up within two minutes, the row shows "Blocked" with "Start sent, quest not seen". That quest is not started again until you switch it off and on as above, or reload scripts.</li>
+  <li>A script reload makes steward forget which starts it has sent. A quest that is not in the quest book after the reload is started again, which spends another start item.</li>
+  <li>While autoTSO runs in the same client, quests wait, unless you turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>).</li>
+  <li>No gems are spent and nothing is finished for payment. Trade Office, friend-island and destroy-building steps are only shown as blocked.</li>
+  <li>A claim or read that fails is tried again after 10 minutes, and so is a start that was never sent. A start that may have gone out is not repeated.</li>
+</ul>

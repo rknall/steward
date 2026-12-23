@@ -5,7 +5,7 @@
  * An entry is { id, group, quest, start, ready }:
  *   id      the quest's own key; the settings key and the end of the start
  *           item's name
- *   group   'letter', 'mini' or 'repeatable'
+ *   group   one of S.QuestGroup (letter, mini or repeatable)
  *   quest   the name the quest has in the quest pool
  *   start   the star-menu item that starts it
  *   ready   true when the module may act on it; every other entry is listed
@@ -14,9 +14,9 @@
  * it has match, a RegExp over the pool's quest names, and no quest or start.
  *
  * Bundle place: modules load in directory then file name order, so quests/
- * sits after production/ and before updater/; inside it a dashboard.js would
- * load first, then this file, module.js, settings.js, and then ui.js and
- * work.js where present. The start item prefix comes from S.core.buffs, which
+ * sits after production/ and before updater/; inside it dashboard.js
+ * loads first, then this file, module.js, settings.js, ui.js, and work.js where
+ * present. The start item prefix comes from S.core.buffs, which
  * loads before every module.
  */
 
@@ -30,7 +30,7 @@
 
     function letter(id) {
         return {
-            id: id, group: 'letter', quest: 'BuffQuest' + id + 'Main', start: startItem(id),
+            id: id, group: S.QuestGroup.Letter, quest: 'BuffQuest' + id + 'Main', start: startItem(id),
             ready: false
         };
     }
@@ -38,13 +38,13 @@
     // alias: the key inside the quest's name where it differs from the id.
     function mini(id, ready, alias) {
         return {
-            id: id, group: 'mini', quest: 'BuffQuest' + (alias || id), start: startItem(id),
+            id: id, group: S.QuestGroup.Mini, quest: 'BuffQuest' + (alias || id), start: startItem(id),
             ready: ready === true
         };
     }
 
     function family(id, match) {
-        return { id: id, group: 'repeatable', match: match, ready: false };
+        return { id: id, group: S.QuestGroup.Repeatable, match: match, ready: false };
     }
 
     var LIST = [

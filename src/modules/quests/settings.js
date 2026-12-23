@@ -6,9 +6,9 @@
  * settings lack, keeping every stored value.
  *
  * Bundle place: modules load in directory then file name order, so quests/
- * sits after production/ and before updater/; inside it a dashboard.js would
- * load first, then list.js, module.js, this file, and then ui.js and work.js
- * where present. Names from the other files are read through
+ * sits after production/ and before updater/; inside it dashboard.js
+ * loads first, then list.js, module.js, this file, ui.js, and work.js where
+ * present. Names from the other files are read through
  * S.modules.quests.* at call time.
  */
 

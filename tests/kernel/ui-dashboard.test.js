@@ -91,6 +91,14 @@ t.test('the production tab comes after events in the bar', function () {
     assert.deepStrictEqual(tabIds(open(s)), ['overview', 'mining', 'events', 'production']);
 });
 
+t.test('the quests tab comes after production, last in the bar', function () {
+    var s = setup();
+    mod(s, 'events', 'events', {});
+    mod(s, 'prod', 'production', {});
+    mod(s, 'quest', 'quests', {});
+    assert.deepStrictEqual(tabIds(open(s)), ['overview', 'events', 'production', 'quests']);
+});
+
 t.test('the mail tab sits between collect and events in the bar', function () {
     var s = setup();
     mod(s, 'events', 'events', {});
