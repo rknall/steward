@@ -73,6 +73,6 @@
 <h2>Notes</h2>
 <ul>
   <li>The module does nothing on its own and runs no automation. Apart from the header request behind "Dump mail", it never queues work for the game.</li>
-  <li>The send journal is steward's short record of the packets that it sent to the game (time, module, kind, id, zone, numbers and the action label, never any message text). It holds the last 100 sends from the last 5 minutes. "Dump kernel state" writes it to the log. Steward also writes it by itself, to the log and to <code>steward/dumps/sendjournal-&lt;zone&gt;-&lt;time&gt;.json</code>, each time the connection is lost.</li>
+  <li>The send journal is steward's short record of the packets that it sent to the game (time, module, kind, id, zone, numbers and the action label, never any message text). It holds the last 100 sends from the last 5 minutes. "Dump kernel state" writes it to the log. Steward also writes it by itself, to the log and to <code>steward/dumps/sendjournal-&lt;zone&gt;-&lt;time&gt;.json</code>, each time the connection is lost. If steward made no send in those 5 minutes, it writes only one log line and no file.</li>
   <li>Dump files can be long and list game objects in detail. Check one before you share it.</li>
 </ul>
