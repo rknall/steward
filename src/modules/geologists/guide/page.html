@@ -105,14 +105,14 @@
 <div class="ug-set">
   <h3><code>deposits.enabled</code></h3>
   <p class="ug-def">Default: On for every deposit type</p>
-  <p>The <strong>Search</strong> switch of a deposit row. Steward does not search for a deposit with Search off. The only exception is a template geologist while <strong>Ignore max for template geologists</strong> is on.</p>
+  <p>The <strong>Search</strong> switch of a deposit row. Steward does not search for a deposit with Search off, also when a quest step asks for it. The only exception is a template geologist while <strong>Ignore max for template geologists</strong> is on.</p>
   <p><em>Change it when</em> you do not want a deposit type on the map.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>deposits.max</code></h3>
   <p class="ug-def">Default: Stone 8, bronze ore 6, marble 10, iron ore 19, gold ore 9, coal 6, granite 6, titanium ore 4, salpeter 4</p>
-  <p>The <strong>Max</strong> column: how many deposits of the type steward keeps on the map. Steward sends searches while the count on the map plus the count being searched for is below this number. The defaults are the values used by other TSO helper scripts against the live game.</p>
+  <p>The <strong>Max</strong> column: how many deposits of the type steward keeps on the map. Steward sends searches while the count on the map plus the count being searched for is below this number. The defaults are the values used by other TSO helper scripts against the live game. Searches for a quest step can go above this number. See Notes.</p>
   <p><em>Change it when</em> you want more or fewer of a deposit for your zone or play style.</p>
 </div>
 
@@ -154,6 +154,7 @@
 <h2 id="notes">Notes</h2>
 <ul>
   <li>The module works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting. It continues by itself after you are back home.</li>
+  <li>A quest on the Quests tab can have a step that asks for deposit searches. Steward then sends geologists for that deposit, also when its <strong>Max</strong> is reached or 0. It sends no more than the step still needs, and it sends them before the searches for other deposits. The Search switch, the template, the kinds and the names still apply. Your settings do not change. When the step is done, <strong>Max</strong> applies again.</li>
   <li>If a search may have finished while you were away from home, steward does not count it as a failed send.</li>
   <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, the removal of depleted deposits waits. Steward tries it again on a later check. The removal does not wait if <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
   <li>Steward does not use the game's own default task for geologists.</li>

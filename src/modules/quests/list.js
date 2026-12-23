@@ -86,6 +86,17 @@
         return step.kind === S.QuestStep.BuffProduced && REFILLS.indexOf(step.item) >= 0;
     }
 
+    // The deposit type a step's geologist search is for, or null: any other step,
+    // an explorer's task, and a name no deposit type has.
+    function depositOf(step) {
+        if (step.kind !== S.QuestStep.SpecialistTask) return null;
+        var types = S.core.deposits.types();
+        for (var i = 0; i < types.length; i++) {
+            if (types[i].typeString === step.item) return types[i].name;
+        }
+        return null;
+    }
+
     // The entry with this id, or null.
     function byId(id) {
         for (var i = 0; i < LIST.length; i++) {
@@ -97,5 +108,6 @@
     S.modules.quests.LIST = LIST;
     S.modules.quests.byId = byId;
     S.modules.quests.isRefill = isRefill;
+    S.modules.quests.depositOf = depositOf;
 
 }(Steward));

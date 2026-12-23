@@ -218,7 +218,7 @@ Alerts go through `Steward.kernel.ui.notify(text)`, which adds the `Steward:` pr
 ## Rule 4.5: quests
 
 - Ask `S.core.quests.state(name)` or `chain(name)` for where a quest stands. A payment can be out while the client calls the quest finished. Thus ask `state()` before you claim.
-- `stepsOf` gives the steps. `adventureRule(step)` gives what an adventure step accepts, and `S.core.adventures.counts(rule, definition)` compares the two. null is never yes.
+- `stepsOf` gives the steps. `adventureRule(step)` gives what an adventure step accepts, and `S.core.adventures.counts(rule, definition)` compares the two. `tasksLeft(step)` gives the number of specialist tasks that a step surely still needs. null is never yes.
 - `S.core.quests.read`, `claim` and `pay`, `S.core.buffs.questStart` and `S.core.effectbuffs.apply` are action defs. `pay`, `questStart` and `apply` spend goods and are never sent twice.
 - A precheck that does not find the quest in a complete pool answers `S.core.quests.NOT_FOUND`. It is not a read refusal.
 - A refused retry has a prefix. Pass the reason through `S.core.actions.refusalOf(reason)` before you compare it.
@@ -379,6 +379,13 @@ The fifth runs from quests to adventures, all at call time:
 - There is no map in the Star, or the Star cannot be read.
 
 A refusal is `{ ok: false, wait, noMap, message }`, and nothing is stored. Renaming these names or changing these results must update quests.
+
+The sixth runs both ways between geologists and quests, at call time and read-only:
+
+- `S.modules.quests.work.openSearches(busyOn)` answers how many more geologists the open quest steps need for each deposit type. `busyOn(name)` gives the number that is out for a type. The geologists module calls it one time in each `plan()` and does all sends. Absence, a throw or `{}` means no quest search.
+- `S.modules.geologists.searchState(name)` answers `{ enabled, searched, searching }` for the quest rows.
+
+If you rename one of them or change its result, update the other module.
 
 ## When to extend core
 

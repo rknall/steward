@@ -128,6 +128,11 @@
     WORK[S.QuestWork.RunGoing]     = { text: 'Running: {0}',                     kind: 'busy' };
     WORK[S.QuestWork.RunCounting]  = { text: 'Finished, waiting for the game to count it', kind: 'busy' };
 
+    // A geologist search. Its work detail tells whether a geologist is out for it.
+    var SEARCH_TEXT = 'Search for {0}';
+    var SEARCHING = { text: 'Geologists are searching', kind: 'busy' };
+    var SEARCH_WAITS = { text: 'Waiting for a geologist', kind: 'busy' };
+
     // A payment waits for every other step of its quest.
     var OTHERS_FIRST = { text: 'Waiting for the other steps', kind: 'paused' };
 
@@ -208,7 +213,15 @@
             ' (' + step.done + ' of ' + step.amount + ' done)' : ' (' + step.amount + ')');
     }
 
+    // The deposit of a geologist search, else null.
+    function searchedName(step) {
+        var deposit = S.modules.quests.depositOf(step);
+        return deposit === null ? null : S.kernel.text.plain(S.core.locale.res(deposit));
+    }
+
     function stepText(step) {
+        var deposit = searchedName(step);
+        if (deposit !== null) return S.core.locale.format(SEARCH_TEXT, [deposit]);
         if (step.item && step.kind === S.QuestStep.Unknown) return 'Unknown step: ' + itemName(step);
         return S.core.locale.format(STEPS[step.kind] || STEPS[S.QuestStep.Unknown],
             [step.item ? itemName(step) : 'items']);
@@ -229,6 +242,9 @@
     function stepLabel(step) {
         if (step.kind === S.QuestStep.AdventureCompleted) return adventureText(step);
         var text = stepText(step);
+        if (step.tasks === true && S.kernel.is.finite(step.done) && step.amount > 0) {
+            return text + ': ' + (step.amount - step.done) + ' of ' + step.amount + ' searches left';
+        }
         if (S.kernel.is.finite(step.done) && step.amount > 0) {
             return text + ': ' + step.done + ' of ' + step.amount +
                 (S.core.quests.isCounted(step) ? ' done' : '') + refillText(step);
@@ -343,6 +359,7 @@
             if (row.reason === paying) return { text: reasonText(paying), kind: 'busy' };
             if (hasOtherSteps(row, step)) return OTHERS_FIRST;
         }
+        if (step.kind === S.QuestStep.SpecialistTask) return step.work.detail === true ? SEARCHING : SEARCH_WAITS;
         var work = WORK[step.work.state];
         return { text: S.core.locale.format(work.text, [workDetail(step.work)]), kind: work.kind };
     }

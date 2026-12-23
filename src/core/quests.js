@@ -89,8 +89,9 @@
  * unreadable quest never passes for one with nothing to do. A trigger that fits
  * no known shape is Unknown; its kind is never guessed from a name. The status
  * entry's deltaStart is passed on raw as delta. It counts up what was done for
- * applied and produced steps and for completed adventures, and only there: on
- * other kinds a completed trigger and an untouched one can show the same value.
+ * applied and produced steps, for completed adventures and for specialist tasks,
+ * and only there: on other kinds a completed trigger and an untouched one can show
+ * the same value.
  * step.left turns it into how many are still to do. The host's own counts
  * (total, remaining) are no help: for a trigger that points at an end condition
  * remaining is a filler value, and for a payment it is the amount minus the
@@ -104,6 +105,12 @@
  * A trigger that asks to train units (type 7, condition 15) was never seen in the
  * game. It is read like the produce triggers of resources and buffs, which use
  * the same condition. Any other condition of type 7 is Unknown.
+ *
+ * A specialist task comes in two forms. The end condition counts finished tasks:
+ * closed ones in dumps show exactly their amount. The trigger (type 34, condition
+ * 29) counts something else, most likely what the tasks brought home: one closed
+ * quest asks for 60 and for 100 of the same search and shows 75 and 750. How much
+ * one task adds is not known, so tasksLeft() gives 1 there while any is missing.
  *
  * adventureRule() gives what a completed-adventure step accepts. Which of the
  * step's fields carry the filters is known here only; comparing the rule with
@@ -739,7 +746,8 @@
         { type: 8, condition: 15, kind: S.QuestStep.BuffProduced },
         { type: 8, condition: 16, kind: S.QuestStep.BuffApplied },
         { type: 10, condition: 14, kind: S.QuestStep.AdventureCompleted },
-        { type: 16, kind: S.QuestStep.FriendBuffed }
+        { type: 16, kind: S.QuestStep.FriendBuffed },
+        { type: 34, condition: 29, kind: S.QuestStep.SpecialistTask }
     ];
 
     // The payment trigger, and the trigger that only points at its end
@@ -892,8 +900,11 @@
     // Kinds whose status entry counts up what was done.
     var COUNTED = [
         S.QuestStep.BuffApplied, S.QuestStep.BuffProduced, S.QuestStep.ResourceProduced,
-        S.QuestStep.UnitProduced, S.QuestStep.AdventureCompleted
+        S.QuestStep.UnitProduced, S.QuestStep.AdventureCompleted, S.QuestStep.SpecialistTask
     ];
+
+    // Kinds whose end condition has its count in amount, while min reads 0.
+    var IN_AMOUNT = [S.QuestStep.AdventureCompleted, S.QuestStep.SpecialistTask];
 
     // Kinds that compare the whole amount with what is owned. The caller
     // subtracts the stock.
@@ -972,15 +983,25 @@
             trigger.type === END_TRIGGER_TYPE && end ? end.item : null,
             trigger.item, trigger.name, trigger.typeString
         ]);
-        // An end condition carries its count in min. Completed adventures are the
-        // exception: there min reads 0 and amount is the count. Which adventures
-        // such a step accepts is more than its item: see adventureRule.
-        step.amount = trigger.type === END_TRIGGER_TYPE && step.kind === S.QuestStep.AdventureCompleted ?
+        // An end condition carries its count in min, except the kinds of IN_AMOUNT.
+        // Which adventures a step accepts is more than its item: see adventureRule.
+        step.amount = trigger.type === END_TRIGGER_TYPE && inList(IN_AMOUNT, step.kind) ?
             firstCount([end.amount]) :
             firstCount([trigger.amount, end ? end.min : null, trigger.min]);
         readStatus(step, statuses);
         step.left = leftOf(q, step);
         return step;
+    }
+
+    // True for a specialist step whose amount and left are numbers of tasks.
+    function countsTasks(step) {
+        return step.kind === S.QuestStep.SpecialistTask && !!step.trigger && step.trigger.type === END_TRIGGER_TYPE;
+    }
+
+    // How many more tasks a specialist step surely needs, null when unreadable.
+    function tasksLeft(step) {
+        if (step.kind !== S.QuestStep.SpecialistTask || step.left === null) return null;
+        return countsTasks(step) ? step.left : Math.min(1, step.left);
     }
 
     // A comma list as the client splits it: entries are not trimmed.
@@ -1466,6 +1487,8 @@
     S.core.quests.chain    = chain;
     S.core.quests.isPayStep = isPayStep;
     S.core.quests.isCounted = isCounted;
+    S.core.quests.countsTasks = countsTasks;
+    S.core.quests.tasksLeft = tasksLeft;
     S.core.quests.paysUnit = paysUnit;
     S.core.quests.unitStock = unitStock;
     S.core.quests.adventureRule = adventureRule;

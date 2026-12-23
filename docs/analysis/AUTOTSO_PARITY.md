@@ -183,7 +183,7 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 | autoTSO | Steward | Status |
 |---|---|---|
 | Quest list (`getQuests(regex)`) | `core.quests.list`, `read`, `definition` | ✓ |
-| Letter quests (SharpClaw, StrangeIdols, Annoholics, SilkCat, Vigilante) | `modules/quests` (#282, #283), not confirmed in the client. The player does the steps to sell goods, buff a friend or send a specialist | Partial |
+| Letter quests (SharpClaw, StrangeIdols, Annoholics, SilkCat, Vigilante) | `modules/quests` (#282, #283), not confirmed in the client. The player does the steps to sell goods, buff a friend or send an explorer. `modules/geologists` does the deposit searches | Partial |
 | Letter quests (Miranda, BartTheBarter, SettlersBandits, LostCompass, AThreat) | — (#282, #283) | ✗ |
 | Mini quests (LittlePanda, MysteriousCoin, WeddingInvitation, ANewStone, SaveTheDeers, WolfPuppy) | `modules/quests` (#281). Seen in the client: WeddingInvitation and LittlePanda. MysteriousCoin, ANewStone, SaveTheDeers and WolfPuppy are not confirmed | ✓ |
 | Other (Daily, DailyGuild, Weekly, Ghost, PathFinder, Starfall) | — (#17) | ✗ |

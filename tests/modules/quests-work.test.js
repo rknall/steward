@@ -1530,6 +1530,103 @@ t.test('no unit is trained while an adventure run is there or has troops on thei
     assert.strictEqual(barracks(b), 200);
 });
 
+t.test('a payment that takes units waits for an adventure run, one without units does not', function () {
+    var b = army([['pay', 'Recruit', 200], ['pay', 'Bread', 100]], { free: { Recruit: 200 }, stock: { Bread: 1000 } });
+    var rs = b.S.modules.adventures.state.current();
+    var R = b.S.RunStatus;
+    var away = [{ from: 1, army: { Recruit: 5 }, until: b.clock.t + 9000000 }];
+    [{ status: R.Running }, { status: R.Paused }, { status: R.Done, stopReason: 'x' },
+     { status: R.Done, transit: away }].forEach(function (run, i) {
+        rs.run = run;
+        plan(b);
+        assert.strictEqual(sends(b), 0, 'case ' + i);
+        assert.strictEqual(notes(b, WEDDING), 'Paid: AfterRun; Paid: AfterRun', 'case ' + i);
+    });
+    // A run that begins between the look and the send stops the payment too.
+    rs.run = { status: R.Done };
+    b.mod.plan();
+    assert.strictEqual(b.H.queued().length, 1);
+    rs.run = { status: R.Running };
+    AC.drive(b.H);
+    assert.strictEqual(triggers(b, 5), '');
+    rs.run = { status: R.Done };
+    b.clock.t += b.api.RETRY_MS;
+    plans(b, 3, 60000);
+    assert.strictEqual(triggers(b, 5), 'w');
+    assert.strictEqual(b.army.free.Recruit, 0);
+
+    b = army([['pay', 'Bread', 100]], { stock: { Bread: 1000 } });
+    b.S.modules.adventures.state.current().run = { status: R.Running };
+    plan(b);
+    assert.strictEqual(triggers(b, 5), 'w');
+});
+
+// A refill step, one that trains and one that has units, each with a full order
+// and the way its batch is finished before the step counts it.
+var LATE = [
+    { boot: function () { return refill(FISHFOOD, 200); }, order: FISHFOOD + ' 2', done: function (b) {
+        b.w.queues[TYPE] = [];
+        put(b, FISHFOOD, 200);
+    } },
+    { boot: function () { return army([['train', 'Recruit', 20]]); }, order: 'Recruit 20', done: function (b) { trained(b); } },
+    { boot: function () {
+        var b = army([['have', 'Recruit', 20]]);
+        b.missing = 20;
+        return b;
+    }, order: 'Recruit 20', done: function (b) { trained(b); } }
+];
+
+t.test('a batch that finishes during a pause and counts late is not ordered again', function () {
+    // Looks before the pause: with none after the order, only the send knows of it.
+    [1, 3].forEach(function (looks) {
+        LATE.forEach(function (c, i) {
+            var name = 'case ' + i + ', looks ' + looks;
+            var b = c.boot();
+            plans(b, looks, 30000);
+            assert.strictEqual(orders(b), c.order, name);
+            c.done(b);
+            b.clock.t += 7200000;
+            plans(b, 9, 60000);
+            assert.strictEqual(orders(b), c.order, name);
+            // Never counted: made again once ten minutes of looking are over.
+            plans(b, 3, 60000);
+            assert.strictEqual(orders(b), c.order + ',' + c.order, name);
+        });
+    });
+});
+
+t.test('an order that never went out is not taken as on its way', function () {
+    var b = refill(FISHFOOD, 200);
+    var order = b.S.core.production.order;
+    b.S.core.production.order = function () {
+        var def = order.apply(null, arguments);
+        def.send = function () { return b.S.core.actions.NOT_SENT; };
+        return def;
+    };
+    plan(b);
+    assert.strictEqual(sends(b), 0);
+    b.S.core.production.order = order;
+    b.clock.t += b.api.RETRY_MS;
+    plans(b, 2, 1000);
+    assert.strictEqual(orders(b), FISHFOOD + ' 2');
+});
+
+t.test('the note of a step that closed long ago does not hold up the next round', function () {
+    LATE.forEach(function (c, i) {
+        var b = c.boot();
+        plans(b, 2, 30000);
+        c.done(b);
+        plans(b, 2, 30000);
+        b.quests[0].statuses[0].status = 1;
+        b.quests[0].mode = 3;
+        plans(b, 12, 60000);
+        b.clock.t += 7200000;
+        b.quests[0].statuses[0] = { status: 0, deltaStart: 0 };
+        plans(b, 1, 1000);
+        assert.strictEqual(orders(b), c.order + ',' + c.order, 'case ' + i);
+    });
+});
+
 t.test('an unreadable count, troop list or queue trains nothing, and it is tried again', function () {
     [[function (b) { b.missing = NaN; }, function (b) { delete b.missing; }],
      [function (b) { b.army.free = null; }, function (b) { b.army.free = {}; }],
@@ -1556,6 +1653,150 @@ t.test('an unknown unit condition or making switched off trains nothing', functi
     assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
     assert.strictEqual(notes(b, WEDDING), 'UnitOwned: Making quest items is off; UnitProduced: Making quest items is off; ' +
         'Paid: Short of Recruit');
+});
+
+// ---- geologist searches ------------------------------------------------------------
+
+// Wedding asking for these searches, each [task, amount, done], with these
+// geologists; one with a task searches for stone.
+function searches(steps, geos, opts) {
+    var b = plain(steps.map(function (s) { return ['specialisttaskfinished', s[0]]; }), opts);
+    var q = b.quests[0];
+    steps.forEach(function (s, i) {
+        q.ends[i].amount = s[1];
+        q.ends[i].min = 0;
+        q.statuses[i].deltaStart = s[2] || 0;
+    });
+    b.geos = geos || [];
+    b.H.host.game.gi.mCurrentPlayerZone.GetSpecialists_vector = function () { return b.geos; };
+    geoSettings(b, true, true);
+    return b;
+}
+
+function geoSettings(b, enabled, stone) {
+    b.H.settings.write('geologists', {
+        enabled: enabled, dispatchDelay: 0, deposits: {
+            Stone: { enabled: stone, max: 0 }, BronzeOre: { enabled: true, max: 0 }
+        }
+    });
+}
+
+function geo(b, uid, busy) {
+    return b.H.specs.geologist({ name: uid, uid: uid, task: busy ? b.H.specs.task(1, 0, 1000) : null });
+}
+
+// What is asked for with busy geologists out for every type.
+function wanted(b, busy) {
+    return JSON.stringify(b.api.work.openSearches(function () { return busy || 0; }));
+}
+
+t.test('the searches of open steps are summed per deposit, less those that are out', function () {
+    var b = searches([['FindDepositStone', 6, 2], ['FindDepositBronzeOre', 5], ['FindDepositStone', 1]]);
+    assert.strictEqual(wanted(b, 0), '{"Stone":5,"BronzeOre":5}');
+    assert.strictEqual(wanted(b, 1), '{"Stone":4,"BronzeOre":4}');
+    assert.strictEqual(wanted(b, 5), '{}');
+    assert.strictEqual(wanted(searches([['FindDepositStone', 6, 6]]), 0), '{}');
+    b = searches([['FindDepositStone', 6], ['FindDepositBronzeOre', 5]]);
+    close(b.quests[0], 0);
+    assert.strictEqual(wanted(b, 0), '{"BronzeOre":5}');
+});
+
+t.test('explorer searches and unknown names stay with the player', function () {
+    var b = searches([['FindTreasureShort', 5], ['FindAdventureZoneShort', 2], ['FindDepositNothing', 2]]);
+    plan(b);
+    assert.strictEqual(wanted(b), '{}');
+    assert.strictEqual(notes(b, WEDDING), [1, 2, 3].map(function () { return 'SpecialistTask: Not supported yet'; }).join('; '));
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+});
+
+t.test('no search is asked for unless the quest runs, is on and can be read', function () {
+    var one = [['FindDepositStone', 3]];
+    assert.strictEqual(wanted(searches(one)), '{"Stone":3}');
+    var cases = {
+        unread:     function (b) { b.quests[0].mode = 2; },
+        paying:     function (b) { b.quests[0].mode = 10; },
+        finished:   function (b) { b.quests[0].finished = true; },
+        closed:     function (b) { b.quests[0].statuses[0].status = 1; },
+        noCount:    function (b) { delete b.quests[0].statuses[0].deltaStart; },
+        noStatus:   function (b) { b.quests[0].statuses[0] = {}; },
+        noPool:     function (b) { b.H.host.game.quests.GetQuestPool = function () { return null; }; },
+        gone:       function (b) { b.quests = []; },
+        off:        function (b) { change(b, WEDDING, false); },
+        moduleOff:  function (b) { change(b, 'enabled', false); },
+        away:       function (b) { b.S.core.zone.isHome = function () { return false; }; },
+        held:       function (b) { b.S.kernel.foreign.held = function () { return 'held'; }; }
+    };
+    Object.keys(cases).forEach(function (k) {
+        var b = searches(one);
+        cases[k](b);
+        assert.strictEqual(wanted(b), '{}', k);
+    });
+});
+
+t.test('a quest that cannot be read does not stop the searches of another one', function () {
+    var b = searches([['FindDepositStone', 3]]);
+    b.quests.push(questOf('x', PANDA_QUEST, [['buffapplied', CAGE]]));
+    b.quests[1].noDef = true;
+    change(b, PANDA, true);
+    assert.strictEqual(wanted(b), '{"Stone":3}');
+});
+
+t.test('a trigger that does not count searches asks for one at a time', function () {
+    var b = searches([['FindDepositStone', 3]]);
+    b.quests[0].triggers[0] = { triggerIdx: 0, type: 34, condition: 29, name_string: 'FindDepositStone', amount: 500 };
+    b.quests[0].ends = [];
+    assert.strictEqual(wanted(b), '{"Stone":1}');
+    assert.strictEqual(wanted(b, 1), '{}');
+});
+
+t.test('a search that ended is not repeated until the game counted it, or ten minutes passed', function () {
+    var b = searches([['FindDepositStone', 3]]);
+    assert.strictEqual(wanted(b, 0), '{"Stone":3}');
+    assert.strictEqual(wanted(b, 3), '{}');
+    assert.strictEqual(wanted(b, 2), '{}');
+    b.quests[0].statuses[0].deltaStart = 1;
+    assert.strictEqual(wanted(b, 2), '{}');
+    assert.strictEqual(wanted(b, 1), '{}');
+    b.clock.t += b.api.work.ORDER_SEEN_MS - 1;
+    assert.strictEqual(wanted(b, 1), '{}');
+    b.clock.t += 1;
+    assert.strictEqual(wanted(b, 1), '{"Stone":1}');
+});
+
+t.test('the row says why no geologist goes, or that one searches', function () {
+    var b = searches([['FindDepositStone', 3]]);
+    function note() {
+        plan(b);
+        return notes(b, WEDDING);
+    }
+    assert.strictEqual(note(), 'SpecialistTask: Waiting');
+    assert.strictEqual(row(b, WEDDING).steps[0].work.detail, false);
+    assert.strictEqual(row(b, WEDDING).steps[0].tasks, true);
+    b.geos = [geo(b, 'g1', true)];
+    assert.strictEqual(note(), 'SpecialistTask: Waiting true');
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Running);
+    geoSettings(b, true, false);
+    assert.strictEqual(note(), 'SpecialistTask: ' + b.api.work.REASON.SearchOff);
+    geoSettings(b, false, true);
+    assert.strictEqual(note(), 'SpecialistTask: ' + b.api.work.REASON.GeologistsOff);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+    geoSettings(b, true, true);
+    delete b.quests[0].statuses[0].deltaStart;
+    assert.strictEqual(note(), 'SpecialistTask: ' + b.api.work.REASON.SearchUnreadable);
+    assert.strictEqual(sends(b), 0);
+});
+
+t.test('the geologists module sends for the quest although the maximum is 0, no more than are left', function () {
+    var b = searches([['FindDepositStone', 3, 1]]);
+    b.geos = ['g1', 'g2', 'g3', 'g4'].map(function (u) { return geo(b, u); });
+    b.H.clearQueued();
+    b.H.module('geologists').plan();
+    assert.strictEqual(b.H.queued().map(function (q) { return q.name + ' ' + q.params[2]; }).join(', '),
+        'geologists.dispatch Stone, geologists.dispatch Stone');
+    b.H.clearQueued();
+    close(b.quests[0], 0);
+    b.H.module('geologists').plan();
+    assert.strictEqual(b.H.queued().length, 0);
 });
 
 t.test('a quest item of another type is neither used nor made for using', function () {

@@ -30,7 +30,9 @@
  * them: one unit can be had first and handed in later. For a payment only free
  * units count, as only those are paid. None are trained while an adventure run is
  * requested, goes, or still has troops on their way home: its troops would read as
- * missing, and the run counts its losses against a number taken before. A series
+ * missing, and the run counts its losses against a number taken before. For the
+ * same reason no payment that takes units goes out then: the run would train them
+ * again as losses, or miss them when it loads its troops. A series
  * that stopped with a reason counts as such a run until the player clears it.
  * Settlers are a cost like any other, and no buff is used to get more.
  *
@@ -54,6 +56,11 @@
  * that unit, and only the planner turns it into runs, by the yield it reads. One
  * run of a unit is one unit.
  *
+ * A step that asks for geologist searches is worked on by the geologists module,
+ * which does every send. It asks openSearches() how many more each deposit type
+ * needs, and for those it passes over the maximum it keeps on the map. Explorer
+ * searches are left to the player.
+ *
  * What is remembered, in memory only:
  *   applied  per quest object and step, how many items were used that the game
  *            has not counted yet, so no more are used than the step asks for.
@@ -65,8 +72,12 @@
  *            for the star menu.
  *   unseen   per quest and refill or unit, how much was made or queued that the
  *            step has not counted yet, so a late count orders no batch twice.
- * Each is noted before the packet goes out, and only a send that says it made
- * no host call takes the note back: any other outcome may have spent the goods.
+ *            An order adds to it as it goes out, as the next look may come late.
+ *   searched per deposit type, how many searches ended that no step has counted
+ *            yet, so a late count sends no geologist twice.
+ * Each of the first three is noted before the packet goes out, and only a send that
+ * says it made no host call takes the note back: any other outcome may have spent
+ * the goods.
  * forget() drops the applied and paid notes of one quest: when its main quest is
  * gone (look.gone), and when the player switches it off, which is what allows
  * another try. Order notes stay, the order is real. runs.js keeps its own notes,
@@ -111,11 +122,17 @@
         ItemUnreadable:   'Quest item unreadable',
         StockUnreadable:  'Star menu unreadable',
         TargetUnreadable: 'Target building unreadable',
-        NoTarget:         'No building to use it on'
+        NoTarget:         'No building to use it on',
+        GeologistsOff:    'The Geologists module is off',
+        SearchOff:        'Search for this deposit is off on the Geologists tab',
+        SearchUnreadable: 'Number of searches unreadable'
     };
 
     // Precheck refusal for a passing read fault, so it is tried again soon.
     var ITEM_UNREADABLE = S.kernel.read.readRefusal('quest item unreadable');
+
+    // Refusal of an order or a payment of units, asked right before the send.
+    var RUN_OUT = 'an adventure run has troops away';
 
     // Kinds that need nothing from steward but time.
     var WAITS = {};
@@ -148,10 +165,14 @@
     // first and the latest look of the run that found items in neither place and
     // none queued, null outside of one.
     var orders = {};
-    // Need key of a refill, or need key and step kind of a unit -> { left, owed,
-    // at }: left as last read, owed what was queued or on its way and is not
-    // counted since, at the last look that found some of it queued.
+    // Need key of a refill, or need key and step kind of a unit -> { id, item, left,
+    // owed, at, last }: id of the quest, left as last read, owed what was ordered,
+    // queued or on its way and is not counted since, at the start of the time after
+    // which it is given up, last the latest look.
     var unseen = {};
+    // Deposit type -> { left, busy, late, since }: searches left and geologists out
+    // at the last look, late how many came back uncounted, since when.
+    var searched = {};
     // What this file has in the demand ledger: need key -> { id, type }, and
     // held type -> true.
     var placed = {};
@@ -278,6 +299,16 @@
         return step.left === 0 || S.modules.quests.readSettings().produce === true ? true : REASON.MakeOff;
     }
 
+    // A search goes out only through the geologists module, so its switches decide.
+    function canSearch(step) {
+        var deposit = S.modules.quests.depositOf(step);
+        if (deposit === null) return S.modules.quests.REASON.NotSupported;
+        var geologists = S.modules.geologists.searchState(deposit);
+        if (!geologists.enabled) return REASON.GeologistsOff;
+        if (!geologists.searched) return REASON.SearchOff;
+        return S.core.quests.tasksLeft(step) === null ? REASON.SearchUnreadable : true;
+    }
+
     // True when steward works on this open step or waits for it, else a text
     // that says why not. Changes nothing: the card asks too.
     function canDo(step, s, entry) {
@@ -286,6 +317,7 @@
         if (has(ITEMS, step.kind)) return canItem(step, s, entry);
         if (has(UNITS, step.kind)) return canTrain(step);
         if (step.kind === S.QuestStep.AdventureCompleted) return S.modules.quests.runs.canDo(step, s, entry);
+        if (step.kind === S.QuestStep.SpecialistTask) return canSearch(step);
         return step.kind === S.QuestStep.Unknown ?
             S.modules.quests.REASON.UnknownStep : S.modules.quests.REASON.NotSupported;
     }
@@ -311,6 +343,13 @@
         return Math.max(0, Math.max(make, Math.max(use, own) - star) - onWay);
     }
 
+    // The longest pause after which two looks still follow each other. A tick set
+    // slower than the usual gap must still reach the end of a wait.
+    function lookGapMs() {
+        var tick = S.kernel.scheduler.state.tickIntervalMs;
+        return finite(tick) ? Math.max(ORDER_GAP_MS, S.kernel.LIMITS.TICK_GAP_FACTOR * tick) : ORDER_GAP_MS;
+    }
+
     // Works out what is on its way. A note ends when its items arrived and none
     // is queued any more, not before: while the entry is still queued nothing is
     // on its way yet, but the gap after it is still to come.
@@ -320,9 +359,7 @@
     // so after a long pause the item may have left it just now.
     function settleOrders() {
         var now = S.kernel.now();
-        // A tick set slower than the usual gap must still reach the end.
-        var tick = S.kernel.scheduler.state.tickIntervalMs;
-        var gap = finite(tick) ? Math.max(ORDER_GAP_MS, S.kernel.LIMITS.TICK_GAP_FACTOR * tick) : ORDER_GAP_MS;
+        var gap = lookGapMs();
         for (var item in orders) {
             if (!has(orders, item)) continue;
             var o = orders[item];
@@ -356,19 +393,47 @@
     // may come after they left the queue and reached the star menu, or the troops
     // at home. Until it does they stay on their way, or the same batch would be
     // ordered again. Given up after the time an order may take to show, so a lost
-    // batch is made in the end. null when any of the numbers is unreadable.
-    function uncountedWay(key, left, queued, way) {
+    // batch is made in the end. As in settleOrders, that time starts anew after a
+    // long pause, as the batch may have left the queue just now. null when any of
+    // the numbers is unreadable.
+    function uncountedWay(look, item, kind, left, queued, way, next) {
+        var key = look.entry.id + '|' + item + (kind === null ? '' : '|' + kind);
+        next.counted[key] = true;
         if (!finite(left) || !finite(queued) || !finite(way)) return null;
         var now = S.kernel.now();
         var was = has(unseen, key) ? unseen[key] : null;
         // More left than before is a new round of the quest.
         if (was !== null && left > was.left) was = null;
-        var at = queued > 0 || was === null ? now : was.at;
+        var at = queued > 0 || was === null || now - was.last > lookGapMs() ? now : was.at;
         var owed = queued + way;
         if (was !== null && now - at < ORDER_SEEN_MS) owed = Math.max(owed, was.owed - (was.left - left));
-        if (left === 0 || owed === 0) delete unseen[key];
-        else unseen[key] = { left: left, owed: owed, at: at };
+        // Kept with nothing owed too, for an order that goes out now.
+        if (left === 0) delete unseen[key];
+        else unseen[key] = { id: look.entry.id, item: item, left: left, owed: owed, at: at, last: now };
         return Math.max(way, owed - queued);
+    }
+
+    // Adds n ordered pieces of an item to what its steps have not counted yet; a
+    // negative n takes them back.
+    function oweOrdered(item, n) {
+        var now = S.kernel.now();
+        for (var key in unseen) {
+            if (!has(unseen, key) || unseen[key].item !== item) continue;
+            unseen[key].owed += n;
+            unseen[key].at = unseen[key].last = now;
+        }
+    }
+
+    // Lets the time run on for the notes of a quest that no open step asked about
+    // in this look, and drops them at its end. Else the pause rule would revive the
+    // note of a step that closed long ago, and hold up the next round of the quest.
+    function ageUnseen(id, next) {
+        var now = S.kernel.now();
+        for (var key in unseen) {
+            if (!has(unseen, key) || unseen[key].id !== id || has(next.counted, key)) continue;
+            unseen[key].last = now;
+            if (now - unseen[key].at >= ORDER_SEEN_MS) delete unseen[key];
+        }
     }
 
     // Whether steward may order the item: true or false, null when unreadable. An
@@ -397,12 +462,13 @@
     // The need for what the steps in items still miss of a quest item or refill.
     // Answers as declare does.
     function want(look, item, items, star, next) {
-        var key = look.entry.id + '|' + item;
         var queued = S.core.production.queuedItems(item);
         noteQueued(item, false, queued, star);
         var rows = needRows(items, item);
         var way = onWay(item);
-        if (S.modules.quests.isRefill(items[0].step)) way = uncountedWay(key, needs(rows, star, 0), queued, way);
+        if (S.modules.quests.isRefill(items[0].step)) {
+            way = uncountedWay(look, item, null, needs(rows, star, 0), queued, way, next);
+        }
         return declare(look, { item: item, unit: false, items: items, star: star }, needs(rows, star, way), queued, way, next);
     }
 
@@ -561,6 +627,20 @@
         return S.core.army.total(A.transit(now.run).army) > 0;
     }
 
+    // True when the payment these steps ask for takes units.
+    function takesUnits(steps) {
+        for (var i = 0; i < steps.length; i++) {
+            if (steps[i].open !== false && S.core.quests.paysUnit(steps[i])) return true;
+        }
+        return false;
+    }
+
+    // The note of a pay step whose goods are there. One payment takes everything the
+    // quest asks for, so its units hold back the other goods too.
+    function payNote(s) {
+        return work(takesUnits(s.steps) && isRunOut() ? S.QuestWork.AfterRun : S.QuestWork.ToPay);
+    }
+
     // Pure. How many units of one type are asked for: { have, make, pay }, each
     // null when a step of that sort is unreadable. steps: the open ones of one
     // chain. One unit counts for every step that asks to have or train some, but
@@ -586,17 +666,16 @@
         for (var i = 0; i < items.length; i++) {
             var isPay = !has(UNITS, items[i].step.kind);
             if ((isPay ? unpaid : items[i].step.left) !== 0) open.push(items[i]);
-            else noteItems([items[i]], null, work(isPay ? S.QuestWork.ToPay : S.QuestWork.Waiting));
+            else noteItems([items[i]], null, isPay ? payNote(items[i].s) : work(S.QuestWork.Waiting));
         }
         if (!produce || open.length === 0) return;
 
-        var key = look.entry.id + '|' + item;
         var total = units === null ? null : units.total;
         var queued = S.core.production.queuedItems(item);
         noteQueued(item, true, queued, total);
         var way = onWay(item);
-        var haveWay = uncountedWay(key + '|' + S.QuestStep.UnitOwned, asked.have, queued, way);
-        var makeWay = uncountedWay(key + '|' + S.QuestStep.UnitProduced, asked.make, queued, way);
+        var haveWay = uncountedWay(look, item, S.QuestStep.UnitOwned, asked.have, queued, way, next);
+        var makeWay = uncountedWay(look, item, S.QuestStep.UnitProduced, asked.make, queued, way, next);
         var n = haveWay === null || makeWay === null || unpaid === null ? null :
             Math.max(0, asked.have - haveWay, asked.make - makeWay, unpaid - way);
         if (n !== null && n > queued && isRunOut()) {
@@ -655,7 +734,11 @@
                 units[step.item].push(it);
             } else if (it.row.blocked === null) {
                 if (has(WAITS, step.kind)) it.row.work = work(S.QuestWork.Waiting);
-                else if (S.core.quests.isPayStep(step)) it.row.work = work(S.QuestWork.ToPay);
+                else if (S.core.quests.isPayStep(step)) it.row.work = payNote(it.s);
+                else if (step.kind === S.QuestStep.SpecialistTask) {
+                    var deposit = S.modules.quests.depositOf(step);
+                    it.row.work = work(S.QuestWork.Waiting, S.modules.geologists.searchState(deposit).searching);
+                }
             }
         }
         for (var item in byItem) {
@@ -667,6 +750,74 @@
         for (var unit in units) {
             if (has(units, unit)) syncUnit(look, unit, units[unit], produce, next);
         }
+    }
+
+    // ---- Geologist searches ----------------------------------------------------
+
+    // The searches the open steps of the switched-on quests still need: { left,
+    // sure }. left: deposit type -> number, null when a step of it is unreadable.
+    // sure: false when a quest could not be read; it adds nothing then.
+    function searchesLeft() {
+        var out = { left: {}, sure: true };
+        function add(s) {
+            if (s.running !== true) return;
+            for (var i = 0; i < s.steps.length; i++) {
+                var deposit = s.steps[i].open === true ? S.modules.quests.depositOf(s.steps[i]) : null;
+                if (deposit === null) continue;
+                var sum = has(out.left, deposit) ? out.left[deposit] : 0;
+                var n = S.core.quests.tasksLeft(s.steps[i]);
+                out.left[deposit] = sum === null || n === null ? null : sum + n;
+            }
+        }
+        var on = S.modules.quests.questsOn();
+        for (var i = 0; i < on.length; i++) {
+            var chain = S.core.quests.chain(on[i].quest);
+            if (isChainUnsure({ s: chain.main, subs: chain.subs })) {
+                out.sure = false;
+                continue;
+            }
+            add(chain.main);
+            for (var k = 0; k < chain.subs.length; k++) add(chain.subs[k].s);
+        }
+        return out;
+    }
+
+    // How many searches of a deposit type ended that the game has not counted yet.
+    // Given up after ORDER_SEEN_MS without a further one, as a search the game
+    // never counts must be made again.
+    function lateSearches(deposit, left, busy) {
+        var now = S.kernel.now();
+        var was = has(searched, deposit) ? searched[deposit] : null;
+        // More left than before is a new round, or one more quest.
+        if (was !== null && left > was.left) was = null;
+        var late = was === null ? 0 : Math.max(0, was.late + Math.max(0, was.busy - busy) - (was.left - left));
+        var since = was === null || late > was.late ? now : was.since;
+        if (now - since >= ORDER_SEEN_MS) late = 0;
+        searched[deposit] = { left: left, busy: busy, late: late, since: since };
+        return late;
+    }
+
+    // Deposit type -> how many more geologists the open quest steps need. busyOn
+    // answers how many are out for a type, a send that is not confirmed included.
+    // {} while the module may not act.
+    function openSearches(busyOn) {
+        if (S.modules.quests.status().hold || !S.core.zone.isHome()) return {};
+        var asked = searchesLeft();
+        var out = {};
+        var types = S.core.deposits.types();
+        for (var i = 0; i < types.length; i++) {
+            var deposit = types[i].name;
+            if (!has(asked.left, deposit)) {
+                if (asked.sure) delete searched[deposit];
+                continue;
+            }
+            var left = asked.left[deposit];
+            if (left === null) continue;
+            var busy = busyOn(deposit);
+            var n = left - busy - lateSearches(deposit, left, busy);
+            if (n > 0) out[deposit] = n;
+        }
+        return out;
     }
 
     // Takes every need out of the ledger that this pass neither declared nor
@@ -706,12 +857,14 @@
     // on the row steps in line with what the quests ask for now.
     function sync(looks) {
         var produce = S.modules.quests.readSettings().produce === true;
-        var next = { needs: {}, asked: {}, holds: {}, keep: {}, keepTypes: {} };
+        var next = { needs: {}, asked: {}, holds: {}, keep: {}, keepTypes: {}, counted: {} };
         due = [];
         settleOrders();
         for (var i = 0; i < looks.length; i++) {
             if (looks[i].gone === true) forget(looks[i].entry.id);
             syncChain(looks[i], produce, next);
+            // With making off no count is looked at, so no time passes.
+            if (produce) ageUnseen(looks[i].entry.id, next);
         }
         // Before pricing, so what nobody needs any more reserves nothing.
         dropNeeds(next);
@@ -797,10 +950,13 @@
         return false;
     }
 
-    function payDef(entry, key) {
-        // Asked again at the send, as the note must hold whoever queued the def.
+    function payDef(entry, s) {
+        var key = s.key;
+        // Asked again at the send, as the note must hold whoever queued the def, and
+        // a run may have begun since.
         var def = guard(S.core.quests.pay(key), function () {
-            return has(paid, key) ? 'payment already sent' : null;
+            if (has(paid, key)) return 'payment already sent';
+            return takesUnits(s.steps) && isRunOut() ? RUN_OUT : null;
         });
         return noted(def, function () {
             paid[key] = entry.id;
@@ -813,7 +969,8 @@
             var s = look.items[i].s;
             if (!S.core.quests.isPayStep(look.items[i].step) || has(paid, s.key)) continue;
             if (tools.parked(look.entry, PAY, s.key) || !S.core.quests.payment(s.steps).ready) continue;
-            if (tools.run(look.entry, PAY, s.key, payDef(look.entry, s.key), s.name)) return true;
+            if (takesUnits(s.steps) && isRunOut()) continue;
+            if (tools.run(look.entry, PAY, s.key, payDef(look.entry, s), s.name)) return true;
         }
         return false;
     }
@@ -833,7 +990,7 @@
         if (main.present === false) return S.core.quests.NOT_FOUND;
         if (main.finished === null) return S.core.quests.UNREADABLE;
         if (main.finished === true) return 'quest finished';
-        if (need.unit && isRunOut()) return 'an adventure run has troops away';
+        if (need.unit && isRunOut()) return RUN_OUT;
         var can = canOrder(need.item, need.unit);
         if (can === true) return null;
         return can === false ? 'item not orderable' : ITEM_UNREADABLE;
@@ -842,6 +999,7 @@
     function orderDef(need) {
         var P = S.core.production;
         var rec = null;
+        var made = 0;
         var def = guard(P.order(need.item, need.runs), function () {
             var why = orderRefusal(need);
             if (why !== null) return why;
@@ -852,8 +1010,9 @@
             var way = has(orders, need.item) ? P.onTheWay(orders[need.item], queued, star) : 0;
             // Without these numbers the order could not be told from a missing one.
             if (!finite(per) || !finite(queued) || star === null || way === null) return ITEM_UNREADABLE;
+            made = need.runs * per;
             rec = {
-                unit: need.unit, count: way + need.runs * per, queued: queued, stock: star,
+                unit: need.unit, count: way + made, queued: queued, stock: star,
                 way: null, since: null, last: null
             };
             return null;
@@ -863,7 +1022,9 @@
         return noted(def, function () {
             var was = has(orders, need.item) ? orders[need.item] : null;
             orders[need.item] = rec;
+            oweOrdered(need.item, made);
             return function () {
+                oweOrdered(need.item, -made);
                 if (was) orders[need.item] = was;
                 else delete orders[need.item];
             };
@@ -917,7 +1078,8 @@
         sync:   sync,
         plan:   plan,
         forget: forget,
-        needs:  needs
+        needs:  needs,
+        openSearches: openSearches
     };
 
 }(Steward));

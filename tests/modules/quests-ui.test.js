@@ -345,6 +345,20 @@ t.test('a step that trains units names them, its progress and what it waits for'
         'Have Militia (100) Short of Population']);
 });
 
+t.test('a search step names the deposit, the searches left and whether a geologist is out', function () {
+    same(lines(function (b) {
+        b.S.core.locale.res = function (k) { return 'res ' + k; };
+        return [
+            full(b, 'SpecialistTask', { item: 'FindDepositStone', amount: 6, done: 2, tasks: true, work: work(b, 'Waiting', true) }),
+            full(b, 'SpecialistTask', { item: 'FindDepositBronzeOre', amount: 500, done: 60, tasks: false, work: work(b, 'Waiting') }),
+            full(b, 'SpecialistTask', { item: 'FindDepositCoal', amount: 2, tasks: true, blocked: 'Off' }),
+            full(b, 'SpecialistTask', { item: 'FindTreasureShort', amount: 5, done: 1, tasks: true, blocked: 'Not supported yet' })
+        ];
+    }), ['Search for res Stone: 4 of 6 searches left Geologists are searching',
+        'Search for res BronzeOre: 60 of 500 done Waiting for a geologist', 'Search for res Coal (2) Off',
+        'Send a specialist: 4 of 5 searches left Not supported yet']);
+});
+
 t.test('a trade step names the goods and says that the player trades', function () {
     var b = boot();
     b.S.core.locale.res = function (k) { return 'res ' + k; };

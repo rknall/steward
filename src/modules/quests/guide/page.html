@@ -27,7 +27,7 @@
     </ol></dd>
     <dt>Result</dt>
     <dd><p>The state is one of these: "Running", "Starting", "Unread", "User interaction required", "Finished", "Not started", "No start item" or "Unknown". "User interaction required" means that steward cannot continue without you. The line below the quest tells you why.</p>
-    <p>Each open step has a badge. The badge tells you what stops the step or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Waiting for the adventure run to end", "Short of" a resource, "Not orderable yet" or "Not supported yet". An adventure step has its own badges, for example "User runs the map" or "No map in the Star". Some steps show their progress, for example "2 of 5 done".</p></dd>
+    <p>Each open step has a badge. The badge tells you what stops the step or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Waiting for a geologist", "Geologists are searching", "Waiting for the adventure run to end", "Short of" a resource, "Not orderable yet" or "Not supported yet". An adventure step has its own badges, for example "User runs the map" or "No map in the Star". Some steps show their progress, for example "2 of 5 done".</p></dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -103,8 +103,9 @@
 <ul>
   <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It also makes the refills "Musk Deer Fragrance" and "Fishfood" when a step asks you to make them. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
   <li><strong>It runs:</strong> an adventure, with the template that you selected for the step.</li>
+  <li><strong>It searches:</strong> it sends geologists for the deposits that a step asks for, if the Geologists module is on. See "Geologist searches".</li>
   <li><strong>It waits:</strong> your economy must produce, gather, own or have the things. The step shows "Waiting".</li>
-  <li><strong>You do these:</strong> use your own buffs on your buildings, refill deposits, use the Trade Office, help friends, send specialists and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
+  <li><strong>You do these:</strong> use your own buffs on your buildings, refill deposits, use the Trade Office, help friends, send explorers and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
   <li>The letter quests have steps for you. For example, "Strange Idols" asks you to sell goods. The step then shows "Sell" with the goods and "at the Trade Office yourself". Steward does the other steps at the same time. It pays the costs of a part only after you complete your steps in that part.</li>
   <li>The quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy" ask for large payments. For example, "Wolf Puppy" asks for 56900 Wheat, 50900 Meat and 32900 Flour. Some steps ask for units, such as 200 Recruits or 100 Bowmen. These numbers come from a fan wiki. The list in the game is the correct one.</li>
 </ul>
@@ -112,6 +113,7 @@
 <ul>
   <li>Steward pays all costs of a part in one payment. It does this after it has all the things and all other steps of the part are done.</li>
   <li>Steward pays only free units, never units that a general holds. When steward cannot read the unit list of the client, a unit can show as short. Steward trains missing units. See "Units".</li>
+  <li>Steward sends no payment that takes units during an adventure run. If it did, the run could train the paid units again. The step shows "Waiting for the adventure run to end". Payments without units continue.</li>
   <li>Each run of "The Little Panda" costs 500 Bread, 1000 Water, 50 Coins and a cage. Each run of "Wedding Invitation" costs a cake. If there is no cake in the Star, steward needs 3000 Flour and 250 Gold Ore to make one.</li>
   <li>Steward never pays Gems and never uses the Trade Office.</li>
   <li>After a payment, the row shows "Payment sent, waiting for the game".</li>
@@ -148,7 +150,18 @@
   <li>If you play an adventure yourself, units that are away can count as missing. Steward can then train more units than you need. To prevent this, switch "Make quest items" off during the adventure.</li>
   <li>A payment takes only free units. If your generals hold the units, steward trains new ones. To use the units that you have, unload the generals first.</li>
   <li>Steward cannot train units of other buildings, for example expedition units. Such a step shows "Not orderable yet".</li>
+  <li>Steward cannot see which units you have unlocked. If a step asks for a unit that you have not unlocked, it can show "Ordered" although the barracks train nothing.</li>
   <li>To train the units yourself, switch "Make quest items" off.</li>
+</ul>
+<h2>Geologist searches</h2>
+<ul>
+  <li>A step can ask for searches, for example 6 searches for Stone. The Geologists module sends the geologists, also when you already have enough deposits of that type.</li>
+  <li>Before you switch the quest on, turn on <strong>Send geologists</strong> on the Geologists tab. Also turn on <strong>Search</strong> for the deposit. If one of them is off, the step tells you.</li>
+  <li>Your rules on the Geologists tab still apply: the template, the kinds and the names. If no permitted geologist is idle, the step shows "Waiting for a geologist".</li>
+  <li>The step shows how many searches are left, for example "4 of 6 searches left". Steward sends no more geologists than that.</li>
+  <li>Some steps count what the searches find, not the searches. Steward then sends one geologist at a time.</li>
+  <li>If a search ends and the game does not count it, steward waits 10 minutes before it sends another geologist for it.</li>
+  <li>Steward does not send explorers for a step. You can send them yourself, or the Explorers module can do it with its own settings.</li>
 </ul>
 <h2>Adventure runs</h2>
 <ul>
@@ -198,7 +211,7 @@
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>Some functions are not yet confirmed in the game: an adventure run for a step, the orders for refills, the training of units, the letter quests, and the quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". Watch the first run of each.</li>
+  <li>Some functions are not yet confirmed in the game: an adventure run for a step, the orders for refills, the training of units, geologist searches for a step, the letter quests, and the quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". Watch the first run of each.</li>
   <li>Steward works quests on the home island only. When you are away, the card shows "Away from home" and keeps your switches.</li>
   <li>If the quest does not show within two minutes after a start, the row shows "User interaction required" with "Start sent, quest not seen". Steward does not start that quest again until you switch it off and on. A script reload does not change this.</li>
   <li>After a script reload, steward still knows about a start whose quest it has not seen. It forgets other starts. If such a quest is not in the quest book after the reload, steward starts it again. This uses one more start item.</li>

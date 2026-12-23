@@ -75,6 +75,8 @@ function column(r, key) {
     [10, 14, 'AdventureCompleted'],
     [10, 12, 'Unknown'],
     [16, 3, 'FriendBuffed'],
+    [34, 29, 'SpecialistTask'],
+    [34, 14, 'Unknown'],
     [18, 0, 'Paid'],
     [1, 12, 'Unknown'],
     [2, 99, 'Unknown'],
@@ -111,7 +113,6 @@ function column(r, key) {
     ['buffpaid', 'BuffPaid'],
     ['produceditemlist', 'ItemsProduced'],
     ['buffappliedonfriend', 'FriendBuffed'],
-    ['specialisttaskfinished', 'SpecialistTask'],
     ['buildingdestroyed', 'BuildingDestroyed'],
     ['questcomplete', 'SubQuest'],
     ['somethingnew', 'Unknown'],
@@ -290,7 +291,7 @@ t.test('adventureRule is null for every other step and for none', function () {
 });
 
 t.test('other actions keep min as their count although they carry an amount', function () {
-    ['produceditemlist', 'buffappliedonfriend', 'specialisttaskfinished'].forEach(function (action) {
+    ['produceditemlist', 'buffappliedonfriend'].forEach(function (action) {
         t.assert.strictEqual(adventure({ action_string: action, item_string: 'X', amount: 5 }).amount, null, action);
     });
 });
@@ -304,7 +305,7 @@ t.test('isPayStep and isCounted answer for every kind', function () {
         if (b.Q.isCounted({ kind: b.S.QuestStep[k] })) counts.push(k);
     });
     t.assert.strictEqual(pays.sort().join(','), 'BuffPaid,Paid,ResourcePaid,UnitPaid');
-    t.assert.strictEqual(counts.sort().join(','), 'AdventureCompleted,BuffApplied,BuffProduced,ResourceProduced,UnitProduced');
+    t.assert.strictEqual(counts.sort().join(','), 'AdventureCompleted,BuffApplied,BuffProduced,ResourceProduced,SpecialistTask,UnitProduced');
 });
 
 // ---- left --------------------------------------------------------------------
@@ -329,12 +330,13 @@ t.test('isPayStep and isCounted answer for every kind', function () {
     ['UnitOwned', 7, 3, null, null],
     ['ItemsProduced', 45, 0, 'produceditemlist', null],
     ['FriendBuffed', 16, 0, null, null],
-    ['SpecialistTask', 45, 0, 'specialisttaskfinished', null],
+    ['SpecialistTask', 45, 0, 'specialisttaskfinished', 7],
+    ['SpecialistTask', 34, 29, null, 7],
     ['BuildingDestroyed', 45, 0, 'buildingdestroyed', null],
     ['SubQuest', 45, 0, 'questcomplete', null],
     ['Unknown', 99, 0, null, null]
 ].forEach(function (row) {
-    t.test('left of a ' + row[0] + ' step', function () {
+    t.test('left of a ' + row[0] + ' step, type ' + row[1], function () {
         var counted = row[4] === 7;
         function of(statuses, amount) {
             var b = boot([]);
@@ -354,6 +356,40 @@ t.test('isPayStep and isCounted answer for every kind', function () {
         t.assert.strictEqual(of(null, 10), null);
         t.assert.strictEqual(of([{ status: 0, deltaStart: 0 }], 0), null);
     });
+});
+
+// A specialist step as [step, tasksLeft, countsTasks], as an end condition or a trigger.
+function specialist(isEnd, amount, status) {
+    var b = boot([]);
+    var s = b.Q.stepsOf(quest({
+        triggers: [isEnd ? { triggerIdx: 0, type: 45, condition: 0, name_string: '', amount: 0 } :
+            { triggerIdx: 0, type: 34, condition: 29, name_string: 'FindTreasureShort', amount: amount }],
+        ends: isEnd ? [{ triggerIdx: 0, action_string: 'specialisttaskfinished', item_string: 'FindTreasureShort',
+            amount: amount, min: 0 }] : [],
+        statuses: [status]
+    })).steps[0];
+    t.assert.strictEqual(s.kind, b.S.QuestStep.SpecialistTask);
+    t.assert.strictEqual(s.item, 'FindTreasureShort');
+    return [s.amount, s.left, b.Q.tasksLeft(s), b.Q.countsTasks(s)];
+}
+
+t.test('a specialist end condition counts tasks, with the number in amount', function () {
+    t.assert.deepStrictEqual(specialist(true, 5, { status: 0, deltaStart: 2 }), [5, 3, 3, true]);
+    t.assert.deepStrictEqual(specialist(true, 5, { status: 1, deltaStart: 5 }), [5, 0, 0, true]);
+    t.assert.deepStrictEqual(specialist(true, 0, { status: 0, deltaStart: 0 }), [null, null, null, true]);
+    t.assert.deepStrictEqual(specialist(true, 5, { status: 0 }), [5, null, null, true]);
+});
+
+t.test('a specialist trigger does not count tasks, so one at a time is needed', function () {
+    t.assert.deepStrictEqual(specialist(false, 500, { status: 0, deltaStart: 60 }), [500, 440, 1, false]);
+    t.assert.deepStrictEqual(specialist(false, 100, { status: 1, deltaStart: 750 }), [100, 0, 0, false]);
+    t.assert.deepStrictEqual(specialist(false, 100, { status: 0 }), [100, null, null, false]);
+});
+
+t.test('tasksLeft is null for every other step', function () {
+    var b = boot([]);
+    t.assert.strictEqual(b.Q.tasksLeft({ kind: b.S.QuestStep.BuffApplied, left: 3 }), null);
+    t.assert.strictEqual(b.Q.countsTasks({ kind: b.S.QuestStep.BuffApplied, trigger: { type: 45 } }), false);
 });
 
 // The one open step that asks to have 200 Recruits, as trigger or end condition.
