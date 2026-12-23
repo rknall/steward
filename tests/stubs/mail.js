@@ -6,7 +6,8 @@
  * gives the host game.createResponder ({ onResult, onFault }), a mail window
  * with a settable visible flag, the mail defs core/mail.js asks for (the
  * dismiss VO, ArrayCollection, MailUtils.CanCollectMail, the connection
- * manager's passive GetHeaders result) and one clock through S.kernel.now.
+ * manager's passive GetHeaders result) and one clock through S.kernel.now. Home is ready at once (zonegen ready)
+ * unless install(H, { settling: true }) leaves the zone rule to the test.
  *
  *   var AC = require('../stubs/actions');
  *   var MS = require('../stubs/mail');
@@ -22,6 +23,8 @@
  */
 
 'use strict';
+
+var ZG = require('./zonegen');
 
 var MSG_HEADERS = 1175;
 var MSG_BODY = 1177;
@@ -74,6 +77,11 @@ function install(H, opts) {
         coll:           coll,
         mail:           mail
     };
+
+    // Home counts as ready at once, so a send passes on the plain view rule.
+    // opts.settling leaves the zone's own settle rule for a test that
+    // installs its own provider.
+    if (opts.settling !== true) M.restoreZone = ZG.ready(S);
 
     S.kernel.now = function () { return M.t; };
     M.advance = function (ms) { M.t += ms; };

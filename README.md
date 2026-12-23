@@ -39,6 +39,7 @@ Steward builds on the work of others. A big thank you goes to them:
 | mining | Builds, upgrades, pauses and buffs the mines and masons on the home island. |
 | production | Keeps the timed production queues of the home island busy with automatic orders and buffs, managed in its own Steward production window. |
 | quests | Runs the home-island quests that you turn on. Starts and reads them, makes and uses quest items, pays costs, claims rewards and can run an adventure template that you pick. |
+| rebuild | Rebuilds exhausted wells and fields with the chosen well and field type. It rebuilds one at a time and verifies each rebuild on the grid. It records each send, so it never sends a rebuild twice. |
 | updater | Checks GitHub Releases, installs a chosen release and steps down to an older one. |
 
 ## Install

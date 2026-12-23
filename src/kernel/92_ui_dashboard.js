@@ -67,7 +67,8 @@
         { id: 'mail',        label: 'Mail' },
         { id: 'events',      label: 'Events' },
         { id: 'production',  label: 'Production' },
-        { id: 'quests',      label: 'Quests' }
+        { id: 'quests',      label: 'Quests' },
+        { id: 'rebuild',     label: 'Rebuild' }
     ];
 
     // Elements of the open dashboard that chrome() and activate() update.

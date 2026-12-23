@@ -2008,7 +2008,7 @@ t.test('no search is asked for unless the quest runs, is on and can be read', fu
         gone:       function (b) { b.quests = []; },
         off:        function (b) { change(b, WEDDING, false); },
         moduleOff:  function (b) { change(b, 'enabled', false); },
-        away:       function (b) { b.S.core.zone.isHome = function () { return false; }; },
+        away:       function (b) { b.S.core.zone.homeRefusal = function () { return b.S.core.zone.NOT_HOME; }; },
         held:       function (b) { b.S.kernel.foreign.held = function () { return 'held'; }; }
     };
     Object.keys(cases).forEach(function (k) {

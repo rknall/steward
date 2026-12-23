@@ -1,0 +1,74 @@
+<p class="ug-lead">Rebuilds exhausted wells and wheatfields on your home island, one at a time, with the type that you choose.</p>
+
+<h2 id="use-cases">What you can do</h2>
+
+<div class="ug-story">
+  <p class="ug-want">You want exhausted wells and fields rebuilt.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Economy Advisor from the Steward menu (Open Economy Advisor&hellip;) and select the Rebuild tab.</li>
+      <li>Under "Rebuild wells and fields", turn on "Rebuild on the home island".</li>
+      <li>Press Save. As an alternative, use the Steward menu: under Production, click "&#10005; Rebuild Wells and Fields". This changes the switch at once.</li>
+      <li>Stay on your home island.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Each depleted well or field gets the chosen building when a build-queue slot is free. The game calls these shells <em>depleted water deposit</em> and <em>depleted corn deposit</em>. The module rebuilds one shell per tick, and only on the home island. It checks each rebuild on its grid and records it. Thus it never sends a rebuild twice, also after a restart. The module waits while it cannot read the build list or the slots. It does nothing while you are not on the home island, and for about 20 seconds after you return to it. When the build queue is full, the tab shows "(Waiting for rebuild...)". The rebuild then goes out when a slot is free. While at least one shell is exhausted, the Overview tile shows how many entries still wait on their grid. If a rebuild never shows on its grid, check it in the game. Such a rebuild counts toward the rebuild breaker, which pauses rebuilding. The module is off until you turn it on.</dd>
+  </dl>
+</div>
+
+<div class="ug-story">
+  <p class="ug-want">You want to see how much is left in each well and field.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the Rebuild tab of the Economy Advisor.</li>
+      <li>Look at the Amount column of the table.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Each row shows what is left in the shell as an amount. If the game gives a maximum, the row also shows it (amount / maximum). An amount can be more than the maximum when you added to it yourself. A value that steward cannot read yet shows as <code>reading...</code>. Some buildings can keep this text, because their amount is not always available.</dd>
+  </dl>
+</div>
+
+<div class="ug-story">
+  <p class="ug-want">You want a different well or field type.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>In the settings card of the Rebuild tab, pick the well type and the field type from the dropdowns.</li>
+      <li>Press Save.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>New rebuilds use that type. The module does not change rebuilds that it already made.</dd>
+  </dl>
+</div>
+
+<h2>Settings</h2>
+<p>The settings are in the settings card of the Rebuild tab in the Economy Advisor. They are stored under <code>steward.rebuild</code> in the host settings file.</p>
+
+<div class="ug-set">
+  <h3><code>enabled</code></h3>
+  <p class="ug-def">Default: Off</p>
+  <p>The module switch. When it is off, the module does nothing. It is off by default, because rebuilding uses resources and build-queue slots.</p>
+  <p><em>Change it when</em> you want the module to rebuild exhausted wells and fields for you, or to stop.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>wellType</code></h3>
+  <p class="ug-def">Default: <code>Well</code></p>
+  <p>The building placed on an exhausted well. Allowed names: <code>Well</code> (Well), <code>Well_03</code> (Deep Well) and <code>Well_04</code> (Bottomless Well). For an unknown name, the module uses the first entry, <code>Well</code>.</p>
+  <p><em>Change it when</em> you want deeper wells than the plain one.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>fieldType</code></h3>
+  <p class="ug-def">Default: <code>Farmfield</code></p>
+  <p>The building placed on an exhausted field. Allowed names: <code>Farmfield</code> (Wheatfield), <code>Farmfield_03</code> (Medium Wheatfield) and <code>Farmfield_04</code> (Tightly Sown Wheatfield). For an unknown name, the module uses the first entry, <code>Farmfield</code>.</p>
+  <p><em>Change it when</em> you want a larger field than the plain one.</p>
+</div>
+
+<h2>Notes</h2>
+<ul>
+  <li>The record of each send is in <code>steward/state/ledger.json</code> in the data folder. The log category is <code>rebuild</code>.</li>
+  <li>A rebuild can go out, and then neither show on its grid nor fail for a long time. Its entry then becomes stale. The log tells you this once. The grid stays blocked until the entry is resolved. To reset the record manually, delete <code>ledger.json</code>.</li>
+</ul>

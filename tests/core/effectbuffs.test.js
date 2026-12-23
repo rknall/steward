@@ -4,6 +4,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var A = require('../stubs/army');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -56,6 +57,8 @@ function setup(amount) {
         for (var i = 0; i < env.list.length; i++) if (env.list[i].GetGrid() === g) return env.list[i];
         return null;
     };
+    // Home is ready at once; the settle window is the zone's own test.
+    ZG.ready(S);
     return { H: H, S: S, E: S.core.effectbuffs, sent: sent, env: env, buff: buff, defs: defs };
 }
 

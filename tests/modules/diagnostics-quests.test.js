@@ -7,6 +7,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var airfs = require('../stubs/airfs');
 var hostStubs = require('../stubs/host');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -45,6 +46,8 @@ function setup(opts) {
     var fs = airfs.make();
     var H = harness.boot({ host: { air: fs.air } });
     H.installZone(H.zone.zone().building(H.zone.building({ name: 'Bakery', grid: 4 })));
+    // Home is ready at once; the settle window is the zone's own test.
+    ZG.ready(H.Steward);
     H.host.game.quests = {
         GetQuestPool: function () {
             return { GetQuest_vector: function () { return opts.quests || []; } };

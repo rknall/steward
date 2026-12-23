@@ -561,7 +561,8 @@
             timeoutMs: ORDER_TIMEOUT_MS,
 
             precheck: function () {
-                if (!S.core.zone.isHome()) return 'not on the home zone';
+                var home = S.core.zone.homeRefusal();
+                if (home) return home;
                 if (typeof n !== 'number' || !(n > 0) || n !== Math.floor(n)) return 'invalid amount';
                 if (!pr || !pr.orderable) return 'not orderable';
                 if (typeof pr.perOrderMax === 'number' && n > pr.perOrderMax) return 'one run per order';
@@ -624,7 +625,8 @@
                 category:  'production',
                 timeoutMs: ORDER_TIMEOUT_MS,
                 precheck:  function () {
-                    if (!S.core.zone.isHome()) return 'not on the home zone';
+                    var home = S.core.zone.homeRefusal();
+                    if (home) return home;
                     if (typeof n !== 'number' || !(n > 0) || n !== Math.floor(n)) return 'invalid amount';
                     return 'unknown item';
                 },

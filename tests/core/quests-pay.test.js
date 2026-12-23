@@ -8,6 +8,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var A = require('../stubs/army');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 var QC = require('../stubs/quest-chain');
 
 var PAY_TYPE = 5;
@@ -32,6 +33,8 @@ function boot(pool, opts) {
             return stock[name] || 0;
         } };
     };
+    // Home is ready at once; the settle window is the zone's own test.
+    ZG.ready(H.Steward);
     var b = { H: H, S: H.Steward, Q: H.Steward.core.quests, pool: pool, stock: stock, sent: AC.wire(H) };
     H.host.game.quests = {
         GetQuestPool: function () {

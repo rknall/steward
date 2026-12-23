@@ -4,6 +4,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var A = require('../stubs/army');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 
 var assert = t.assert;
 
@@ -24,6 +25,8 @@ function acting(buffs) {
         if (env.onSend) env.onSend();
     };
     gi.isOnHomzone = function () { return env.home; };
+    // Home is ready at once; the settle window is the zone's own test.
+    ZG.ready(S);
     return { H: H, S: S, buffs: S.core.buffs, sent: sent, env: env };
 }
 
