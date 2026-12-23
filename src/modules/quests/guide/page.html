@@ -1,4 +1,4 @@
-<p class="ug-lead">Quests runs the home-island quests that you switch on. Steward starts each quest from its start item in the star menu. It opens the quest and shows the open steps. It makes and uses quest items and applies the buffs that a step asks for. It trains units, pays the costs and claims the reward. It can also run an adventure that a step asks for.</p>
+<p class="ug-lead">Quests runs the home-island quests that you switch on. Steward starts each quest from its start item in the star menu. It opens the quest and shows the open steps. It makes and uses quest items and applies the buffs that a step asks for. It puts refills on your deposits. It trains units, pays the costs and claims the reward. It can also run an adventure that a step asks for.</p>
 <h2>What you can do</h2>
 <div class="ug-story">
   <p class="ug-want">You want steward to start and claim a quest for you.</p>
@@ -27,7 +27,7 @@
     </ol></dd>
     <dt>Result</dt>
     <dd><p>The state is one of these: "Running", "Starting", "Unread", "User interaction required", "Finished", "Not started", "No start item" or "Unknown". "User interaction required" means that steward cannot continue without you. The line below the quest tells you why.</p>
-    <p>Each open step has a badge. The badge tells you what stops the step or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Waiting for a geologist", "Geologists are searching", "Waiting for the adventure run to end", "Short of" a resource, "Not orderable yet" or "Not supported yet". An adventure step has its own badges, for example "User runs the map" or "No map in the Star". Some steps show their progress, for example "2 of 5 done".</p></dd>
+    <p>Each open step has a badge. The badge tells you what stops the step or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Waiting for a geologist", "Geologists are searching", "No deposit to refill", "Deposits unreadable", "Waiting for the adventure run to end", "Short of" a resource, "Not orderable yet" or "Not supported yet". An adventure step has its own badges, for example "User runs the map" or "No map in the Star". Some steps show their progress, for example "2 of 5 done".</p></dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -101,11 +101,11 @@
 </figure>
 <h2>What steward does with a step</h2>
 <ul>
-  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It applies the buffs from your Star that a step asks you to apply. It also makes the items of the tabs "Buffs", "Resources" and "Deposits" in the Provision House, when a step asks you to make them. If the Provision House does not offer an item, steward can make it in the Rarity Provision House. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
+  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It applies the buffs from your Star that a step asks you to apply. It also makes the items of the tabs "Buffs", "Resources" and "Deposits" in the Provision House, when a step asks you to make them. It uses refills on your deposits. See "Refills on your deposits". If the Provision House does not offer an item, steward can make it in the Rarity Provision House. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
   <li><strong>It runs:</strong> an adventure, with the template that you selected for the step.</li>
   <li><strong>It searches:</strong> it sends geologists for the deposits that a step asks for, if the Geologists module is on. See "Geologist searches".</li>
   <li><strong>It waits:</strong> your economy must produce, gather, own or have the things. The step shows "Waiting".</li>
-  <li><strong>You do these:</strong> apply buffs for a step that names several items or only a building, use a deposit refill or a resource item, use the Trade Office, help friends, send explorers and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
+  <li><strong>You do these:</strong> apply buffs for a step that names several items or only a building, use refills for a step that names no deposit or several, use a resource item, use the Trade Office, help friends, send explorers and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
   <li>The letter quests have steps for you. For example, "Strange Idols" asks you to sell goods. The step then shows "Sell" with the goods and "at the Trade Office yourself". Steward does the other steps at the same time. It pays the costs of a part only after you complete your steps in that part.</li>
   <li>The quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy" ask for large payments. For example, "Wolf Puppy" asks for 56900 Wheat, 50900 Meat and 32900 Flour. Some steps ask for units, such as 200 Recruits or 100 Bowmen. These numbers come from a fan wiki. The list in the game is the correct one.</li>
 </ul>
@@ -148,8 +148,23 @@
   <li>Refills that you already have in the Star do not count. The step counts only new refills.</li>
   <li><strong>Steward orders all missing refills at the same time.</strong> The order starts only when you have the resources for all of them. Until then, the step shows "Short of" a resource.</li>
   <li>A large order keeps the Provision House busy for a long time. The automatic row and new orders for quest items wait behind it.</li>
-  <li>Steward does not use the refills on your deposits. They stay in the Star for you.</li>
+  <li>The refills that steward makes for such a step stay in the Star until a step asks you to use them.</li>
   <li>To make the refills yourself, switch "Make quest items" off.</li>
+</ul>
+<h2>Refills on your deposits</h2>
+<ul>
+  <li>A step can ask you to put units of refills on one type of deposit, for example 16000 units on your Meat deposits. The step shows "Refill Meat deposits" with its progress. Steward uses the refill units from your Star.</li>
+  <li><strong>The units are used up.</strong> Units that the step does not need stay in the Star.</li>
+  <li>Steward first fills the deposits that your buildings use. Then it fills the others. In each group, the deposit with the fewest units comes first.</li>
+  <li>By the client code, a deposit can go above its maximum.</li>
+  <li>Steward does not refill a deposit under a mine that takes nothing from it, because the game refuses the refill.</li>
+  <li><strong>The first refill after you load the scripts is at most 100 units.</strong> Until the game counts it, steward sends no other refill for any quest. After that, one send has at most 1000 units.</li>
+  <li>If the game does not count the first refill, its step shows "Applied, but not counted by the game". Then no quest gets a refill. Check the deposit and the step in the game. To let steward try again, switch that quest off and on, or reload the scripts. This can use up to 100 more units.</li>
+  <li>If your Star does not hold enough units, steward makes the missing refills in the Provision House. If the Provision House does not offer a refill for the deposit, it uses the Rarity Provision House. Before the game counts the first refill, steward makes only enough for 100 units. A production run can give more.</li>
+  <li>A step that asks you to make refills of the same type shares these orders.</li>
+  <li>If steward cannot make a refill and your Star has no units, the step shows "Not orderable yet".</li>
+  <li>"No deposit to refill" means that no deposit of this type on your home island can take a refill. Steward then makes no refills for the step. "Deposits unreadable" means that steward could not read the deposits. It reads them again later.</li>
+  <li>When "Apply quest items" is off, steward uses no refills and makes none for these steps. When "Make quest items" is off, steward uses only the units in your Star.</li>
 </ul>
 <h2>Aunt Irma's Gift Baskets</h2>
 <ul>
@@ -242,23 +257,23 @@
 <div class="ug-set">
   <h3><code>produce</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Make quest items": steward orders missing quest items in the Provision House. It also orders the items of the tabs "Buffs", "Resources" and "Deposits" that a quest asks you to make, and the buffs that it asks you to apply. If the Provision House does not offer an item, steward can order it in the Rarity Provision House, from the tabs "Buffs" and "Deposits". It also trains the units that a quest asks for in the barracks. The switch is in the "Quest settings" card.</p>
+  <p>"Make quest items": steward orders missing quest items in the Provision House. It also orders the items of the tabs "Buffs", "Resources" and "Deposits" that a quest asks you to make, and the buffs that it asks you to apply. It also orders the refills that a step asks you to put on your deposits. If the Provision House does not offer an item, steward can order it in the Rarity Provision House, from the tabs "Buffs" and "Deposits". It also trains the units that a quest asks for in the barracks. The switch is in the "Quest settings" card.</p>
   <p><em>Change it when</em> you want to make the items or train the units yourself.</p>
 </div>
 <div class="ug-set">
   <h3><code>apply</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Apply quest items": steward uses quest items on your buildings. It also applies the buffs from your Star that a quest asks you to apply. When it is off, steward also does not make buffs for those steps. The switch is in the "Quest settings" card.</p>
+  <p>"Apply quest items": steward uses quest items on your buildings. It also applies the buffs from your Star that a quest asks you to apply. It also puts refills from your Star on your deposits when a quest asks for it. When it is off, steward also does not make buffs or refills for those steps. The switch is in the "Quest settings" card.</p>
   <p><em>Change it when</em> you want to apply the items and buffs yourself.</p>
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>These quest parts are confirmed in the game: "A New Stone" (parts 1 to 4), "Save the Deers" (parts 1 to 5) and "Wolf Puppy" (part 1).</li>
+  <li>A whole run of "A New Stone" is confirmed in the game, with buffs that steward applied for a step. These quest parts are also confirmed: "Save the Deers" (parts 1 to 5) and "Wolf Puppy" (part 1).</li>
   <li>These functions are not yet confirmed in the game. Watch the first run of each.
     <ul>
-      <li>A whole run of "A New Stone", "Save the Deers" or "Wolf Puppy".</li>
+      <li>A whole run of "Save the Deers" or "Wolf Puppy".</li>
       <li>The quest "Mysterious Coin" and the letter quests.</li>
-      <li>The buffs that steward applies for a step.</li>
+      <li>Refills on your deposits.</li>
       <li>Orders in the Rarity Provision House.</li>
       <li>Orders for items of the tab "Resources" of the Provision House.</li>
       <li>Geologist searches and adventure runs for a step.</li>

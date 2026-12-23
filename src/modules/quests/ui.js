@@ -128,6 +128,9 @@
     WORK[S.QuestWork.RunGoing]     = { text: 'Running: {0}',                     kind: 'busy' };
     WORK[S.QuestWork.RunCounting]  = { text: 'Finished, waiting for the game to count it', kind: 'busy' };
 
+    // A step to use refills, {0} the resource of the deposit.
+    var REFILL_TEXT = 'Refill {0} deposits';
+
     // A geologist search. Its work detail tells whether a geologist is out for it.
     var SEARCH_TEXT = 'Search for {0}';
     var SEARCHING = { text: 'Geologists are searching', kind: 'busy' };
@@ -220,6 +223,8 @@
     }
 
     function stepText(step) {
+        // Every refill has the same item, so such a step is named by its deposit.
+        if (step.refill) return S.core.locale.format(REFILL_TEXT, [S.kernel.text.plain(S.core.locale.res(step.refill))]);
         var deposit = searchedName(step);
         if (deposit !== null) return S.core.locale.format(SEARCH_TEXT, [deposit]);
         if (step.item && step.kind === S.QuestStep.Unknown) return 'Unknown step: ' + itemName(step);
@@ -491,7 +496,8 @@
             'Train the units a quest asks for in the barracks.',
             h.toggle({ ns: 'quests', path: 'produce', label: 'Make quest items' })));
         $card.append(h.field('Apply quest items', 'Use quest items on your buildings. Also use the buffs from your Star that a ' +
-            'quest asks you to apply, on mines and masons first, then on farms, then on other workyards.',
+            'quest asks you to apply, on mines and masons first, then on farms, then on other workyards. ' +
+            'Also put refills from your Star on your deposits when a quest asks for it.',
             h.toggle({ ns: 'quests', path: 'apply', label: 'Apply quest items' })));
         return $card;
     }

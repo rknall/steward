@@ -390,6 +390,20 @@ t.test('a refill step tells how many items are left, where the yield can be read
     assert.strictEqual(text('BuffApplied', name, 0, 100), 'Apply ' + name + ': 0 of 16000 done');
 });
 
+t.test('a step to use refills names the deposit, any other step keeps its label', function () {
+    function text(refill, done) {
+        return lines(function (b) {
+            b.S.core.locale.res = function (k) { return k === 'Meat' ? '<b>Meat</b>' : k; };
+            return [full(b, 'BuffApplied', { item: 'FillDeposit', amount: 16000, done: done, refill: refill })];
+        })[0];
+    }
+    assert.strictEqual(text('Meat', 100), 'Refill Meat deposits: 100 of 16000 done');
+    assert.strictEqual(text('Meat', null), 'Refill Meat deposits (16000)');
+    [false, null, ''].forEach(function (refill) {
+        assert.strictEqual(text(refill, 100), 'Apply FillDeposit: 100 of 16000 done');
+    });
+});
+
 t.test('a basket step names the baskets and counts them once, and the setting names the tabs', function () {
     assert.strictEqual(lines(function (b) {
         b.S.core.production.yieldIn = function () { return 1; };
@@ -414,7 +428,8 @@ t.test('the item switches say which buffs are made and used, and name the Rarity
     var text = render(b).text();
     assert.ok(text.indexOf('and the buffs it asks you to apply') >= 0);
     assert.ok(text.indexOf('Use quest items on your buildings. Also use the buffs from your Star that a quest asks you to apply, ' +
-        'on mines and masons first, then on farms, then on other workyards.') >= 0);
+        'on mines and masons first, then on farms, then on other workyards. ' +
+        'Also put refills from your Star on your deposits when a quest asks for it.') >= 0);
     assert.ok(text.indexOf('Rarity Provision House') < 0);
     b.api.rare = { PAGES: ['0', '2'] };
     b.S.core.locale.known = function (cat, k) { return cat === 'LAB' && { BuffGroup0: 'Puffer', BuffGroup2: 'Vorkommen' }[k] || null; };
