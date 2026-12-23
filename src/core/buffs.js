@@ -738,13 +738,14 @@
     // when another part was unreadable; without one, any unreadable part leaves
     // the answer open. The pass makes the rule and the null test below see the
     // same group read, and lets a caller's own pass judge many buildings on one
-    // read of the definition.
-    function reaches(name, buildingName) {
+    // read of the definition. workyard true lets the Workyard token match too;
+    // the caller then has to know that the building is a workyard.
+    function reaches(name, buildingName, workyard) {
         if (typeof buildingName !== 'string' || !buildingName) return null;
         return S.kernel.hostRead.pass(function () {
             var targets = S.kernel.hostRead.cached('buffs.targetsRead|' + name, function () { return targetsRead(name); });
             var group = S.kernel.hostRead.cached('buffs.groupRead|' + name, function () { return groupRead(name); });
-            if (viaOf(targets || [], group || '', buildingName, false) !== null) return true;
+            if (viaOf(targets || [], group || '', buildingName, workyard === true) !== null) return true;
             if (targets === null || group === null || groupHas(group, buildingName) === null) return null;
             return false;
         });

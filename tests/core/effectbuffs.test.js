@@ -327,3 +327,47 @@ t.test('apply: waits while autoTSO runs in this client', function () {
     s.H.ctx.aQueue = { queue: [], last: s.S.kernel.now() };
     refused(s, s.S.kernel.foreign.HELD);
 });
+
+// ---- workyard targets -----------------------------------------------------------
+
+var FISH = 'ProductivityBuffLvl1';
+
+// A building of the given kind; undefined leaves the kind unreadable.
+function yard(name, grid, ui) {
+    var b = bui(name, grid);
+    b.GetGOContainer = function () { return { ui: ui }; };
+    return b;
+}
+
+t.test('targets: with workyards, only workyards the buff reaches', function () {
+    var s = setup(1);
+    s.defs[FISH] = def(0, 'Workyard, Residence');
+    s.env.list = [yard('Farm', 30, 'workyard'), yard('Residence', 10, 'residence'), yard('IronMine', 20, 'workyard')];
+    assert.deepStrictEqual(plain(s.E.targets(FISH, { workyards: true })),
+        [{ name: 'IronMine', grid: 20 }, { name: 'Farm', grid: 30 }]);
+    assert.deepStrictEqual(plain(s.E.targets(FISH)), [{ name: 'Residence', grid: 10 }], 'unchanged without it');
+    s.env.list = [yard('Residence', 10, 'residence')];
+    assert.deepStrictEqual(plain(s.E.targets(FISH, { workyards: true })), []);
+});
+
+t.test('targets: a match whose kind is unreadable is never a target', function () {
+    var s = setup(1);
+    s.defs[FISH] = def(0, 'Workyard');
+    s.env.list = [yard('Farm', 30, undefined)];
+    assert.strictEqual(s.E.targets(FISH, { workyards: true }), null);
+    s.env.list = [yard('Farm', 30, undefined), yard('Farm', 40, 'workyard'), yard('IronMine', 50, undefined)];
+    assert.deepStrictEqual(plain(s.E.targets(FISH, { workyards: true })), [{ name: 'Farm', grid: 40 }]);
+});
+
+t.test('targets: the kind is asked only of buildings the item reaches', function () {
+    var s = setup(1);
+    var asked = [];
+    s.defs[FISH] = def(0, 'Farm');
+    s.S.core.buildings.isWorkyard = function (b) { asked.push(b.GetGrid()); return true; };
+    s.env.list = [bui('Bakery', 1), bui('Farm', 2), bui('Farm', 3)];
+    s.E.targets(FISH, { workyards: true });
+    assert.deepStrictEqual(asked, [2], 'and once per name');
+    asked = [];
+    s.E.targets(FISH);
+    assert.deepStrictEqual(asked, []);
+});

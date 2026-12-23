@@ -167,3 +167,168 @@ t.test('a verified apply logs the host names with their keys', function () {
     t.assert.deepStrictEqual(l[0].args.slice(0, 6),
         ['buffed', 'T:Bakery (Bakery)', 'on grid', 4, 'with', 'T:Fish (Fish)']);
 });
+
+// ---- claims between engines -------------------------------------------------
+
+// setup() plus a second engine and one clock for the breakers and the claims.
+function setupTwo() {
+    var env = setup();
+    env.other = env.S.core.buffing.create({ category: 'othercat', label: 'other breaker' });
+    env.other.breaker.clock = function () { return env.T; };
+    env.S.kernel.now = function () { return env.T; };
+    env.CLAIM_MS = env.S.core.buffing.CLAIM_MS;
+    return env;
+}
+
+// Engine b's verdict on a free building at the grid.
+function ask(b, grid) { return b.eligible({ grid: grid }, {}); }
+
+t.test('a grid one engine said Ok to is skipped by the other, never by itself', function () {
+    var env = setupTwo();
+    var V = env.S.BuffVerdict;
+    t.assert.strictEqual(ask(env.e, 5), V.Ok);
+    t.assert.strictEqual(ask(env.other, 5), V.Skip);
+    t.assert.strictEqual(ask(env.other, 6), V.Ok);
+    t.assert.strictEqual(ask(env.e, 5), V.Ok);
+    t.assert.strictEqual(ask(env.e, 6), V.Skip);
+    t.assert.strictEqual(env.other.claim(5), false);
+    t.assert.strictEqual(env.e.claim(5), true);
+});
+
+t.test('a verdict other than Ok claims nothing', function () {
+    var env = setupTwo();
+    var V = env.S.BuffVerdict;
+    t.assert.strictEqual(env.e.eligible({ grid: 5, block: 'buffed' }, {}), V.Skip);
+    t.assert.strictEqual(ask(env.other, 5), V.Ok);
+    for (var g = 10; g < 15; g++) applyAndFinish(env, g, unseen(env));
+    t.assert.strictEqual(ask(env.e, 7), V.Stop);
+    t.assert.strictEqual(ask(env.other, 7), V.Ok);
+});
+
+t.test('a verified or refused apply releases the claim', function () {
+    var env = setupTwo();
+    var V = env.S.BuffVerdict;
+    ['Verified', 'Refused'].forEach(function (name, i) {
+        var grid = 5 + i;
+        t.assert.strictEqual(ask(env.e, grid), V.Ok);
+        t.assert.strictEqual(env.e.apply(grid, 'Bakery', 'Fish', false), true);
+        t.assert.strictEqual(ask(env.other, grid), V.Skip, name + ': still in flight');
+        env.attempts[i].onDone({ status: R(env)[name], sends: 1, reason: '' });
+        t.assert.strictEqual(ask(env.other, grid), V.Ok, name);
+    });
+});
+
+t.test('a failed apply keeps the other engine off the grid for the hold', function () {
+    var env = setupTwo();
+    var V = env.S.BuffVerdict;
+    applyAndFinish(env, 5, unseen(env));
+    env.T += env.S.core.buffing.HOLD_MS - 1;
+    t.assert.strictEqual(ask(env.other, 5), V.Skip);
+    env.T += 1;
+    t.assert.strictEqual(ask(env.other, 5), V.Ok);
+});
+
+t.test('a claim without an attempt ends after CLAIM_MS', function () {
+    var env = setupTwo();
+    var V = env.S.BuffVerdict;
+    ask(env.e, 5);
+    env.T += env.CLAIM_MS - 1;
+    t.assert.strictEqual(ask(env.other, 5), V.Skip);
+    env.T += 1;
+    t.assert.strictEqual(ask(env.other, 5), V.Ok);
+});
+
+t.test('a skip through a claim spends no breaker probe', function () {
+    var env = setupTwo();
+    var V = env.S.BuffVerdict;
+    for (var g = 10; g < 15; g++) applyAndFinish(env, g, unseen(env));
+    env.T += env.e.breaker.COOLDOWN_MS;
+    ask(env.other, 5);
+    t.assert.strictEqual(ask(env.e, 5), V.Skip);
+    t.assert.strictEqual(ask(env.e, 6), V.Ok, 'the probe is still there');
+    t.assert.strictEqual(ask(env.e, 7), V.Stop);
+});
+
+t.test('an old queue entry never takes over the claim of another engine', function () {
+    var env = setupTwo();
+    var V = env.S.BuffVerdict;
+    var results = 0;
+    ask(env.e, 5);
+    env.T += env.CLAIM_MS + 1;
+    t.assert.strictEqual(ask(env.other, 5), V.Ok);
+    env.H.clearLogs();
+    t.assert.strictEqual(env.e.apply(5, 'Bakery', 'Fish', false, function () { results++; }), false);
+    t.assert.strictEqual(env.attempts.length, 0);
+    t.assert.strictEqual(results, 0);
+    t.assert.strictEqual(lines(env, 'error').length, 0);
+    var l = lines(env, 'log');
+    t.assert.strictEqual(l.length, 1);
+    t.assert.ok(l[0].args.join(' ').indexOf('another buff is on its way there') >= 0);
+    t.assert.deepStrictEqual(Object.keys(env.e.holds()), []);
+    t.assert.strictEqual(env.e.breaker.snapshot().run, 0);
+    t.assert.strictEqual(env.e.claim(5), false, 'the other claim stands');
+
+    t.assert.strictEqual(env.other.apply(5, 'Bakery', 'Fish', false), true);
+    env.attempts[0].onDone({ status: R(env).Verified, sends: 1 });
+    t.assert.strictEqual(env.e.apply(5, 'Bakery', 'Fish', false), true);
+});
+
+t.test('an old queue entry starts when no other engine wants the grid', function () {
+    var env = setupTwo();
+    ask(env.e, 5);
+    env.T += env.CLAIM_MS + 1;
+    t.assert.strictEqual(env.e.apply(5, 'Bakery', 'Fish', false), true);
+    t.assert.strictEqual(ask(env.other, 5), env.S.BuffVerdict.Skip, 'the apply claimed it again');
+});
+
+t.test('a late result leaves the claim of another engine alone', function () {
+    var env = setupTwo();
+    env.e.apply(5, 'Bakery', 'Fish', false);
+    env.e.apply(6, 'Bakery', 'Fish', false);
+    env.T += env.CLAIM_MS + 1;
+    ask(env.other, 5);
+    ask(env.other, 6);
+    env.attempts[0].onDone(unseen(env));
+    env.attempts[1].onDone({ status: R(env).Verified, sends: 1 });
+    t.assert.strictEqual(env.e.claim(5), false);
+    t.assert.strictEqual(env.e.claim(6), false);
+    env.T += env.CLAIM_MS;
+    t.assert.strictEqual(env.e.claim(5), true, 'not stretched to the hold');
+});
+
+t.test('an attempt that does not start releases the claim', function () {
+    var env = setupTwo();
+    env.startOk = false;
+    ask(env.e, 5);
+    t.assert.strictEqual(env.e.apply(5, 'Bakery', 'Fish', false), false);
+    t.assert.strictEqual(ask(env.other, 5), env.S.BuffVerdict.Ok);
+});
+
+t.test('judge alone gives the holds, misses and log lines of apply', function () {
+    function outcome(byJudge) {
+        var env = setupTwo();
+        var A = R(env);
+        [{ status: A.Verified, sends: 1 }, unseen(env),
+         { status: A.Failed, sends: 0, reason: 'threw' },
+         { status: A.Refused, sends: 0, reason: 'blocked' }].forEach(function (r, i) {
+            if (byJudge) env.e.judge(i + 1, 'Bakery', 'Fish')(r);
+            else applyAndFinish(env, i + 1, r);
+        });
+        return JSON.parse(JSON.stringify({
+            holds: env.e.holds(), breaker: env.e.breaker.snapshot(),
+            logs: ['log', 'warn', 'debug', 'error'].map(function (level) {
+                return lines(env, level).map(function (l) { return l.args; });
+            }),
+            other: [1, 2, 3, 4].map(function (g) { return ask(env.other, g); })
+        }));
+    }
+    t.assert.deepStrictEqual(outcome(true), outcome(false));
+});
+
+t.test('foreignClaims lists the grids of another script, empty on a failed read', function () {
+    var env = setup();
+    env.S.kernel.foreign.busyGrids = function () { return [7, 9]; };
+    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(env.S.core.buffing.foreignClaims())), { 7: true, 9: true });
+    env.S.kernel.foreign.busyGrids = function () { throw new Error('boom'); };
+    t.assert.deepStrictEqual(JSON.parse(JSON.stringify(env.S.core.buffing.foreignClaims())), {});
+});

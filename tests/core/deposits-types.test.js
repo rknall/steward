@@ -87,3 +87,15 @@ t.test('minLevel gives the host level gate per deposit and -1 for an unknown nam
     var rows = H.Steward.core.deposits.types();
     for (var i = 0; i < rows.length; i++) t.assert.strictEqual(min(rows[i].name), rows[i].minLevel);
 });
+
+t.test('typeOfBuilding names the type of a mine or mason, null for the rest', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var of = H.Steward.core.deposits.typeOfBuilding;
+    t.assert.strictEqual(of('IronMine'), 'IronOre');
+    t.assert.strictEqual(of('EpicIronMine'), 'IronOre');
+    t.assert.strictEqual(of('Mason'), 'Stone');
+    t.assert.strictEqual(of('MarbleMason'), 'Marble');
+    ['MineDepletedDepositIronOre', 'Farm', '', null, undefined].forEach(function (name) {
+        t.assert.strictEqual(of(name), null);
+    });
+});

@@ -2189,3 +2189,12 @@ t.test('reaches: a missing or throwing group container is null, and one failed r
     calls = 0;
     assert.strictEqual(s.buffs.buildingBuffMatch('Both', 'IronMine', false), false);
 });
+
+t.test('reaches: the Workyard token matches only when the caller says workyard', function () {
+    var s = setup({ buffs: [], buffDefs: BDEFS });
+    withGroups(s);
+    assert.strictEqual(s.buffs.reaches('ByWorkyard', 'IronMine', true), true);
+    assert.strictEqual(s.buffs.reaches('ByWorkyard', 'IronMine', false), false);
+    assert.strictEqual(s.buffs.reaches('ByWorkyard', 'IronMine'), false);
+    assert.strictEqual(s.buffs.reaches('Elsewhere', 'IronMine', true), false);
+});
