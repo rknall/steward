@@ -7,13 +7,13 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open the Steward dashboard (<strong>Open Dashboard…</strong> in the <strong>~Steward~</strong> menu) and select the <strong>Geologists</strong> tab.</li>
+      <li>Open the dashboard (<strong>Open Dashboard…</strong> in the <strong>~Steward~</strong> menu). Then select the <strong>Geologists</strong> tab.</li>
       <li>In the <strong>Geologists</strong> card, turn on <strong>Send geologists</strong>.</li>
-      <li>In the <strong>DEPOSITS TO SEARCH</strong> table, switch <strong>Search</strong> on for each deposit you want, and set <strong>Max</strong>, the number to keep on the map.</li>
-      <li>Click <strong>Save</strong>, and stay on your home island.</li>
+      <li>In the <strong>DEPOSITS TO SEARCH</strong> table, turn on <strong>Search</strong> for each deposit you want. Then set <strong>Max</strong>, the number to keep on the map.</li>
+      <li>Click <strong>Save</strong>. Stay on your home island.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>For each deposit you search, steward counts what is on the map plus what geologists are already searching for. If that is below <strong>Max</strong>, it sends the best idle geologist for the missing ones, one send after another with the <strong>Delay between sends</strong> pause. A number in the <strong>On map</strong> column is marked when it is below <strong>Max</strong>. The module is off until you turn it on.</dd>
+    <dd>For each deposit you search, steward counts what is on the map plus what geologists are already searching for. If that count is below <strong>Max</strong>, it sends the best idle geologist for each missing one. It makes one send after another, with the <strong>Delay between sends</strong> pause. If a number in the <strong>On map</strong> column is below <strong>Max</strong>, it is marked. The module is off until you turn it on.</dd>
   </dl>
 </div>
 
@@ -24,10 +24,10 @@
     <dd><ol>
       <li>In the <strong>DEPOSITS TO SEARCH</strong> table, click the word <strong>default</strong> after the <strong>Search</strong> switch of a deposit.</li>
       <li>In the row that opens, tick the kinds of geologist that may search this deposit. Each chip shows how many geologists you own of that kind.</li>
-      <li>Click <strong>Save</strong>. To undo, open the row again and click <strong>Back to default</strong>.</li>
+      <li>Click <strong>Save</strong>. To undo the override, open the row again. Then click <strong>Back to default</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The word reads <strong>override</strong> for that deposit. Only the ticked kinds search it, and a kind ticked for any deposit is kept for the deposits that list it and stays idle otherwise. A kind covers every geologist of that kind, now and later.</dd>
+    <dd>The word reads <strong>override</strong> for that deposit. Only the ticked kinds search it. A kind ticked for any deposit is kept for the deposits that list it and stays idle otherwise. A kind covers every geologist of that kind, now and later.</dd>
   </dl>
 </div>
 
@@ -37,11 +37,11 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>On the <strong>Geologists</strong> tab, read the <strong>Live state</strong> table: <strong>Geologist</strong>, <strong>Status</strong>, <strong>Best deposit</strong> and <strong>Searching</strong>.</li>
-      <li>Use the chips <strong>All</strong>, <strong>Busy</strong>, <strong>Idle</strong> and <strong>With a trait</strong> to narrow it.</li>
+      <li>Use the chips <strong>All</strong>, <strong>Busy</strong>, <strong>Idle</strong> and <strong>With a trait</strong> to filter the table.</li>
       <li>Click <strong>Show ranking in log</strong> for a per-deposit ranking in the log.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd><strong>Best deposit</strong> shows the deposit a trait favours, with its amount and time factors. <strong>Show ranking in log</strong> runs at once, with no Save, and ranks only the geologists the module could actually send to each deposit.</dd>
+    <dd><strong>Best deposit</strong> shows the deposit a trait favours, with its amount and time factors. <strong>Show ranking in log</strong> runs at once, with no Save. It ranks only the geologists that the module could actually send to each deposit.</dd>
   </dl>
 </div>
 
@@ -54,7 +54,7 @@
       <li>Click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Depleted deposit buildings of the deposit types you manage are removed on your home island, one at a time. A deposit that still holds ore is never touched, and a deposit that is already being torn down is not sent a second removal order.</dd>
+    <dd>On your home island, steward removes depleted deposit buildings of the deposit types you manage, one at a time. It never touches a deposit that still holds ore. It does not send a second removal order to a deposit that is already being torn down.</dd>
   </dl>
 </div>
 
@@ -65,11 +65,11 @@
     <dd><ol>
       <li>In the game, save your geologist template (F4).</li>
       <li>On the <strong>Geologists</strong> tab, in the <strong>Template</strong> card, set <strong>Mode</strong> to <strong>Template</strong>.</li>
-      <li>Next to <strong>Template</strong>, click <strong>Import…</strong> and pick the file. A preview lists each geologist with its deposit and state, including skipped rows and why.</li>
-      <li>Optionally turn on <strong>Ignore max for template geologists</strong>, then click <strong>Save</strong>.</li>
+      <li>Next to <strong>Template</strong>, click <strong>Import…</strong>. Then select the file. A preview lists each geologist with its deposit and state. It includes the skipped rows and the reason for each.</li>
+      <li>Optionally, turn on <strong>Ignore max for template geologists</strong>. Then click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Each listed geologist leaves the automatic pool and is sent to the deposit its template entry names; geologists not in the file stay automatic. With <strong>Ignore max</strong> on, an idle template geologist is sent whatever the deposit row's <strong>Search</strong> switch or <strong>Max</strong> says. With it off, template geologists fill the wanted slots first, and one whose deposit has Search off or a max of 0 waits. A geologist you pinned by name in <code>overrides</code> follows that instead. The live table shows the template deposit and a <strong>template</strong> tag, and sends are logged with <code>(template)</code>. Import is refused if the specialist list or the player level cannot be read in full.</dd>
+    <dd>Each listed geologist leaves the automatic pool. Steward sends it to the deposit that its template entry names. Geologists that are not in the file stay automatic. With <strong>Ignore max</strong> on, an idle template geologist is sent whatever the deposit row's <strong>Search</strong> switch or <strong>Max</strong> says. With it off, template geologists fill the wanted slots first, and one whose deposit has Search off or a max of 0 waits. A geologist that you pinned by name in <code>overrides</code> follows that list instead. The live table shows the template deposit and a <strong>template</strong> tag. The log marks these sends with <code>(template)</code>. If steward cannot read the specialist list or the player level in full, it refuses the import.</dd>
   </dl>
 </div>
 
@@ -79,27 +79,27 @@
 </figure>
 
 <h2 id="settings">Settings</h2>
-<p>Switches and numbers are changed on the <strong>Geologists</strong> tab and take effect after <strong>Save</strong>.</p>
+<p>Change switches and numbers on the <strong>Geologists</strong> tab. They take effect after <strong>Save</strong>.</p>
 
 <div class="ug-set">
   <h3><code>enabled</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Send geologists</strong> switch. When off, no geologist is sent and nothing is removed.</p>
+  <p>The <strong>Send geologists</strong> switch. When it is off, steward sends no geologist and removes nothing.</p>
   <p><em>Change it when</em> you want steward to take over searching, or to take it back yourself.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>dispatchDelay</code></h3>
   <p class="ug-def">Default: 1500 ms</p>
-  <p>The <strong>Delay between sends</strong>: the pause between two geologists sent in one pass.</p>
+  <p>The <strong>Delay between sends</strong>: the pause between two geologists sent in one check.</p>
   <p><em>Change it when</em> you want a gentler or a faster pace.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>removeDepleted</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Remove depleted deposits</strong> switch. When on, steward removes depleted deposit buildings of the managed types on the home island, which frees their grid for new searches.</p>
-  <p><em>Change it when</em> depleted deposits are blocking space you want searched again.</p>
+  <p>The <strong>Remove depleted deposits</strong> switch. When it is on, steward removes depleted deposit buildings of the managed types on the home island. This frees their grid for new searches.</p>
+  <p><em>Change it when</em> depleted deposits block space that you want searched again.</p>
 </div>
 
 <div class="ug-set">
@@ -112,52 +112,52 @@
 <div class="ug-set">
   <h3><code>deposits.max</code></h3>
   <p class="ug-def">Default: Stone 8, bronze ore 6, marble 10, iron ore 19, gold ore 9, coal 6, granite 6, titanium ore 4, salpeter 4</p>
-  <p>The <strong>Max</strong> column: how many deposits of the type steward keeps on the map. Searches are sent while the count on the map plus the count being searched for is below it. The defaults are the values used by other TSO helper scripts against the live game.</p>
+  <p>The <strong>Max</strong> column: how many deposits of the type steward keeps on the map. Steward sends searches while the count on the map plus the count being searched for is below this number. The defaults are the values used by other TSO helper scripts against the live game.</p>
   <p><em>Change it when</em> you want more or fewer of a deposit for your zone or play style.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>deposits.kinds</code></h3>
   <p class="ug-def">Default: none, so any geologist whose kind is not reserved may search</p>
-  <p>The kinds of geologist that may search a deposit, set with the <strong>default</strong> / <strong>override</strong> word of the row. Clearing the list brings the deposit back to the default.</p>
+  <p>The kinds of geologist that may search a deposit, set with the <strong>default</strong> / <strong>override</strong> word of the row. If you clear the list, the deposit goes back to the default.</p>
   <p><em>Change it when</em> a special kind of geologist should be saved for particular deposits.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>overrides</code></h3>
   <p class="ug-def">Default: none</p>
-  <p>Pins a named geologist to a list of deposits: it is only considered for those. A geologist must pass both this and the kind rule above. It is not shown on the tab; it is edited in the settings file by hand.</p>
+  <p>Pins a named geologist to a list of deposits: it is only considered for those. A geologist must pass both this rule and the kind rule above. This setting is not shown on the tab. To change it, edit the settings file by hand.</p>
   <p><em>Change it when</em> one named geologist should only ever search certain deposits.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>mode</code></h3>
   <p class="ug-def">Default: Auto</p>
-  <p>The <strong>Mode</strong> list: <strong>Auto</strong> chooses geologists as before; <strong>Template</strong> sends the geologists listed in the imported template to their deposit. Anything else stored reads as Auto.</p>
+  <p>The <strong>Mode</strong> list: <strong>Auto</strong> chooses geologists as before. <strong>Template</strong> sends the geologists listed in the imported template to their deposit. Steward reads any other stored value as Auto.</p>
   <p><em>Change it when</em> the game's own F4 template should decide for the geologists it lists.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>ignoreMax</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>The <strong>Ignore max for template geologists</strong> switch. When on, template geologists are sent to their deposit whenever idle, regardless of that deposit's Search switch, Max or how many are on the map.</p>
+  <p>The <strong>Ignore max for template geologists</strong> switch. When it is on, steward sends template geologists to their deposit whenever they are idle. It does this regardless of that deposit's Search switch, Max or how many are on the map.</p>
   <p><em>Change it when</em> the template should be followed exactly.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>template</code></h3>
   <p class="ug-def">Default: none</p>
-  <p>The <strong>Template</strong> field: the imported file's entries, shown as the file name, the entry count and the import date. It is stored on <strong>Save</strong> and used only in mode Template.</p>
-  <p><em>Change it when</em> you saved a new template in the game; import it again.</p>
+  <p>The <strong>Template</strong> field: the imported file's entries, shown as the file name, the entry count and the import date. Steward stores it on <strong>Save</strong> and uses it only in mode Template.</p>
+  <p><em>Change it when</em> you saved a new template in the game. Import it again.</p>
 </div>
 
 <h2 id="notes">Notes</h2>
 <ul>
-  <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting, and it resumes by itself after you are back home.</li>
-  <li>A search that may have finished while you were away from home is not counted as a failed send.</li>
-  <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, removing depleted deposits waits and is tried again on a later pass, unless <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
+  <li>The module works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting. It continues by itself after you are back home.</li>
+  <li>If a search may have finished while you were away from home, steward does not count it as a failed send.</li>
+  <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, the removal of depleted deposits waits. Steward tries it again on a later check. The removal does not wait if <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
   <li>The game's per-deposit default task (F4) is now read per deposit kind, including values such as <code>0,s</code>.</li>
-  <li>The best geologist for a deposit is chosen by search amount first and speed second.</li>
-  <li>If the list of geologists could not be read in full, steward sends nothing that pass; the tab then says the geologists could not be read.</li>
+  <li>Steward chooses the best geologist for a deposit by search amount first and speed second.</li>
+  <li>If steward could not read the list of geologists in full, it sends nothing in that check. The tab then says that the geologists could not be read.</li>
   <li>The Overview tab has a Geologists tile with the busy count and how many deposit types are below their max.</li>
 </ul>

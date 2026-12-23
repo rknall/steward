@@ -6,35 +6,35 @@
 <ul>
   <li>Check that <code>user_steward.js</code> is in the client's <code>userscripts/</code> folder (<code>&lt;TSO client folder&gt;/userscripts/</code>).</li>
   <li>Reload scripts from the client menu, or restart the client.</li>
-  <li>Open the client's scripts manager and check that steward is not switched off. If it was switched off while steward ran, reloading does not stop it, so restart the client.</li>
+  <li>Open the client's scripts manager. Then check that steward is not turned off. If it was turned off while steward ran, a reload does not stop it, so restart the client.</li>
   <li>Look under the client's <code>Tools</code> menu: with a menu style other than grouped, steward sits there.</li>
 </ul>
 
 <h2>Steward does nothing</h2>
 <ul>
-  <li>Look at the first item of the menu. <code>Steward: &#10005; Paused</code> means everything is paused. Click it to resume, or use <code>Automation</code> on the dashboard's Overview.</li>
+  <li>Look at the first item of the menu. <code>Steward: &#10005; Paused</code> means that everything is paused. To resume, click it or use <code>Automation</code> on the dashboard's Overview.</li>
   <li>Check that the module is on: its quick toggle in the menu shows <code>&#10003;</code>, and the dashboard tab's dot is lit.</li>
-  <li>Check the menu's status line. <code>queue held N min</code> means a dialog on screen is holding the actions; close it. If no steward window is visible, the game layer may be covering it, and restarting the client clears that.</li>
-  <li>If the status line says <code>autoTSO running</code>, steward holds map starts, building and deposit removal on purpose; see <a href="#autotso-holds">Map starts, building or deposit removal wait</a>. If it says <code>drunkenMiner busy</code>, see <a href="#drunkenminer-holds">Mine building and pauses wait for drunkenMiner</a>.</li>
+  <li>Check the menu's status line. <code>queue held N min</code> means that a dialog on screen is holding the actions. Close it. If no steward window is visible, the game layer may be covering it. A restart of the client clears that.</li>
+  <li>If the status line says <code>autoTSO running</code>, steward holds map starts, building and deposit removal on purpose. See <a href="#autotso-holds">Map starts, building or deposit removal wait</a>. If it says <code>drunkenMiner busy</code>, see <a href="#drunkenminer-holds">Mine building and pauses wait for drunkenMiner</a>.</li>
   <li>Look in the log for a <code>heartbeat</code> line about every 15 minutes. No heartbeat for longer means the timer stopped.</li>
   <li>A <code>tick gap</code> warning says the timer was held back, for example by a locked or disconnected session.</li>
-  <li>When the game reports a lost server connection, steward holds all modules and the queue until the connection is back, then resumes by itself. The log has a <code>connection lost</code> warning and, later, <code>connection restored</code>; heartbeat lines end with <code>connection lost</code> and the seconds so far. The first <code>connection lost</code> warning is followed by a <code>send journal</code> block: the last sends steward made before the drop (up to 100, from the last 5 minutes), also saved as <code>sendjournal-&lt;zone&gt;-&lt;time&gt;.json</code> in <code>dumps/</code>. Attach it to a problem report. If the client never reconnects, restart it.</li>
-  <li>Explorers, Geologists, Mining and Production work only on your home island. On an adventure map, while a map loads, and for about 20 seconds after you return home, they wait by design. The log then has <code>home-only modules held</code> with the reason, and <code>home ready</code> when they resume.</li>
+  <li>When the game reports a lost server connection, steward holds all modules and the queue until the connection is back. Then it continues by itself. The log has a <code>connection lost</code> warning and, later, <code>connection restored</code>. Heartbeat lines end with <code>connection lost</code> and the seconds so far. After the first <code>connection lost</code> warning, a <code>send journal</code> block follows. It lists the last sends that steward made before the connection was lost (up to 100, from the last 5 minutes). Steward also saves it as <code>sendjournal-&lt;zone&gt;-&lt;time&gt;.json</code> in <code>dumps/</code>. Attach it to a problem report. If the client never reconnects, restart it.</li>
+  <li>Explorers, Geologists, Mining and Production work only on your home island. On an adventure map, while a map loads, and for about 20 seconds after you return home, they wait by design. The log then has <code>home-only modules held</code> with the reason, and <code>home ready</code> when they continue.</li>
 </ul>
 
 <h2 id="autotso-holds">Map starts, building or deposit removal wait</h2>
-<p>Steward and autoTSO (<code>user_auto.js</code>) both start maps, build and remove deposits, so they must not act at the same time. When steward sees autoTSO running in the same client, it writes one warning to the log (category <code>foreign</code>), shows one alert in the game and adds <code>autoTSO running: map starts and building held</code> to the menu status line. It then waits instead of sending map starts, building (placing, rebuilding, upgrading) and deposit removal. Adventures keeps running and shows a wait line; Mining and Geologists wait and try again. Army raises and run starts are not held.</p>
+<p>Steward and autoTSO (<code>user_auto.js</code>) both start maps, build and remove deposits, so they must not act at the same time. When steward sees autoTSO running in the same client, it writes one warning to the log (category <code>foreign</code>) and shows one alert in the game. It also adds <code>autoTSO running: map starts and building held</code> to the menu status line. It then waits instead of sending map starts, building (placing, rebuilding, upgrading) and deposit removal. Adventures keeps running and shows a wait line. Mining and Geologists wait and try again. Army raises and run starts are not held.</p>
 <ul>
-  <li>To end the wait, stop or remove autoTSO. It has no shutdown, so it counts as running until about 2 minutes after its last action, and a removed script stays loaded until you restart the client. The log says when autoTSO is no longer running.</li>
-  <li>To run both on purpose, turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>) and press Save. It is off by default.</li>
+  <li>To end the wait, stop or remove autoTSO. It has no shutdown, so it counts as running until about 2 minutes after its last action. For the same reason, a removed script stays loaded until you restart the client. The log says when autoTSO is no longer running.</li>
+  <li>To run both on purpose, turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>). Then click Save. It is off by default.</li>
   <li>Only an autoTSO in the same client is detected, not one in a second client.</li>
 </ul>
 
 <h2 id="drunkenminer-holds">Mine building and pauses wait for drunkenMiner</h2>
-<p>drunkenMiner builds and upgrades mines and switches their production, as Mining does. While it is busy in the same client (for example an active build run or queued sends), steward writes one warning to the log (category <code>foreign</code>) and adds <code>drunkenMiner busy: mine building and pauses held</code> to the menu status line. Mining then waits instead of building, upgrading and pausing mines, and one log line per wait says so. It also leaves the mines drunkenMiner is working on out of every phase, so they are not buffed meanwhile. Map starts, adventures and deposit removal are not held, and no in-game alert is shown. When drunkenMiner is idle again, the log says <code>drunkenMiner no longer busy; holds lifted</code> and Mining carries on.</p>
+<p>drunkenMiner builds and upgrades mines and switches their production, as Mining does. While it is busy in the same client (for example an active build run or queued sends), steward writes one warning to the log (category <code>foreign</code>). It also adds <code>drunkenMiner busy: mine building and pauses held</code> to the menu status line. Mining then waits instead of building, upgrading and pausing mines, and one log line per wait says so. It also leaves the mines that drunkenMiner is working on out of every phase, so they are not buffed meanwhile. Map starts, adventures and deposit removal are not held, and no in-game alert is shown. When drunkenMiner is idle again, the log says <code>drunkenMiner no longer busy; holds lifted</code> and Mining continues.</p>
 <ul>
   <li>drunkenMiner can stay busy for hours, for example with open upgrade receipts. Mine building, upgrades and pauses wait that whole time. Buffing of the other mines continues.</li>
-  <li>To run both on purpose, turn on <code>Run alongside drunkenMiner</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>) and press Save. It is off by default.</li>
+  <li>To run both on purpose, turn on <code>Run alongside drunkenMiner</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>). Then click Save. It is off by default.</li>
   <li>Only drunkenMiner versions that publish their state to other scripts (API version 2) are detected, and only in the same client.</li>
 </ul>
 
@@ -47,7 +47,7 @@
 
 <h2>An update was not installed</h2>
 <ul>
-  <li>Open the <code>Updates</code> menu or the Updates group on the Settings screen and run a check. Steward checks on start (at most once per hour) and then every 6 hours by default, quietly; a newer version shows as a <code>New version available</code> entry beside <code>~Steward~</code>; nothing installs without a confirm unless automatic install is on.</li>
+  <li>Open the <code>Updates</code> menu or the Updates group on the Settings screen. Then run a check. Steward checks on start (at most once per hour) and then every 6 hours by default, quietly. A newer version shows as a <code>New version available</code> entry beside <code>~Steward~</code>. Nothing installs without a confirmation unless automatic install is on.</li>
   <li>If GitHub cannot be reached, check the connection and try again.</li>
   <li>An update is installed only when its size, checksum and version match. A release with no published checksum cannot be installed automatically.</li>
   <li>Test releases and releases older than 0.12.0 show up only when the matching switches in the Updates group are on. A development build is never installed automatically.</li>
@@ -57,9 +57,9 @@
 <h2>A scenario run paused on its own</h2>
 <p>The run stops with a reason instead of guessing. Known cases:</p>
 <ul>
-  <li><strong>BuffFailed</strong>: a burst of buffs could not be sent completely. Resume sends every grid again, including the ones that already went out, so check the star menu stock first.</li>
+  <li><strong>BuffFailed</strong>: a burst of buffs could not be sent completely. Before you resume, check the star menu stock, because Resume sends every grid again, including the ones that already went out.</li>
   <li>Quest objects of an unread quest are not clicked until the quest is read.</li>
-  <li>The final clean-up waits for quest objects it may never be able to click and then pauses after its pick-up limit.</li>
+  <li>The final clean-up waits for quest objects it may never be able to click. It then pauses after its pick-up limit.</li>
 </ul>
 <p>See <a href="adventures.html#scenario-runs">Scenario runs</a>.</p>
 

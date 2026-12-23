@@ -29,8 +29,8 @@ client/files/content/scripts/
 └── 99-menu.js        (242 lines)   ← native menu shell
 ```
 
-Numeric prefix drives load order. `0-common.js` is foundational; `99-menu.js`
-runs last and triggers `reloadScripts(null)` which loads userscripts.
+The numeric prefix sets the load order. `0-common.js` is foundational.
+`99-menu.js` runs last and triggers `reloadScripts(null)`, which loads userscripts.
 
 ## Globals defined by the host
 
@@ -44,7 +44,7 @@ runs last and triggers `reloadScripts(null)` which loads userscripts.
 | `TimedQueue` | `0-common.js:432` | Already-built paced action queue. |
 | `getText(id, module)` | `0-common.js:99` | Userscript-extensible translation lookup. `extendBaseLang(data, module)` adds entries. |
 | `createModalWindow`, `createSwitch`, `createTableRow`, `getImageTag` | `0-common.js:410-420` | Backward-compat wrappers around `Modal` / `Utils`. |
-| `enabledScripts` | `0-common.js:2` | Map keyed by userscript filename. The host `0-manager.js` lets users toggle scripts on/off; userscripts not in the map (or `=== true`) load on `reloadScripts`. |
+| `enabledScripts` | `0-common.js:2` | Map keyed by userscript filename. The host `0-manager.js` lets users turn scripts on or off; userscripts not in the map (or `=== true`) load on `reloadScripts`. |
 | `menu` (instance of `Menu`) | `99-menu.js:225` | Native-menu shell. `menu.addToolsItem(name, fn, key, ...)` is the documented integration point for userscripts. |
 | `dropbox` | `0-common.js:989` | Cloud-sync of the entire `settings.settings` object. Steward modules under host settings get sync for free. |
 
@@ -64,14 +64,14 @@ Selected fields relevant to Steward:
 | `customShortcuts` | `{}` | User-defined keyboard shortcuts. |
 | `infoBarResources` | `[Tool, Coin, Plank, RealPlank, Stone, Marble]` | Top info-bar resource slots. |
 
-Userscripts read these to *cooperate* with the host's defaults (e.g.
-`pickTask` should prefer `mainSettings.explDefTaskByType[GetType()]` before falling
-back to its own logic).
+Userscripts read these to *cooperate* with the host's defaults. For example,
+`pickTask` should prefer `mainSettings.explDefTaskByType[GetType()]` before it falls
+back to its own logic.
 
 Steward's template picker opens in the host's per-module last-directory folder.
 `S.kernel.host.templateDir(module)` reads the `<module>lastDir` setting (`battle`,
-`expl`, `geo`), applies the same shortcut fallback as before and returns null for an
-empty or non-string module name.
+`expl`, `geo`). It applies the same shortcut fallback as before. It returns null for
+an empty or non-string module name.
 
 ## How the host's settings system works
 
@@ -82,7 +82,7 @@ var all = settings.read(null, module); // returns the whole module object
 ```
 
 - The backing file path is `air.File.applicationDirectory.resolvePath(settingsFile).nativePath`.
-- `settingsFile` defaults to `'settings.json'` but is overridden per-profile in `index.html` so users running multiple game accounts get separate settings files.
+- `settingsFile` defaults to `'settings.json'`, but `index.html` overrides it per profile. Because of this, users who run multiple game accounts get separate settings files.
 - All settings live in **one JSON file**, namespaced by module.
 - `dropbox.upload()` (line 833) ships `JSON.stringify(settings.settings)` — modules under host settings sync automatically.
 
@@ -105,7 +105,7 @@ menu.clearTools();
 
 `addToolsItem` appends to the **Tools** submenu (defined in `99-menu.js:121`). The keybind machinery in `Menu.prototype.checkKeybind` is a single global keymap — userscripts compete for keys via `addKeybBind`.
 
-There's no native concept of a top-level "this userscript's menu". Userscripts that want one create a Modal instead and attach a Tools item that opens the modal.
+There is no native concept of a top-level "this userscript's menu". Userscripts that want one create a Modal instead and attach a Tools item that opens the modal.
 
 ## How userscripts get enabled/disabled
 
@@ -115,19 +115,21 @@ There's no native concept of a top-level "this userscript's menu". Userscripts t
 - Persists the result via `settings.store(enabledScripts, "scripts")`.
 - Calls `reloadScripts(null)` which only re-injects scripts whose `enabledScripts[name]` is truthy or `undefined`.
 
-So **the host already provides per-userscript enable/disable**. Steward doesn't need to build its own; it just needs to be aware that the host can disable it without warning.
+So **the host already provides per-userscript enable/disable**. Steward does not need to build its own. It only needs to be aware that the host can disable it without warning.
 
-`reloadScripts` re-injects the bundle into the same page and global, so a second copy of Steward starts while the first is still running. The new bundle therefore tears down the previous instance itself (`src/kernel/05_reload.js`): it stops the scheduler, the queue and the status interval before replacing the kernel. Known limitation: if Steward is disabled in the manager and scripts are reloaded, no new bundle is injected, so the running instance stays alive until the client restarts.
+`reloadScripts` re-injects the bundle into the same page and global, so a second copy of Steward starts while the first is still running. Because of this, the new bundle tears down the previous instance itself (`src/kernel/05_reload.js`). It stops the scheduler, the queue and the status interval before it replaces the kernel. Known limitation: if Steward is disabled in the manager and scripts are reloaded, no new bundle is injected. Thus the running instance stays alive until the client restarts.
 
 ## Network and reload facts used by the updater
 
 - `$.ajax` (the host jQuery) can fetch `https://api.github.com/` JSON, but in the
-  AIR WebKit it returns text only. A release asset is downloaded with
-  `air.URLLoader` in BINARY mode, which follows the GitHub redirect to the
-  asset host, so the checksum is computed over the real bytes.
+  AIR WebKit it returns text only. The updater downloads a release asset with
+  `air.URLLoader` in BINARY mode. The download follows the GitHub
+  redirect to the asset host. Because of this, the checksum is computed over the
+  real bytes.
 - `reloadScripts()` injects `*.js` files from `userscripts/` only. A backup or
-  temp file next to the bundle with another extension is never loaded; the
-  updater writes the new bundle atomically (`.tmp`, then move) before calling it.
+  temp file next to the bundle with another extension is never loaded. The
+  updater writes the new bundle atomically (`.tmp`, then move) before it calls
+  that function.
 - `settingsFile` differs per profile, so the settings of each profile are
   separate. All profiles share one `steward/` folder, and settings backups are
   tagged with their profile.
@@ -135,10 +137,10 @@ So **the host already provides per-userscript enable/disable**. Steward doesn't 
 ## Implications for Steward
 
 1. **Settings backend.** Steward should delegate to `settings.store/read` instead of writing its own JSON file. Per-module namespace `'steward.<id>'` (e.g. `'steward.collect'`, `'steward.kernel'`). Gains: per-profile separation, dropbox sync, single place to inspect.
-2. **Host-defaults consultation.** `pickTask`/`pickDeposits` should read `mainSettings.{expl,geo}Def{Task,TaskByType}` as the first-pass policy and only deviate when the module has a stronger signal (active event, user override).
-3. **Menu integration.** A top-level "Steward" entry is non-standard. The host way is to attach an item to the Tools submenu that opens a Modal. We can keep our own root entry for visibility but should also register a Tools item so users can find Steward via the host's normal flow.
+2. **Host-defaults consultation.** `pickTask`/`pickDeposits` should read `mainSettings.{expl,geo}Def{Task,TaskByType}` as the first-pass policy. They should only deviate when the module has a stronger signal (active event, user override).
+3. **Menu integration.** A top-level "Steward" entry is non-standard. The host way is to attach an item to the Tools submenu that opens a Modal. We can keep our own root entry for visibility. But we should also register a Tools item, so that users can find Steward via the host's normal flow.
 4. **Modal awareness.** Steward's queue actions should defer when a host Modal is visible. This is a **Steward improvement** — autoTSO has the same UI-takeover issue (confirmed by the user: when collectibles run, all open user windows close).
-5. **Userscript-level enable/disable.** The host's manager can already disable Steward at the file level. We don't need to build that. But a runtime "pause" (without reloading scripts) is still useful for in-session control.
+5. **Userscript-level enable/disable.** The host's manager can already disable Steward at the file level. We do not need to build that. But a runtime "pause" (without reloading scripts) is still useful for in-session control.
 6. **Translation system.** Steward's `core/locale.js` could use `getText()` for our own user-facing strings (and `extendBaseLang(data, 'steward')` for the catalog) instead of hard-coding English. Low priority.
 
 ## Confirmed UX issue: collectibles close user windows
@@ -152,7 +154,7 @@ globalFlash.gui.UpdateGuiOnZoneLoad();
 ```
 
 `UpdateGuiOnZoneLoad` triggers a full GUI refresh that hides modals as a side
-effect. autoTSO's pattern doesn't guard against this. Steward can do better
+effect. autoTSO's pattern does not guard against this. Steward can do better
 by gating action execution on "no host Modal currently visible" — see fix #3
 in `P5_PLAN.md`.
 

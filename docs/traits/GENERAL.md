@@ -1,15 +1,15 @@
 # General Traits — Live Findings
 
 > Status: **stub — not yet investigated**. The General family
-> (Generals + Carriers + Admirals + AdmiralCarriers) is out of v1
-> Steward scope. This file is a placeholder so the trait catalog has
+> (Generals + Carriers + Admirals + AdmiralCarriers) is not in the scope
+> of steward v1. This file is a placeholder so that the trait catalog has
 > the same structure across all three specialist families.
 
 ## When to fill this in
 
-Populate this file once a Steward module needs General routing —
-likely when adventure / barracks / battle automation lands. Until
-then, the host's own General-Camp UI is sufficient and we don't need
+When a steward module needs General routing, populate this file. This is
+likely when adventure / barracks / battle automation arrives. Until
+then, the host's own General-Camp UI is sufficient and we do not need
 a per-trait recommendation.
 
 ## What we already know
@@ -52,7 +52,7 @@ Trait_TrembleBeard
 
 …plus likely more not-yet-captured types. Re-run
 `docs/analysis/dump_specialists.js` on a roster that includes the
-generals you care about, then use
+generals you care about. Then use
 `docs/analysis/parse-specialists-dump.js --family general` to list
 them.
 
@@ -63,16 +63,16 @@ them.
 - `docs/analysis/user_provided/angrywolf_specialists-20260428-122935.json`
   — 27 generals plus 5 `baseType=12` and 2 `baseType=18` entries
   (carriers / admirals — the host collapses them under `baseType=0` in
-  the generic family resolution; the categorisation needs verification).
+  the generic family resolution. The categorization needs verification).
 
 ## Next step
 
-When opening this file for real work:
+When you open this file for real work:
 
-1. Walk both dumps with `parse-specialists-dump.js --family general`
+1. Go through both dumps with `parse-specialists-dump.js --family general`
    to enumerate GetTypes and traits.
 2. Pull effect details with the same Node one-liner pattern used in
-   the explorer/geologist analysis (see commit `827ada7` for the
-   pattern; modify the `family ===` filter).
-3. Document each trait with **GUESS** markers until confirmed by
-   in-game testing.
+   the explorer/geologist analysis. For the pattern, see commit
+   `827ada7`. Modify the `family ===` filter.
+3. Until in-game testing confirms a trait, document it with **GUESS**
+   markers.

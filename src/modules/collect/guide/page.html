@@ -5,12 +5,12 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open the Steward dashboard and select the Collect tab.</li>
-      <li>Under "Collect pickups", make sure "Collect on the home island" is on, then press Save.</li>
+      <li>Open the dashboard. Then select the Collect tab.</li>
+      <li>Under "Collect pickups", make sure that "Collect on the home island" is on. Then click Save.</li>
       <li>Leave the game on your home island.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The module clicks every collectible whose name matches the pattern list, a few at a time (up to five per pass, each click a moment after the last), and counts each one only once its object is gone from the map. The "On this zone" card lists what is on the zone right now.</dd>
+    <dd>The module clicks every collectible whose name matches the pattern list. It clicks a few at a time (up to five per check, each click a moment after the last). It counts each one only after its object is gone from the map. The "On this zone" card lists what is on the zone right now.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -21,7 +21,7 @@
       <li>Leave "Collect on the home island" on while the event runs.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Collectibles of any running event are picked up automatically; the pattern list does not need an entry for them.</dd>
+    <dd>The module picks up the collectibles of any running event automatically. The pattern list does not need an entry for them.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -33,7 +33,7 @@
       <li>Start the adventure as usual.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>On the adventure map it also clicks the quest objects an open quest still waits for, and it holds back while an adventure attack is in flight so it never interrupts one.</dd>
+    <dd>On the adventure map, the module also clicks the quest objects that an open quest still waits for. It holds back while an adventure attack is in flight. Because of this, it never interrupts an attack.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -41,12 +41,12 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>On the Collect tab, press Discover next to "List the collectibles on this zone". It runs at once and logs every candidate on the current map.</li>
+      <li>On the Collect tab, click Discover next to "List the collectibles on this zone". It runs at once and logs every candidate on the current map.</li>
       <li>Find the item's name in the log (see <a href="logs.html">Logs and data folder</a>).</li>
       <li>Add a fragment of that name to <code>namePatterns</code>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The next pass treats that item as a collectible. A click that fails is retried after one minute while other targets go first.</dd>
+    <dd>The next check treats that item as a collectible. A click that fails is retried after one minute while other targets go first.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -55,23 +55,23 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>On the Collect tab, find the "Tributes" card and keep "Collect tributes on the home island" on.</li>
-      <li>Leave the switch of each building you want taken on, switch the others off, then press Save.</li>
+      <li>Leave the switch on for each building whose tribute you want. Turn off the other switches. Then click Save.</li>
       <li>Stay on your home island.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Christmas Tree, Balloon Market, Flying House and Ghost Ship are listed with their state: Ready, Cooling down or Unknown. A tribute is clicked once it is ready, one per pass and only when no pickup is waiting. It counts once the building's timer shows up again.</dd>
+    <dd>Christmas Tree, Balloon Market, Flying House and Ghost Ship are listed with their state: Ready, Cooling down or Unknown. The module clicks a tribute once it is ready, one per check and only when no pickup is waiting. The tribute counts after the building's timer appears again.</dd>
   </dl>
 </div>
 <figure class="ug-shot" data-shot="collect-tab.png">
   <div class="ug-shot-box">Screenshot to come</div>
-  <figcaption>The steward panel with the Collect tab open.</figcaption>
+  <figcaption>The dashboard with the Collect tab open.</figcaption>
 </figure>
 <h2>Settings</h2>
 <p>Every setting, what it changes and when to touch it.</p>
 <div class="ug-set">
   <h3><code>enabled</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>Master switch, shown as "Collect on the home island". When off the module does nothing, also during adventures.</p>
+  <p>Master switch, shown as "Collect on the home island". When it is off, the module does nothing, also during adventures.</p>
   <p><em>Change it when</em> you want to click pickups yourself.</p>
 </div>
 <div class="ug-set">
@@ -83,7 +83,7 @@
 <div class="ug-set">
   <h3><code>adventureZones</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>Shown as "Also on adventure maps". Also click pickups and quest objects on adventure maps. Every other zone is left alone.</p>
+  <p>Shown as "Also on adventure maps". The module also clicks pickups and quest objects on adventure maps. Every other zone is left alone.</p>
   <p><em>Change it when</em> you want to handle adventure maps by hand.</p>
 </div>
 <div class="ug-set">
@@ -95,14 +95,14 @@
 <div class="ug-set">
   <h3><code>tributeBuildings</code></h3>
   <p class="ug-def">Default: empty (every building is taken)</p>
-  <p>The per-building switches in the Tributes card. A building switched off is skipped; the choices are kept while the master switch is off.</p>
+  <p>The per-building switches in the Tributes card. The module skips a building that is turned off. It keeps the choices while the master switch is off.</p>
   <p><em>Change it when</em> you want one building's tribute left for later.</p>
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>On the home island it clicks pickups only after the home map has stayed loaded for about 20 seconds, for example after you return from an adventure. The adventure branch is not delayed.</li>
-  <li>During a scenario run only objects a running quest names are clicked, one per pass.</li>
+  <li>On the home island, the module clicks pickups only after the home map has stayed loaded for about 20 seconds. This applies, for example, after you return from an adventure. The adventure branch is not delayed.</li>
+  <li>During a scenario run, the module clicks only the objects that a running quest names, one per check.</li>
   <li>The Adventures module reads <code>enabled</code>, <code>adventureZones</code> and <code>namePatterns</code> to decide whether its Pickups step waits for this module.</li>
-  <li>A tribute is judged ready when the game's timer quest for that building is absent. If that cannot be read, the state shows Unknown and nothing is clicked. The production window header shows how many tributes are ready.</li>
+  <li>The module judges a tribute ready when the game's timer quest for that building is absent. If that cannot be read, the state shows Unknown and nothing is clicked. The production window header shows how many tributes are ready.</li>
   <li>With a gem pit on the home island, the Collect tab also shows its output per 12 hours. Below the zone card it lists the items in the mayor's house.</li>
 </ul>

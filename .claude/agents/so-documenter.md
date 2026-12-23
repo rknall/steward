@@ -36,6 +36,7 @@ dispatched paths.
 3. Derive every fact from the code at HEAD, or from a user-facing doc. Never
    invent, and never copy dev notes (`docs/traits/*`, `docs/superpowers/*`,
    `docs/analysis/*`); read them for facts only.
+   Wording follows `docs/STYLE.md`; do not reword text the task does not change.
 4. For new UI add a screenshot placeholder (format in
    `docs/userguide/img/README.md`) instead of an image, and list the shots needed.
    Module shots go in `src/modules/<id>/guide/img/`.
