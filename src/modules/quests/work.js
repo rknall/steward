@@ -858,7 +858,7 @@
     // that search and the number of sends not confirmed yet. {} while the module may
     // not act.
     function openSearches(busyOn) {
-        if (S.modules.quests.status().hold || !S.core.zone.isHome()) return {};
+        if (S.modules.quests.status().hold || S.core.zone.homeRefusal() !== null) return {};
         var asked = searchesLeft();
         var out = {};
         var types = S.core.deposits.types();
