@@ -73,6 +73,10 @@
     var MESSAGE_ORDER = 91;
     var VO_ORDER      = 'Communication.VO::dTimedProductionVO';
 
+    // Precheck refusal for a failed queue read: nothing went out, so a caller
+    // may try again.
+    var QUEUE_UNREADABLE = S.kernel.read.readRefusal('production queue unreadable');
+
     // The produceable buff definitions as a plain array, or null when the
     // list cannot be read.
     function produceableDefs() {
@@ -225,32 +229,52 @@
         S.kernel.log('production', 'queue entry ' + S.core.locale.resNamed(name) + ': GetAmount ' + amount + ', yield ' + yieldOf(name));
     }
 
-    // Amount of this item waiting in the queue of a production type (runs
-    // for a buff, the entries' GetAmount summed without subtracting what is
-    // already produced): a number, or null when the queue, its vector or an
-    // entry cannot be read.
-    function queuedInNow(type, item) {
+    // One walk over the queue of a production type: { total } when every entry
+    // was read, { missing: true } when there is no such queue, or { failed: why },
+    // with threw set when why is the exception.
+    function queuedOnce(type, item) {
         try {
             var q = S.core.production.queueOf(type);
-            if (!q) return null;
+            if (!q) return { missing: true };
             var vec = S.kernel.hostRead.list(q.mTimedProductions_vector);
-            if (!vec) return null;
+            if (!vec) return { failed: 'queue entries unreadable' };
             var total = 0;
             for (var i = 0; i < vec.length; i++) {
                 var e = vec[i];
-                if (!e) return null;
-                if (entryType(e) !== item) continue;
+                if (!e) return { failed: 'empty entry' };
+                var kind = entryType(e);
+                if (typeof kind !== 'string') return { failed: 'entry type unreadable' };
+                if (kind !== item) continue;
                 var a = S.kernel.hostRead.call(e, 'GetAmount');
                 var amount = a === undefined ? e.amount : a;
-                if (typeof amount !== 'number' || isNaN(amount)) return null;
+                if (typeof amount !== 'number' || isNaN(amount)) return { failed: 'entry amount unreadable' };
                 logEntry(item, amount);
                 total += amount;
             }
-            return total;
+            return { total: total };
         } catch (e2) {
-            S.kernel.warn('production', 'queued(' + item + ') threw:', e2);
-            return null;
+            return { failed: e2, threw: true };
         }
+    }
+
+    // Amount of this item waiting in the queue of a production type (runs
+    // for a buff, the entries' GetAmount summed without subtracting what is
+    // already produced): a number, or null when the queue, its vector or an
+    // entry cannot be read. An entry whose type cannot be read may be one of
+    // this item, so it makes the queue unreadable and never the count smaller:
+    // an order is sized from this count. The bridge drops single reads now and
+    // then, so a failed walk is tried once more before the answer is null.
+    function queuedInNow(type, item) {
+        var first = queuedOnce(type, item);
+        if (first.missing) return null;
+        if (typeof first.total === 'number') return first.total;
+        var second = queuedOnce(type, item);
+        if (typeof second.total === 'number') {
+            S.kernel.debug('production', 'queued(' + item + ') recovered on retry:', first.failed);
+            return second.total;
+        }
+        if (second.threw) S.kernel.warn('production', 'queued(' + item + ') threw:', second.failed);
+        return null;
     }
 
     // Inside a plan pass the queue is read once per type and item; outside a
@@ -470,7 +494,8 @@
     // before the send is read once more. A retry orders only what neither
     // shows, so a late first order is never doubled; a buff ordered into a
     // queue with none of it queued is not retried while its stock is
-    // unreadable, and a type not confirmed live is never retried.
+    // unreadable, and a type not confirmed live is never retried. One send never
+    // orders more than n, and a send that cannot read the queue orders nothing.
     function orderIn(type, item, n, opts) {
         opts = opts || {};
         var label = 'order ' + n + ' ' + S.core.locale.resNamed(item) + ' (queue ' + type + ')';
@@ -573,10 +598,10 @@
                 if (!q) return 'production queue missing';
                 if (gridOf(q) === null) return 'production building missing';
                 var own = queuedIn(type, item);
-                if (typeof own !== 'number') return 'production queue unreadable';
+                if (typeof own !== 'number') return QUEUE_UNREADABLE;
                 if (pr.maxEntries !== null && !(opts.behind === true && own === 0)) {
                     var count = entryCount(q);
-                    if (count === null) return 'production queue unreadable';
+                    if (count === null) return QUEUE_UNREADABLE;
                     if (count >= pr.maxEntries) return 'queue full';
                 }
                 var missing = jointShortfalls([{ unit: item, count: n, type: type }]);
@@ -592,8 +617,15 @@
 
             send: function (base) {
                 var shown = shownRuns(base, ordered);
-                if (shown === null) return ordered ? S.core.actions.NOT_SENT : false;
-                var remaining = n - shown;
+                if (shown === null) return S.core.actions.NOT_SENT;
+                if (shown < 0) {
+                    S.kernel.log('production', label + ': queue now ' + (base.queued + shown) +
+                        ', below the ' + base.queued + ' before the order, difference ' + shown);
+                }
+                // An older entry that ended, or a bad read, lowers the count.
+                // That says nothing about this order and must never raise it
+                // above n.
+                var remaining = n - Math.max(0, shown);
                 if (!(remaining > 0)) return false;
                 var q = S.core.production.queueOf(type);
                 if (!q) return false;
@@ -651,6 +683,7 @@
     P.QUEUE_ELITE         = QUEUE_ELITE;
     P.BUFF_QUEUES         = BUFF_QUEUES;
     P.STACK_SIZE          = STACK_SIZE;
+    P.QUEUE_UNREADABLE    = QUEUE_UNREADABLE;
     P.maxProductionAmount = maxProductionAmount;
     P.queueIdFor          = queueIdFor;
     P.queued              = queued;

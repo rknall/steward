@@ -332,3 +332,36 @@ t.test('a queue vector that is not array-like leaves queuedIn unreadable', funct
     fixedQueue(b, 1, {});
     assert.strictEqual(b.P.queuedIn(1, 'BB_0'), null);
 });
+
+// An entry as the live client offers it: the type through GetType alone.
+function typeEntry(type, amount) {
+    return {
+        GetType:   function () { return type; },
+        GetAmount: function () { return amount; }
+    };
+}
+
+t.test('an entry of another item with an unreadable type leaves queuedIn unreadable', function () {
+    var b = setup({ buffs: PS.buffDefs(2, ['3']) });
+    var other = typeEntry(undefined, 9);
+    fixedQueue(b, 1, [typeEntry('BB_0', 4), other]);
+    assert.strictEqual(b.P.queuedIn(1, 'BB_0'), null);
+});
+
+t.test('a type dropped on the first read only still gives the full count', function () {
+    var b = setup({ buffs: PS.buffDefs(2, ['3']) });
+    var flaky = typeEntry('BB_0', 4);
+    var reads = 0;
+    flaky.GetType = function () {
+        reads++;
+        return reads === 1 ? undefined : 'BB_0';
+    };
+    fixedQueue(b, 1, [flaky, typeEntry('BB_0', 3)]);
+    assert.strictEqual(b.P.queuedIn(1, 'BB_0'), 7);
+});
+
+t.test('entries that offer only GetType are counted', function () {
+    var b = setup({ buffs: PS.buffDefs(2, ['3']) });
+    fixedQueue(b, 1, [typeEntry('BB_0', 4), typeEntry('BB_1', 9), typeEntry('BB_0', 3)]);
+    assert.strictEqual(b.P.queuedIn(1, 'BB_0'), 7);
+});
