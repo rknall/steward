@@ -7,11 +7,11 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open the production manager: in the <strong>~Steward~</strong> menu choose <strong>Production</strong>, then <strong>Open production manager…</strong>. The button of the same name on the <strong>Production</strong> tab of the dashboard does the same.</li>
+      <li>Open the production manager: in the <strong>~Steward~</strong> menu choose <strong>Production</strong>, then <strong>Open production manager…</strong>. The button of the same name on the <strong>Production</strong> tab of the Economy Advisor does the same.</li>
       <li>In the window <strong>Steward production</strong>, stay on the <strong>Production Manager</strong> tab. Then click the chip <strong>All buildings</strong>.</li>
       <li>On the row of the building, choose an item in <strong>Item · cost</strong>. Then set <strong>Items</strong>, the number of runs in one order.</li>
       <li>Turn on <strong>Enable</strong> for that row. Then click <strong>Save</strong>.</li>
-      <li>Turn on <strong>Auto-production</strong> in the <strong>Production</strong> submenu, or on the <strong>Production</strong> tab, and save there.</li>
+      <li>Turn on <strong>Auto-production</strong> in the <strong>Production</strong> submenu. It takes effect at once. The <strong>Production</strong> tab of the Economy Advisor has the same switch. If you use that one, click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
     <dd>The row now appears under the chip <strong>Automatic queues</strong>. Whenever that building's queue holds nothing, steward orders the item with the <strong>Items</strong> value. Then it checks that the order shows up in the queue. A buff can be made so fast that it reaches your star menu before the queue shows it. Such a buff also counts as seen. The cost shown in the row is for one order. The module is off until you turn on <strong>Auto-production</strong>. It only works on your home island.</dd>
@@ -63,7 +63,7 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>In the production manager, turn on the Bookbinder row.</li>
+      <li>In the production manager, turn on the Bookbinder row. Then click <strong>Save</strong>.</li>
       <li>On the <strong>Settings</strong> tab of the window, check that <strong>Bookbinder auto-complete</strong> is on.</li>
     </ol></dd>
     <dt>Result</dt>
@@ -77,7 +77,7 @@
 </figure>
 
 <h2 id="settings">Settings</h2>
-<p>The switches and numbers of the module are on the <strong>Production</strong> tab of the dashboard and in the <strong>Production</strong> submenu. The per-building rows are in the production manager window.</p>
+<p>The switches and numbers of the module are on the <strong>Production</strong> tab of the Economy Advisor window. To open it, choose <strong>Open Economy Advisor…</strong> in the <strong>~Steward~</strong> menu. The switches are also in the <strong>Production</strong> submenu. The per-building rows are in the production manager window.</p>
 
 <div class="ug-set">
   <h3><code>enabled</code></h3>
@@ -174,10 +174,10 @@
 <ul>
   <li>It works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting. It continues by itself after you are back home.</li>
   <li>Only buildings with a production queue are covered. Farms and sawmills without a queue, and mines and masons, are not.</li>
-  <li>The window refuses to open over unsaved dashboard or Settings changes. The dashboard also refuses to open over unsaved changes in the window. A new zone closes the window, so an unsaved draft is dropped.</li>
+  <li>The window refuses to open over unsaved changes in the dashboard, the Economy Advisor or the Settings screen. These also refuse to open over unsaved changes in the window. A new zone closes the window, so an unsaved draft is dropped.</li>
   <li>A buff that has run out of stock reads <strong>None</strong> in the list. A Save writes what the window shows, so it clears such a buff on every row, and the change note names it.</li>
-  <li>An order that does not show up in its queue holds that building for 30 minutes. The hold starts when the order is sent, so an order sent just before you leave home is not placed again when you come back. If the order shows up late, while the hold still stands, steward counts it as placed after all (the log says <code>seen late</code>). The hold ends, and the order counts as verified for the breaker. Steward also applies the buff that goes with the order. Five misses in a row open the breaker and pause all automatic queues. The dashboard then shows a "Production paused" banner with a <strong>Reset</strong> link. The module tries again by itself later. Buffs have a breaker of their own.</li>
+  <li>An order that does not show up in its queue holds that building for 30 minutes. The hold starts when the order is sent, so an order sent just before you leave home is not placed again when you come back. If the order shows up late, while the hold still stands, steward counts it as placed after all (the log says <code>seen late</code>). The hold ends, and the order counts as verified for the breaker. Steward also applies the buff that goes with the order. Five misses in a row open the breaker and pause all automatic queues. The <strong>Production</strong> tab then shows a "Production paused" banner with a <strong>Reset</strong> link. The module tries again by itself later. Buffs have a breaker of their own.</li>
   <li>An adventure run keeps the resources it needs, so an automatic queue waits when a run holds them.</li>
   <li>The status line at the top of the window ends with the number of tributes ready ("2 tributes ready" or "No tribute ready"). It does so while the Collect module's tribute switch is on and you are on your home island with a tribute building placed. The count comes from the Collect module. The submenu does not show it.</li>
-  <li>The Overview tab has a Production tile with a <strong>Manager</strong> link.</li>
+  <li>The Overview tab of the Economy Advisor has a Production tile with a <strong>Manager</strong> link.</li>
 </ul>

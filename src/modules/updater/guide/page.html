@@ -46,7 +46,7 @@
       <li>In the "Versions" card, click Install next to the older release. Then confirm.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Steward restores the settings that it saved when you left that version. Without an exact match the newest backup from an older version is used, and with none your settings stay as they are. The "Settings backup restored" column shows which.</dd>
+    <dd>Steward restores the settings that it saved when you left that version. If there is no exact match, steward uses the backup from the closest older version. If there is none, your settings stay as they are. The "Settings backup restored" column shows which.</dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -58,7 +58,7 @@
       <li>Click Save.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>A newer plain release is installed when steward is idle and the release has a checksum. A settings backup is made first.</dd>
+    <dd>A newer plain release is installed when steward is idle, the release has a checksum and no steward window has unsaved changes. A settings backup is made first.</dd>
   </dl>
 </div>
 <figure class="ug-shot" data-shot="updater-group.png">

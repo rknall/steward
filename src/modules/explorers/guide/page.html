@@ -38,7 +38,7 @@
       <li>Keep <strong>Treasure during events</strong> on (it is on by default).</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>While a treasure event is in its content phase, steward sends every explorer on a treasure search. This includes explorers that would otherwise prefer adventures. During the event, steward chooses the search with the best items per hour. Some traits add bonus loot rolls on longer searches (for example Chummy, Ghost, Blacktree or Benevolent). An explorer with such a trait takes such a search when it is within 10% of the best items per hour. Only extra rolls that reach the event's own present table count. Rolls that go to a private buff table of the trait do not add presents. They only break near-ties. A trait that changes the loot count (for example a sturdy shovel) counts the same way. When it lists only some search sizes, the explorer can be sent on one of those sizes. Explorers that have no setting of their own are sent only on event treasure searches. They are never sent on artefact, adventure or Erudite/Bean searches, not even when the game's default task for their type says so. A cooldown or a shop-only phase does not count as an event.</dd>
+    <dd>While a treasure event is in its content phase, steward sends every explorer on a treasure search. This includes explorers that would otherwise prefer adventures. During the event, steward chooses the search with the best items per hour. Some traits add bonus loot rolls on longer searches (for example Chummy, Ghost, Blacktree or Benevolent). An explorer with such a trait takes such a search when it is within 10% of the best items per hour. Only extra rolls that reach the event's own present table count. Rolls that go to a private buff table of the trait do not add presents. They only break near-ties. A trait that changes the loot count (for example a sturdy shovel) counts the same way. When it lists only some search sizes, the explorer can be sent on one of those sizes. Explorers that have no setting of their own are sent only on event treasure searches. They are never sent on artefact, adventure or Erudite/Bean searches, not even when the game's default task for their type says so. This applies while <strong>Event searches over game defaults</strong> is on, which is the default. When it is off, the game's default task for their type wins. A cooldown or a shop-only phase does not count as an event.</dd>
   </dl>
 </div>
 
@@ -61,7 +61,7 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>On the <strong>Explorers</strong> tab, find the <strong>Searches per kind</strong> table. It has one row per explorer kind you own, with the number owned and a <strong>Searches</strong> link. The link reads <em>auto</em>, <em>suggested</em> or a count such as <em>2 searches</em>.</li>
+      <li>On the <strong>Explorers</strong> tab, find the <strong>Searches per kind</strong> table. It has one row per explorer kind you own. Kinds with a stored or suggested set are also listed, even if you own none. Each row shows the number owned and a <strong>Searches</strong> link. The link reads <em>auto</em>, <em>suggested</em> or a count such as <em>2 searches</em>.</li>
       <li>Click that link to open the editor under the row. Under <strong>Allowed searches</strong>, tick one or more searches. Searches that need a learned skill are tagged <strong>(needs skill)</strong>.</li>
       <li>Optionally, turn on <strong>Also during event season</strong>. Then click <strong>Save</strong>.</li>
     </ol></dd>
@@ -79,7 +79,7 @@
       <li>Read the warning under the chips. It names the searches that cannot be sent now because of the player level or a missing skill.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>If none of the allowed searches can be sent, steward leaves those explorers idle and writes one line to the log (category <code>explorers</code>). It does not fall back to a search that you did not allow. Steward sends them again as soon as one search of the set becomes possible, or when you click <strong>Back to auto</strong>. A search that only some explorers of the kind can run (a learned skill) is used for those only.</dd>
+    <dd>If none of the allowed searches can be sent, steward leaves those explorers idle and writes one line to the log (category <code>explorers</code>). It does not fall back to a search that you did not allow. Steward sends them again as soon as one search of the set becomes possible, or when you click <strong>Back to auto</strong> and then <strong>Save</strong>. A search that only some explorers of the kind can run (a learned skill) is used for those only.</dd>
   </dl>
 </div>
 
@@ -132,7 +132,7 @@
   <li>An explorer without a trait gets your <strong>Default task</strong>, then the game's global default (ignored when unset or not runnable by that explorer), then the longest treasure search.</li>
 </ol>
 
-<p>During a treasure event that drops items, with <strong>Treasure during events</strong> on, only these count as your own setting and keep winning: a fixed task by name, and the allowed searches of a kind you stored yourself with <strong>Also during event season</strong> on. A suggested kind set keeps only its event treasure searches. The game's per-type default, the explorer's trait, your <strong>Default task</strong> and the game's global default do not count as overrides then. If neither the fixed task nor the stored kind set applies to an explorer, steward sends it on the best event treasure search it can run. Template mode pauses during the event.</p>
+<p>During a treasure event that drops items, with <strong>Treasure during events</strong> on, only these count as your own setting and keep winning: a fixed task by name, and the allowed searches of a kind you stored yourself with <strong>Also during event season</strong> on. A suggested kind set also applies, but only with its event treasure searches. The game's per-type default counts only when <strong>Event searches over game defaults</strong> is off. The explorer's trait, your <strong>Default task</strong> and the game's global default never count as overrides during such an event. If no fixed task, kind set or per-type default applies to an explorer, steward sends it on the best event treasure search it can run. Template mode pauses during the event.</p>
 
 <h2 id="settings">Settings</h2>
 <p>These are the settings of the module. Change switches and numbers on the <strong>Explorers</strong> tab. They take effect after <strong>Save</strong>.</p>
@@ -161,7 +161,7 @@
 <div class="ug-set">
   <h3><code>eventBeatsHostDefault</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The <strong>Event searches over game defaults</strong> switch, under <strong>Treasure during events</strong>. When it is on, the game's own per-type default task (artefact, adventure, Erudite or Bean searches) does not pull explorers off the event treasure searches while a treasure event drops items. When it is off, such a game default wins again, as before. While <strong>Treasure during events</strong> is off, this switch has no effect and is greyed out. The greyed-out state follows the saved value, so it updates after <strong>Save</strong>. Outside events nothing changes.</p>
+  <p>The <strong>Event searches over game defaults</strong> switch, under <strong>Treasure during events</strong>. When it is on, the game's own per-type default task (artefact, adventure, Erudite or Bean searches) does not pull explorers off the event treasure searches while a treasure event drops items. When it is off, such a game default wins. While <strong>Treasure during events</strong> is off, this switch has no effect and is greyed out. The greyed-out state follows the saved value, so it updates after <strong>Save</strong>. Outside events nothing changes.</p>
   <p><em>Change it when</em> you set a per-type default in the game that must also apply during events.</p>
 </div>
 
@@ -175,7 +175,7 @@
 <div class="ug-set">
   <h3><code>kinds</code></h3>
   <p class="ug-def">Default: none stored (only the suggested set for Dorina applies)</p>
-  <p>The <strong>Searches per kind</strong> table: for each explorer kind, the set of allowed searches and the <strong>Also during event season</strong> switch. With the switch on, the set also applies while treasure items drop. A kind limited to adventures then stays on adventures during the event, even with <strong>Treasure during events</strong> on. With the switch off, the set does not apply while a treasure event drops items. Idle explorers of that kind then get the best event treasure search instead. The set applies again when the event ends. Explorers that are already out on a search when the event begins finish it. Steward sends only idle explorers anew. "Event season" means the item-drop phase only, not a cooldown or shop phase. A kind with an empty set is explicit Auto. A skill search in the set is used only by explorers that learned it.</p>
+  <p>The <strong>Searches per kind</strong> table: for each explorer kind, the set of allowed searches and the <strong>Also during event season</strong> switch. With the switch on, the set also applies while treasure items drop. A kind limited to adventures then stays on adventures during the event, even with <strong>Treasure during events</strong> on. With the switch off, the set does not apply while a treasure event drops items. Idle explorers of that kind then follow the other rules. With <strong>Treasure during events</strong> on, that is normally the best event treasure search. The set applies again when the event ends. Explorers that are already out on a search when the event begins finish it. Steward sends only idle explorers anew. "Event season" means the item-drop phase only, not a cooldown or shop phase. A kind with an empty set is explicit Auto. A skill search in the set is used only by explorers that learned it.</p>
   <p>Some kinds come with a <strong>suggested</strong> set, shown with that badge. It applies until you store something for that kind. <strong>Back to auto</strong> turns it off. Dorina the Elderly Explorer comes with a suggested set (only Long, Very Long and Prolonged, also during events). The reason is that her books, adventure tales and buffs drop only on those searches. During a treasure event, she takes the best event search of those three. Her row is listed for every player, also without her. Because of this, the summary and tile count it as one restricted kind. <strong>Back to auto</strong> turns the set off.</p>
   <p><em>Change it when</em> a kind should only do certain searches, for example to keep plain explorers on long searches.</p>
 </div>
@@ -190,7 +190,7 @@
 <div class="ug-set">
   <h3><code>mode</code></h3>
   <p class="ug-def">Default: Auto</p>
-  <p>The <strong>Mode</strong> list: <strong>Auto</strong> chooses the search by the rules above. <strong>Template</strong> first looks for the explorer in the imported template. Steward reads any other stored value as Auto.</p>
+  <p>The <strong>Mode</strong> list: <strong>Auto</strong> chooses the search by the rules above. <strong>Template</strong> sends the explorers that the imported template lists on their template task. A fixed task by name still comes first, and the template pauses during a treasure event. Steward reads any other stored value as Auto.</p>
   <p><em>Change it when</em> you want the game's own F3 template to control the explorers it lists.</p>
 </div>
 
@@ -204,9 +204,9 @@
 <h2 id="notes">Notes</h2>
 <ul>
   <li>The module works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting. It continues by itself after you are back home.</li>
-  <li>Steward skips explorers that are busy, or that were just sent and have not left idle yet. If a search may have finished while you were away from home, steward does not count it as a failed send. If sends repeatedly change nothing, steward holds the explorer back and pauses sending for a while. It does not retry in a loop.</li>
+  <li>Steward skips explorers that are busy, or that were just sent and have not left idle yet. If a search may have finished while you were away from home, steward does not count it as a failed send. If a send changes nothing, steward holds that explorer back for a while. After five such sends in a row, it pauses sending and makes one test send every 5 minutes. It does not retry in a loop.</li>
   <li>When steward sends a plan made before you saved, it checks the plan again. A search that is no longer allowed is skipped and logged, not sent.</li>
-  <li>The Events-tab estimate counts the search an explorer would actually be sent on. Because of this, it can read lower than before for restricted explorers.</li>
+  <li>The Events-tab estimate counts the search an explorer would actually be sent on. Because of this, the estimate can be lower for restricted explorers.</li>
   <li>An explorer with an unreadable name or identity is left out of the list.</li>
   <li>The Overview tab has an Explorers tile with the busy and idle counts and the current default task.</li>
 </ul>
