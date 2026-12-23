@@ -653,7 +653,7 @@
         if (S.modules.quests.readSettings().produce !== true) return 'making quest items is off';
         var main = S.core.quests.state(need.entry.quest);
         if (main.present === null) return S.core.quests.UNREADABLE;
-        if (main.present === false) return 'quest not found';
+        if (main.present === false) return S.core.quests.NOT_FOUND;
         if (main.finished === null) return S.core.quests.UNREADABLE;
         if (main.finished === true) return 'quest finished';
         var can = canOrder(need.type, need.item);

@@ -666,7 +666,20 @@ t.test('choices name template, adventure and maps', function () {
     assert.strictEqual(choices(w).picked, '');
     pick(w, 'template:gone');
     var last = choices(w).options[1];
-    assert.deepStrictEqual(plain(last), { value: 'template:gone', label: 'gone (does not fit)' });
+    assert.deepStrictEqual(plain(last), { value: 'template:gone', label: 'gone (does not fit)', group: 'Adventures' });
+});
+
+t.test('choices keep the kinds together, a pick that does not fit last in its kind', function () {
+    var w = setup({ step: { names: TIKKI + ',' + TWINS }, pick: false });
+    function groups() { return plain(choices(w).options.map(function (o) { return [o.value, o.group]; })); }
+    var tikki = [w.tikki, 'Adventures'], twins = [w.twins, 'Scenarios'];
+    assert.deepStrictEqual(groups(), [tikki, twins]);
+    pick(w, w.arctic);
+    assert.deepStrictEqual(groups(), [tikki, [w.arctic, 'Adventures'], twins]);
+    pick(w, 'scenario:gone');
+    assert.deepStrictEqual(groups(), [tikki, twins, ['scenario:gone', 'Scenarios']]);
+    pick(w, 'nonsense');
+    assert.deepStrictEqual(groups(), [tikki, twins, ['nonsense', null]]);
 });
 
 t.test('the card reads write nothing', function () {

@@ -433,17 +433,6 @@ function pick(b, id, kind) {
     return queues.pickText(queues.KIND[kind || 'Template'], id);
 }
 
-// Two templates and a scenario, as the adventures module lists them.
-function stored(b) {
-    var queues = b.S.modules.adventures.queues;
-    queues.options = function () {
-        return [
-            { kind: queues.KIND.Template, label: 'Adventures', items: [] },
-            { kind: queues.KIND.Scenario, label: 'Scenarios', items: [] }
-        ];
-    };
-}
-
 function optionTexts($el) {
     var $o = $el.find('select option');
     var out = [];
@@ -515,17 +504,49 @@ t.test('a stored pick stays selected, also when it no longer fits', function () 
 
 t.test('kinds get a heading only when there is more than one', function () {
     var b = boot();
-    var t1 = pick(b, 'a'), s1 = pick(b, 'b', 'Scenario'), t2 = pick(b, 'c');
-    var options = [{ value: t1, label: 'One' }, { value: s1, label: 'Two' }, { value: t2, label: 'Three' }];
+    var one = { value: pick(b, 'a'), label: 'One', group: 'Adventures' };
+    var two = { value: pick(b, 'c'), label: 'Two', group: 'Adventures' };
+    var three = { value: pick(b, 'b', 'Scenario'), label: 'Three', group: 'Scenarios' };
+    var lost = { value: 'nonsense', label: 'nonsense (does not fit)', group: null };
+    var options = [one, two, three, lost];
     b = boot({ on: [PANDA] });
-    stored(b);
     b.api.runs.choices = function () { return { key: 'k', options: options, picked: '', unread: false }; };
     b.rows = [row(PANDA, b.S.QuestState.Running, {
         steps: [full(b, 'AdventureCompleted', { rule: rule(), idx: 0 })]
     })];
-    same(optionTexts(render(b)), ['Choose a template...', 'Adventures', 'One', 'Three', 'Scenarios', 'Two']);
-    options = [options[0], options[2]];
-    same(optionTexts(render(b)), ['Choose a template...', 'One', 'Three']);
+    same(optionTexts(render(b)), ['Choose a template...', 'Adventures', 'One', 'Two', 'Scenarios', 'Three',
+        'nonsense (does not fit)']);
+    options = [one, two, lost];
+    same(optionTexts(render(b)), ['Choose a template...', 'One', 'Two', 'nonsense (does not fit)']);
+});
+
+t.test('two pickers in one draw read the templates once', function () {
+    var b = boot({ on: [PANDA] });
+    var queues = b.S.modules.adventures.queues;
+    var reads = 0;
+    queues.options = function () {
+        reads++;
+        return [
+            { kind: queues.KIND.Template, label: 'Adventures',
+                items: [{ kind: queues.KIND.Template, id: 'a', label: 'One', adventure: 'Tikki' }] },
+            { kind: queues.KIND.Scenario, label: 'Scenarios',
+                items: [{ kind: queues.KIND.Scenario, id: 'b', label: 'Two', adventure: 'Tikki' }] }
+        ];
+    };
+    b.S.core.adventures.definition = function () { return {}; };
+    b.S.core.adventures.isSpecial = function () { return false; };
+    b.S.core.adventures.asksFor = function () { return true; };
+    b.S.core.adventures.counts = function () { return true; };
+    b.S.core.adventures.label = function (name) { return name; };
+    b.S.core.buffs.mapCounts = function () { return null; };
+    b.rows = [row(PANDA, b.S.QuestState.Running, { steps: [
+        full(b, 'AdventureCompleted', { rule: rule(['Tikki']), idx: 0 }),
+        full(b, 'AdventureCompleted', { rule: rule(['Tikki']), idx: 1 })
+    ] })];
+    var $el = render(b);
+    var one = ['Choose a template...', 'Adventures', 'One - Tikki', 'Scenarios', 'Two - Tikki'];
+    same(optionTexts($el), one.concat(one));
+    assert.strictEqual(reads, 1);
 });
 
 t.test('nothing fits: the step says so and opens the templates', function () {

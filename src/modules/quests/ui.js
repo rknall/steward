@@ -341,33 +341,26 @@
         return $d;
     }
 
-    // Dropdown options of the choices, under a heading per kind when there is
-    // more than one. A stored pick of no known kind goes last.
+    // Dropdown options of the choices, under a heading per group when there is
+    // more than one. The options of one group stand together; one without a group
+    // gets no heading.
     function pickOptions(options) {
-        var queues = S.modules.adventures.queues;
         var out = [{ label: CHOOSE_TEXT, value: '' }];
-        var byKind = {};
-        var rest = [];
-        var kinds = 0;
+        var heads = [];
+        var last = null;
         for (var k = 0; k < options.length; k++) {
-            var pick = queues.parsePick(options[k].value);
-            if (!pick) {
-                rest.push(options[k]);
-                continue;
+            var group = options[k].group;
+            if (group && group !== last) {
+                heads.push({ at: out.length, label: group });
+                last = group;
             }
-            if (!has(byKind, pick.kind)) {
-                byKind[pick.kind] = [];
-                kinds++;
-            }
-            byKind[pick.kind].push(options[k]);
+            out.push(options[k]);
         }
-        var groups = queues.options();
-        for (var g = 0; g < groups.length; g++) {
-            if (!has(byKind, groups[g].kind)) continue;
-            if (kinds > 1) out.push({ header: true, label: groups[g].label });
-            out = out.concat(byKind[groups[g].kind]);
+        // From the end, so the places before stay right.
+        for (var i = heads.length - 1; heads.length > 1 && i >= 0; i--) {
+            out.splice(heads[i].at, 0, { header: true, label: heads[i].label });
         }
-        return out.concat(rest);
+        return out;
     }
 
     function pickLine($content, indented) {

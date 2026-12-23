@@ -114,10 +114,6 @@
     // How long a quest must read as absent before it counts as gone.
     var ABSENT_MS = 60000;
 
-    // The core's refusal for a quest that is not in the pool. Actions are only
-    // for quests the plan just saw there, so it passes as the pool settles.
-    var NOT_FOUND = 'quest not found';
-
     // Settings namespace of the runtime state, see the file header.
     var STATE_NS = 'questsState';
     // Its map of starts whose quest was not seen yet: quest id -> true.
@@ -285,10 +281,11 @@
     }
 
     // True when a refusal says nothing about the quest itself: a read failed, or
-    // the pool was changing.
+    // the pool was changing. Actions are only for quests the plan just saw in the
+    // pool, so a quest not found there passes as the pool settles.
     function isPassing(reason) {
         var why = S.core.actions.refusalOf(reason);
-        return why === NOT_FOUND || S.kernel.read.isReadRefusal(why);
+        return why === S.core.quests.NOT_FOUND || S.kernel.read.isReadRefusal(why);
     }
 
     function onDone(entry, action, key, part) {

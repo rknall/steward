@@ -321,9 +321,11 @@
     }
 
     // What the user can pick for an adventure step of the row: { key, options:
-    // [{ value, label }], picked, unread }. value and picked are pick texts,
-    // picked '' when nothing is. A stored pick that does not fit stays among the
-    // options, so the select shows it. unread: what the step accepts, or an
+    // [{ value, label, group }], picked, unread }. value and picked are pick
+    // texts, picked '' when nothing is. group is the label of the option's kind;
+    // the options of one kind stand together. A stored pick that does not fit
+    // stays last in its kind, so the select shows it; one of no known kind goes
+    // last of all, with group null. unread: what the step accepts, or an
     // adventure, could not be read, so a template may be missing here.
     function choices(entry, rowStep) {
         var cached = S.kernel.hostRead.cached;
@@ -333,6 +335,12 @@
         var maps = cached('quests.maps', function () { return S.core.buffs.mapCounts(); });
         var parsed = queues().parsePick(out.picked);
         var lost = out.picked === '' ? null : (parsed ? parsed.id : out.picked);
+
+        function addLost(group) {
+            out.options.push({ value: out.picked, label: lost + ' (does not fit)', group: group });
+            lost = null;
+        }
+
         for (var g = 0; g < groups.length; g++) {
             for (var i = 0; i < groups[g].items.length; i++) {
                 var item = groups[g].items[i];
@@ -342,7 +350,8 @@
                     out.options.push({
                         value: value,
                         label: item.label + ' - ' + S.kernel.text.plain(S.core.adventures.label(item.adventure)) +
-                            mapsText(maps, item.adventure)
+                            mapsText(maps, item.adventure),
+                        group: groups[g].label
                     });
                     if (value === out.picked) lost = null;
                 } else {
@@ -350,8 +359,9 @@
                     if (value === out.picked) lost = item.label;
                 }
             }
+            if (lost !== null && parsed && parsed.kind === groups[g].kind) addLost(groups[g].label);
         }
-        if (lost !== null) out.options.push({ value: out.picked, label: lost + ' (does not fit)' });
+        if (lost !== null) addLost(null);
         return out;
     }
 

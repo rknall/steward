@@ -135,6 +135,9 @@
     // The precheck refusal for a pool that could not be read well enough to
     // decide: nothing was sent.
     var UNREADABLE = R.readRefusal('quests unreadable');
+    // The precheck refusal for a quest that a complete pool does not hold. The
+    // pool was read, so this is no read refusal.
+    var NOT_FOUND = 'quest not found';
 
     // Defs read the pool live: they run from the queue, after the plan that
     // built them, and must see the pool as it is now.
@@ -1218,7 +1221,7 @@
                 var r = pool(LIVE);
                 if (!R.has(r)) return UNREADABLE;
                 var entry = entryOf(r, key);
-                if (!entry) return R.isOk(r) ? 'quest not found' : UNREADABLE;
+                if (!entry) return R.isOk(r) ? NOT_FOUND : UNREADABLE;
                 if (entry.last && !allowLast) return 'last quest';
                 if (!entry.finished && !ss.sent) return 'quest not finished';
                 return null;
@@ -1272,7 +1275,7 @@
                 var r = pool(LIVE);
                 if (!R.has(r)) return UNREADABLE;
                 var entry = entryOf(r, key);
-                if (!entry) return R.isOk(r) ? 'quest not found' : UNREADABLE;
+                if (!entry) return R.isOk(r) ? NOT_FOUND : UNREADABLE;
                 if (!entry.unread && !ss.sent) return 'quest not unread';
                 return null;
             },
@@ -1341,7 +1344,7 @@
                 var r = pool(LIVE);
                 if (!R.has(r)) return UNREADABLE;
                 var entry = entryOf(r, key);
-                if (!entry) return R.isOk(r) ? 'quest not found' : UNREADABLE;
+                if (!entry) return R.isOk(r) ? NOT_FOUND : UNREADABLE;
                 var q = findQuest(key);
                 if (!q) return UNREADABLE;
                 var fin = finishedIn(entry.finished, modeOf(q));
@@ -1401,6 +1404,7 @@
     if (!S.core.quests) S.core.quests = {};
     S.core.quests.LAST_QUEST_MARK = LAST_QUEST_MARK;
     S.core.quests.UNREADABLE = UNREADABLE;
+    S.core.quests.NOT_FOUND = NOT_FOUND;
     S.core.quests.list     = list;
     S.core.quests.named    = named;
     S.core.quests.finished = finished;

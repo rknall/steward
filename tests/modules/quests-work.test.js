@@ -609,6 +609,30 @@ t.test('an order costs nothing when the quest or the item ends before the send',
     });
 });
 
+t.test('a payment or an order whose quest was not found is tried again after the short wait', function () {
+    [['pay', { EffectBuffPandaCage: 1 }, function (b) { return triggers(b, 5); }, 'cage'],
+     ['order', {}, orders, CAGE + ' 1']].forEach(function (c) {
+        var b = panda({ star: c[1] });
+        if (c[0] === 'pay') quest(b, 'cage').statuses[1].status = 1;
+        b.mod.plan();
+        assert.strictEqual(b.H.queued().length, 1, c[0]);
+        // The pool changes between the plan and the send.
+        var all = b.quests;
+        b.quests = [];
+        AC.drive(b.H);
+        assert.strictEqual(b.results[0].status, b.S.ActionResult.Refused, c[0]);
+        assert.strictEqual(b.S.core.actions.refusalOf(b.results[0].reason), b.S.core.quests.NOT_FOUND, c[0]);
+        b.quests = all;
+        b.clock.t += b.api.HOLD_MS - 1;
+        plan(b);
+        assert.strictEqual(sends(b), 0, c[0]);
+        b.clock.t += 1;
+        plan(b);
+        assert.strictEqual(sends(b), 1, c[0]);
+        assert.strictEqual(c[2](b), c[3], c[0]);
+    });
+});
+
 t.test('an order never seen is not repeated while it may still be made, an order never sent is', function () {
     var b = panda();
     b.mute.order = true;
