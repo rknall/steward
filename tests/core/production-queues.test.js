@@ -796,3 +796,99 @@ t.test('order labels print the host name with the key', function () {
     assert.strictEqual(b.P.order('Rifleman', 5).label, 'order 5 T:Rifleman (Rifleman)');
     assert.strictEqual(b.P.orderIn(30, 'SteelSword', 2).label, 'order 2 T:SteelSword (SteelSword) (queue 30)');
 });
+
+// ---- names and stocks of what a timed type makes ----------------------------------
+
+// A home zone with a Rarity Provision House that makes these defs, and the texts of
+// the game for items.
+function rareSetup(defs, texts, opts) {
+    opts = opts || {};
+    opts.timed = { 5: defs };
+    opts.queues = opts.queues || { 5: [] };
+    if (!opts.buildings) opts.buildings = [{ name: 'ProvisionHouse2', grid: 12, type: 5 }];
+    var b = availSetup(opts);
+    b.texts = texts;
+    var loca = b.H.host.loca;
+    var base = loca.GetText;
+    loca.GetText = function (cat, key) {
+        return cat === 'RES' && b.texts.hasOwnProperty(key) ? b.texts[key] : base.call(loca, cat, key);
+    };
+    return b;
+}
+
+function rareDef(name, group, extra) {
+    var d = timedDef(name, { group: group, requiresQuest: '' });
+    Object.keys(extra || {}).forEach(function (k) { d[k] = extra[k]; });
+    return d;
+}
+
+function pair(p) { return p ? p.order + ' ' + p.page : p; }
+
+t.test('madeAs: the def of the same name, else the one def with the same text', function () {
+    var b = rareSetup([
+        rareDef('RaritySteak', 0), rareDef('RaritySnack', 0), rareDef('Snack', 2), rareDef('RarityTwin1', 0),
+        rareDef('RarityTwin2', 0), rareDef('QuestCake', 0, { requiresQuest: 'SomeQuest' }), rareDef('Plain', 0)
+    ], {
+        Steak: 'Grilled Steak', RaritySteak: '<b>Grilled  Steak</b>', Snack: 'Snack', RaritySnack: 'Snack',
+        Twin: 'Two', RarityTwin1: 'Two', RarityTwin2: 'Two', Cake: 'Wedding Cake', QuestCake: 'Wedding Cake', Soup: 'Soup of the day'
+    });
+    assert.strictEqual(pair(b.P.madeAs(b.P.QUEUE_RARE, 'Steak')), 'RaritySteak 0');
+    assert.strictEqual(pair(b.P.madeAs(5, 'Snack')), 'Snack 2');
+    assert.strictEqual(b.P.madeAs(5, 'Twin'), false, 'two defs of one text');
+    assert.strictEqual(b.P.madeAs(5, 'Cake'), false, 'the item of a quest');
+    assert.strictEqual(b.P.madeAs(5, 'QuestCake'), false, 'the item of a quest');
+    assert.strictEqual(b.P.madeAs(5, 'Soup'), false, 'nothing makes it');
+    assert.strictEqual(b.P.madeAs(5, 'Stew'), false, 'no text');
+    b.texts.Stew = 'Grilled Steak';
+    assert.strictEqual(pair(b.P.madeAs(5, 'Stew')), 'RaritySteak 0', 'a no is asked again');
+    assert.strictEqual(b.P.madeAs(30, 'Steak'), false, 'no building of the type');
+    assert.strictEqual(b.P.madeAs(5, null), null);
+    // A pair that was found stays.
+    b.H.host.game.def('global').timedProductions_vector = null;
+    assert.strictEqual(pair(b.P.madeAs(5, 'Steak')), 'RaritySteak 0');
+    assert.strictEqual(b.P.madeAs(5, 'Soup'), null, 'the list is unreadable');
+});
+
+t.test('madeAs is null, never false, for what was not read', function () {
+    var b = rareSetup([rareDef('RaritySteak', 0), rareDef('RarityOdd', 0, { requiresQuest: undefined })],
+        { Steak: 'Grilled Steak', RaritySteak: 'Grilled Steak' });
+    assert.strictEqual(b.P.madeAs(5, 'Soup'), null, 'a def is unreadable');
+    b.w.home = false;
+    assert.strictEqual(b.P.madeAs(5, 'Steak'), null, 'off the home zone');
+    b.w.home = true;
+    var list = b.S.core.buildings.listRead;
+    b.S.core.buildings.listRead = function () { return b.S.kernel.read.unreadable('x'); };
+    assert.strictEqual(b.P.madeAs(5, 'Steak'), null, 'the buildings are unreadable');
+    b.S.core.buildings.listRead = list;
+    assert.strictEqual(pair(b.P.madeAs(5, 'Steak')), 'RaritySteak 0', 'a found def counts');
+});
+
+t.test('madeStock reads a deposit refill as units of its resource', function () {
+    var b = rareSetup([], {}, { star: [
+        { type: 'Steak', amount: 7 }, { type: 'FillDeposit', resource: 'Meat', amount: 500 },
+        { type: 'FillDeposit', resource: 'Fish', amount: 80 }, { type: 'FillDeposit_Hunter3', amount: 3 }
+    ] });
+    var map = b.H.host.game.def('global').map_BuffName_BuffDefinition;
+    map.FillDeposit_Hunter3 = { GetResourceName_string: function () { return 'Meat'; } };
+    map.FillDeposit_Odd = { GetResourceName_string: function () { return ''; } };
+    assert.strictEqual(b.P.madeStock('Steak'), 7);
+    assert.strictEqual(b.P.madeStock('Soup'), 0);
+    assert.strictEqual(b.P.madeStock('FillDeposit_Hunter3'), 500);
+    assert.strictEqual(b.P.madeStock('FillDeposit_Odd'), null);
+    assert.strictEqual(b.P.madeStock('FillDeposit_None'), null);
+    b.w.star = null;
+    assert.strictEqual(b.P.madeStock('FillDeposit_Hunter3'), null);
+});
+
+t.test('orderIn with behind goes behind other items, never behind its own', function () {
+    var b = setup();
+    b.world.queues[30].entries.push({ type: 'Other', amount: 1 });
+    assert.strictEqual(run(b, b.P.orderIn(30, 'SteelSword', 1)).results[0].reason, 'queue full');
+    var def = b.P.orderIn(30, 'SteelSword', 1, { behind: true });
+    assert.strictEqual(def.retries, 0);
+    run(b, def);
+    assert.strictEqual(b.sent.messages.length, 1);
+    b.world.queues[30].entries.push({ type: 'SteelSword', amount: 1 });
+    assert.strictEqual(run(b, b.P.orderIn(30, 'SteelSword', 1, { behind: true })).results[0].reason, 'queue full');
+    assert.strictEqual(b.sent.messages.length, 1);
+});

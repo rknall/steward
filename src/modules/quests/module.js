@@ -80,8 +80,12 @@
  *
  * The same namespace holds a second record, runs: { <step key>: { ... } }, the
  * adventure runs started for a quest step. runs.js owns what is in it, and its
- * header tells when an entry ends. Both maps are read and written through
- * storedState and storeState only.
+ * header tells when an entry ends.
+ *
+ * The third record is rare: { <item>: { ... } }, what is out of the orders in
+ * the Rarity Provision House. rare.js owns what is in it, and its header tells
+ * what the fields mean. All three maps are read and written through storedState
+ * and storeState only.
  *
  * A failed action waits RETRY_MS. A refusal that only means a read failed, or
  * that the quest this plan just saw was not in the pool at the send, waits
@@ -98,7 +102,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
- * loads first, then list.js, this file, runs.js, settings.js, ui.js, and work.js
+ * loads first, then list.js, this file, rare.js, runs.js, settings.js, ui.js, and work.js
  * where present. Only the surface (the ui and menu specs dashboard.js sets) is
  * read while this file loads; every other name is read through
  * S.modules.quests.* at call time.

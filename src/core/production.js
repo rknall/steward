@@ -11,6 +11,7 @@
  *   - queue 0 is the barracks, queue 8 the elite barracks; the unit definition
  *     (GetIsElite) picks which one a unit is trained in
  *   - queue 2 is the Bookbinder: one book per order, no stack setting
+ *   - queue 5 is the Rarity Provision House, a timed workshop
  *   - queue 7 trains tier-3 units, one message per order
  *   - a produceable buff (BuffSystem::cBuff GetProduceableBuffDefinitions) is
  *     made in the queue its group names: group '5' in queue 6, group '11' in
@@ -45,6 +46,7 @@
 
     var QUEUE_BARRACKS = 0;
     var QUEUE_BOOKS    = 2;
+    var QUEUE_RARE     = 5;
     var QUEUE_TIER3    = 7;
     var QUEUE_ELITE    = 8;
     var STACK_SIZE     = 25;
@@ -456,9 +458,11 @@
     }
 
     // Order n of an item into the queue of a production type. opts:
-    // { stack, grid }; stack is the items per message of a stackable type
+    // { stack, grid, behind }; stack is the items per message of a stackable type
     // (maxProductionAmount() by default), grid the producing building (the queue's own
-    // building by default). Verified once the item's queued total has grown
+    // building by default). behind: true lets the order go behind the entries of
+    // other items, past the entry limit of the type, but never behind one of its own
+    // item. Verified once the item's queued total has grown
     // by n over the total read just before the first send, or, for a buff
     // ordered into a queue with none of it queued, once that growth plus the
     // star-menu stock rise (in runs) reaches n: a fast order can reach the
@@ -568,8 +572,9 @@
                 var q = S.core.production.queueOf(type);
                 if (!q) return 'production queue missing';
                 if (gridOf(q) === null) return 'production building missing';
-                if (typeof queuedIn(type, item) !== 'number') return 'production queue unreadable';
-                if (pr.maxEntries !== null) {
+                var own = queuedIn(type, item);
+                if (typeof own !== 'number') return 'production queue unreadable';
+                if (pr.maxEntries !== null && !(opts.behind === true && own === 0)) {
                     var count = entryCount(q);
                     if (count === null) return 'production queue unreadable';
                     if (count >= pr.maxEntries) return 'queue full';
@@ -641,6 +646,7 @@
     var P = S.core.production;
     P.QUEUE_BARRACKS      = QUEUE_BARRACKS;
     P.QUEUE_BOOKS         = QUEUE_BOOKS;
+    P.QUEUE_RARE          = QUEUE_RARE;
     P.QUEUE_TIER3         = QUEUE_TIER3;
     P.QUEUE_ELITE         = QUEUE_ELITE;
     P.BUFF_QUEUES         = BUFF_QUEUES;

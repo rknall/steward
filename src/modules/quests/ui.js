@@ -20,7 +20,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it this file loads after
- * dashboard.js, list.js, module.js, runs.js and settings.js, and before work.js where
+ * dashboard.js, list.js, module.js, rare.js, runs.js and settings.js, and before work.js where
  * present. Names from those files are read through S.modules.quests.* at call
  * time.
  */

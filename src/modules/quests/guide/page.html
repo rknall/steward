@@ -1,4 +1,4 @@
-<p class="ug-lead">Quests runs the home-island quests that you switch on. Steward starts each quest from its start item in the star menu. It opens the quest and shows the open steps. It makes and uses quest items, trains units, pays the costs and claims the reward. It can also run an adventure that a step asks for.</p>
+<p class="ug-lead">Quests runs the home-island quests that you switch on. Steward starts each quest from its start item in the star menu. It opens the quest and shows the open steps. It makes and uses quest items and applies the buffs that a step asks for. It trains units, pays the costs and claims the reward. It can also run an adventure that a step asks for.</p>
 <h2>What you can do</h2>
 <div class="ug-story">
   <p class="ug-want">You want steward to start and claim a quest for you.</p>
@@ -101,11 +101,11 @@
 </figure>
 <h2>What steward does with a step</h2>
 <ul>
-  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It also makes the items of the tabs "Buffs", "Resources" and "Deposits" in the Provision House, when a step asks you to make them. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
+  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It applies the buffs from your Star that a step asks you to apply. It also makes the items of the tabs "Buffs", "Resources" and "Deposits" in the Provision House, when a step asks you to make them. If the Provision House does not offer an item, steward can make it in the Rarity Provision House. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
   <li><strong>It runs:</strong> an adventure, with the template that you selected for the step.</li>
   <li><strong>It searches:</strong> it sends geologists for the deposits that a step asks for, if the Geologists module is on. See "Geologist searches".</li>
   <li><strong>It waits:</strong> your economy must produce, gather, own or have the things. The step shows "Waiting".</li>
-  <li><strong>You do these:</strong> use your own buffs on your buildings, refill deposits, use the Trade Office, help friends, send explorers and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
+  <li><strong>You do these:</strong> apply buffs for a step that names several items or only a building, use a deposit refill or a resource item, use the Trade Office, help friends, send explorers and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
   <li>The letter quests have steps for you. For example, "Strange Idols" asks you to sell goods. The step then shows "Sell" with the goods and "at the Trade Office yourself". Steward does the other steps at the same time. It pays the costs of a part only after you complete your steps in that part.</li>
   <li>The quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy" ask for large payments. For example, "Wolf Puppy" asks for 56900 Wheat, 50900 Meat and 32900 Flour. Some steps ask for units, such as 200 Recruits or 100 Bowmen. These numbers come from a fan wiki. The list in the game is the correct one.</li>
 </ul>
@@ -121,20 +121,21 @@
 </ul>
 <h2>Quest items</h2>
 <ul>
-  <li>Steward orders missing items only in the Provision House, not in the Rarity Provision House. A new order goes behind the running order. Steward never cancels a running order. The automatic row waits during this time, unless a resource is short.</li>
-  <li>To recognize quest items, steward needs a Rarity Provision House on your island. Steward does not use that building. Without it, steward does not make or use quest items. Such a step shows "Not supported yet" or "Waiting".</li>
+  <li>Steward orders missing quest items only in the Provision House, not in the Rarity Provision House. A new order goes behind the running order. Steward never cancels a running order. The automatic row waits during this time, unless a resource is short.</li>
+  <li>To recognize quest items, steward needs a Rarity Provision House on your island. Steward does not make quest items there. Without it, steward does not make or use quest items. Such a step shows "Not supported yet" or "Waiting".</li>
   <li>Steward uses items one at a time.</li>
   <li>Do not reload scripts or restart the client from the time steward orders an item until the item is used. After a reload, steward can make one item too many.</li>
   <li>Do not order a quest item yourself while steward waits for the same item. This can also make one item too many.</li>
   <li>If you cancel some of several queued quest items, steward counts them as on the way for some time. It orders again 10 minutes after the last one leaves the queue.</li>
   <li>If the row shows "Applied, but not counted by the game", check in the game that the item was used. To let steward try again, switch the quest off and on. This can use one more item.</li>
-  <li>Steward makes and uses only items that the game links to the quest, and the items of the three tabs below. It never orders other ordinary buffs.</li>
-  <li>When "Apply quest items" is off, steward still makes the items for a step that wants them used. If steward does not see an order arrive, it can repeat the order after 10 minutes.</li>
+  <li>Steward also makes and applies ordinary buffs when a step asks for them. See "Items of the Provision House" and "Buffs that a step asks you to apply".</li>
+  <li>When "Apply quest items" is off, steward still makes the quest items for a step that wants them used. If steward does not see an order arrive, it can repeat the order after 10 minutes.</li>
 </ul>
 <h2>Items of the Provision House</h2>
 <ul>
   <li>A step can ask you to make one item, for example "Solid Sandwich". Steward orders it if the item is on the tab "Buffs", "Resources" or "Deposits" of the Provision House.</li>
-  <li>Steward does not make the items of all other tabs, for example those of adventures and events. It also does not make an item that only the Rarity Provision House or another building makes. For such an item, the step shows "Waiting". Make the item yourself.</li>
+  <li>If the Provision House does not offer an item, steward looks in the Rarity Provision House. There it makes only the items of the tabs "Buffs" and "Deposits".</li>
+  <li>Steward does not make the items of all other tabs, for example those of adventures and events. It also does not make an item that only another building makes. For such an item, the step shows "Waiting". Make the item yourself.</li>
   <li>If the game does not offer the item to you now, the step shows "Not orderable yet". Steward then orders nothing.</li>
   <li>If one step names several items, steward orders none of them. The step shows "Waiting".</li>
   <li>The items of the tab "Resources" use up resources, for example "Granite Transformation" uses Marble. Steward does not use these items after it makes them. They stay in the Star for you.</li>
@@ -157,8 +158,29 @@
   <li>Baskets that you already have in the Star do not count. The step counts only new baskets.</li>
   <li>Baskets of this type in the queue count, also when you or the automatic row ordered them. Steward orders only the rest.</li>
   <li>You and the other modules can use baskets during this time. Steward does not order more because of this.</li>
-  <li>Steward does not use baskets for a quest. If a step asks you to use them on your buildings, you must do this.</li>
+  <li>If a step asks you to apply baskets on your buildings, steward applies them. See "Buffs that a step asks you to apply".</li>
   <li>To make the baskets yourself, switch "Make quest items" off.</li>
+</ul>
+<h2>Buffs that a step asks you to apply</h2>
+<ul>
+  <li>A step can ask you to apply a buff on your buildings, for example 25 baskets. Steward applies the buffs from your Star, one at a time.</li>
+  <li><strong>Each buff is used up.</strong> The Mining module can apply the same buffs, and both use the same stock in your Star. The game also counts the buffs that you apply yourself.</li>
+  <li>Steward applies a buff to mines and masons first, then to farms, then to other workyards. It uses only buildings that the buff can go on. If the step names buildings, steward uses only those.</li>
+  <li>Steward never replaces a running buff. It waits until a building is free. The step shows "Waiting".</li>
+  <li>If you have no building for the step, it shows "No building to use it on". Steward then makes no buffs for it.</li>
+  <li>If your Star does not hold enough, steward first makes the buffs. It uses the Provision House if the Provision House offers the buff. If not, it uses the Rarity Provision House.</li>
+  <li>If steward has no buff and cannot make it, the step shows "Not orderable yet". Get the buff yourself. Steward then applies it.</li>
+  <li>When "Apply quest items" is off, steward does not apply these buffs and does not make them for this step. A step that asks you to make the same buff is not affected.</li>
+  <li>When "Make quest items" is off, steward applies only the buffs that you have.</li>
+  <li>If the row shows "Applied, but not counted by the game", check the step in the game. One buff that the game does not count can leave the step one short. To let steward try again, switch the quest off and on. This can use one more buff.</li>
+</ul>
+<h2>Orders in the Rarity Provision House</h2>
+<ul>
+  <li>Steward puts its order behind the orders in the queue and never cancels one. A long queue, for example of Manuscripts, can delay the order for a long time.</li>
+  <li>First, steward orders one production run of an item. After that run arrives in your Star, it orders at most 5 runs at a time.</li>
+  <li>Steward orders no more of an item while that item is in the queue or on its way. Between two orders, your other orders get their turn.</li>
+  <li>If the first order of an item does not arrive in your Star, steward stops these orders. It does the same if a "Make" step does not count the items. The step then shows "Not orderable yet". Check your Star and the queue.</li>
+  <li>To let steward try again, switch the quest off and on. This can make one run too many.</li>
 </ul>
 <h2>Units</h2>
 <ul>
@@ -220,18 +242,27 @@
 <div class="ug-set">
   <h3><code>produce</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Make quest items": steward orders missing quest items in the Provision House. It also orders the items of the tabs "Buffs", "Resources" and "Deposits" that a quest asks you to make. It also trains the units that a quest asks for in the barracks. The switch is in the "Quest settings" card.</p>
+  <p>"Make quest items": steward orders missing quest items in the Provision House. It also orders the items of the tabs "Buffs", "Resources" and "Deposits" that a quest asks you to make, and the buffs that it asks you to apply. If the Provision House does not offer an item, steward can order it in the Rarity Provision House, from the tabs "Buffs" and "Deposits". It also trains the units that a quest asks for in the barracks. The switch is in the "Quest settings" card.</p>
   <p><em>Change it when</em> you want to make the items or train the units yourself.</p>
 </div>
 <div class="ug-set">
   <h3><code>apply</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Apply quest items": steward uses quest items on your buildings. The switch is in the "Quest settings" card.</p>
-  <p><em>Change it when</em> you want to apply the items yourself.</p>
+  <p>"Apply quest items": steward uses quest items on your buildings. It also applies the buffs from your Star that a quest asks you to apply. When it is off, steward also does not make buffs for those steps. The switch is in the "Quest settings" card.</p>
+  <p><em>Change it when</em> you want to apply the items and buffs yourself.</p>
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>Some functions are not yet confirmed in the game: an adventure run for a step, the orders for items of the three tabs of the Provision House, the training of units, geologist searches for a step, the letter quests, and the quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". Watch the first run of each.</li>
+  <li>These quest parts are confirmed in the game: "A New Stone" (parts 1 to 4), "Save the Deers" (parts 1 to 5) and "Wolf Puppy" (part 1).</li>
+  <li>These functions are not yet confirmed in the game. Watch the first run of each.
+    <ul>
+      <li>A whole run of "A New Stone", "Save the Deers" or "Wolf Puppy".</li>
+      <li>The quest "Mysterious Coin" and the letter quests.</li>
+      <li>The buffs that steward applies for a step.</li>
+      <li>Orders in the Rarity Provision House.</li>
+      <li>Orders for items of the tab "Resources" of the Provision House.</li>
+      <li>Geologist searches and adventure runs for a step.</li>
+    </ul></li>
   <li>Steward works quests on the home island only. When you are away, the card shows "Away from home" and keeps your switches.</li>
   <li>If the quest does not show within two minutes after a start, the row shows "User interaction required" with "Start sent, quest not seen". Steward does not start that quest again until you switch it off and on. A script reload does not change this.</li>
   <li>After a script reload, steward still knows about a start whose quest it has not seen. It forgets other starts. If such a quest is not in the quest book after the reload, steward starts it again. This uses one more start item.</li>

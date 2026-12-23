@@ -1385,7 +1385,8 @@
         plan:   plan,
         forget: forget,
         needs:  needs,
-        openSearches: openSearches
+        openSearches: openSearches,
+        lookGapMs: lookGapMs
     };
 
 }(Steward));
