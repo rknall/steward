@@ -430,7 +430,13 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
 - Depleted-deposit removal (`removeDepleted`) reads `IsInDestruction()` before sending the
   destruct command. A true value is reported as `S.RemoveResult.Destroying`, and a throwing
   read as `Unreadable`. In either case, nothing is sent.
-- Depleted mines are separate building types (`MineDepletedDeposit*`), not seen live.
+- Before the send, the building must read the asked grid and the exact name of a managed
+  shell. Steward checks both after the lookup and again directly before the send. If a check
+  fails, steward sends nothing.
+- A depleted deposit is a separate building named `MineDepletedDeposit<Type>`. The client
+  treats each name that starts with `MineDepleted` as a shell. The shells for Stone, Marble,
+  BronzeOre, IronOre, TitaniumOre, Salpeter and Water were seen on a live home island. Those
+  for GoldOre, Coal and Granite were not seen live. Water is not a managed type.
 - Apply is server action 61 with the building grid and the buff entry uid:
   `sendAction(61, 0, <building grid>, 0, <entry uid>)`. Confirmed by verified applies. It is
   sent once and never retried, because a second send could spend a second buff when the first
