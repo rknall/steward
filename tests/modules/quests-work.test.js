@@ -750,6 +750,47 @@ t.test('the time until an order is given up starts over after a pause and then r
     assert.strictEqual(orders(b), CAGE + ' 1,' + CAGE + ' 1');
 });
 
+t.test('an item found in the queue without a note is not ordered again when it leaves', function () {
+    // After a script reload, or ordered by the player, only the queue shows it.
+    function found() {
+        var b = panda({ queue: [{ type: CAGE, amount: 1, produced: 0 }] });
+        plans(b, 2, 60000);
+        assert.strictEqual(orders(b), '');
+        b.w.queues[TYPE] = [];
+        plans(b, 9, 60000);
+        assert.strictEqual(orders(b), '');
+        assert.strictEqual(notes(b, PANDA).split(';')[0], 'BuffOwned: Ordered');
+        return b;
+    }
+    var b = found();
+    put(b, CAGE, 1);
+    quest(b, 'cage').statuses[0].status = 1;
+    plans(b, 6);
+    assert.strictEqual(applies(b).length, 1);
+    assert.strictEqual(orders(b), '');
+
+    // One that never arrives is given up like any other.
+    b = found();
+    plans(b, 2, 60000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+});
+
+t.test('an item that leaves the queue right before a second order is sent is still counted', function () {
+    var b = plain([['buffproduced', CAKE]]);
+    plans(b, 2);
+    assert.strictEqual(orders(b), CAKE + ' 1');
+    b.quests[0].ends[0].min = 2;
+    b.mod.plan();
+    assert.strictEqual(b.H.queued().length, 1);
+    b.w.queues[TYPE] = [];
+    AC.drive(b.H);
+    assert.strictEqual(orders(b), CAKE + ' 1,' + CAKE + ' 1');
+    plans(b, 3, 60000);
+    b.w.queues[TYPE] = [];
+    plans(b, 5, 60000);
+    assert.strictEqual(orders(b), CAKE + ' 1,' + CAKE + ' 1');
+});
+
 t.test('an item that costs gems is never ordered', function () {
     function price(b, name) {
         b.cage.costs.push({ name_string: name, amount: 1 });

@@ -42,14 +42,18 @@
  *            has not counted yet, so no more are used than the step asks for.
  *   paid     the quest objects a payment was sent for. None gets a second one.
  *   orders   per item, what was ordered and what was there before, as an entry
- *            leaves its queue a while before the item shows in the star menu.
+ *            leaves its queue a while before the item shows in the star menu. An
+ *            item found queued without a note, after a script reload or ordered
+ *            by the player, gets one too.
  * Each is noted before the packet goes out, and only a send that says it made
  * no host call takes the note back: any other outcome may have spent the goods.
  * forget() drops the applied and paid notes of one quest: when its main quest is
  * gone (look.gone), and when the player switches it off, which is what allows
  * another try. Order notes stay, the order is real. runs.js keeps its own notes,
  * and sync(), plan() and forget() pass every call on to it.
- * After a script reload the quest's own step status and mode are the guard.
+ * After a script reload the quest's own step status and mode are the guard, and
+ * for an item its queue. One that left the queue before the first look after the
+ * reload and is not in the star menu yet is not known, and is ordered again.
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/, and this file is the last in it.
@@ -288,6 +292,14 @@
         }
     }
 
+    // Notes an item that is queued without a note, as nothing else would tell that
+    // it is on its way once it leaves the queue. What cannot be read now is noted
+    // by a later look.
+    function noteQueued(item, queued, star) {
+        if (has(orders, item) || !(queued > 0) || star === null) return;
+        orders[item] = { count: 0, queued: queued, stock: star, way: 0, since: null, last: null };
+    }
+
     function onWay(item) {
         return has(orders, item) ? orders[item].way : 0;
     }
@@ -321,12 +333,13 @@
     function want(look, item, items, star, next) {
         var P = S.core.production;
         var key = look.entry.id + '|' + item;
+        var queued = P.queuedItems(item);
+        noteQueued(item, queued, star);
         var n = needs(needRows(items, item), star, onWay(item));
         if (n === null) {
             next.keep[key] = true;
             return null;
         }
-        var queued = P.queuedItems(item);
         if (n === 0) return work(queued > 0 || onWay(item) > 0 ? S.QuestWork.Ordered : S.QuestWork.Waiting);
         var can = canOrder(item);
         if (can === null) {
@@ -677,7 +690,8 @@
             var per = P.yieldOf(need.item);
             var queued = P.queuedItems(need.item);
             var star = starStock(need.item);
-            var way = onWay(need.item);
+            // Not the last look's answer: an item may have left the queue since.
+            var way = has(orders, need.item) ? P.onTheWay(orders[need.item], queued, star) : 0;
             // Without these numbers the order could not be told from a missing one.
             if (!finite(per) || !finite(queued) || star === null || way === null) return ITEM_UNREADABLE;
             rec = { count: way + need.runs * per, queued: queued, stock: star, way: null, since: null, last: null };
