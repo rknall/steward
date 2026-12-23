@@ -384,6 +384,19 @@ t.test('a refill step tells how many items are left, where the yield can be read
     assert.strictEqual(text('BuffApplied', name, 0, 100), 'Apply ' + name + ': 0 of 16000 done');
 });
 
+t.test('a basket step names the baskets and counts them once, and the setting names them', function () {
+    assert.strictEqual(lines(function (b) {
+        b.S.core.production.yieldOf = function () { return 1; };
+        b.S.core.locale.res = function (k) { return k === 'ProductivityBuffLvl3' ? 'Aunt Irma\'s Gift Basket' : k; };
+        return [full(b, 'BuffProduced', {
+            item: 'ProductivityBuffLvl3', amount: 25, done: 5, work: work(b, 'Ordered')
+        })];
+    })[0], 'Make Aunt Irma\'s Gift Basket: 5 of 25 done Ordered');
+    var b = boot();
+    b.api.work = { canDo: function () { return false; }, plan: function () {} };
+    assert.ok(render(b).text().indexOf('Aunt Irma\'s Gift Baskets that a quest asks you to make') >= 0);
+});
+
 t.test('every kind of work has a badge', function () {
     var b = boot({ on: [PANDA] });
     Object.keys(b.S.QuestWork).forEach(function (k) {

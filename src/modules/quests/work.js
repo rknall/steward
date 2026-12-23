@@ -18,8 +18,8 @@
  * What is never done: gems are never paid, neither to a quest nor as the price
  * of an item to make, and nothing is bought. Only an item
  * the game itself ties to the running quest (S.core.production.isQuestItem) is
- * made or used. The one exception is a step that asks to make a refill for meat
- * or fish deposits (isRefill in list.js): it is made as a quest item is, but
+ * made or used. The one exception is a step that asks to make one of the few
+ * ordinary buffs in list.js (isBuffToMake): it is made as a quest item is, but
  * never used. Any other normal buff a quest asks for is waited for, or left to
  * the player to use, so "Make quest items" never orders those.
  * Resources are not produced: such steps are waited for. A running order is never
@@ -70,7 +70,7 @@
  *            item found queued without a note, after a script reload or ordered
  *            by the player, gets one too. For a unit the troops at home stand in
  *            for the star menu.
- *   unseen   per quest and refill or unit, how much was made or queued that the
+ *   unseen   per quest and ordinary buff or unit, how much was made or queued that the
  *            step has not counted yet, so a late count orders no batch twice.
  *            An order adds to it as it goes out, as the next look may come late.
  *   searched per deposit type, how many searches ended that no step has counted
@@ -165,7 +165,7 @@
     // first and the latest look of the run that found items in neither place and
     // none queued, null outside of one.
     var orders = {};
-    // Need key of a refill, or need key and step kind of a unit -> { id, item, left,
+    // Need key of an ordinary buff, or need key and step kind of a unit -> { id, item, left,
     // owed, at, last }: id of the quest, left as last read, owed what was ordered,
     // queued or on its way and is not counted since, at the start of the time after
     // which it is given up, last the latest look.
@@ -265,7 +265,7 @@
     }
 
     function canItem(step, s, entry) {
-        if (S.modules.quests.isRefill(step)) {
+        if (S.modules.quests.isBuffToMake(step)) {
             return S.modules.quests.readSettings().produce === true ? true : REASON.MakeOff;
         }
         var own = S.core.production.isQuestItem(step.item, entry.quest);
@@ -390,7 +390,7 @@
         return has(orders, item) ? orders[item].way : 0;
     }
 
-    // What to take as on its way for refills and units. The game's count of a step
+    // What to take as on its way for ordinary buffs and units. The game's count of a step
     // may come after they left the queue and reached the star menu, or the troops
     // at home. Until it does they stay on their way, or the same batch would be
     // ordered again. Given up after the time an order may take to show, so a lost
@@ -460,14 +460,14 @@
         return { state: state, detail: detail === undefined ? null : detail };
     }
 
-    // The need for what the steps in items still miss of a quest item or refill.
-    // Answers as declare does.
+    // The need for what the steps in items still miss of a quest item or an
+    // ordinary buff. Answers as declare does.
     function want(look, item, items, star, next) {
         var queued = S.core.production.queuedItems(item);
         noteQueued(item, false, queued, star);
         var rows = needRows(items, item);
         var way = onWay(item);
-        if (S.modules.quests.isRefill(items[0].step)) {
+        if (S.modules.quests.isBuffToMake(items[0].step)) {
             way = uncountedWay(look, item, null, needs(rows, star, 0), queued, way, next);
         }
         return declare(look, { item: item, unit: false, items: items, star: star }, needs(rows, star, way), queued, way, next);
@@ -611,8 +611,9 @@
         noteItems(items, star, make);
     }
 
-    // The steps of one chain that ask to make the same refill.
-    function syncRefill(look, item, items, produce, next) {
+    // The steps of one chain that ask to make the same ordinary buff. What the star
+    // menu holds never stands in for a new one; it only tells when an order arrived.
+    function syncBuff(look, item, items, produce, next) {
         var star = starStock(item);
         noteItems(items, star, produce ? want(look, item, items, star, next) : null);
     }
@@ -717,7 +718,7 @@
             }
         }
         var byItem = {};
-        var refills = {};
+        var buffs = {};
         var units = {};
         for (var i = 0; i < look.items.length; i++) {
             var it = look.items[i];
@@ -725,7 +726,7 @@
             if (has(ITEMS, step.kind)) {
                 if (step.kind === S.QuestStep.BuffApplied) settleApplied(it.s, step);
                 if (typeof step.item !== 'string') continue;
-                var into = S.modules.quests.isRefill(step) ? refills : byItem;
+                var into = S.modules.quests.isBuffToMake(step) ? buffs : byItem;
                 if (!has(into, step.item)) into[step.item] = [];
                 into[step.item].push(it);
             } else if (has(UNITS, step.kind) || S.core.quests.paysUnit(step)) {
@@ -745,8 +746,8 @@
         for (var item in byItem) {
             if (has(byItem, item)) syncItem(look, item, byItem[item], produce, next);
         }
-        for (var refill in refills) {
-            if (has(refills, refill)) syncRefill(look, refill, refills[refill], produce, next);
+        for (var buff in buffs) {
+            if (has(buffs, buff)) syncBuff(look, buff, buffs[buff], produce, next);
         }
         for (var unit in units) {
             if (has(units, unit)) syncUnit(look, unit, units[unit], produce, next);

@@ -18,8 +18,9 @@
  * costs one start item at most: module.js notes a start and does not repeat it
  * while the quest was not seen.
  *
- * REFILLS are the only ordinary buffs steward makes for a quest: the refills for
- * meat and fish deposits, and only for a step that asks to make them.
+ * BUFFS_TO_MAKE are the only ordinary buffs steward makes for a quest, and only for
+ * a step that asks to make them: the refills for meat and fish deposits, and Aunt
+ * Irma's Gift Basket.
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
@@ -78,12 +79,12 @@
         family('Starfall', /Starfall_Repeatable_.*_Main_lvl.*/)
     ];
 
-    var REFILLS = ['FillDeposit_Hunter', 'FillDeposit_Fishfood'];
+    var BUFFS_TO_MAKE = ['FillDeposit_Hunter', 'FillDeposit_Fishfood', 'ProductivityBuffLvl3'];
 
-    // True for a step that asks to make a refill steward may order. step is a
-    // step of S.core.quests or a row step.
-    function isRefill(step) {
-        return step.kind === S.QuestStep.BuffProduced && REFILLS.indexOf(step.item) >= 0;
+    // True for a step that asks to make an ordinary buff steward may order. step is
+    // a step of S.core.quests or a row step.
+    function isBuffToMake(step) {
+        return step.kind === S.QuestStep.BuffProduced && BUFFS_TO_MAKE.indexOf(step.item) >= 0;
     }
 
     // The deposit type a step's geologist search is for, or null: any other step,
@@ -107,7 +108,7 @@
 
     S.modules.quests.LIST = LIST;
     S.modules.quests.byId = byId;
-    S.modules.quests.isRefill = isRefill;
+    S.modules.quests.isBuffToMake = isBuffToMake;
     S.modules.quests.depositOf = depositOf;
 
 }(Steward));

@@ -228,12 +228,13 @@
     }
 
     // The items still to make for a step that asks for refills, as the game counts
-    // those in deposit units. Empty for any other step, and while the yield of an
-    // item or the progress cannot be read.
-    function refillText(step) {
-        if (!S.modules.quests.isRefill(step) || !S.kernel.is.finite(step.done)) return '';
+    // those in deposit units. Empty for any other step, also for a buff of which one
+    // run yields one, where the counter tells the items already, and while the yield
+    // or the progress cannot be read.
+    function itemsLeftText(step) {
+        if (!S.modules.quests.isBuffToMake(step) || !S.kernel.is.finite(step.done)) return '';
         var per = S.core.production.yieldOf(step.item);
-        if (!S.kernel.is.finite(per)) return '';
+        if (!S.kernel.is.finite(per) || per === 1) return '';
         return ', ' + S.kernel.text.plural(Math.ceil((step.amount - step.done) / per), 'item') + ' left';
     }
 
@@ -247,7 +248,7 @@
         }
         if (S.kernel.is.finite(step.done) && step.amount > 0) {
             return text + ': ' + step.done + ' of ' + step.amount +
-                (S.core.quests.isCounted(step) ? ' done' : '') + refillText(step);
+                (S.core.quests.isCounted(step) ? ' done' : '') + itemsLeftText(step);
         }
         return step.amount > 0 ? text + ' (' + step.amount + ')' : text;
     }
@@ -481,8 +482,8 @@
 
     function settingsCard(h) {
         var $card = h.card({ icon: '❖', title: 'Quest settings' });
-        $card.append(h.field('Make quest items', 'Order missing quest items and the refills for meat and fish that a quest asks for in the Provision House, ' +
-            'and train the units it asks for in the barracks.',
+        $card.append(h.field('Make quest items', 'Order missing quest items in the Provision House. Also order the refills for meat and fish ' +
+            'and Aunt Irma\'s Gift Baskets that a quest asks you to make, and train the units it asks for in the barracks.',
             h.toggle({ ns: 'quests', path: 'produce', label: 'Make quest items' })));
         $card.append(h.field('Apply quest items', 'Use quest items on your buildings.',
             h.toggle({ ns: 'quests', path: 'apply', label: 'Apply quest items' })));

@@ -22,6 +22,7 @@ var CAKE = 'EffectBuffWeddingCake';
 var CAGE = 'EffectBuffPandaCage';
 var HUNTER = 'FillDeposit_Hunter';
 var FISHFOOD = 'FillDeposit_Fishfood';
+var BASKETS = 'ProductivityBuffLvl3';
 
 // The Provision House, and the Rarity Provision House whose list holds the items.
 var TYPE = 1;
@@ -119,9 +120,11 @@ function boot(opts) {
     var b = {
         H: H, S: H.Steward, mod: H.module('quests'), api: H.Steward.modules.quests, w: w, sent: sent, clock: clock,
         quests: opts.quests || [], mute: {}, results: [], cage: cage, army: army,
-        refills: [HUNTER, FISHFOOD, 'FillDeposit_Corn'].map(function (name) {
+        ordinary: [HUNTER, FISHFOOD, 'FillDeposit_Corn'].map(function (name) {
             return { name: name, group: '2', yield: 100, costs: [{ name_string: 'Bread', amount: 10 }] };
-        })
+        }).concat([BASKETS, 'ProductivityBuffLvl2'].map(function (name) {
+            return { name: name, group: '0', yield: 1, costs: [{ name_string: 'Bread', amount: 10 }] };
+        }))
     };
     // A quest item can be made while its main quest is unread or running.
     Object.defineProperty(w, 'quests', { get: function () {
@@ -130,7 +133,7 @@ function boot(opts) {
     // The game lists a quest's item as produceable only while that quest runs,
     // unless a test sets listAll.
     Object.defineProperty(w, 'buffs', { get: function () {
-        return [{ name: 'Basket', group: '3', yield: 1, costs: [] }].concat(b.refills, own.filter(function (d) {
+        return [{ name: 'Basket', group: '3', yield: 1, costs: [] }].concat(b.ordinary, own.filter(function (d) {
             return b.listAll === true || w.quests.indexOf(d.requiresQuest) >= 0;
         }));
     } });
@@ -1244,11 +1247,11 @@ t.test('a step to sell goods or to buff a friend stays with the player and holds
     assert.strictEqual(triggers(b, 1), 'part,main');
 });
 
-// ---- refills for meat and fish ---------------------------------------------------
+// ---- ordinary buffs a step asks to make ------------------------------------------
 
-// Wedding with one step that asks to make this much of a refill, of which done
+// Wedding with one step that asks to make this much of a buff, of which done
 // was counted.
-function refill(item, amount, done, opts) {
+function making(item, amount, done, opts) {
     var b = plain([['buffproduced', item, amount]], opts);
     b.quests[0].statuses[0].deltaStart = done || 0;
     return b;
@@ -1273,7 +1276,7 @@ t.test('a refill step is made in the Provision House, in runs of what one yields
         // The star menu holds plenty, which does not count for a step that makes.
         var star = {};
         star[c[0]] = 50000;
-        var b = refill(c[0], c[1], c[2], { star: star, queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
+        var b = making(c[0], c[1], c[2], { star: star, queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
         plans(b, 4, 60000);
         assert.strictEqual(orderSends(b), c[4].replace(/X/g, c[0]));
         assert.strictEqual(runs(b, c[0]), c[3]);
@@ -1286,14 +1289,14 @@ t.test('a refill step is made in the Provision House, in runs of what one yields
 });
 
 t.test('refills already queued are not ordered again, only what is missing', function () {
-    var b = refill(HUNTER, 16000, 0, { queue: [{ type: HUNTER, amount: 25, produced: 0 }] });
+    var b = making(HUNTER, 16000, 0, { queue: [{ type: HUNTER, amount: 25, produced: 0 }] });
     plans(b, 3, 60000);
     assert.strictEqual(runs(b, HUNTER), 160);
     assert.strictEqual(orderSends(b), '1: 5x25 ' + HUNTER + ', 1: 1x10 ' + HUNTER);
 });
 
 t.test('refills between queue, star menu and count are on their way, each step of it', function () {
-    var b = refill(HUNTER, 5000);
+    var b = making(HUNTER, 5000);
     var step = b.quests[0].statuses[0];
     plans(b, 2, 30000);
     assert.strictEqual(runs(b, HUNTER), 50);
@@ -1316,7 +1319,7 @@ t.test('refills between queue, star menu and count are on their way, each step o
 });
 
 t.test('a batch that is never counted is made again after ten minutes', function () {
-    var b = refill(FISHFOOD, 200);
+    var b = making(FISHFOOD, 200);
     plans(b, 2, 60000);
     b.w.queues[TYPE] = [];
     put(b, FISHFOOD, 200);
@@ -1327,7 +1330,7 @@ t.test('a batch that is never counted is made again after ten minutes', function
 });
 
 t.test('a step that counts items instead of deposit units gets too few refills, not too many', function () {
-    var b = refill(HUNTER, 300);
+    var b = making(HUNTER, 300);
     plans(b, 2, 60000);
     b.w.queues[TYPE] = [];
     put(b, HUNTER, 300);
@@ -1338,18 +1341,18 @@ t.test('a step that counts items instead of deposit units gets too few refills, 
 
 t.test('without a readable yield no refill is ordered, and it is tried again', function () {
     [undefined, 0, NaN].forEach(function (bad) {
-        var b = refill(HUNTER, 16000);
-        b.refills[0].yield = bad;
+        var b = making(HUNTER, 16000);
+        b.ordinary[0].yield = bad;
         plans(b, 3, 60000);
         assert.strictEqual(orders(b), '');
-        b.refills[0].yield = 100;
+        b.ordinary[0].yield = 100;
         plan(b);
         assert.strictEqual(runs(b, HUNTER), 160);
     });
 });
 
 t.test('refills short of a resource for all of them are not ordered and do not hold the queue', function () {
-    var b = refill(HUNTER, 16000, 0, { stock: { Bread: 1599 } });
+    var b = making(HUNTER, 16000, 0, { stock: { Bread: 1599 } });
     plan(b);
     assert.strictEqual(orders(b) + ledger(b).holds, '');
     assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Bread');
@@ -1358,14 +1361,120 @@ t.test('refills short of a resource for all of them are not ordered and do not h
     assert.strictEqual(runs(b, HUNTER), 160);
 });
 
-t.test('only a step that makes meat or fish refills orders them, and only with making on', function () {
+// A basket step of 25 in a game whose star menu holds 1911 of them.
+function baskets(queue) {
+    return making(BASKETS, 25, 0, { star: { ProductivityBuffLvl3: 1911 }, queue: queue });
+}
+
+t.test('a basket step orders what it misses, one run for each, however many there are', function () {
+    var b = baskets();
+    plans(b, 4, 60000);
+    assert.strictEqual(orderSends(b), '1: 1x25 ' + BASKETS);
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered');
+    assert.strictEqual(applies(b).length, 0);
+
+    b = making(BASKETS, 25, 10, { star: { ProductivityBuffLvl3: 1911 } });
+    plans(b, 4, 60000);
+    assert.strictEqual(orderSends(b), '1: 1x15 ' + BASKETS);
+});
+
+t.test('baskets go behind every refill that is queued, and show as ordered', function () {
+    var b = plain([['buffproduced', HUNTER, 16000], ['buffproduced', BASKETS, 25]]);
+    b.quests[0].statuses[0].status = 1;
+    b.w.queues[TYPE] = [25, 25, 25, 25, 25, 25, 10].map(function (n, i) {
+        return { type: HUNTER, amount: n, produced: i ? 0 : 8 };
+    });
+    plans(b, 4, 60000);
+    assert.strictEqual(orderSends(b), '1: 1x25 ' + BASKETS);
+    assert.strictEqual(b.w.queues[TYPE].length, 8);
+    assert.strictEqual(b.w.queues[TYPE][7].type, BASKETS);
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered');
+});
+
+t.test('refills and baskets asked for at once are each ordered once', function () {
+    var b = plain([['buffproduced', HUNTER, 16000], ['buffproduced', BASKETS, 25]]);
+    plans(b, 6, 60000);
+    assert.strictEqual(runs(b, HUNTER) + ' ' + runs(b, BASKETS), '160 25');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered; BuffProduced: Ordered');
+});
+
+t.test('baskets used or got elsewhere meanwhile lead to no second order', function () {
+    // What the star menu gains or loses while the order is queued and after it left.
+    [-300, -7, 7, 300].forEach(function (n) {
+        var b = baskets();
+        plans(b, 2, 30000);
+        put(b, BASKETS, n);
+        plans(b, 3, 30000);
+        b.w.queues[TYPE] = [];
+        plans(b, 3, 30000);
+        put(b, BASKETS, n);
+        plans(b, 3, 30000);
+        put(b, BASKETS, 25);
+        plans(b, 6, 30000);
+        assert.strictEqual(orders(b), BASKETS + ' 25', 'change ' + n);
+        close(b.quests[0], 0);
+        plans(b, 25, 30000);
+        assert.strictEqual(orders(b), BASKETS + ' 25', 'change ' + n);
+    });
+});
+
+t.test('baskets the automatic row has queued count once, and only the rest is ordered', function () {
+    [[10, BASKETS + ' 15'], [25, ''], [40, '']].forEach(function (c) {
+        var b = baskets([{ type: BASKETS, amount: c[0], produced: 0 }]);
+        plans(b, 3, 60000);
+        assert.strictEqual(orders(b), c[1], 'queued ' + c[0]);
+        assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered');
+        // The batch of the row is done and counted.
+        b.w.queues[TYPE].shift();
+        put(b, BASKETS, c[0]);
+        b.quests[0].statuses[0].deltaStart = Math.min(24, c[0]);
+        plans(b, 5, 60000);
+        assert.strictEqual(orders(b), c[1], 'queued ' + c[0]);
+    });
+});
+
+t.test('a batch the automatic row orders before the step counts leads to no second order', function () {
+    var b = baskets();
+    plans(b, 2, 60000);
+    b.w.queues[TYPE] = [];
+    plan(b);
+    // Nothing is queued or missing, so the row may order again.
+    assert.strictEqual(ledger(b).holds, '');
+    b.w.queues[TYPE] = [{ type: BASKETS, amount: 10, produced: 0 }];
+    plans(b, 3, 60000);
+    put(b, BASKETS, 25);
+    plans(b, 20, 60000);
+    assert.strictEqual(orders(b), BASKETS + ' 25');
+    close(b.quests[0], 0);
+    plans(b, 15, 60000);
+    assert.strictEqual(orders(b), BASKETS + ' 25');
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+});
+
+t.test('the automatic row for baskets waits while the order for the step stands', function () {
+    var b = baskets();
+    var demand = b.S.core.production.demand;
+    // A row's own need, less urgent, must neither pay for nor stop the step's order.
+    demand.put('production', 'ProvisionHouse', {
+        label: 'row', type: TYPE, item: BASKETS, items: 10, basis: b.S.DemandBasis.Queue, priority: b.S.ProductionPriority.Standing
+    });
+    plans(b, 3, 30000);
+    assert.strictEqual(orders(b), BASKETS + ' 25');
+    assert.strictEqual(demand.isHeld(b.S.ProductionKind.Buffs, BASKETS, 'production', TYPE) !== null, true);
+});
+
+t.test('only a step that makes one of the listed buffs orders it, and only with making on', function () {
     [[['buffproduced', 'FillDeposit_Corn', 200], {}, 'BuffProduced: Waiting'],
+     [['buffproduced', 'ProductivityBuffLvl2', 25], {}, 'BuffProduced: Waiting'],
+     [['buffapplied', BASKETS, 25], {}, 'BuffApplied: Not supported yet'],
+     [['buffowned', BASKETS, 25], {}, 'BuffOwned: Waiting'],
+     [['buffproduced', BASKETS, 25], { produce: false }, 'BuffProduced: Making quest items is off'],
      [['buffapplied', HUNTER, 200], {}, 'BuffApplied: Not supported yet'],
      [['buffapplied', 'FillDeposit', 200], {}, 'BuffApplied: Not supported yet'],
      [['buffowned', FISHFOOD, 200], {}, 'BuffOwned: Waiting'],
      [['buffproduced', HUNTER, 200], { produce: false }, 'BuffProduced: Making quest items is off']
     ].forEach(function (c) {
-        var b = plain([c[0]], { settings: c[1], star: { FillDeposit_Hunter: 500 } });
+        var b = plain([c[0]], { settings: c[1], star: { FillDeposit_Hunter: 500, ProductivityBuffLvl3: 20 } });
         plans(b, 2, 60000);
         assert.strictEqual(sends(b), 0, c[2]);
         assert.strictEqual(ledger(b).needs + ledger(b).holds, '', c[2]);
@@ -1561,12 +1670,16 @@ t.test('a payment that takes units waits for an adventure run, one without units
     assert.strictEqual(triggers(b, 5), 'w');
 });
 
-// A refill step, one that trains and one that has units, each with a full order
+// A refill step, a basket step, one that trains and one that has units, each with a full order
 // and the way its batch is finished before the step counts it.
 var LATE = [
-    { boot: function () { return refill(FISHFOOD, 200); }, order: FISHFOOD + ' 2', done: function (b) {
+    { boot: function () { return making(FISHFOOD, 200); }, order: FISHFOOD + ' 2', done: function (b) {
         b.w.queues[TYPE] = [];
         put(b, FISHFOOD, 200);
+    } },
+    { boot: function () { return baskets(); }, order: BASKETS + ' 25', done: function (b) {
+        b.w.queues[TYPE] = [];
+        put(b, BASKETS, 25);
     } },
     { boot: function () { return army([['train', 'Recruit', 20]]); }, order: 'Recruit 20', done: function (b) { trained(b); } },
     { boot: function () {
@@ -1596,7 +1709,7 @@ t.test('a batch that finishes during a pause and counts late is not ordered agai
 });
 
 t.test('an order that never went out is not taken as on its way', function () {
-    var b = refill(FISHFOOD, 200);
+    var b = making(FISHFOOD, 200);
     var order = b.S.core.production.order;
     b.S.core.production.order = function () {
         var def = order.apply(null, arguments);
