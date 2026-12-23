@@ -31,7 +31,7 @@ t.test('removeDepleted setting defaults to off', function () {
 
 t.test('plan queues one removal for a managed depleted deposit when enabled', function () {
     var s = setup([
-        harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 }),
+        harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 }),
         harness.boot().zone.building({ name: 'IronMine', grid: 8 })
     ]);
     s.H.settings.write('geologists', settings(true));
@@ -42,7 +42,7 @@ t.test('plan queues one removal for a managed depleted deposit when enabled', fu
 });
 
 t.test('plan queues no removal when the setting is off', function () {
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })]);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 })]);
     s.H.settings.write('geologists', settings(false));
     s.H.module('geologists').plan({ zone: { isHome: true } });
     t.assert.strictEqual(s.H.queued().length, 0);
@@ -51,8 +51,8 @@ t.test('plan queues no removal when the setting is off', function () {
 t.test('core removeDepleted sends the destruct command for a managed depleted deposit only', function () {
     var B = harness.boot().zone;
     var s = setup([
-        B.building({ name: 'DepletedIronOre', grid: 7 }),
-        B.building({ name: 'DepletedFoo', grid: 8 }),
+        B.building({ name: 'MineDepletedDepositIronOre', grid: 7 }),
+        B.building({ name: 'MineDepletedDepositWater', grid: 8 }),
         B.building({ name: 'IronMine', grid: 9 })
     ]);
     var d = s.H.Steward.core.deposits;
@@ -64,9 +64,21 @@ t.test('core removeDepleted sends the destruct command for a managed depleted de
 });
 
 t.test('core removeDepleted refuses off the home island', function () {
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })], false);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 })], false);
     t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(7)), s.H.Steward.RemoveResult.Refused);
     t.assert.strictEqual(s.zone.sent.length, 0);
+});
+
+t.test('plan never queues a removal for a building that is not a managed shell', function () {
+    var B = harness.boot().zone;
+    var s = setup([
+        B.building({ name: 'MineDepletedDepositWater', grid: 7 }),
+        B.building({ name: 'FlowerFarmDepleted', grid: 8 }),
+        B.building({ name: 'IronMine', grid: 9 })
+    ]);
+    s.H.settings.write('geologists', settings(true));
+    s.H.module('geologists').plan({ zone: { isHome: true } });
+    t.assert.strictEqual(removals(s.H), 0);
 });
 
 // The registered removal queue action, captured while the module boots.
@@ -87,8 +99,22 @@ function removals(H) {
     return H.queued().filter(function (e) { return e.name === 'geologists.removeDepleted'; }).length;
 }
 
+t.test('plan, queue action and send remove a shell of a type without a mine', function () {
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositMarble', grid: 7 })]);
+    s.H.settings.write('geologists', settings(true));
+    var fire = removeAction(s.H);
+    s.H.module('geologists').plan({ zone: { isHome: true } });
+    var q = s.H.queued().filter(function (e) { return e.name === 'geologists.removeDepleted'; });
+    t.assert.strictEqual(q.length, 1);
+    t.assert.strictEqual(q[0].params[0], 7);
+    fire([7]);
+    t.assert.strictEqual(s.zone.sent.length, 1);
+    t.assert.strictEqual(s.zone.sent[0][0], 7);
+    t.assert.strictEqual(s.zone.sent[0][1], 'minimalInfoPanel');
+});
+
 t.test('removal does not verify when the building list is unreadable', function () {
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })]);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 })]);
     s.H.settings.write('geologists', settings(true));
     var fire = removeAction(s.H);
     var mod = s.H.module('geologists');
@@ -111,7 +137,7 @@ t.test('removal does not verify when the building list is unreadable', function 
 });
 
 t.test('a non-number dispatchDelay queues the removal with the default delay', function () {
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })]);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 })]);
     s.H.settings.write('geologists', { enabled: true, dispatchDelay: 'x', removeDepleted: true });
     s.H.module('geologists').plan({ zone: { isHome: true } });
     var q = s.H.queued().filter(function (e) { return e.name === 'geologists.removeDepleted'; });
@@ -153,7 +179,7 @@ function epochSetup(buildingName, grid) {
 }
 
 t.test('a removal sent before a map change is not verified on the first list after it', function () {
-    var s = epochSetup('DepletedIronOre', 7);
+    var s = epochSetup('MineDepletedDepositIronOre', 7);
     s.zg.bump();
     s.settle();
     // The list read right after the jump may still be filling.
@@ -175,7 +201,7 @@ t.test('a removal sent before a map change is not verified on the first list aft
 });
 
 t.test('a carried-over removal blocks a second one while the list fills', function () {
-    var s = epochSetup('DepletedIronOre', 7);
+    var s = epochSetup('MineDepletedDepositIronOre', 7);
     s.zg.bump();
     s.settle();
     s.H.clearLogs();
@@ -188,7 +214,7 @@ t.test('a carried-over removal blocks a second one while the list fills', functi
 });
 
 t.test('a pending removal is neither verified nor missed while the home map settles', function () {
-    var s = epochSetup('DepletedIronOre', 7);
+    var s = epochSetup('MineDepletedDepositIronOre', 7);
     s.zg.bump();
     s.sdm.GetBuildings_vector = function () { return []; };
     t.assert.strictEqual(s.H.Steward.core.zone.homeHold(), 'home settling');
@@ -212,7 +238,7 @@ t.test('a pending removal is neither verified nor missed while the home map sett
 
 t.test('without an epoch provider a removal is verified as before', function () {
     var clock = { T: 1000000 };
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })], true, clock);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 })], true, clock);
     s.H.settings.write('geologists', settings(true));
     var fire = removeAction(s.H);
     var mod = s.H.module('geologists');
@@ -230,7 +256,7 @@ t.test('without an epoch provider a removal is verified as before', function () 
 // A deposit that already reads as being destroyed, as after a script reload
 // that forgot the earlier send.
 function destroyingSetup(clock) {
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7, destroying: true })], true, clock);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7, destroying: true })], true, clock);
     s.H.settings.write('geologists', settings(true));
     s.fire = removeAction(s.H);
     s.mod = s.H.module('geologists');
@@ -272,7 +298,7 @@ t.test('a destroying deposit still present after the verify window is missed and
 });
 
 t.test('the removal action refuses an unreadable destruction state', function () {
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })]);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 })]);
     s.H.settings.write('geologists', settings(true));
     var fire = removeAction(s.H);
     var mod = s.H.module('geologists');
@@ -289,7 +315,7 @@ t.test('the removal action refuses an unreadable destruction state', function ()
 });
 
 t.test('a held removal is not marked pending and is queued again by the next plan', function () {
-    var s = setup([harness.boot().zone.building({ name: 'DepletedIronOre', grid: 7 })]);
+    var s = setup([harness.boot().zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 })]);
     s.H.settings.write('geologists', settings(true));
     var fire = removeAction(s.H);
     var mod = s.H.module('geologists');
