@@ -854,16 +854,16 @@
         S.kernel.queue.action('production.complete', completeAction);
     }
 
-    // The one off path, called after a dashboard Save and after every
-    // submenu flip. The module off stops its own queued work and withdraws
-    // its needs at once, instead of waiting for them to expire; automatic
-    // queues off withdraws the needs. Other sub-switches need no cancel,
-    // because each queued action re-checks its switch when it runs.
+    // Called after a dashboard Save, after every submenu flip and after a
+    // quick toggle to off. The kernel drops the queued work when the module
+    // goes off; this hook withdraws the needs at once, instead of waiting for
+    // them to expire. Automatic queues off withdraws them too. Other
+    // sub-switches need nothing here, because each queued action re-checks its
+    // switch when it runs.
     function applySettings() {
         var s = readSettings();
         var demand = S.core.production.demand;
         if (!s.enabled) {
-            if (S.kernel.queue && S.kernel.queue.cancelByModule) S.kernel.queue.cancelByModule(OWNER);
             if (demand) demand.dropOwner(OWNER);
             return;
         }

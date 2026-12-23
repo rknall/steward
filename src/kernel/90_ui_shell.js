@@ -52,7 +52,7 @@
  *   - The change count compares the buffer with the original leaf by leaf,
  *     so a value set back counts as no change.
  *   - Save → writes the namespaces with changes and applies them through
- *     lifecycle.applySettings. Close → discards.
+ *     lifecycle.applyStored. Close → discards.
  */
 
 (function (S) {
@@ -740,11 +740,10 @@
             s.enabled = !s.enabled;
             S.kernel.settings.write(moduleId, s);
             S.kernel.log('ui', 'quick-toggle', moduleId, '→', s.enabled);
-            // Cancel pending queue work the moment the user disables a module —
-            // matches the buffered-Save flow's behaviour for the same flip.
-            if (!s.enabled && S.kernel.queue && S.kernel.queue.cancelByModule) {
-                S.kernel.queue.cancelByModule(moduleId);
-            }
+            // Off takes the same path as a dashboard Save, so both drop the
+            // queued work and run the module's hook. The module was on before
+            // this flip.
+            if (!s.enabled) S.kernel.lifecycle.applyStored(moduleId, true);
             refreshToggleLabels();
         } catch (e) {
             S.kernel.error('ui', 'toggleModuleEnabled threw:', e);
@@ -1036,6 +1035,9 @@
             if (!hasOwn(active.buffer, ns) || !(byNs[ns] > 0)) continue;
             try {
                 var cur = S.kernel.settings.read(ns);
+                // The store, not the buffer's original: the native menu can
+                // change the flag while the window is open.
+                var wasEnabled = !!(cur && cur.enabled);
                 var next = isPlainObject(cur) ? deepCopy(cur) : {};
                 applyEdits(next, active.stored[ns] || {}, active.buffer[ns]);
                 if (!S.kernel.settings.replace(ns, next)) {
@@ -1043,8 +1045,7 @@
                     continue;
                 }
                 S.kernel.log('ui', 'saved settings for', ns);
-                var apply = S.kernel.lifecycle.applySettings[ns];
-                if (typeof apply === 'function') apply();
+                S.kernel.lifecycle.applyStored(ns, wasEnabled);
             } catch (e) {
                 S.kernel.error('ui', 'failed to save', ns, ':', e);
             }

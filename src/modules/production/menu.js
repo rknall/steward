@@ -21,10 +21,11 @@
  * writes its buffer only for a namespace it changed, so it does not undo a
  * flip either.
  *
- * Every flip, on or off, then runs the module's applySettings, the same
- * hook a dashboard Save runs, so the submenu and the Save share one off
- * path and the module alone decides what an off switch stops. Off stops
- * only the module's own work; adventure runs keep ordering their own items.
+ * Every flip, on or off, then goes through lifecycle.applyStored, the same
+ * path a dashboard Save takes: the kernel cancels the queued work when the
+ * module goes off, and the module's applySettings hook withdraws its needs.
+ * Off stops only the module's own work; adventure runs keep ordering their
+ * own items.
  *
  * Bundle slot: module, loads before module.js (name order); every other
  * S.modules.production.* reference happens at call time.
@@ -98,16 +99,17 @@
 
     function flip(key) {
         try {
-            var value = !current()[key];
+            var before = current();
+            var value = !before[key];
+            // Taken before the write, which may change the object just read.
+            var wasEnabled = !!before.enabled;
             var o = {};
             o[key] = value;
             S.kernel.settings.write(OWNER, o);
             S.kernel.log('ui', OWNER, key, '→', value);
-            // The module's applySettings decides what an off switch stops,
-            // so the submenu and the dashboard Save share one off path.
-            var apply = S.kernel.lifecycle && S.kernel.lifecycle.applySettings
-                ? S.kernel.lifecycle.applySettings[OWNER] : null;
-            if (typeof apply === 'function') apply();
+            // The same path as a dashboard Save: the kernel cancels the queued
+            // work on off, the module's hook withdraws the needs.
+            S.kernel.lifecycle.applyStored(OWNER, wasEnabled);
             // The quick toggle and these labels follow the flag on the next
             // status tick anyway; refreshing now shows the flip at once.
             if (S.kernel.ui && S.kernel.ui.status && typeof S.kernel.ui.status.refresh === 'function') {

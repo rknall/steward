@@ -8,7 +8,7 @@
   <li>a status line, for example how many modules are registered. When a dialog has held the action queue for a while, the line also shows for how many minutes. While autoTSO (<code>user_auto.js</code>) runs in the same client, the line shows <code>autoTSO running: map starts and building held</code> (or <code>autoTSO running (allowed in Settings)</code> when you allowed it). While drunkenMiner is busy, the line shows <code>drunkenMiner busy: mine building and pauses held</code> (or <code>drunkenMiner busy (allowed in Settings)</code>).</li>
   <li><code>Open Dashboard&hellip;</code> and <code>Open Economy Advisor&hellip;</code>.</li>
   <li>submenus that some modules add, for example <code>Events</code>, <code>Production</code>, <code>Updates</code> and <code>Adventures</code>.</li>
-  <li>one quick toggle per module that has an on/off switch. It shows <code>&#10003;</code> (on) or <code>&#10005;</code> (off) before the module's name.</li>
+  <li>one quick toggle per module that has an on/off switch. It shows <code>&#10003;</code> (on) or <code>&#10005;</code> (off) before the module's name. If you turn a module off here or with <code>Save</code>, steward drops the waiting actions of that module. Steward does not undo an action that it already sent.</li>
   <li><code>Settings&hellip;</code>.</li>
 </ul>
 <p>The Adventures module also adds its own <code>~Adventures~</code> entry to the menu bar, right after <code>~Steward~</code>. Use it to pause, resume and end a run. See <a href="adventures.html">Adventures</a>.</p>

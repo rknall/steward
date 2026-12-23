@@ -1114,7 +1114,7 @@ t.test('a held order takes no ordersPerPass slot', function () {
 
 // --- switches -------------------------------------------------------------
 
-t.test('switching off cancels the module queue work and drops its demand', function () {
+t.test('switching off drops the module demand', function () {
     var env = setup({
         types: [{ type: 0, buildings: BARRACKS }],
         costs: { Rifleman: [] },
@@ -1123,13 +1123,10 @@ t.test('switching off cancels the module queue work and drops its demand', funct
     env.plan();
     var demand = env.S.core.production.demand;
     assert.strictEqual(demand.list().length, 1);
-    var cancelled = [];
-    env.S.kernel.queue.cancelByModule = function (id) { cancelled.push(id); return 0; };
     var s = env.H.settings.read('production');
     s.enabled = false;
     env.H.settings.write('production', s);
     env.S.kernel.lifecycle.applySettings.production();
-    assert.deepStrictEqual(cancelled, ['production']);
     assert.strictEqual(demand.list().length, 0);
     assert.strictEqual(env.plan().length, 0);
 });

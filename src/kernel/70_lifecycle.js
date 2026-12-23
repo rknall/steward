@@ -178,12 +178,32 @@
         try { k.log('lifecycle', 'shutdown complete'); } catch (e) { /* logger gone */ }
     }
 
+    // Applies a namespace after its stored settings changed. wasEnabled is the
+    // top-level enabled flag as it was before the write; the caller must take
+    // it then, because the store may hand out its live object.
+    // A module that went off loses its queued work first, so a hook that
+    // throws cannot keep it queued. The hook runs on every change, not only on
+    // off, because a module's sub-switches need it too. Its error stays here:
+    // the value is already stored, so the caller's own work must go on.
+    function applyStored(ns, wasEnabled) {
+        var s = S.kernel.settings.read(ns);
+        if (wasEnabled && !(s && s.enabled)) S.kernel.queue.cancelByModule(ns);
+        var apply = S.kernel.lifecycle.applySettings[ns];
+        if (typeof apply !== 'function') return;
+        try {
+            apply();
+        } catch (e) {
+            S.kernel.error('lifecycle', 'applySettings threw for', ns, ':', e);
+        }
+    }
+
     S.kernel.lifecycle = {
-        boot:     boot,
-        shutdown: shutdown,
-        booted:   function () { return booted; },
-        // Keyed by settings namespace: the one path that applies a kernel
-        // section's stored values, used at boot and again after a Save.
+        boot:        boot,
+        shutdown:    shutdown,
+        booted:      function () { return booted; },
+        applyStored: applyStored,
+        // The hooks, keyed by settings namespace. applyStored runs them after
+        // a change; boot applies the kernel sections directly.
         applySettings: {
             logger:    applyLoggerSettings,
             scheduler: applySchedulerSettings

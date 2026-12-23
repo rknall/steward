@@ -117,7 +117,11 @@ Steward.kernel.queue.cancelByModule('collect');   // drops every pending entry t
 Steward.kernel.queue.depthByModule('collect');    // diagnostic
 ```
 
-The kernel does this for every module that the user turns off with its quick toggle in the native menu. The pending actions disappear in milliseconds instead of draining for ~45 s. A Save on the dashboard or the Settings screen does not do this by itself. If a module has an "off" switch with pending side effects, it should call `cancelByModule` in the function that it registers as `S.kernel.lifecycle.applySettings.<id>`. The kernel calls that function after each Save that changes the settings of the module, but not after a quick toggle.
+The kernel does this when the user turns a module off. The user can do this with the quick toggle, with Save, or in the **Production** submenu. The pending actions disappear in milliseconds instead of draining for ~45 s. Steward does not undo a packet that it already sent. The queue drops the waiting verify step of that packet.
+
+The kernel cancels first. If the module registers a function as `S.kernel.lifecycle.applySettings.<id>`, the kernel then calls it. The kernel also calls this function after each Save that changes the settings of the module, and after each change in the **Production** submenu. It calls the function after a quick toggle to off, but not after a quick toggle to on.
+
+If a Save leaves the module on, the kernel cancels nothing. A module calls `cancelByModule` in this function only when a sub-switch needs it. The mail and quests modules do this.
 
 An entry added while a tagged action is running inherits that action's module tag. An action that enqueues itself again, such as the verify loop of `S.core.actions.attempt`, therefore keeps its module busy and cancellable until the action finishes.
 
