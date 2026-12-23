@@ -243,20 +243,23 @@
     }
 
     // The template or scenario record an entry names, or null when its kind
-    // is unknown or the record is missing or broken.
+    // is unknown or the record is missing or broken. A venture file is no
+    // scenario, so a scenario entry naming one reads as missing.
     function entryRecord(entry) {
         if (!entry) return null;
         if (entry.kind === KIND.Template) return templates().get(entry.id);
-        if (entry.kind === KIND.Scenario) return scenarios().get(entry.id);
+        if (entry.kind === KIND.Scenario) return scenarios().getScenario(entry.id);
         return null;
     }
 
-    // What can be picked: Adventures then Scenarios, readable records only.
+    // What can be picked: Adventures then Scenarios, readable records only. Venture
+    // files are not scenarios: they run only through a template's venture row, so
+    // no picker offers them.
     function options() {
         var groups = [];
         var sources = [
             { kind: KIND.Template, label: 'Adventures', recs: templates().list() },
-            { kind: KIND.Scenario, label: 'Scenarios',  recs: scenarios().list() }
+            { kind: KIND.Scenario, label: 'Scenarios',  recs: scenarios().listScenarios() }
         ];
         for (var g = 0; g < sources.length; g++) {
             var items = [];

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "kind": "venture",
+  "label": "Evil Queen - Hansel and Gretel",
+  "adventure": "BuffAdventures_Evil_Queen_Hansel_Gretel",
+  "blocks": [
+    {
+      "id": "white_stones",
+      "label": "White stone detectors (Sub1)",
+      "trips": [
+        {},
+        {
+          "items": [
+            {
+              "buff": "BattleBuffHurt_BuffAd_WhiteStoneDetector",
+              "grids": [2847, 3274, 4023, 4099, 4866, 5086, 5213],
+              "quest": "BuffAdv_Evil_Queen_Hansel_Gretel_Sub1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sleeping_powder",
+      "label": "Sleeping Powder (Sub3)",
+      "trips": [
+        {},
+        {
+          "items": [
+            {
+              "buff": "BattleBuffHurt_BuffAd_WitchSleeper",
+              "grids": [2687],
+              "quest": "BuffAdv_Evil_Queen_Hansel_Gretel_Sub3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

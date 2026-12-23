@@ -13,6 +13,9 @@
  * way the client itself decides it. The split: which fields of a step carry
  * the filters belongs to core/quests.js, whose adventureRule() gives them as a
  * plain rule; comparing that rule with a definition belongs here.
+ *
+ * isVenture() tells the venture adventures apart through the same type match
+ * the folders use, so it takes every spelling the Ventures folder takes.
  */
 
 (function (S) {
@@ -76,11 +79,12 @@
     // values are Coop, Expedition, Mini, Mission, Scenario and Venture; the
     // other spellings are the wiki's. Keyed by host enum string, never by
     // adventure.
+    var VENTURES_FOLDER = 'Ventures';
     var TYPE_FOLDERS = [
         { label: 'Missions',      one: 'mission',       types: ['Mission'] },
         { label: 'Mini-missions', one: 'mini mission',  types: ['Mini', 'MiniMission'] },
         { label: 'Co-op missions', one: 'co-op mission', types: ['Coop', 'CoopMission'] },
-        { label: 'Ventures',      one: 'venture',       types: ['Venture'] }
+        { label: VENTURES_FOLDER, one: 'venture',       types: ['Venture'] }
     ];
     var EVENTS_FOLDER = 'Events';
     var OTHER_FOLDER = 'Other';
@@ -119,6 +123,11 @@
     function typeFolder(type) {
         var row = typeRow(type);
         return row ? row.label : null;
+    }
+
+    // True for a venture adventure: the same type match the menu folders use.
+    function isVenture(def) {
+        return !!def && typeFolder(def.type) === VENTURES_FOLDER;
     }
 
     // The host's localised campaign name; an unknown key gives null, so the
@@ -428,6 +437,7 @@
     S.core.adventures = {
         HIDDEN_TYPES: HIDDEN_TYPES,
         TYPE_FOLDERS: TYPE_FOLDERS,
+        VENTURES_FOLDER: VENTURES_FOLDER,
         EVENTS_FOLDER: EVENTS_FOLDER,
         OTHER_FOLDER: OTHER_FOLDER,
         SCENARIOS_FOLDER: SCENARIOS_FOLDER,
@@ -435,6 +445,7 @@
         campaignLabel: campaignLabel,
         typeText:     typeText,
         folderPath:   folderPath,
+        isVenture:    isVenture,
         byName:       byName,
         hasCampaign:  hasCampaign,
         definitions:  definitions,

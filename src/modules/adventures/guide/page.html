@@ -69,6 +69,25 @@
 </div>
 
 <div class="ug-story">
+  <p class="ug-want">You want a template for an Evil Queen venture to produce and apply the buffs the star menu lacks.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open your template in <strong>Run templates</strong>.</li>
+      <li>In the <strong>Adventure</strong> field, choose the venture map, for example <code>BuffAdventures_Evil_Queen_Fisherman</code>. The picker lists a venture map only when steward has a venture file with a usable block for it.</li>
+      <li>Add your waves as usual.</li>
+      <li>In the <strong>Waves and steps</strong> card, choose <strong>Add step&hellip;</strong>. Pick <strong>Venture block</strong> and choose the block, for example <strong>Fish curse lifter (Sub3)</strong>. Before you have chosen the adventure, the block list says <strong>Choose the adventure first</strong>.</li>
+      <li>Use the row arrows to move the new row from the end to its place. Put the Fisherman block after the wave that opens Sub3. Put the <strong>White stone detectors (Sub1)</strong> block of Hansel and Gretel before the first wave.</li>
+      <li>For Hansel and Gretel, also add the <strong>Sleeping Powder (Sub3)</strong> block to the same template. Put it after the wave that finishes Sub2. Sub3 opens after Sub1 and Sub2 are finished and claimed. A template that you saved without this row does not get it automatically. Add the row and save the template again.</li>
+      <li>On the Collect tab, keep "Also on adventure maps" on.</li>
+      <li>Save the template. You cannot save a template for a venture map without a venture block. The card then says <strong>Add a venture block to save this template</strong>.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>The run plays your waves. At the block row, it first waits until every earlier wave is finished. Each general is then idle, recovers after a lost battle or has left the island, and no own battle runs. The run menu shows which general is still busy. Next, the run waits on the island for the quests and pick-ups of the block. Then it goes home and produces the items that the star menu does not hold. It returns to the map and applies the items to their grids while the quests ask for them. It picks up what they leave and continues with the next wave. The generals stay on the island during this time. If the star menu already holds every item, the run applies the items at once and does not go home. The run menu shows the block as <strong>Produce</strong>, <strong>Apply</strong> and <strong>Trip</strong> steps.</dd>
+  </dl>
+</div>
+
+<div class="ug-story">
   <p class="ug-want">You want to run several maps one after another, for example a short map while the generals of a long map travel home.</p>
   <dl>
     <dt>Steps</dt>
@@ -128,6 +147,28 @@
 </ul>
 
 <p>For the exact file format and every rule, see the scenario notes in the repository documentation. For problems that you may meet, see the <a href="troubleshooting.html">Troubleshooting</a> page.</p>
+
+<h2>Venture blocks</h2>
+
+<p>A venture is an ordinary adventure template whose map is a venture map. Some of its quests need buffs that you can only produce at home. Because of this, the template can hold <strong>Venture block</strong> rows between its waves. A block is not a battle file. It is a ready-made list of items to produce and of the grids for them.</p>
+
+<p>Steward ships these blocks:</p>
+<ul>
+  <li><strong>Evil Queen - Fisherman and wife</strong>: <strong>Fish curse lifter (Sub3)</strong>, applied to grid 1030. Sub1, Sub2, Sub4 and Sub5 are attack steps and need no block.</li>
+  <li><strong>Evil Queen - Hansel and Gretel</strong>: <strong>White stone detectors (Sub1)</strong>, applied to seven grids, and <strong>Sleeping Powder (Sub3)</strong>, one item applied to grid 2687. Sub4 and Sub5 are attack steps and need no block. Sub6 is not known yet.</li>
+</ul>
+
+<ul>
+  <li><strong>One file per map.</strong> One venture file holds all blocks of a venture map. Steward ships these files in the <code>scenarios</code> folder of the repository. A file with the same name in the <code>adventures/scenarios</code> folder of the steward data folder replaces the whole built-in file. Because of this, copy every block that you want to keep. If the items of your block are made from quest pick-ups, start its trips with an empty trip <code>{}</code>. The <strong>Scenarios</strong> menu and the queue editor do not list venture files.</li>
+  <li><strong>Finished first.</strong> A block never starts early. Every earlier wave must be finished, and the generals must stay quiet for a short time. A gap in the reads restarts this time. The wait has no limit, and steward logs it.</li>
+  <li><strong>Pick-ups first.</strong> The items of the shipped blocks use up pick-ups from the island. Because of this, the run collects them before it goes home. If the star menu already holds the items, the run does not wait for these pick-ups first.</li>
+  <li><strong>Pick-ups that stay.</strong> If pick-ups stay on the island and items are still missing, the run goes home and back up to two times. Then it pauses. Collect the pick-ups. Then choose <strong>Resume run</strong>.</li>
+  <li><strong>Collect.</strong> If "Also on adventure maps" is off, the block does not wait for pick-ups. The run can then pause because items are missing.</li>
+  <li><strong>Trip end.</strong> After it applies the items, the last trip of a block can wait up to 5 minutes for objects of unrelated quests.</li>
+  <li><strong>Wrong map.</strong> A block row for another venture map shows <strong>is for ..., not this map</strong>. A block that no longer exists shows <strong>block not found</strong>. A run that reaches a missing block pauses with that reason.</li>
+  <li><strong>Targets.</strong> The grids of the three shipped blocks are confirmed in the client.</li>
+  <li><strong>Not yet.</strong> A block cannot click map elements yet.</li>
+</ul>
 
 <h2>Queues</h2>
 

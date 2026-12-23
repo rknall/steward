@@ -350,3 +350,21 @@ t.test('pickText and parsePick round trip and refuse what no pick can be', funct
     ['', ':', ':x', 'template', 'template:', 'venture:x', 'template:a:b', 'template:../x', null, undefined, 5]
         .forEach(function (v) { assert.strictEqual(w.q.parsePick(v), null, String(v)); });
 });
+
+t.test('entryRecord: a venture file id reads as missing for a scenario entry, a scenario still reads', function () {
+    var w = setup();
+    w.S.modules.adventures.builtinScenarios = {
+        vent: JSON.stringify({
+            version: 1, kind: 'venture', label: 'Evil Queen', adventure: 'Scen_vent',
+            blocks: [{ id: 'a', label: 'A', trips: [{ items: [{ buff: 'Buff_A', grids: [1030] }] }] }]
+        })
+    };
+    scenario(w, 'chain', 'Chain');
+    assert.ok(w.S.modules.adventures.scenarios.getVenture('vent'), 'the venture file reads');
+    assert.strictEqual(w.q.entryRecord({ kind: 'scenario', id: 'vent', count: 1 }), null);
+    assert.ok(w.q.entryRecord({ kind: 'scenario', id: 'chain', count: 1 }));
+    assert.deepStrictEqual(plain(w.q.options())[1].items.map(function (it) { return it.id; }), ['chain'],
+        'the picker offers no venture file');
+    var ps = w.q.validate(w.q.normalize({ label: 'Q', entries: [{ kind: 'scenario', id: 'vent', count: 1 }] }), []);
+    assert.ok(/^Entry 1: scenario vent is missing or unreadable/.test(ps[0].message), JSON.stringify(ps));
+});

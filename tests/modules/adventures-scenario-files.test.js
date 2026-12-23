@@ -51,6 +51,37 @@ t.test('every checked-in scenario file name is lowercase', function () {
     });
 });
 
+// Every trip list of a record: a scenario's trips, or each block's trips of a
+// venture file.
+function tripLists(rec) {
+    if (rec.kind === 'venture') return rec.blocks.map(function (b) { return b.trips; });
+    return [rec.trips];
+}
+
+// Pairs a trip with a readable position for the messages.
+function allTrips(rec) {
+    var out = [];
+    if (rec.kind === 'venture') {
+        rec.blocks.forEach(function (b) {
+            b.trips.forEach(function (trip, i) { out.push({ where: 'block ' + b.id + ' trip ' + (i + 1), trip: trip }); });
+        });
+    } else {
+        rec.trips.forEach(function (trip, i) { out.push({ where: 'trip ' + (i + 1), trip: trip }); });
+    }
+    return out;
+}
+
+// Buff names over every trip of a record of either kind.
+function buffsOfRec(sc, rec) {
+    var names = [];
+    tripLists(rec).forEach(function (trips) {
+        sc.buffsOf({ trips: trips }).forEach(function (b) {
+            if (names.indexOf(b) === -1) names.push(b);
+        });
+    });
+    return names;
+}
+
 t.test('every checked-in scenario parses with a valid id and full buff names', function () {
     var S = boot();
     var sc = S.modules.adventures.scenarios;
@@ -61,8 +92,16 @@ t.test('every checked-in scenario parses with a valid id and full buff names', f
         var rec = sc.fromText(id, 'built-in', text, 'builtin');
         assert.ok(!rec.error, name + ': ' + rec.error);
         assert.strictEqual(tp.validId(id), true, name + ': id');
-        assert.ok(rec.trips.length >= 1, name + ': trips');
-        sc.buffsOf(rec).forEach(function (b) {
+        if (rec.kind === 'venture') {
+            assert.ok(rec.blocks.length >= 1, name + ': blocks');
+            rec.blocks.forEach(function (b) {
+                assert.strictEqual(tp.validId(b.id), true, name + ': block id ' + b.id);
+                assert.ok(b.trips.length >= 1, name + ': block ' + b.id + ' trips');
+            });
+        } else {
+            assert.ok(rec.trips.length >= 1, name + ': trips');
+        }
+        buffsOfRec(sc, rec).forEach(function (b) {
             assert.ok(fullName(b), name + ': buff ' + b + ' is not a full buff name');
         });
     });
@@ -78,9 +117,9 @@ t.test('a buff repeated on one grid within a trip is allowed only when every suc
         var id = name.replace(/\.json$/i, '');
         var text = fsys.readFileSync(path.join(DIR, name), 'utf8');
         var rec = sc.fromText(id, 'built-in', text, 'builtin');
-        (rec.trips || []).forEach(function (trip, ti) {
+        allTrips(rec).forEach(function (entry) {
             var seen = {};
-            trip.items.forEach(function (item) {
+            entry.trip.items.forEach(function (item) {
                 item.grids.forEach(function (g) {
                     var key = item.buff + '@' + g;
                     if (!seen[key]) seen[key] = [];
@@ -90,11 +129,68 @@ t.test('a buff repeated on one grid within a trip is allowed only when every suc
             Object.keys(seen).forEach(function (key) {
                 if (seen[key].length < 2) return;
                 var bare = seen[key].some(function (it) { return typeof it.amount !== 'number'; });
-                if (bare) problems.push(name + ': trip ' + (ti + 1) + ' repeats ' + key + ' without an amount on every entry');
+                if (bare) problems.push(name + ': ' + entry.where + ' repeats ' + key + ' without an amount on every entry');
             });
         });
     });
     assert.deepStrictEqual(problems, []);
+});
+
+t.test('both Evil Queen files are venture files on their maps, every item bound to a quest', function () {
+    var S = boot();
+    var sc = S.modules.adventures.scenarios;
+    var ids = ['evil_queen_fisherman', 'evil_queen_hansel_gretel'];
+    var maps = {};
+    ids.forEach(function (id) {
+        var text = fsys.readFileSync(path.join(DIR, id + '.json'), 'utf8');
+        var rec = sc.fromText(id, 'built-in', text, 'builtin');
+        assert.ok(!rec.error, id + ': ' + rec.error);
+        assert.strictEqual(rec.kind, 'venture', id);
+        assert.ok(rec.adventure, id + ': adventure');
+        maps[id] = rec.adventure;
+        // The empty first trip collects the pick-ups the items are made from.
+        rec.blocks.forEach(function (b) {
+            var where = id + ': block ' + b.id;
+            assert.ok(b.trips.length >= 2, where + ' trips');
+            assert.strictEqual(b.trips[0].items.length, 0, where + ' first trip is empty');
+            assert.ok(b.trips.slice(1).some(function (trip) { return trip.items.length > 0; }), where + ' items');
+        });
+        allTrips(rec).forEach(function (entry) {
+            entry.trip.items.forEach(function (item, i) {
+                assert.ok(typeof item.quest === 'string' && item.quest !== '', id + ': ' + entry.where + ' item ' + (i + 1) + ' has a quest');
+            });
+        });
+    });
+    assert.notStrictEqual(maps[ids[0]], maps[ids[1]]);
+
+    var table = {};
+    ids.forEach(function (id) { table[id] = fsys.readFileSync(path.join(DIR, id + '.json'), 'utf8'); });
+    S.modules.adventures.builtinScenarios = table;
+    assert.deepStrictEqual(plain(sc.listScenarios()), []);
+    assert.deepStrictEqual(plain(sc.ventureMaps().sort()), plain([maps[ids[0]], maps[ids[1]]].sort()));
+});
+
+// Saved templates hold these refs, so the ids must not change.
+t.test('hansel and gretel has a block for Sub1 and one for Sub3, each with its own trips in a run', function () {
+    var S = boot();
+    var sc = S.modules.adventures.scenarios;
+    var id = 'evil_queen_hansel_gretel';
+    var table = {};
+    table[id] = fsys.readFileSync(path.join(DIR, id + '.json'), 'utf8');
+    S.modules.adventures.builtinScenarios = table;
+    var refs = [id + '/white_stones', id + '/sleeping_powder'];
+    var views = sc.blocksFor(sc.getVenture(id).adventure);
+    assert.deepStrictEqual(plain(views.map(function (v) { return v.ref; })), refs);
+    assert.deepStrictEqual(plain(views[1].trips), [
+        { items: [] },
+        { items: [{ buff: 'BattleBuffHurt_BuffAd_WitchSleeper', grids: [2687], amount: null,
+            quest: 'BuffAdv_Evil_Queen_Hansel_Gretel_Sub3' }] }
+    ]);
+    var plan = sc.legPlan([{ step: 'venture', block: refs[0] }, 'wave.json', { step: 'venture', block: refs[1] }]);
+    assert.deepStrictEqual(plain(plan.blocks.map(function (b) { return [b.at, b.ref, b.from, b.to]; })),
+        [[0, refs[0], 0, 2], [2, refs[1], 2, 4]]);
+    assert.deepStrictEqual(plain(sc.tripNeeds(plan.trips[3], function () { return true; })),
+        { BattleBuffHurt_BuffAd_WitchSleeper: 1 });
 });
 
 t.test('riches of the mountain splits water splash on the last trip', function () {

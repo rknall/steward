@@ -34,6 +34,28 @@
  * Quest: `quest` is the full quest name. When it is set, only that quest can
  * make the item wanted for Apply; production ignores it.
  *
+ * Kinds: a file is a scenario (no "kind", or "kind": "scenario") or a venture
+ * file ("kind": "venture"); any other kind is a broken entry, since it needs a
+ * newer steward. A venture file holds every predefined block of one venture
+ * map in a "blocks" list instead of "trips":
+ *   { "version": 1, "kind": "venture", "label": str, "adventure": str,
+ *     "blocks": [ { "id": str, "label": str, "trips": [ <trip as above> ] } ] }
+ * Block ids follow the file-id rule and are unique inside their file. A
+ * template names a block by the venture-qualified ref "<venture id>/<block
+ * id>" (blockRef/parseRef are the only code that joins or splits it), because
+ * a user may add a second venture file for the same map. A "trips" key in a
+ * venture file or a "blocks" key in a scenario is broken rather than ignored.
+ * "clicks" is reserved on a block and on a trip: either one makes the file
+ * broken, so a later format never runs half. A user file replaces the whole
+ * venture file of its id: built-in blocks it does not copy are gone.
+ *
+ * Derived lists (listScenarios, getScenario, getVenture, ventures,
+ * ventureMaps, brokenVentures, getBlock, blocksFor, legPlan) read list() on
+ * every call and keep no cache. A block view { ref, id, label, trips,
+ * venture, ventureLabel, adventure } is built fresh from the venture record,
+ * and its trips take the same helpers as a scenario record (buffsOf,
+ * tripNeeds, unknownItems). Venture files never show as scenarios.
+ *
  * Bundle slot: module file; top level only assigns
  * S.modules.adventures.scenarios; templates and the built-in table are read
  * at call time.
@@ -45,6 +67,7 @@
 
     var SUBDIR = 'adventures/scenarios';
     var FORMAT_VERSION = 1;
+    var KIND = { Scenario: 'scenario', Venture: 'venture' };
     var warnedFolder = false;
 
     function isArray(v) { return S.kernel.is.array(v); }
@@ -61,6 +84,13 @@
 
     function templates() {
         return S.modules.adventures.templates;
+    }
+
+    // Pure. A file without a kind is a scenario; a value outside KIND gives
+    // null so the caller can name it.
+    function kindOf(v) {
+        if (v === undefined || v === null) return KIND.Scenario;
+        return S.kernel.enumHas(KIND, v) ? v : null;
     }
 
     // ---- Parsing ----------------------------------------------------------
@@ -89,20 +119,25 @@
     }
 
     // Pure. { trips } or { error }: at least one trip, each { items: [...] }
-    // with a missing items list meaning a visit only.
-    function parseTrips(v) {
-        if (!isArray(v) || v.length === 0) return { error: 'no trips' };
+    // with a missing items list meaning a visit only. `prefix` (optional)
+    // starts every message, so a block's trips name their block.
+    function parseTrips(v, prefix) {
+        var pre = typeof prefix === 'string' ? prefix : '';
+        if (!isArray(v) || v.length === 0) return { error: pre + 'no trips' };
         var out = [];
         for (var i = 0; i < v.length; i++) {
             var t = v[i];
             var where = 'trip ' + (i + 1);
-            if (!isPlainObject(t)) return { error: where + ' is not an object' };
+            if (!isPlainObject(t)) return { error: pre + where + ' is not an object' };
+            // Map clicks are a later format; running the rest of the trip
+            // without them would leave the quest half done.
+            if (t.clicks !== undefined) return { error: pre + where + ': map clicks need a newer steward' };
             var items = [];
             if (t.items !== undefined && t.items !== null) {
-                if (!isArray(t.items)) return { error: where + ' items is not a list' };
+                if (!isArray(t.items)) return { error: pre + where + ' items is not a list' };
                 for (var j = 0; j < t.items.length; j++) {
                     var it = normItem(t.items[j], where + ' item ' + (j + 1));
-                    if (typeof it === 'string') return { error: it };
+                    if (typeof it === 'string') return { error: pre + it };
                     items.push(it);
                 }
             }
@@ -117,8 +152,39 @@
         return r.trips || null;
     }
 
-    function broken(id, path, error) {
-        return { id: id, path: path, error: error };
+    // Pure. { blocks } or { error }: at least one block, each with a unique
+    // file-style id, a label and its trips.
+    function parseBlocks(v) {
+        if (!isArray(v) || v.length === 0) return { error: 'no blocks' };
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < v.length; i++) {
+            var b = v[i];
+            var n = i + 1;
+            if (!isPlainObject(b)) return { error: 'block ' + n + ' is not an object' };
+            if (typeof b.id !== 'string' || !templates().validId(b.id)) return { error: 'block ' + n + ' has a bad id' };
+            if (Object.prototype.hasOwnProperty.call(seen, b.id)) return { error: 'block id ' + b.id + ' is used twice' };
+            seen[b.id] = true;
+            var label = trim(b.label);
+            if (label === '') return { error: 'block ' + b.id + ' has no label' };
+            if (b.clicks !== undefined) return { error: 'block ' + b.id + ': map clicks need a newer steward' };
+            var tr = parseTrips(b.trips, 'block ' + b.id + ': ');
+            if (tr.error) return { error: tr.error };
+            out.push({ id: b.id, label: label, trips: tr.trips });
+        }
+        return { blocks: out };
+    }
+
+    // `facts` (optional) keeps the kind and map read before the error, so a
+    // broken venture file stays out of the scenario lists and can be named
+    // next to the blocks of its map.
+    function broken(id, path, error, facts) {
+        var out = { id: id, path: path, error: error };
+        if (facts) {
+            if (facts.kind) out.kind = facts.kind;
+            if (facts.adventure) out.adventure = facts.adventure;
+        }
+        return out;
     }
 
     // Pure. `source` is 'builtin' or 'file'; the id always comes from the
@@ -134,18 +200,39 @@
         if (data.version !== FORMAT_VERSION) {
             return broken(id, path, 'unsupported version ' + String(data.version) + ' (expected ' + FORMAT_VERSION + ')');
         }
+        var kind = kindOf(data.kind);
+        if (kind === null) return broken(id, path, 'unknown kind ' + String(data.kind) + ' (needs a newer steward)');
+        var facts = { kind: kind };
         var label = trim(data.label);
-        if (label === '') return broken(id, path, 'label is empty');
+        if (label === '') return broken(id, path, 'label is empty', facts);
         var adventure = str(data.adventure);
-        if (adventure === '') return broken(id, path, 'adventure is empty');
+        if (adventure === '') return broken(id, path, 'adventure is empty', facts);
+        facts.adventure = adventure;
+        var from = source === 'file' ? 'file' : 'builtin';
+        if (kind === KIND.Venture) {
+            if (data.trips !== undefined) return broken(id, path, 'a venture file has blocks, not trips', facts);
+            var bl = parseBlocks(data.blocks);
+            if (bl.error) return broken(id, path, bl.error, facts);
+            return {
+                id:        id,
+                kind:      kind,
+                label:     label,
+                adventure: adventure,
+                blocks:    bl.blocks,
+                source:    from,
+                path:      path
+            };
+        }
+        if (data.blocks !== undefined) return broken(id, path, 'blocks need "kind": "venture"', facts);
         var tr = parseTrips(data.trips);
-        if (tr.error) return broken(id, path, tr.error);
+        if (tr.error) return broken(id, path, tr.error, facts);
         return {
             id:        id,
+            kind:      kind,
             label:     label,
             adventure: adventure,
             trips:     tr.trips,
-            source:    source === 'file' ? 'file' : 'builtin',
+            source:    from,
             path:      path
         };
     }
@@ -215,6 +302,205 @@
         return null;
     }
 
+    // ---- Kinds ------------------------------------------------------------
+
+    // An entry, readable or broken, that was read as a venture file.
+    function isVenture(rec) {
+        return !!rec && rec.kind === KIND.Venture;
+    }
+
+    function isBroken(rec) {
+        return rec.error !== undefined;
+    }
+
+    // list() without venture files. Broken entries of unknown kind stay, so
+    // the user still sees them in the scenario lists.
+    function listScenarios() {
+        var all = list();
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            if (!isVenture(all[i])) out.push(all[i]);
+        }
+        return out;
+    }
+
+    function getScenario(id) {
+        var rec = get(id);
+        return rec && !isVenture(rec) ? rec : null;
+    }
+
+    function getVenture(id) {
+        var rec = get(id);
+        return isVenture(rec) ? rec : null;
+    }
+
+    // Readable venture records in list() order.
+    function ventures() {
+        var all = list();
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            if (isVenture(all[i]) && !isBroken(all[i])) out.push(all[i]);
+        }
+        return out;
+    }
+
+    // Unique map names of the readable venture files, in list() order.
+    function ventureMaps() {
+        var vs = ventures();
+        var out = [];
+        for (var i = 0; i < vs.length; i++) {
+            if (out.indexOf(vs[i].adventure) === -1) out.push(vs[i].adventure);
+        }
+        return out;
+    }
+
+    // Broken venture files of the map, and those whose map could not be read
+    // (they might be for it).
+    function brokenVentures(map) {
+        var all = list();
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            var e = all[i];
+            if (!isBroken(e) || !isVenture(e)) continue;
+            if (e.adventure === undefined || e.adventure === map) out.push(e);
+        }
+        return out;
+    }
+
+    // ---- Blocks -----------------------------------------------------------
+
+    function blockRef(ventureId, blockId) {
+        return ventureId + '/' + blockId;
+    }
+
+    // Pure. { venture, block }, or null unless the ref is exactly two valid
+    // ids. Ids never hold '/', so the split is unambiguous.
+    function parseRef(ref) {
+        if (typeof ref !== 'string') return null;
+        var parts = ref.split('/');
+        if (parts.length !== 2) return null;
+        if (!templates().validId(parts[0]) || !templates().validId(parts[1])) return null;
+        return { venture: parts[0], block: parts[1] };
+    }
+
+    // The only builder of a block view: a fresh projection of the record.
+    function viewOf(rec, block) {
+        return {
+            ref:          blockRef(rec.id, block.id),
+            id:           block.id,
+            label:        block.label,
+            trips:        block.trips,
+            venture:      rec.id,
+            ventureLabel: rec.label,
+            adventure:    rec.adventure
+        };
+    }
+
+    function byIdOf(all) {
+        var out = {};
+        for (var i = 0; i < all.length; i++) out[all[i].id] = all[i];
+        return out;
+    }
+
+    // { view } or { problem } for a ref over a by-id map of list().
+    function resolve(byId, ref) {
+        var p = parseRef(ref);
+        if (!p) return { problem: 'bad venture block ' + String(ref) + ' (expected <venture>/<block>)' };
+        var e = Object.prototype.hasOwnProperty.call(byId, p.venture) ? byId[p.venture] : null;
+        if (!e) return { problem: 'venture ' + p.venture + ' is missing' };
+        if (isBroken(e)) return { problem: 'venture ' + p.venture + ' is broken: ' + e.error };
+        if (!isVenture(e)) return { problem: p.venture + ' is a scenario, not a venture' };
+        for (var i = 0; i < e.blocks.length; i++) {
+            if (e.blocks[i].id === p.block) return { view: viewOf(e, e.blocks[i]) };
+        }
+        return { problem: 'venture ' + p.venture + ' has no block ' + p.block };
+    }
+
+    // The block view, or null when the ref does not name a readable block.
+    function getBlock(ref) {
+        return resolve(byIdOf(list()), ref).view || null;
+    }
+
+    // Block views of every readable venture file on the map, venture order
+    // then file order.
+    function blocksFor(map) {
+        var vs = ventures();
+        var out = [];
+        for (var i = 0; i < vs.length; i++) {
+            if (vs[i].adventure !== map) continue;
+            for (var j = 0; j < vs[i].blocks.length; j++) out.push(viewOf(vs[i], vs[i].blocks[j]));
+        }
+        return out;
+    }
+
+    // A scenario's or block view's items the game cannot produce, or null
+    // when the definitions cannot be read now.
+    function unknownItems(rec) {
+        var names = buffsOf(rec);
+        var out = [];
+        for (var i = 0; i < names.length; i++) {
+            var known = S.core.production.isProduceable(names[i]);
+            if (known === null || known === undefined) return null;
+            if (known === false) out.push('unknown item ' + names[i]);
+        }
+        return out;
+    }
+
+    // Start-check messages of one venture row on the template's map (an
+    // empty map skips the map check).
+    function blockProblems(ref, map) {
+        var res = resolve(byIdOf(list()), ref);
+        if (!res.view) return [res.problem];
+        var view = res.view;
+        if (str(map) !== '' && map !== view.adventure) {
+            return ['venture block "' + view.label + '" is for ' +
+                (S.core.adventures.label(view.adventure) || view.adventure) + ', not this map'];
+        }
+        var unknown = unknownItems(view);
+        if (unknown === null) return ['item definitions cannot be read right now; try again in a moment'];
+        return unknown;
+    }
+
+    // Pure. 'produce 1 item · apply to 1 grid', plus the trip count when
+    // there is more than one.
+    function blockSummary(view) {
+        var trips = view && view.trips ? view.trips : [];
+        var items = 0;
+        var grids = 0;
+        for (var i = 0; i < trips.length; i++) {
+            for (var j = 0; j < trips[i].items.length; j++) {
+                var it = trips[i].items[j];
+                items += needOf(it, it.grids.length);
+                grids += it.grids.length;
+            }
+        }
+        var text = S.kernel.text;
+        return 'produce ' + text.plural(items, 'item') + ' · apply to ' + text.plural(grids, 'grid') +
+            (trips.length > 1 ? ' · ' + text.plural(trips.length, 'trip') : '');
+    }
+
+    // The run's copy of its venture rows: every resolved block's trips in
+    // row order, and per row { at, ref, label, from, to } with [from, to)
+    // its range in those trips. A row that names the same block again gets
+    // its own range; a row that does not resolve is skipped (the start
+    // check reports it).
+    function legPlan(waves) {
+        var trips = [];
+        var blocks = [];
+        var rows = isArray(waves) ? waves : [];
+        var steps = S.modules.adventures.steps;
+        var byId = byIdOf(list());
+        for (var i = 0; i < rows.length; i++) {
+            var v = rows[i];
+            if (!steps.isItem(v) || v.step !== S.TemplateStep.Venture) continue;
+            var view = resolve(byId, v.block).view;
+            if (!view) continue;
+            blocks.push({ at: i, ref: view.ref, label: view.label, from: trips.length, to: trips.length + view.trips.length });
+            for (var t = 0; t < view.trips.length; t++) trips.push(view.trips[t]);
+        }
+        return { trips: trips, blocks: blocks };
+    }
+
     // ---- Amounts ----------------------------------------------------------
 
     // Pure. Unique buff names in trip order.
@@ -264,10 +550,26 @@
     S.modules.adventures.scenarios = {
         SUBDIR:         SUBDIR,
         FORMAT_VERSION: FORMAT_VERSION,
+        KIND:           KIND,
         normTrips:      normTrips,
         fromText:       fromText,
         list:           list,
         get:            get,
+        isVenture:      isVenture,
+        listScenarios:  listScenarios,
+        getScenario:    getScenario,
+        getVenture:     getVenture,
+        ventures:       ventures,
+        ventureMaps:    ventureMaps,
+        brokenVentures: brokenVentures,
+        blockRef:       blockRef,
+        parseRef:       parseRef,
+        getBlock:       getBlock,
+        blocksFor:      blocksFor,
+        unknownItems:   unknownItems,
+        blockProblems:  blockProblems,
+        blockSummary:   blockSummary,
+        legPlan:        legPlan,
         buffsOf:        buffsOf,
         sendAmount:     sendAmount,
         needOf:         needOf,

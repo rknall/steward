@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "kind": "venture",
+  "label": "Evil Queen - Fisherman and wife",
+  "adventure": "BuffAdventures_Evil_Queen_Fisherman",
+  "blocks": [
+    {
+      "id": "fish_curse",
+      "label": "Fish curse lifter (Sub3)",
+      "trips": [
+        {},
+        {
+          "items": [
+            {
+              "buff": "BattleBuffHurt_BuffAd_FishCurseLifter",
+              "grids": [1030],
+              "quest": "BuffAdv_Evil_Queen_Fisherman_Sub3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

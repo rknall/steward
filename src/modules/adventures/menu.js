@@ -74,10 +74,13 @@
     }
 
     // Every scenario entry, broken ones included; empty when the store is not
-    // loaded.
+    // loaded. Venture files are not scenarios, so they stay out of this menu:
+    // listScenarios drops them, and the full list is only a fallback.
     function scenarioEntries() {
         var sc = S.modules.adventures.scenarios;
-        return sc && sc.list ? sc.list() : [];
+        if (!sc) return [];
+        if (sc.listScenarios) return sc.listScenarios();
+        return sc.list ? sc.list() : [];
     }
 
     // The game's adventure definitions, read quietly because the loading
