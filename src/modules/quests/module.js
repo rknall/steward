@@ -29,8 +29,10 @@
  *                           at most one action, through tools.run(entry, action,
  *                           key, def, part) and tools.parked(entry, action, key).
  *   forget(id)              the quest's own switch is off.
- * A look is { entry, s, subs, items, row }: s is the state of the main quest,
- * subs the chain's sub-quests. An item is { s, step, row }: the state of the
+ * A look is { entry, s, subs, items, row, gone }: s is the state of the main
+ * quest, subs the chain's sub-quests, gone true once the main quest has surely
+ * left the pool, by the rule that guards a start. Only plan() sets gone; the
+ * looks the card reads go without it. An item is { s, step, row }: the state of the
  * quest the step belongs to, the step and its row step. Only open steps of a
  * running quest are items, steps that wait for a sub-quest included.
  *
@@ -331,13 +333,6 @@
         return work && typeof work[name] === 'function' ? work[name].apply(work, args) : undefined;
     }
 
-    // The kinds whose progress is shown from the count of their status entry.
-    // Completed adventures have such a count too; no row shows it yet.
-    var COUNTED = {};
-    COUNTED[S.QuestStep.BuffApplied] = true;
-    COUNTED[S.QuestStep.BuffProduced] = true;
-    COUNTED[S.QuestStep.ResourceProduced] = true;
-
     // How much of an item there is, or null when unreadable, for the kinds that
     // ask to own something.
     var OWNED = {};
@@ -358,7 +353,7 @@
     // closed step is done in full: what it asked to own may be used up by now.
     function doneOf(step) {
         if (!S.kernel.is.finite(step.amount)) return null;
-        if (has(COUNTED, step.kind)) return step.left === null ? null : step.amount - step.left;
+        if (S.core.quests.isCounted(step)) return step.left === null ? null : step.amount - step.left;
         if (!has(OWNED, step.kind)) return null;
         if (step.open === false) return step.amount;
         var n = step.item ? OWNED[step.kind](step.item) : null;
@@ -692,6 +687,7 @@
             var chain = S.core.quests.chain(on[i].quest);
             track(on[i], chain.main);
             var look = lookAt(on[i], chain);
+            look.gone = isGone(on[i]);
             reportBlocked(on[i], look.row);
             rows.push(look.row);
             looks.push(look);

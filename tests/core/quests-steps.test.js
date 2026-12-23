@@ -233,6 +233,18 @@ t.test('other actions keep min as their count although they carry an amount', fu
     });
 });
 
+t.test('isPayStep and isCounted answer for every kind', function () {
+    var b = boot([]);
+    var pays = [];
+    var counts = [];
+    Object.keys(b.S.QuestStep).forEach(function (k) {
+        if (b.Q.isPayStep({ kind: b.S.QuestStep[k] })) pays.push(k);
+        if (b.Q.isCounted({ kind: b.S.QuestStep[k] })) counts.push(k);
+    });
+    t.assert.strictEqual(pays.sort().join(','), 'BuffPaid,Paid,ResourcePaid,UnitPaid');
+    t.assert.strictEqual(counts.sort().join(','), 'AdventureCompleted,BuffApplied,BuffProduced,ResourceProduced');
+});
+
 // ---- left --------------------------------------------------------------------
 
 [

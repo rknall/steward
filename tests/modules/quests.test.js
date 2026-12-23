@@ -1125,7 +1125,7 @@ t.test('a step shows how much of it is done', function () {
     function one(b, action, min, status, delta) {
         b.quests = [{
             key: 'z', name: WEDDING_QUEST, triggers: [{ triggerIdx: 0, type: 45 }],
-            ends: [{ triggerIdx: 0, action_string: action[0], item_string: action[1], min: min }],
+            ends: [{ triggerIdx: 0, action_string: action[0], item_string: action[1], amount: min, min: min }],
             statuses: [{ status: status, deltaStart: delta }]
         }];
         b.mod.plan();
@@ -1142,6 +1142,7 @@ t.test('a step shows how much of it is done', function () {
     assert.strictEqual(one(b, ['buffproduced', 'Cake'], 5, 0, 7), 5);
     assert.strictEqual(one(b, ['buffproduced', 'Cake'], 5, 0, 'junk'), null);
     assert.strictEqual(one(b, ['resourceproduced', 'Fish'], 5, 1, 0), 5);
+    assert.strictEqual(one(b, ['completeadventurelist', 'Isle'], 3, 0, 1), 1);
     assert.strictEqual(one(b, ['buffowned', 'Cake'], 4, 0, 0), 4);
     assert.strictEqual(one(b, ['buffowned', 'Cake'], 12, 0, 0), 9);
     assert.strictEqual(one(b, ['resource', 'Fish'], 100, 0, 0), 70);

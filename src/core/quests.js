@@ -879,6 +879,11 @@
     // subtracts the stock.
     var OWNED = [S.QuestStep.BuffOwned, S.QuestStep.ResourceOwned, S.QuestStep.BuildingOwned];
 
+    // True for a step whose status entry counts up what was done.
+    function isCounted(step) {
+        return inList(COUNTED, step.kind);
+    }
+
     // How many are still to do, 0 for a closed step. null when that cannot be
     // told: the step's state, amount or count is unreadable, or its kind counts
     // in a way that is not known. A payment is made whole, never in parts.
@@ -886,7 +891,7 @@
         if (step.open === false) return 0;
         if (step.open === null || step.amount === null) return null;
         if (inList(OWNED, step.kind) || isPayStep(step)) return step.amount;
-        if (!inList(COUNTED, step.kind)) return null;
+        if (!isCounted(step)) return null;
         // An open step without a status has no entry yet: nothing was counted.
         if (step.status === null) return step.amount;
         if (!S.kernel.is.finite(step.delta)) return null;
@@ -1382,6 +1387,8 @@
     S.core.quests.stepsOf  = stepsOf;
     S.core.quests.state    = state;
     S.core.quests.chain    = chain;
+    S.core.quests.isPayStep = isPayStep;
+    S.core.quests.isCounted = isCounted;
     S.core.quests.payable  = payable;
     S.core.quests.payment  = payment;
     S.core.quests.pay      = pay;

@@ -22,6 +22,8 @@ var CAKE = 'EffectBuffWeddingCake';
 var CAGE = 'EffectBuffPandaCage';
 
 var TYPE = 5;
+// Where boot({ split: true }) makes the cage instead.
+var CAGE_TYPE = 9;
 var MAYOR = 300;
 var ORDER = 91;
 var TRIGGER = 100;
@@ -45,13 +47,15 @@ function questOf(key, name, steps) {
 }
 
 // opts: on, quests, star ({ item: n }), stock ({ resource: n }), free (units),
-// queue (entries of the item queue), settings (extra keys).
+// queue (entries of the item queue), split (the cage has a queue of its own),
+// settings (extra keys).
 function boot(opts) {
     opts = opts || {};
     var clock = { t: 1000000 };
+    var cage = { name: CAGE, yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: PANDA_QUEST };
     var w = PS.world({
-        enumNames: { 0: 'MilitaryUnit', 5: 'RareBuff' },
-        queues: { 5: opts.queue || [] },
+        enumNames: { 0: 'MilitaryUnit', 5: 'RareBuff', 9: 'OtherBuff' },
+        queues: { 5: opts.queue || [], 9: [] },
         star: Object.keys(opts.star || {}).map(function (k) { return { type: k, amount: opts.star[k] }; }),
         stock: opts.stock || { Titanium: 1000, Bread: 10000, Water: 10000, Coin: 1000 },
         buffMap: {
@@ -61,11 +65,11 @@ function boot(opts) {
         },
         timed: { 5: [
             { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' },
-            { name: CAKE, yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: WEDDING_QUEST },
-            { name: CAGE, yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: PANDA_QUEST }
-        ] },
+            { name: CAKE, yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: WEDDING_QUEST }
+        ].concat(opts.split ? [] : [cage]), 9: opts.split ? [cage] : [] },
         buildings: [
-            { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, { name: 'Farm', grid: 20 }
+            { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, { name: 'Farm', grid: 20 },
+            { name: 'OtherHouse', grid: 13, type: 9 }
         ]
     });
     var H = harness.boot({ now: function () { return clock.t; }, host: { swmmo: w.swmmo } });
@@ -195,7 +199,7 @@ function serve(b) {
     msgs.SendMessagetoServer = function (id, zone, data) {
         send.apply(this, arguments);
         if (id === ORDER && !b.mute.order) {
-            b.w.queues[TYPE].push({ type: data.type_string, amount: data.amount, produced: 0 });
+            b.w.queues[data.type_string === CAGE && b.w.timed[CAGE_TYPE].length ? CAGE_TYPE : TYPE].push({ type: data.type_string, amount: data.amount, produced: 0 });
         }
         if (id !== TRIGGER) return;
         var key = data.data.toKeyString();
@@ -439,6 +443,7 @@ t.test('one failed read keeps the hold and orders nothing', function () {
         plan(b);
         assert.strictEqual(orders(b), '', 'case ' + i);
         assert.strictEqual(ledger(b).holds, '5', 'case ' + i);
+        assert.strictEqual(ledger(b).needs, PANDA + '|' + CAGE + ' 1', 'case ' + i);
         b.clock.t += b.S.core.production.demand.TTL_MS;
         plan(b);
         if (i !== 4) assert.strictEqual(ledger(b).holds, '', 'case ' + i + ' runs out');
@@ -452,6 +457,112 @@ t.test('an item the game does not offer is not ordered or held', function () {
     assert.strictEqual(sends(b), 0);
     assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
     assert.strictEqual(notes(b, PANDA).split(';')[0], 'BuffOwned: NotOrderable');
+});
+
+// Wedding asks for a new cake and Panda for a new cage, each made in its own
+// queue. calls counts how often the planner is asked.
+function two(titanium) {
+    var b = boot({
+        on: [WEDDING, PANDA], split: true, stock: { Titanium: titanium },
+        quests: [questOf('w', WEDDING_QUEST, [['buffproduced', CAKE]]), questOf('p', PANDA_QUEST, [['buffproduced', CAGE]])]
+    });
+    var ask = b.S.core.production.plan;
+    b.calls = 0;
+    b.S.core.production.plan = function () {
+        b.calls++;
+        return ask.apply(null, arguments);
+    };
+    return b;
+}
+
+t.test('two quests share a resource that covers one item: one hold and order, the other is short', function () {
+    var b = two(10);
+    plan(b);
+    assert.strictEqual(b.calls, 1);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+    assert.strictEqual(ledger(b).holds, '9');
+    assert.strictEqual(notes(b, PANDA), 'BuffProduced: WaitQueue');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
+    b.w.stock.Titanium = 0;
+    plan(b);
+    assert.strictEqual(b.calls, 2);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+    assert.strictEqual(notes(b, PANDA), 'BuffProduced: Ordered');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
+    assert.strictEqual(ledger(b).holds, '9');
+
+    b = two(20);
+    plan(b);
+    assert.strictEqual(ledger(b).holds, '5,9');
+    plan(b);
+    assert.strictEqual(orders(b), CAGE + ' 1,' + CAKE + ' 1', 'one order per pass');
+});
+
+t.test('a full queue reserves for its item too', function () {
+    var b = two(10);
+    b.w.queues[CAGE_TYPE] = [{ type: 'Manuscript', amount: 5, produced: 0 }];
+    plan(b);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).holds, '9');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
+});
+
+t.test('a need left from an earlier pass reserves, but is not ordered', function () {
+    var b = two(20);
+    b.w.queues[TYPE] = [{ type: 'Manuscript', amount: 5, produced: 0 }];
+    b.w.queues[CAGE_TYPE] = [{ type: 'Manuscript', amount: 5, produced: 0 }];
+    plan(b);
+    assert.strictEqual(ledger(b).holds, '5,9');
+    b.w.queues[TYPE] = [];
+    b.w.queues[CAGE_TYPE] = [];
+    b.w.stock.Titanium = 10;
+    var can = b.S.core.production.isProducible;
+    b.S.core.production.isProducible = function (type, item) { return item === CAGE ? null : can(type, item); };
+    plan(b);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).holds, '9', 'the unread one keeps its hold');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
+    assert.strictEqual(notes(b, PANDA), 'BuffProduced: -');
+});
+
+t.test('an item needed more often than one order carries is ordered in parts', function () {
+    var b = plain([['buffproduced', CAKE, 3]], { stock: { Titanium: 10 } });
+    var profile = b.S.core.production.profile;
+    b.S.core.production.profile = function (type) {
+        var p = profile(type);
+        if (type === TYPE) p.perOrderMax = 1;
+        return p;
+    };
+    plans(b, 2);
+    assert.strictEqual(orders(b), CAKE + ' 1');
+    assert.strictEqual(ledger(b).holds, '5');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: WaitQueue');
+    b.w.queues[TYPE] = [];
+    put(b, CAKE, 1);
+    b.quests[0].statuses[0].deltaStart = 1;
+    plan(b);
+    assert.strictEqual(orders(b), CAKE + ' 1,' + CAKE + ' 1');
+});
+
+t.test('a type another owner holds is waited for, a type that takes no orders is not', function () {
+    var b = plain([['buffproduced', CAKE]]);
+    b.S.core.production.demand.hold('other', 'x', { type: TYPE, label: 'x' });
+    plan(b);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).holds, '5', 'only the other one');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: WaitQueue');
+
+    b = plain([['buffproduced', CAKE]]);
+    var profile = b.S.core.production.profile;
+    b.S.core.production.profile = function (type) {
+        var p = profile(type);
+        p.orderable = false;
+        return p;
+    };
+    plan(b);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).holds, '');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: NotOrderable');
 });
 
 t.test('an order costs nothing when the quest or the item ends before the send', function () {
@@ -669,6 +780,30 @@ t.test('one reading that misses the main quest does not forget its payment', fun
     assert.strictEqual(triggers(b, 5), 'cage');
 });
 
+t.test('the payment is forgotten only once the main quest has surely gone', function () {
+    function lose(between, again) {
+        var b = unpaid();
+        plan(b);
+        quest(b, 'cage').mode = 3;
+        var all = b.quests;
+        b.quests = [];
+        plan(b);
+        between(b);
+        plan(b);
+        b.quests = all;
+        b.mute.pay = false;
+        plans(b, 2, b.api.RETRY_MS);
+        assert.strictEqual(triggers(b, 5), again ? 'cage,cage' : 'cage');
+    }
+    lose(function (b) { b.clock.t += b.api.RETRY_MS; }, false);
+    lose(function (b) {
+        change(b, 'enabled', false);
+        change(b, 'enabled', true);
+        b.clock.t += b.api.ABSENT_MS;
+    }, false);
+    lose(function (b) { b.clock.t += b.api.ABSENT_MS; }, true);
+});
+
 t.test('gems and buff items are never paid', function () {
     var b = plain([['pay', 'HardCurrency', 5]], { stock: { HardCurrency: 1000 } });
     plans(b, 2, b.api.RETRY_MS);
@@ -754,7 +889,9 @@ t.test('every kind is waited for, worked on or says why it is not', function () 
         if (worked.indexOf(k) >= 0) return;
         var step = { idx: 0, kind: K[k], open: true, item: 'Fish', amount: 1, left: 1, status: 0, delta: 0 };
         var got = b.api.work.canDo(step, { key: 'k', steps: [step] }, b.api.byId(WEDDING));
-        var want = waits.indexOf(k) >= 0 ? true : (k === 'Unknown' ? 'Unknown step' : 'Not supported yet');
+        var want = waits.indexOf(k) >= 0 ? true : {
+            Unknown: 'Unknown step', BuffPaid: 'not a payment steward can make'
+        }[k] || 'Not supported yet';
         assert.strictEqual(got, want, k);
     });
 });

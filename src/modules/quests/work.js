@@ -1,7 +1,8 @@
 /*
  * Works on the open steps of the quests the module runs: uses quest items on
  * their building, pays, and orders missing quest items. module.js calls it, see
- * its header for the hooks and the shape of a look.
+ * its header for the hooks and the shape of a look, { entry, s, subs, items,
+ * row, gone }.
  *
  * What is done, at most one action per plan() and in this order:
  *   apply  one quest item on the building its definition names, and never while
@@ -24,7 +25,10 @@
  * items. Next to it the production type is held, so the automatic queue
  * does not take the building first. The hold stands only while the order can be
  * paid: holding the queue while a resource is short would leave the building
- * idle for as long as it is missing. What is surely no longer needed goes in the
+ * idle for as long as it is missing. Whether it can be paid is the planner's
+ * answer alone, asked once per pass for everything in the ledger: hold, note and
+ * order all come from it, so the queue is never held for an item that an earlier
+ * need leaves too little for. What is surely no longer needed goes in the
  * same pass, before any other action, because the item stops being orderable
  * the moment the main quest finishes. What could not be read is left as it is
  * and runs out with the ledger's TTL, so one failed read does not let the
@@ -38,14 +42,16 @@
  *            leaves its queue a while before the item shows in the star menu.
  * Each is noted before the packet goes out, and only a send that says it made
  * no host call takes the note back: any other outcome may have spent the goods.
- * forget() drops the applied and paid notes of one quest; the player switching
- * it off and on is what allows another try. Order notes stay, the order is real.
+ * forget() drops the applied and paid notes of one quest: when its main quest is
+ * gone (look.gone), and when the player switches it off, which is what allows
+ * another try. Order notes stay, the order is real.
  * After a script reload the quest's own step status and mode are the guard.
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/, and this file is the last in it.
  * Every other name is read at call time, except S.QuestStep and the read
- * refusal registry, which are kernel.
+ * refusal registry, which are kernel, and the lost time of an order, which is
+ * read from core/production.js while this file loads, as core loads first.
  */
 
 (function (S) {
@@ -58,7 +64,7 @@
     var COUNT_MS = 120000;
     // How long an ordered item that is no longer queued may take to show in the
     // star menu before it is given up and may be ordered again.
-    var ORDER_SEEN_MS = 600000;
+    var ORDER_SEEN_MS = S.core.production.ORDER_LOST_MS;
 
     // The actions, as retry keys and log words.
     var APPLY = 'apply';
@@ -89,11 +95,6 @@
     WAITS[S.QuestStep.UnitOwned] = true;
     WAITS[S.QuestStep.ItemsProduced] = true;
 
-    var PAYS = {};
-    PAYS[S.QuestStep.ResourcePaid] = true;
-    PAYS[S.QuestStep.UnitPaid] = true;
-    PAYS[S.QuestStep.Paid] = true;
-
     // Kinds that can ask for a quest item.
     var ITEMS = {};
     ITEMS[S.QuestStep.BuffApplied] = true;
@@ -109,15 +110,14 @@
     // queued were in the queue and stock in the star menu, at when it was last
     // seen queued, way how many are in neither place now, null when unreadable.
     var orders = {};
-    // Quest id -> since when its main quest reads as absent.
-    var absent = {};
     // What this file has in the demand ledger: need key -> { id, type }, and
     // held type -> true.
     var placed = {};
     var holding = {};
-    // Need key -> { entry, item, type } of the needs the latest sync() read in
-    // full and found payable. Only these are ordered.
-    var ready = {};
+    // [{ entry, item, type, runs }], what the planner said to order in the latest
+    // sync(), most urgent first. Only needs that sync() read in full are in it,
+    // never one it left in the ledger from an earlier pass.
+    var due = [];
 
     function has(o, k) { return S.kernel.is.has(o, k); }
 
@@ -222,7 +222,7 @@
     // that says why not. Changes nothing: the card asks too.
     function canDo(step, s, entry) {
         if (has(WAITS, step.kind)) return true;
-        if (has(PAYS, step.kind)) return canPay(step, s);
+        if (S.core.quests.isPayStep(step)) return canPay(step, s);
         if (has(ITEMS, step.kind)) return canItem(step, s, entry);
         return step.kind === S.QuestStep.Unknown ?
             S.modules.quests.REASON.UnknownStep : S.modules.quests.REASON.NotSupported;
@@ -259,10 +259,9 @@
             var o = orders[item];
             var queued = S.core.production.queuedItemsIn(o.type, item);
             var star = starStock(item);
-            o.way = null;
-            if (!finite(queued) || star === null) continue;
+            o.way = S.core.production.onTheWay(o, queued, star);
+            if (o.way === null) continue;
             if (queued > 0) o.at = now;
-            o.way = Math.max(0, o.count + o.queued - queued - Math.max(0, star - o.stock));
             if (queued === 0 && (o.way === 0 || now - o.at >= ORDER_SEEN_MS)) delete orders[item];
         }
     }
@@ -275,20 +274,14 @@
         return { state: state, detail: detail === undefined ? null : detail };
     }
 
-    // The first resource that is surely short, or null.
-    function shortOf(missing) {
-        for (var i = 0; i < missing.length; i++) {
-            if (missing[i].have !== null) return missing[i].name;
-        }
-        return null;
-    }
-
-    // Declares the need for n of an item and holds its type while the order can
-    // be paid. Answers the step's note, null when something was unreadable; what
-    // stands in the ledger is then kept through next.
-    function want(look, item, type, n, next) {
+    // Declares the need for what the steps in items still miss of an item, to be
+    // priced by priceNeeds. Answers the steps' note when nothing was declared,
+    // null when that is because something was unreadable; what stands in the
+    // ledger is then kept through next.
+    function want(look, item, type, items, star, next) {
         var P = S.core.production;
         var key = look.entry.id + '|' + item;
+        var n = needs(needRows(items, item), star, onWay(item));
         if (n === null) {
             next.keep[key] = true;
             return null;
@@ -308,23 +301,47 @@
             basis: S.DemandBasis.Queue, priority: S.ProductionPriority.Quest
         });
         next.needs[key] = { id: look.entry.id, type: type };
+        next.asked[key] = { entry: look.entry, item: item, type: type, label: label, items: items, star: star };
+        return null;
+    }
 
-        var per = P.yieldIn(type, item);
-        var runs = finite(queued) && finite(per) && per > 0 ? Math.max(0, Math.ceil((n - queued) / per)) : null;
-        var missing = null;
-        if (runs === 0) missing = [];
-        else if (runs !== null) missing = P.jointShortfalls([{ unit: item, count: runs, type: type }]);
-        var lack = missing === null ? null : shortOf(missing);
-        if (lack !== null) return work(S.QuestWork.Short, lack);
-        // Nothing is surely short, but a price or a stock did not read.
-        if (missing === null || missing.length > 0) {
-            next.keepTypes[type] = true;
-            return null;
+    // The note of a declared need from its planner row, null when something was
+    // unreadable. Holds the need's type while the order could be paid; a type that
+    // is neither held nor kept in next is released.
+    function judge(ask, r, next) {
+        var D = S.DemandStatus;
+        if (r.status === D.Order || r.status === D.QueueFull || r.status === D.Covered) {
+            next.holds[ask.type] = ask.label;
+            return work(r.status === D.Covered ? S.QuestWork.Ordered : S.QuestWork.WaitQueue);
         }
-        next.holds[type] = label;
-        if (runs === 0) return work(S.QuestWork.Ordered);
-        ready[key] = { entry: look.entry, item: item, type: type };
-        return work(S.QuestWork.WaitQueue);
+        if (r.status === D.NotOrderable) return work(S.QuestWork.NotOrderable);
+        if (r.status === D.Short && r.shortfall.have !== null) return work(S.QuestWork.Short, r.shortfall.name);
+        next.keepTypes[ask.type] = true;
+        return r.status === D.Held ? work(S.QuestWork.WaitQueue) : null;
+    }
+
+    // Prices the needs this pass declared, with everything else in the ledger, and
+    // takes their notes, holds and orders from that one answer.
+    function priceNeeds(next) {
+        var P = S.core.production;
+        var any = false;
+        var i;
+        for (var key in next.asked) any = any || has(next.asked, key);
+        if (!any) return;
+        // Not limited to one order, so that an order that waits after a refusal
+        // does not stand in front of the others. Only one is started.
+        var got = P.plan(P.demand.list(), { actFor: OWNER, priceFull: true });
+        for (i = 0; i < got.rows.length; i++) {
+            var r = got.rows[i];
+            if (r.owner !== OWNER || !has(next.asked, r.key)) continue;
+            var ask = next.asked[r.key];
+            noteItems(ask.items, ask.star, judge(ask, r, next));
+        }
+        for (i = 0; i < got.orders.length; i++) {
+            var o = got.orders[i];
+            if (!has(next.asked, o.key)) continue;
+            due.push({ entry: next.asked[o.key].entry, item: o.item, type: o.type, runs: o.runs });
+        }
     }
 
     // True while the quest still asks to have the item, or may do so.
@@ -369,7 +386,14 @@
         return make;
     }
 
-    // The steps of one chain that ask for the same item.
+    function noteItems(items, star, make) {
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].row.blocked === null) items[i].row.work = itemNote(items[i], star, make);
+        }
+    }
+
+    // The steps of one chain that ask for the same item. A need declared here gets
+    // its final note from priceNeeds.
     function syncItem(look, item, items, produce, next) {
         var type = S.core.production.questType(item, look.entry.quest);
         var star = null;
@@ -381,11 +405,9 @@
         if (type === false || !produce) make = work(S.QuestWork.Waiting);
         if (type !== false) {
             star = starStock(item);
-            if (produce) make = want(look, item, type, needs(needRows(items, item), star, onWay(item)), next);
+            if (produce) make = want(look, item, type, items, star, next);
         }
-        for (var i = 0; i < items.length; i++) {
-            if (items[i].row.blocked === null) items[i].row.work = itemNote(items[i], star, make);
-        }
+        noteItems(items, star, make);
     }
 
     // True when the state of a quest, or of one of its steps, could not be read,
@@ -428,7 +450,7 @@
                 byItem[step.item].push(it);
             } else if (it.row.blocked === null) {
                 if (has(WAITS, step.kind)) it.row.work = work(S.QuestWork.Waiting);
-                else if (has(PAYS, step.kind)) it.row.work = work(S.QuestWork.ToPay);
+                else if (S.core.quests.isPayStep(step)) it.row.work = work(S.QuestWork.ToPay);
             }
         }
         for (var item in byItem) {
@@ -436,9 +458,9 @@
         }
     }
 
-    // Takes everything out of the ledger that this pass neither declared nor
+    // Takes every need out of the ledger that this pass neither declared nor
     // could not judge.
-    function dropRest(next) {
+    function dropNeeds(next) {
         var demand = S.core.production.demand;
         for (var key in placed) {
             if (!has(placed, key) || has(next.needs, key)) continue;
@@ -450,6 +472,12 @@
             }
         }
         placed = next.needs;
+    }
+
+    // Holds the types whose order could be paid and releases the rest, but not one
+    // this pass could not judge.
+    function setHolds(next) {
+        var demand = S.core.production.demand;
         var type;
         for (type in next.holds) {
             if (!has(next.holds, type)) continue;
@@ -463,31 +491,21 @@
         }
     }
 
-    // Drops the notes of a run that is over. A single reading can miss a running
-    // quest, and a payment note lost to that would allow a second payment, so the
-    // main quest has to read as absent for as long as the module asks for a start.
-    function settleAbsent(look) {
-        var id = look.entry.id;
-        if (look.s.present !== false) {
-            delete absent[id];
-            return;
-        }
-        if (!has(absent, id)) absent[id] = S.kernel.now();
-        if (S.kernel.now() - absent[id] >= S.modules.quests.ABSENT_MS) forget(id);
-    }
-
     // Every pass, before any action is picked: brings needs, holds and the notes
     // on the row steps in line with what the quests ask for now.
     function sync(looks) {
         var produce = S.modules.quests.readSettings().produce === true;
-        var next = { needs: {}, holds: {}, keep: {}, keepTypes: {} };
-        ready = {};
+        var next = { needs: {}, asked: {}, holds: {}, keep: {}, keepTypes: {} };
+        due = [];
         settleOrders();
         for (var i = 0; i < looks.length; i++) {
-            settleAbsent(looks[i]);
+            if (looks[i].gone === true) forget(looks[i].entry.id);
             syncChain(looks[i], produce, next);
         }
-        dropRest(next);
+        // Before pricing, so what nobody needs any more reserves nothing.
+        dropNeeds(next);
+        priceNeeds(next);
+        setHolds(next);
     }
 
     // ---- Actions ---------------------------------------------------------------
@@ -579,7 +597,7 @@
     function tryPay(look, tools) {
         for (var i = 0; i < look.items.length; i++) {
             var s = look.items[i].s;
-            if (!has(PAYS, look.items[i].step.kind) || has(paid, s.key)) continue;
+            if (!S.core.quests.isPayStep(look.items[i].step) || has(paid, s.key)) continue;
             if (tools.parked(look.entry, PAY, s.key) || !S.core.quests.payment(s.steps).ready) continue;
             if (tools.run(look.entry, PAY, s.key, payDef(look.entry, s.key), s.name)) return true;
         }
@@ -634,18 +652,12 @@
         });
     }
 
-    // The planner is not limited to one order, so that an order that waits after
-    // a refusal does not stand in front of the others. Only one is started.
+    // Starts the first order that does not wait after a refusal.
     function tryOrder(tools) {
-        var P = S.core.production;
-        var any = false;
-        for (var k in ready) any = any || has(ready, k);
-        if (!any) return false;
-        var list = P.plan(P.demand.list(), { actFor: OWNER }).orders;
-        for (var i = 0; i < list.length; i++) {
-            var need = has(ready, list[i].key) ? ready[list[i].key] : null;
-            if (!need || tools.parked(need.entry, ORDER, need.item)) continue;
-            var runs = Math.min(list[i].runs, P.orderMax(need.type));
+        for (var i = 0; i < due.length; i++) {
+            var need = due[i];
+            if (tools.parked(need.entry, ORDER, need.item)) continue;
+            var runs = Math.min(need.runs, S.core.production.orderMax(need.type));
             if (tools.run(need.entry, ORDER, need.item, orderDef(need, runs))) return true;
         }
         return false;
