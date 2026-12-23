@@ -24,7 +24,9 @@
  * itemRead: when its unique id is bad the menu is read once more, and an id
  * that stays bad is the read refusal UID_UNREADABLE. The parts of the id and
  * the stock of that one read serve the send and the baseline too, since a value
- * good in the precheck can read as junk a moment later.
+ * good in the precheck can read as junk a moment later. An item bound to a
+ * resource, or sent with an amount (core/deposits/refill), goes the same way
+ * through the general forms stackRead and sendStack.
  */
 
 (function (S) {
@@ -371,25 +373,32 @@
         return raw ? pickIn(raw, type, resource, amount) : null;
     }
 
-    // What a precheck needs to send one item that is not bound to a resource, as
-    // { refusal, stock, entry }: refusal is the read refusal when the stock or
-    // the unique id cannot be read, else null; entry is the one to send, null
-    // when none is in stock. An odd id is mostly gone on the next read of the
-    // menu, so a bad one gets one more read here, before anything goes out. That
-    // read skips the memo of a host-read pass, which would give the same list.
+    // What a precheck needs to send from the entries of this type and resource
+    // ('' = not bound to a resource), as { refusal, stock, entry }: refusal is
+    // the read refusal when the stock or the unique id cannot be read, else
+    // null; stock is the sum over all entries; entry is the one to send, null
+    // when no single one holds at least `amount`. An odd id is mostly gone on the
+    // next read of the menu, so a bad one gets one more read here, before anything
+    // goes out. That read skips the memo of a host-read pass, which would give the
+    // same list.
     // The caller keeps the result for its baseline (stock) and its send
-    // (sendItem), so nothing is read again between the precheck and the packet.
-    function itemRead(item) {
-        var r = itemIn(readEntries(), item);
-        return r.refusal === UID_UNREADABLE ? itemIn(readEntriesNow(), item) : r;
+    // (sendStack), so nothing is read again between the precheck and the packet.
+    function stackRead(type, resource, amount) {
+        var r = stackFrom(readEntries(), type, resource, amount);
+        return r.refusal === UID_UNREADABLE ? stackFrom(readEntriesNow(), type, resource, amount) : r;
     }
 
-    function itemIn(raw, item) {
-        var n = raw ? stockIn(raw, item, '') : null;
+    function stackFrom(raw, type, resource, amount) {
+        var n = raw ? stockIn(raw, type, resource) : null;
         if (!isNum(n)) return { refusal: STOCK_UNREADABLE, stock: null, entry: null };
-        var e = pickIn(raw, item, '', 0);
+        var e = pickIn(raw, type, resource, amount);
         if (e && e.uidBad) return { refusal: UID_UNREADABLE, stock: n, entry: null };
         return { refusal: null, stock: n, entry: e };
+    }
+
+    // stackRead for one item that is not bound to a resource.
+    function itemRead(item) {
+        return stackRead(item, '', 0);
     }
 
     // The parts of the entry's unique id, or null with a warning when it has
@@ -403,7 +412,7 @@
     // id has no parts, or no fresh id could be built), so the caller tries
     // again after a fresh read instead of counting a failed send. parts is
     // optional: a burst passes the parts it read once for all its sends, and
-    // sendItem those of the precheck. The read uid is never sent; each send gets
+    // sendStack those of the precheck. The read uid is never sent; each send gets
     // an id freshly built from parts.
     function sendEntry(e, grid, amount, parts) {
         if (!e) {
@@ -418,12 +427,17 @@
         return S.core.packets.sendAction(61, 0, grid, amount, uid) === true;
     }
 
-    // Sends one item from the itemRead() result of the precheck. The id is built
+    // Sends `amount` from the stackRead() result of the precheck. The id is built
     // from the parts taken in that read, never from the host's id object, which
-    // can read as junk by now. The amount on the wire is 0; one send uses one item.
-    function sendItem(r, grid) {
+    // can read as junk by now.
+    function sendStack(r, grid, amount) {
         var e = r ? r.entry : null;
-        return sendEntry(e, grid, 0, e ? e.parts : null);
+        return sendEntry(e, grid, amount, e ? e.parts : null);
+    }
+
+    // sendStack for one item. The amount on the wire is 0; one send uses one item.
+    function sendItem(r, grid) {
+        return sendStack(r, grid, 0);
     }
 
     // Sends one buff of this type and resource to a grid: true when sent,
@@ -685,6 +699,16 @@
         try {
             var v = S.kernel.hostRead.call(defOf(name), 'GetBuffType', null, null);
             return isNum(v) ? v : null;
+        } catch (e) { return null; }
+    }
+
+    // The resource a buff definition is bound to, '' when it names none; null when
+    // the definition or the method is missing, throws or gives no string. The
+    // only reader of it.
+    function definedResource(name) {
+        try {
+            var v = S.kernel.hostRead.call(defOf(name), 'GetResourceName_string', null, null);
+            return typeof v === 'string' ? v : null;
         } catch (e) { return null; }
     }
 
@@ -1292,6 +1316,8 @@
         stock:         stock,
         stack:         stack,
         isRunning:     isRunning,
+        stackRead:     stackRead,
+        sendStack:     sendStack,
         itemRead:      itemRead,
         sendItem:      sendItem,
         amount:        amount,
@@ -1318,6 +1344,7 @@
         mapReadRefusal: mapReadRefusal,
         mapCounts:     mapCounts,
         definedNames:  definedNames,
+        definedResource: definedResource,
         isSpeedBuff:   isSpeedBuff,
         isStartBuff:   isStartBuff,
         isRunning:     isRunning,

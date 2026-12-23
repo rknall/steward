@@ -1142,3 +1142,24 @@ t.test('isWorkyard: true, false, and null when the kind cannot be read', functio
     Object.defineProperty(bad, 'ui', { get: function () { throw new Error('boom'); } });
     t.assert.strictEqual(is(withContainer(bad)), null);
 });
+
+t.test('takesNothing: endless mine true, ordinary false, unreadable null, no ResourceCreation false', function () {
+    var H = harness.boot();
+    var B = H.Steward.core.buildings;
+    var removed = { Endless: 0, Mine: 3, Odd: 'x', Negative: -1 };
+    H.host.game.def = function (n) {
+        return n !== 'ServerState::gEconomics' ? null : {
+            GetResourcesCreationDefinitionForBuilding: function (b) {
+                return b in removed ? { amountRemoved: removed[b] } : null;
+            }
+        };
+    };
+    function ask(name) { return B.takesNothing(H.zone.building({ name: name, depositGrid: 5 })); }
+    t.assert.strictEqual(ask('Endless'), true);
+    t.assert.strictEqual(ask('Mine'), false);
+    ['Odd', 'Negative', 'Unknown'].forEach(function (n) { t.assert.strictEqual(ask(n), null, n); });
+    t.assert.strictEqual(B.takesNothing(H.zone.building({ name: 'Endless' })), false);
+    var bad = H.zone.building({ name: 'Unknown' });
+    bad.GetResourceCreation = function () { throw new Error('boom'); };
+    t.assert.strictEqual(B.takesNothing(bad), null);
+});

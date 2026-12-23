@@ -113,7 +113,6 @@
     var CULTURE_ENUM        = 'culturebuilding';
     var ADVENTURE_BUFFS     = 'BuffSystem::BuffAdventureController';
     var REQUIREMENTS_HELPER = 'Utils::RequirementsHelper';
-    var REFILL_TYPE         = 'FillDeposit';
 
     function P() { return S.core.production; }
 
@@ -1039,25 +1038,14 @@
         return S.core.resources.amount(item);
     }
 
-    // The resource a deposit refill is bound to, by its buff definition, or null when
-    // that cannot be read.
-    function refillResource(item) {
-        try {
-            var g = hostGlobal();
-            var res = call(g.map_BuffName_BuffDefinition[item], 'GetResourceName_string');
-            return typeof res === 'string' && res ? res : null;
-        } catch (e) {
-            return null;
-        }
-    }
-
     // How many of an item the star menu holds under the name its runs arrive with:
     // units for a deposit refill, shared by every refill of that resource. null when
-    // unreadable.
+    // unreadable, also when the definition of a refill names no resource.
     function madeStock(item) {
-        if (item === REFILL_TYPE || item.indexOf(REFILL_TYPE) !== 0) return S.core.buffs.stock(item, '');
-        var res = refillResource(item);
-        return res === null ? null : S.core.buffs.stock(REFILL_TYPE, res);
+        var refill = S.core.deposits.refill;
+        var res = refill.resourceOf(item);
+        if (res === false) return S.core.buffs.stock(item, '');
+        return res ? S.core.buffs.stock(refill.TYPE, res) : null;
     }
 
     // Queue capacity is not known for any type: neither the host nor the

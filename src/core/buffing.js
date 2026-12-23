@@ -27,7 +27,8 @@
  * it is judged. A claim runs out by itself, so a queue entry that was
  * dropped frees its grid again, and no engine takes over a live claim of
  * another one. An owner that starts its attempts itself asks claim() right
- * before the send and passes the result through judge().
+ * before the send and passes the result through judge(). A target that is not
+ * a building, such as a deposit, is asked for by its grid with eligibleAt().
  *
  * Bundle slot: core, loads after breaker.js and before buffs.js. The top
  * level only assigns S.core.buffing; every other core (breaker, buffs,
@@ -111,22 +112,28 @@
             return setClaim(grid, engine, CLAIM_MS);
         }
 
-        // S.BuffVerdict.Ok when the building may be buffed now, S.BuffVerdict.Skip to try the next
-        // one, S.BuffVerdict.Stop when the breaker is open and no probe is due, so the
-        // caller ends the whole pass. The cheap per-building checks run
-        // before admit(), because admit() spends the probe. A caller that
-        // already read the grid passes it as knownGrid, so the building is not read again.
+        // S.BuffVerdict.Ok when the target on the grid may be used now, S.BuffVerdict.Skip to
+        // try the next one, S.BuffVerdict.Stop when the breaker is open and no probe is due, so the
+        // caller ends the whole pass. blockOf is an optional function that answers why
+        // the target cannot take it, or null. The cheap per-target checks run
+        // before admit(), because admit() spends the probe.
         // Ok claims the grid, so call it only right before the apply is queued.
-        function eligible(b, assigned, knownGrid) {
-            var grid = typeof knownGrid === 'number' ? knownGrid : S.core.buildings.grid(b);
+        function eligibleAt(grid, assigned, blockOf) {
             if (grid === null || typeof grid === 'undefined') return S.BuffVerdict.Skip;
             if (assigned && assigned[grid]) return S.BuffVerdict.Skip;          // another phase claimed it
             if (holds[grid] > breaker.clock()) return S.BuffVerdict.Skip;       // last apply was not seen
             if (claimedByOther(grid, engine)) return S.BuffVerdict.Skip;        // another owner's buff is on its way
-            if (S.core.buildings.buffBlock(b) !== null) return S.BuffVerdict.Skip;
+            if (typeof blockOf === 'function' && blockOf() !== null) return S.BuffVerdict.Skip;
             if (breaker.admit(1) === 0) return S.BuffVerdict.Stop;              // open and no probe due
             claim(grid);
             return S.BuffVerdict.Ok;
+        }
+
+        // eligibleAt for a production buff on a building. A caller that already read
+        // the grid passes it as knownGrid, so the building is not read again.
+        function eligible(b, assigned, knownGrid) {
+            var grid = typeof knownGrid === 'number' ? knownGrid : S.core.buildings.grid(b);
+            return eligibleAt(grid, assigned, function () { return S.core.buildings.buffBlock(b); });
         }
 
         // The function that judges the result of one buff attempt on the grid:
@@ -201,6 +208,7 @@
         engine.holds    = getHolds;
         engine.claim    = claim;
         engine.eligible = eligible;
+        engine.eligibleAt = eligibleAt;
         engine.judge    = judge;
         engine.apply    = apply;
         return engine;

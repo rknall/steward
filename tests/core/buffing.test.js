@@ -332,3 +332,21 @@ t.test('foreignClaims lists the grids of another script, empty on a failed read'
     env.S.kernel.foreign.busyGrids = function () { throw new Error('boom'); };
     t.assert.deepStrictEqual(JSON.parse(JSON.stringify(env.S.core.buffing.foreignClaims())), {});
 });
+
+t.test('eligibleAt asks no building: Ok claims, a hold or foreign claim skips, an open breaker stops', function () {
+    var env = setup();
+    var V = env.S.BuffVerdict;
+    env.S.core.buildings.grid = env.S.core.buildings.buffBlock = function () { throw new Error('asked a building'); };
+    var other = env.S.core.buffing.create({ category: 'other' });
+    t.assert.strictEqual(env.e.eligibleAt(5, {}, null), V.Ok);
+    t.assert.strictEqual(other.eligibleAt(5), V.Skip, 'claimed by the first engine');
+    t.assert.strictEqual(env.e.eligibleAt(null, {}), V.Skip);
+    t.assert.strictEqual(env.e.eligibleAt(6, { 6: true }), V.Skip);
+    t.assert.strictEqual(env.e.eligibleAt(7, {}, function () { return 'why'; }), V.Skip);
+    t.assert.strictEqual(env.e.eligibleAt(7, {}, function () { return null; }), V.Ok);
+    env.e.holds()[8] = env.T + 1;
+    t.assert.strictEqual(env.e.eligibleAt(8, {}), V.Skip);
+    env.e.breaker.admit = function () { return 0; };
+    t.assert.strictEqual(env.e.eligibleAt(9, {}), V.Stop);
+    t.assert.strictEqual(other.eligibleAt(9), V.Ok, 'a stop claims nothing');
+});
