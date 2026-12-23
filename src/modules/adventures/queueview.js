@@ -57,11 +57,8 @@
     var $save = null;
     var $mid = null;
 
-    var PICK_SEP = ':';
-
     function Q() { return S.modules.adventures.queues; }
     function T() { return S.modules.adventures.templates; }
-    function Sc() { return S.modules.adventures.scenarios; }
     function H() { return S.kernel.ui.helpers; }
 
     function snapshot(draft) {
@@ -394,32 +391,10 @@
         return rows;
     }
 
-    // Adventures then Scenarios, readable records only, from the stores.
-    function pickOptions() {
-        var groups = [];
-        var k = Q().KIND;
-        var sources = [
-            { kind: k.Template, label: 'Adventures', recs: T().list() },
-            { kind: k.Scenario, label: 'Scenarios',  recs: Sc().list() }
-        ];
-        for (var g = 0; g < sources.length; g++) {
-            var items = [];
-            for (var i = 0; i < sources[g].recs.length; i++) {
-                var r = sources[g].recs[i];
-                if (r.error === undefined) items.push({ kind: sources[g].kind, id: r.id, label: r.label });
-            }
-            groups.push({ label: sources[g].label, items: items });
-        }
-        return groups;
-    }
-
     function addEntry(ctx) {
-        var at = view.pick.indexOf(PICK_SEP);
-        if (at < 1) return;
-        var kind = view.pick.substring(0, at);
-        var id = view.pick.substring(at + 1);
-        if (!Q().isKnownKind(kind) || !T().validId(id)) return;
-        view.draft.entries.push({ kind: kind, id: id, count: 1 });
+        var pick = Q().parsePick(view.pick);
+        if (!pick) return;
+        view.draft.entries.push({ kind: pick.kind, id: pick.id, count: 1 });
         view.pick = '';
         view.moved = view.draft.entries.length - 1;
         ctx.render();
@@ -428,13 +403,13 @@
     function addSelect() {
         var $sel = $('<select>', { 'class': 'steward-dropdown', title: 'Add entry' });
         $sel.append($('<option>', { value: '' }).text('choose…'));
-        var groups = pickOptions();
+        var groups = Q().options();
         for (var g = 0; g < groups.length; g++) {
             if (!groups[g].items.length) continue;
             var $grp = $('<optgroup>', { label: groups[g].label });
             for (var i = 0; i < groups[g].items.length; i++) {
                 var it = groups[g].items[i];
-                var value = it.kind + PICK_SEP + it.id;
+                var value = Q().pickText(it.kind, it.id);
                 var $o = $('<option>', { value: value }).text(it.label);
                 if (value === view.pick) $o.attr('selected', 'selected');
                 $grp.append($o);

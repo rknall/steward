@@ -349,6 +349,21 @@ t.test('a pay step is ready, short or sent', function () {
     same(lines(pay({}), { reason: sent }), ['Pay Water (10) ' + sent]);
 });
 
+t.test('an adventure run says what it does or waits for', function () {
+    var b = boot({ on: [PANDA] });
+    function badge(state, detail) {
+        b.rows = [row(PANDA, b.S.QuestState.Running, {
+            steps: [full(b, 'AdventureCompleted', { item: 'Tikki', work: work(b, state, detail) })]
+        })];
+        return render(b).find('.steward-note .steward-badge').text();
+    }
+    assert.strictEqual(badge('RunDue'), 'Starting the run');
+    assert.strictEqual(badge('RunWaits', 'held while another script runs'), 'Held while another script runs');
+    assert.strictEqual(badge('RunNoMap'), 'No map in the Star');
+    assert.strictEqual(badge('RunGoing', 'wave 2 of 5'), 'Running: wave 2 of 5');
+    assert.strictEqual(badge('RunCounting'), 'Finished, waiting for the game to count it');
+});
+
 t.test('both kinds of short read alike, and blocked wins over work', function () {
     same(lines(function (b) {
         return [
@@ -375,7 +390,7 @@ t.test('building and adventure names come from their own texts', function () {
             full(b, 'Unknown', { item: 'Recruit', amount: 200 }),
             full(b, 'Unknown', {})
         ];
-    }), ['Have bui WellA (2)', 'Complete adventure adn Tikki Not supported yet', 'Complete adventures',
+    }), ['Have bui WellA (2)', 'Complete adventure adn Tikki Not supported yet', 'Complete adventure',
         'Unknown step: Recruit (200)', 'Unreadable trigger']);
 });
 
@@ -391,4 +406,169 @@ t.test('no text of the card or the tile says Blocked, and six quests can be swit
         if (cells($el, b.api.nameOf(e)).eq(0).find('input').attr('disabled') !== 'disabled') enabled++;
     });
     assert.strictEqual(enabled, 6);
+});
+
+// ---- adventure steps and their picker -----------------------------------------
+
+function rule(names, types, level) {
+    return { names: names || [], types: types || [], modes: [], level: level || 0 };
+}
+
+// The card with one adventure step; choices is what runs.js answers for it.
+function adventure(choices, extra) {
+    var b = boot({ on: [PANDA] });
+    b.S.core.locale.adn = function (k) { return 'adn ' + k; };
+    var more = { rule: rule(['Tikki']), idx: 0 };
+    for (var k in extra) more[k] = extra[k];
+    var given = { key: PANDA + '|Quest|0', options: [], picked: '', unread: false };
+    for (var c in choices) given[c] = choices[c];
+    b.api.runs.choices = function () { return given; };
+    b.rows = [row(PANDA, b.S.QuestState.Running, { steps: [full(b, 'AdventureCompleted', more)] })];
+    b.$el = render(b);
+    return b;
+}
+
+function pick(b, id, kind) {
+    var queues = b.S.modules.adventures.queues;
+    return queues.pickText(queues.KIND[kind || 'Template'], id);
+}
+
+// Two templates and a scenario, as the adventures module lists them.
+function stored(b) {
+    var queues = b.S.modules.adventures.queues;
+    queues.options = function () {
+        return [
+            { kind: queues.KIND.Template, label: 'Adventures', items: [] },
+            { kind: queues.KIND.Scenario, label: 'Scenarios', items: [] }
+        ];
+    };
+}
+
+function optionTexts($el) {
+    var $o = $el.find('select option');
+    var out = [];
+    for (var i = 0; i < $o.length; i++) out.push($o.eq(i).text());
+    return out;
+}
+
+var RUN_NOTE = 'The run uses one map and your troops, takes the client to the map, ' +
+    'and home modules wait until it is back.';
+
+t.test('an adventure step says what it accepts', function () {
+    var b = boot();
+    b.S.core.locale.adn = function (k) { return 'adn ' + k; };
+    function label(extra) { return b.api.stepLabel(full(b, 'AdventureCompleted', extra)); }
+    assert.strictEqual(label({ rule: rule(['Tikki']) }), 'Complete adventure adn Tikki');
+    assert.strictEqual(label({ rule: rule(['A', '%B']) }), 'Complete adventure: one of adn A, adn B');
+    assert.strictEqual(label({ rule: rule([], ['Mini']) }), 'Complete adventure: any mini mission');
+    assert.strictEqual(label({ rule: rule([], ['%Venture', 'Coop']) }),
+        'Complete adventure: any venture or co-op mission');
+    assert.strictEqual(label({ rule: rule(['A'], ['Venture']) }), 'Complete adventure: adn A or any venture');
+    assert.strictEqual(label({ rule: rule() }), 'Complete adventure: any adventure');
+    assert.strictEqual(label({ rule: rule(['Tikki'], [], 9), amount: 1, done: 0 }),
+        'Complete adventure adn Tikki, level 9 or higher');
+    assert.strictEqual(label({ rule: rule(), amount: 3, done: 1 }),
+        'Complete adventure: any adventure (1 of 3 done)');
+    assert.strictEqual(label({ rule: rule(), amount: 3 }), 'Complete adventure: any adventure (3)');
+    assert.strictEqual(label({ rule: null, item: 'Tikki' }), 'Complete adventure adn Tikki');
+    assert.strictEqual(label({ rule: null }), 'Complete adventure');
+});
+
+t.test('the dropdown stores the pick of the step, and an empty one clears it', function () {
+    var tikki = pick(boot(), 'tikki');
+    var b = adventure({ options: [{ value: tikki, label: 'My Tikki - Tikki (1 map)' }] });
+    same(optionTexts(b.$el), ['Choose a template...', 'My Tikki - Tikki (1 map)']);
+    same(noteTexts(b.$el).slice(2), [RUN_NOTE]);
+    var buf = b.S.kernel.ui.bufferedSettings('quests');
+    var $sel = b.$el.find('select');
+    var dirty = [];
+    b.S.kernel.ui.markDirty = function (ns) { dirty.push(ns); };
+    $sel.val(tikki);
+    $sel.trigger('change');
+    assert.strictEqual(buf.picks[PANDA + '|Quest|0'], tikki);
+    same(dirty, ['quests']);
+    $sel.val('');
+    $sel.trigger('change');
+    assert.strictEqual(buf.picks[PANDA + '|Quest|0'], '');
+    assert.ok(b.$el.find('button').length === 0);
+    assert.ok(b.$el.text().indexOf('Run now') < 0);
+});
+
+t.test('a stored pick stays selected, also when it no longer fits', function () {
+    var b = boot();
+    var lost = pick(b, 'old');
+    b = boot({ on: [PANDA] });
+    b.S.kernel.ui.bufferedSettings('quests').picks = {};
+    b.S.kernel.ui.bufferedSettings('quests').picks[PANDA + '|Quest|0'] = lost;
+    b.api.runs.choices = function () {
+        return { key: PANDA + '|Quest|0', picked: lost, unread: false,
+            options: [{ value: lost, label: 'Old (does not fit)' }] };
+    };
+    b.rows = [row(PANDA, b.S.QuestState.Running, {
+        steps: [full(b, 'AdventureCompleted', { rule: rule(), idx: 0 })]
+    })];
+    var $el = render(b);
+    var $chosen = $el.find('select option[selected]');
+    assert.strictEqual($chosen.length, 1);
+    assert.strictEqual($chosen.text(), 'Old (does not fit)');
+});
+
+t.test('kinds get a heading only when there is more than one', function () {
+    var b = boot();
+    var t1 = pick(b, 'a'), s1 = pick(b, 'b', 'Scenario'), t2 = pick(b, 'c');
+    var options = [{ value: t1, label: 'One' }, { value: s1, label: 'Two' }, { value: t2, label: 'Three' }];
+    b = boot({ on: [PANDA] });
+    stored(b);
+    b.api.runs.choices = function () { return { key: 'k', options: options, picked: '', unread: false }; };
+    b.rows = [row(PANDA, b.S.QuestState.Running, {
+        steps: [full(b, 'AdventureCompleted', { rule: rule(), idx: 0 })]
+    })];
+    same(optionTexts(render(b)), ['Choose a template...', 'Adventures', 'One', 'Three', 'Scenarios', 'Two']);
+    options = [options[0], options[2]];
+    same(optionTexts(render(b)), ['Choose a template...', 'One', 'Three']);
+});
+
+t.test('nothing fits: the step says so and opens the templates', function () {
+    var b = adventure({}, { rule: rule(['Tikki'], [], 9), blocked: 'User runs the map' });
+    same(noteTexts(b.$el), ['Complete adventure adn Tikki, level 9 or higher User runs the map',
+        'No template for adn Tikki, level 9 or higher Open adventure templates', RUN_NOTE]);
+    assert.strictEqual(b.$el.find('select').length, 0);
+    var opened = 0;
+    b.S.modules.adventures.dialog.open = function () { opened++; };
+    b.$el.find('button').trigger('click');
+    assert.strictEqual(opened, 1);
+    assert.strictEqual(noteTexts(adventure({}, { rule: rule([], ['Mini']) }).$el)[1],
+        'No template for a mini mission Open adventure templates');
+    assert.strictEqual(noteTexts(adventure({}, { rule: rule() }).$el)[1],
+        'No template for any adventure Open adventure templates');
+});
+
+t.test('unreadable adventures are said, without the button', function () {
+    var b = adventure({ unread: true }, { blocked: 'User runs the map' });
+    same(noteTexts(b.$el).slice(1), ['The adventures cannot be read right now', RUN_NOTE]);
+    assert.strictEqual(b.$el.find('button').length, 0);
+});
+
+t.test('a picker stands under a part step, and not without a rule, when closed, off or away', function () {
+    var b = adventure({}, { part: 'Cub' });
+    assert.ok(b.$el.find('.steward-note').eq(1).attr('style'));
+    assert.strictEqual(noteTexts(adventure({}, { rule: null }).$el).length, 1);
+    assert.strictEqual(noteTexts(adventure({}, { open: false }).$el).length, 0);
+    b = adventure({});
+    b.S.kernel.ui.bufferedSettings('quests').quests[PANDA] = false;
+    assert.strictEqual(noteTexts(render(b)).length, 0);
+    b.S.kernel.ui.bufferedSettings('quests').quests[PANDA] = true;
+    b.home = false;
+    assert.strictEqual(noteTexts(render(b)).length, 0);
+});
+
+t.test('every reason an adventure step needs the user is its badge', function () {
+    var R = boot().api.runs.REASON;
+    [R.UserRuns, R.NotCounted, R.Stopped, R.Stopped + ': no troops', R.Paused + ': not enough troops',
+        R.Template + ': ' + R.Missing, R.Template + ': ' + R.NoFit, R.Template + ': ' + R.Unreadable,
+        'Step status unreadable'].forEach(function (text) {
+        var b = adventure({}, { blocked: text });
+        assert.strictEqual(b.$el.find('.steward-note .steward-badge').text(), text);
+        assert.ok(b.$el.text().indexOf('Blocked') < 0);
+    });
 });

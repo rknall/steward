@@ -30,6 +30,10 @@
  * toRun builds the copy a run request carries: a started queue never reads
  * its file again, so edits saved while it runs apply at the next start.
  *
+ * options() lists what can be picked, templates and scenarios, for every
+ * select that offers them (the queue editor, a quest step). A pick is stored
+ * as one text, written by pickText and read by parsePick alone.
+ *
  * A file that cannot be read or parsed is listed as a broken entry
  * { id, path, error }, as templates are, so the user sees it and can delete
  * it. Writes go through S.kernel.files.writeText (temp file, then move).
@@ -49,6 +53,9 @@
     var KIND    = { Template: 'template', Scenario: 'scenario' };
     var RETRAIN = { Settings: 'settings', On: 'on', Off: 'off' };
     var NO_MAP  = { Pause: 'pause', Skip: 'skip' };
+
+    // Between kind and id in a pick text; no kind holds it, and an id may not.
+    var PICK_SEP = ':';
 
     function isArray(v) { return S.kernel.is.array(v); }
 
@@ -244,6 +251,41 @@
         return null;
     }
 
+    // What can be picked: Adventures then Scenarios, readable records only.
+    function options() {
+        var groups = [];
+        var sources = [
+            { kind: KIND.Template, label: 'Adventures', recs: templates().list() },
+            { kind: KIND.Scenario, label: 'Scenarios',  recs: scenarios().list() }
+        ];
+        for (var g = 0; g < sources.length; g++) {
+            var items = [];
+            for (var i = 0; i < sources[g].recs.length; i++) {
+                var r = sources[g].recs[i];
+                if (r.error !== undefined) continue;
+                items.push({ kind: sources[g].kind, id: r.id, label: r.label, adventure: r.adventure });
+            }
+            groups.push({ kind: sources[g].kind, label: sources[g].label, items: items });
+        }
+        return groups;
+    }
+
+    // Pure. The text a select or a setting holds for a pick.
+    function pickText(kind, id) {
+        return kind + PICK_SEP + id;
+    }
+
+    // Pure. The { kind, id } of a pick text, or null when it names no known
+    // kind or an id no file could have.
+    function parsePick(text) {
+        var s = str(text);
+        var at = s.indexOf(PICK_SEP);
+        if (at < 1) return null;
+        var kind = s.substring(0, at);
+        var id = s.substring(at + 1);
+        return isKnownKind(kind) && templates().validId(id) ? { kind: kind, id: id } : null;
+    }
+
     // Problems { field, message } and, for an entry, its 0-based `index`, in
     // the editor's order. queueRecs (as from list()) enables the label check;
     // without it a label shared by two files on disk does not block a start,
@@ -381,6 +423,9 @@
         ids:            ids,
         get:            get,
         entryRecord:    entryRecord,
+        options:        options,
+        pickText:       pickText,
+        parsePick:      parsePick,
         validate:       validate,
         newId:          newId,
         save:           save,

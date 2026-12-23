@@ -325,3 +325,28 @@ t.test('startIndex with the no-map skip: first entry with a map, none, or a fail
     assert.deepStrictEqual(plain(w.q.startIndex(skip, 3, counts([2, null, 4]))),
         { index: 0, count: 2, skipped: [] }, 'a later unreadable entry is not read');
 });
+
+t.test('options lists templates and scenarios with their adventure and skips broken records', function () {
+    var w = setup();
+    var id = template(w, 'Long map');
+    scenario(w, 'chain', 'Chain');
+    w.fs.disk[SDIR + '/bad.json'] = '{ not json';
+    w.fs.disk[ROOT + '/templates/bad.json'] = '{ not json';
+    var groups = plain(w.q.options());
+    assert.deepStrictEqual(groups.map(function (g) { return [g.kind, g.label]; }),
+        [['template', 'Adventures'], ['scenario', 'Scenarios']]);
+    assert.deepStrictEqual(groups[0].items,
+        [{ kind: 'template', id: id, label: 'Long map', adventure: 'Adv_Longmap' }]);
+    var chain = groups[1].items.filter(function (it) { return it.id === 'chain'; });
+    assert.deepStrictEqual(chain, [{ kind: 'scenario', id: 'chain', label: 'Chain', adventure: 'Scen_chain' }]);
+    assert.ok(!groups[1].items.some(function (it) { return it.id === 'bad'; }));
+});
+
+t.test('pickText and parsePick round trip and refuse what no pick can be', function () {
+    var w = setup();
+    assert.strictEqual(w.q.pickText('template', 't5000'), 'template:t5000');
+    assert.deepStrictEqual(plain(w.q.parsePick('template:t5000')), { kind: 'template', id: 't5000' });
+    assert.deepStrictEqual(plain(w.q.parsePick(w.q.pickText('scenario', 'chain'))), { kind: 'scenario', id: 'chain' });
+    ['', ':', ':x', 'template', 'template:', 'venture:x', 'template:a:b', 'template:../x', null, undefined, 5]
+        .forEach(function (v) { assert.strictEqual(w.q.parsePick(v), null, String(v)); });
+});

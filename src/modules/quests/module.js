@@ -21,6 +21,12 @@
  * read (the main quest first), start. The busy contract keeps a single action
  * in flight.
  *
+ * After a start or a claim that went through, the quest gets no action at all
+ * for SETTLE_MS, step work included: the server is still putting its next
+ * quests into the pool, and a read or claim sent into that fails or finds the
+ * quest gone. Only that quest waits. Its rows are read as usual, so the card
+ * shows where it stands, and a wake ends the wait whatever the tick is set to.
+ *
  * The steps themselves are the business of S.modules.quests.work, when present:
  *   canDo(step, s, entry)   true, or a text why the step is not worked on. No
  *                           side effects, as the card asks too.
@@ -28,6 +34,9 @@
  *   plan(looks, tools)      only when no claim, read or start is due. It starts
  *                           at most one action, through tools.run(entry, action,
  *                           key, def, part) and tools.parked(entry, action, key).
+ *                           looks leaves out the quests in their SETTLE_MS, and
+ *                           parked answers for them too, as an order picked in
+ *                           sync() may be for one of them.
  *   forget(id)              the quest's own switch is off.
  * A look is { entry, s, subs, items, row, gone }: s is the state of the main
  * quest, subs the chain's sub-quests, gone true once the main quest has surely
@@ -63,8 +72,14 @@
  * is runtime state and no setting, the settings backups leave it out and a
  * restore keeps it.
  *
- * A failed action waits RETRY_MS. A refusal that only means a read failed
- * waits HOLD_MS and is logged at debug level only. These waits, the claims made
+ * The same namespace holds a second record, runs: { <step key>: { ... } }, the
+ * adventure runs started for a quest step. runs.js owns what is in it, and its
+ * header tells when an entry ends. Both maps are read and written through
+ * storedState and storeState only.
+ *
+ * A failed action waits RETRY_MS. A refusal that only means a read failed, or
+ * that the quest this plan just saw was not in the pool at the send, waits
+ * HOLD_MS and is logged at debug level only. These waits, the claims made
  * and the start of a quest that was already seen are memory only: after a script
  * reload the quest pool is their only record.
  *
@@ -77,8 +92,8 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
- * loads first, then list.js, this file, settings.js, ui.js, and work.js where
- * present. Only the surface (the ui and menu specs dashboard.js sets) is
+ * loads first, then list.js, this file, runs.js, settings.js, ui.js, and work.js
+ * where present. Only the surface (the ui and menu specs dashboard.js sets) is
  * read while this file loads; every other name is read through
  * S.modules.quests.* at call time.
  */
@@ -91,13 +106,22 @@
     var RETRY_MS = 600000;
     // How long an action waits after a refusal that only means a failed read.
     var HOLD_MS = 30000;
+    // How long a quest is left alone after a start or a claim. Actions 2 to 4 s
+    // after one failed, later ones worked.
+    var SETTLE_MS = 10000;
     // How long a started quest may take to show in the quest pool.
     var START_SEEN_MS = 120000;
     // How long a quest must read as absent before it counts as gone.
     var ABSENT_MS = 60000;
 
+    // The core's refusal for a quest that is not in the pool. Actions are only
+    // for quests the plan just saw there, so it passes as the pool settles.
+    var NOT_FOUND = 'quest not found';
+
     // Settings namespace of the runtime state, see the file header.
     var STATE_NS = 'questsState';
+    // Its map of starts whose quest was not seen yet: quest id -> true.
+    var STARTS = 'starts';
     // What the pool names of the home quests start with.
     var POOL_PREFIX = 'BuffQuest';
 
@@ -125,6 +149,8 @@
     var state = {
         // Retry key -> { until, reason }.
         retries: {},
+        // Quest id -> when the wait after its latest start or claim ends.
+        settled: {},
         // Quest id -> { at, seen, over, lost, warned, names, restored } from the
         // start sent for it: seen once it was in the pool, over once it was
         // finished there, lost while the latest plan() counts it as gone. lost
@@ -180,6 +206,18 @@
         return parked(retryKey(entry, action, key));
     }
 
+    // How long the quest is still left alone after a start or claim, 0 when it is
+    // not.
+    function settleLeft(entry) {
+        return has(state.settled, entry.id) ? Math.max(0, state.settled[entry.id] - S.kernel.now()) : 0;
+    }
+
+    // The running wait of an action of the step work, for either reason, or null.
+    function waitOf(entry, action, key) {
+        if (settleLeft(entry) > 0) return { until: state.settled[entry.id], reason: null };
+        return parkedFor(entry, action, key);
+    }
+
     // Drops the waits whose key starts with prefix, except those of one start
     // text, when given.
     function dropRetries(prefix, except) {
@@ -190,20 +228,23 @@
         }
     }
 
-    // A copy of the stored starts, {} when there are none.
-    function storedStarts() {
+    // A copy of one map of the stored state (STARTS, or the runs of runs.js),
+    // {} when there is none.
+    function storedState(map) {
         var stored = S.kernel.settings.read(STATE_NS);
-        var starts = stored && stored.starts;
-        return S.kernel.is.plainObject(starts) ? S.kernel.settings.copy(starts) : {};
+        var all = stored && stored[map];
+        return S.kernel.is.plainObject(all) ? S.kernel.settings.copy(all) : {};
     }
 
-    // Stores whether a start of this quest is still waiting to be seen. The
-    // store merges, so a record is ended by false and never by removing it.
-    function storeStart(id, waits) {
-        var starts = storedStarts();
-        if ((starts[id] === true) === waits) return;
-        starts[id] = waits;
-        S.kernel.settings.write(STATE_NS, { starts: starts });
+    // Stores one entry of a map of the stored state; false when that failed. The
+    // store merges, so an entry is ended by false and never by removing it.
+    function storeState(map, key, value) {
+        var all = storedState(map);
+        if ((has(all, key) ? all[key] : false) === value) return true;
+        all[key] = value;
+        var patch = {};
+        patch[map] = all;
+        return S.kernel.settings.write(STATE_NS, patch) === true;
     }
 
     function noteStart(id, names, restored) {
@@ -215,7 +256,7 @@
 
     function dropStart(id) {
         delete state.awaiting[id];
-        storeStart(id, false);
+        storeState(STARTS, id, false);
     }
 
     // The home quests in the pool as { name: true }, or null when unreadable.
@@ -243,9 +284,11 @@
         return out.length ? out.join(', ') : 'none';
     }
 
-    // True when a refusal only means that a read failed.
-    function isReadRefusal(reason) {
-        return S.kernel.read.isReadRefusal(S.core.actions.refusalOf(reason));
+    // True when a refusal says nothing about the quest itself: a read failed, or
+    // the pool was changing.
+    function isPassing(reason) {
+        var why = S.core.actions.refusalOf(reason);
+        return why === NOT_FOUND || S.kernel.read.isReadRefusal(why);
     }
 
     function onDone(entry, action, key, part) {
@@ -256,15 +299,17 @@
             if (status === S.ActionResult.Verified) {
                 delete state.retries[rkey];
                 if (action === CLAIM) state.claimed[key] = entry.id;
+                if (action === CLAIM || action === START) state.settled[entry.id] = S.kernel.now() + SETTLE_MS;
                 S.kernel.log('quests', 'quest ' + nameOf(entry, part) + ': ' + action + ' done');
                 // Skips the wait for the next regular tick; the busy contract
-                // still spaces the actions.
+                // still spaces the actions. Not delayed by SETTLE_MS, as another
+                // quest may have something to do.
                 S.kernel.scheduler.wake('quests', 0);
                 return;
             }
             // The gate holds the whole module, so no wait of its own is needed.
             if (reason === S.kernel.foreign.HELD) return;
-            var soft = isReadRefusal(reason);
+            var soft = isPassing(reason);
             var ms = soft ? HOLD_MS : RETRY_MS;
             park(rkey, ms, reason);
             var msg = 'quest ' + nameOf(entry, part) + ': ' + action + ' not done (' + reason + '), next look in ' +
@@ -305,7 +350,7 @@
         };
         def.send = function (base) {
             noteStart(entry.id, poolNames(), false);
-            storeStart(entry.id, true);
+            storeState(STARTS, entry.id, true);
             var sent = send(base);
             // Any other answer, or a throw, leaves open whether the packet went out.
             if (sent === S.core.actions.NOT_SENT) dropStart(entry.id);
@@ -400,7 +445,8 @@
             var st = s.steps[i];
             var r = {
                 kind: st.kind, item: st.item, amount: st.amount, open: st.open, blocked: null,
-                done: doneOf(st), part: part, state: null, listed: false, work: null
+                done: doneOf(st), part: part, state: null, listed: false, work: null,
+                idx: st.idx, rule: S.core.quests.adventureRule(st)
             };
             look.row.steps.push(r);
             if (st.open === true && s.running === true) look.items.push({ s: s, step: st, row: r });
@@ -482,7 +528,7 @@
     function track(entry, s) {
         var wait = has(state.awaiting, entry.id) ? state.awaiting[entry.id] : null;
         if (s.present === true && wait) {
-            if (!wait.seen) storeStart(entry.id, false);
+            if (!wait.seen) storeState(STARTS, entry.id, false);
             wait.seen = true;
             // A claim needs a finished quest, so this covers claimed ones too.
             if (s.finished === true) wait.over = true;
@@ -678,6 +724,20 @@
         return false;
     }
 
+    // The looks of the quests that may act now. Wakes the module when the first
+    // of the others may.
+    function readyLooks(looks) {
+        var out = [];
+        var next = 0;
+        for (var i = 0; i < looks.length; i++) {
+            var left = settleLeft(looks[i].entry);
+            if (left === 0) out.push(looks[i]);
+            else next = next === 0 ? left : Math.min(next, left);
+        }
+        if (next > 0) S.kernel.scheduler.wake('quests', next);
+        return out;
+    }
+
     function planPass() {
         if (held()) return;
         var on = S.modules.quests.questsOn();
@@ -694,8 +754,9 @@
         }
         state.rows = rows;
         callWork('sync', [looks]);
-        if (rows.length === 0 || act(looks)) return;
-        callWork('plan', [looks, { run: run, parked: parkedFor }]);
+        var ready = readyLooks(looks);
+        if (rows.length === 0 || act(ready)) return;
+        callWork('plan', [ready, { run: run, parked: waitOf }]);
     }
 
     // One read pass, so all quests of a plan are judged on the same pool.
@@ -712,11 +773,13 @@
     // What the last plan() saw: { hold, rows }. A row is { id, state,
     // startStock, steps, reason }. startStock is null when the star menu could
     // not be read. A step is { kind, item, amount, open, blocked, done, part,
-    // state, listed, work }: done how much of the amount is there, part the name
+    // state, listed, work, idx, rule }: done how much of the amount is there, part the name
     // of the sub-quest it belongs to, null for the main quest's own steps. On a
     // step that waits for a sub-quest, state is the S.QuestState of that quest,
     // null when the step is closed or the quest absent, and listed tells that
     // the quest's steps follow. work is filled by S.modules.quests.work only.
+    // idx is the step's trigger index, rule what an adventure step accepts, null
+    // for every other kind and when unreadable.
     // hold is asked live, because a held module does not plan; its rows are then
     // the last ones seen.
     function status() {
@@ -768,7 +831,7 @@
     // have another quest switched off, and that tells nothing about the start.
     function boot() {
         S.kernel.settings.seed('quests', S.modules.quests.defaultSettings);
-        var starts = storedStarts();
+        var starts = storedState(STARTS);
         var list = S.modules.quests.LIST;
         for (var i = 0; i < list.length; i++) {
             if (starts[list[i].id] === true) noteStart(list[i].id, null, true);
@@ -780,11 +843,14 @@
     S.modules.quests.STATE_NS      = STATE_NS;
     S.modules.quests.RETRY_MS      = RETRY_MS;
     S.modules.quests.HOLD_MS       = HOLD_MS;
+    S.modules.quests.SETTLE_MS     = SETTLE_MS;
     S.modules.quests.START_SEEN_MS = START_SEEN_MS;
     S.modules.quests.ABSENT_MS     = ABSENT_MS;
     S.modules.quests.REASON        = REASON;
     S.modules.quests.status        = status;
     S.modules.quests.readRow       = readRow;
+    S.modules.quests.storedState   = storedState;
+    S.modules.quests.storeState    = storeState;
     S.modules.quests.applySettings = applySettings;
 
     S.kernel.register({

@@ -5,7 +5,9 @@
  * switch, the name, the start items in the star menu, the state and the open
  * steps, each open step with what stands in its way or what steward does about
  * it. A quest made of parts stays one row: each part is named with its state,
- * and its steps stand under it. A quest the module cannot run yet is listed
+ * and its steps stand under it. Under an open adventure step the user picks the
+ * template steward runs for it; which ones fit is for runs.js to say. A quest
+ * the module cannot run yet is listed
  * with its switch disabled. A second card with the switches
  * for making and applying quest items is drawn only when S.modules.quests.work
  * exists, so no control is shown that has no effect.
@@ -18,7 +20,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it this file loads after
- * dashboard.js, list.js, module.js and settings.js, and before work.js where
+ * dashboard.js, list.js, module.js, runs.js and settings.js, and before work.js where
  * present. Names from those files are read through S.modules.quests.* at call
  * time.
  */
@@ -92,7 +94,7 @@
     STEPS[S.QuestStep.ItemsProduced]     = 'Make {0}';
     STEPS[S.QuestStep.FriendBuffed]      = 'Buff a friend';
     STEPS[S.QuestStep.SpecialistTask]    = 'Send a specialist';
-    STEPS[S.QuestStep.AdventureCompleted] = 'Complete adventure {0}';
+    STEPS[S.QuestStep.AdventureCompleted] = 'Complete adventure';
     STEPS[S.QuestStep.BuildingDestroyed] = 'Destroy a building';
     STEPS[S.QuestStep.SubQuest]          = 'Finish another quest';
     STEPS[S.QuestStep.ClickObject]       = 'Click an object';
@@ -104,10 +106,9 @@
     var ITEM_TEXTS = {};
     ITEM_TEXTS[S.QuestStep.BuildingOwned]      = 'bui';
     ITEM_TEXTS[S.QuestStep.BuildingDestroyed]  = 'bui';
-    ITEM_TEXTS[S.QuestStep.AdventureCompleted] = 'adn';
 
     // Badge per thing steward does about an open step. {0} is the resource that
-    // is short.
+    // is short, or what the adventure run does or waits for.
     var WORK = {};
     WORK[S.QuestWork.ToApply]      = { text: 'To apply',                         kind: 'tag' };
     WORK[S.QuestWork.ToPay]        = { text: 'To pay',                           kind: 'tag' };
@@ -117,11 +118,21 @@
     WORK[S.QuestWork.NotOrderable] = { text: 'Not orderable yet',                kind: 'paused' };
     WORK[S.QuestWork.Counting]     = { text: 'Waiting for the game to count it', kind: 'busy' };
     WORK[S.QuestWork.Waiting]      = { text: 'Waiting',                          kind: 'busy' };
+    WORK[S.QuestWork.RunDue]       = { text: 'Starting the run',                 kind: 'busy' };
+    WORK[S.QuestWork.RunWaits]     = { text: '{0}',                              kind: 'busy' };
+    WORK[S.QuestWork.RunNoMap]     = { text: 'No map in the Star',               kind: 'off' };
+    WORK[S.QuestWork.RunGoing]     = { text: 'Running: {0}',                     kind: 'busy' };
+    WORK[S.QuestWork.RunCounting]  = { text: 'Finished, waiting for the game to count it', kind: 'busy' };
 
     // A payment waits for every other step of its quest.
     var OTHERS_FIRST = { text: 'Waiting for the other steps', kind: 'paused' };
 
     var PART_INDENT = 'padding-left:32px';
+
+    var CHOOSE_TEXT = 'Choose a template...';
+    var RUN_TEXT = 'The run uses one map and your troops, takes the client to the map, ' +
+        'and home modules wait until it is back.';
+    var UNREAD_TEXT = 'The adventures cannot be read right now';
 
     var AWAY_TEXT = 'Quests are worked on the home island only. The switches keep their choice.';
 
@@ -146,9 +157,55 @@
         return S.kernel.text.plain(S.core.locale[texts](step.item.split(',')[0]));
     }
 
+    // A list entry with a leading % stands for any name or type that holds the
+    // rest of it; the sign says nothing to a player.
+    function bare(text) {
+        return text.charAt(0) === '%' ? text.substring(1) : text;
+    }
+
+    function adventureName(name) {
+        return S.kernel.text.plain(S.core.locale.adn(bare(name)));
+    }
+
+    // What an adventure rule accepts, in words. typeArticle goes before the
+    // types: 'any', or null for 'a' or 'an'.
+    function askedText(rule, typeArticle) {
+        var names = [];
+        var types = [];
+        var parts = [];
+        var k;
+        for (k = 0; k < rule.names.length; k++) names.push(adventureName(rule.names[k]));
+        for (k = 0; k < rule.types.length; k++) types.push(S.core.adventures.typeText(bare(rule.types[k])));
+        if (names.length) parts.push((names.length > 1 ? 'one of ' : '') + names.join(', '));
+        if (types.length) {
+            var article = typeArticle || (/^[aeiou]/i.test(types[0]) ? 'an' : 'a');
+            parts.push(article + ' ' + types.join(' or '));
+        }
+        return parts.length ? parts.join(' or ') : 'any adventure';
+    }
+
+    function levelText(rule) {
+        return rule.level > 0 ? ', level ' + rule.level + ' or higher' : '';
+    }
+
+    // The game lists what it accepts; only one plain name reads without a colon.
+    function adventureText(step) {
+        var head = STEPS[step.kind];
+        var rule = step.rule;
+        var text;
+        if (!rule) {
+            text = step.item ? head + ' ' + adventureName(step.item.split(',')[0]) : head;
+        } else {
+            var oneName = rule.names.length === 1 && rule.types.length === 0;
+            text = head + (oneName ? ' ' : ': ') + askedText(rule, 'any') + levelText(rule);
+        }
+        if (!(step.amount > 1)) return text;
+        return text + (S.kernel.is.finite(step.done) ?
+            ' (' + step.done + ' of ' + step.amount + ' done)' : ' (' + step.amount + ')');
+    }
+
     function stepText(step) {
         if (step.item && step.kind === S.QuestStep.Unknown) return 'Unknown step: ' + itemName(step);
-        if (!step.item && step.kind === S.QuestStep.AdventureCompleted) return 'Complete adventures';
         return S.core.locale.format(STEPS[step.kind] || STEPS[S.QuestStep.Unknown],
             [step.item ? itemName(step) : 'items']);
     }
@@ -156,6 +213,7 @@
     // With progress where it is known: what the game counts up is 'done', what
     // only has to be there is just counted.
     function stepLabel(step) {
+        if (step.kind === S.QuestStep.AdventureCompleted) return adventureText(step);
         var text = stepText(step);
         if (S.kernel.is.finite(step.done) && step.amount > 0) {
             return text + ': ' + step.done + ' of ' + step.amount +
@@ -254,6 +312,13 @@
         return false;
     }
 
+    // Only a short resource is a name the game translates.
+    function workDetail(work) {
+        if (work.state === S.QuestWork.RunWaits) return reasonText(work.detail);
+        if (work.state === S.QuestWork.RunGoing) return work.detail;
+        return work.detail ? S.kernel.text.plain(S.core.locale.res(work.detail)) : 'resources';
+    }
+
     // What stands in the step's way, else what steward does about it.
     function stepBadge(row, step) {
         if (step.blocked !== null) return reasonBadge(step.blocked);
@@ -265,8 +330,7 @@
             if (hasOtherSteps(row, step)) return OTHERS_FIRST;
         }
         var work = WORK[step.work.state];
-        var short = step.work.detail ? S.kernel.text.plain(S.core.locale.res(step.work.detail)) : 'resources';
-        return { text: S.core.locale.format(work.text, [short]), kind: work.kind };
+        return { text: S.core.locale.format(work.text, [workDetail(step.work)]), kind: work.kind };
     }
 
     function noteLine(h, text, badge, indented) {
@@ -277,9 +341,69 @@
         return $d;
     }
 
+    // Dropdown options of the choices, under a heading per kind when there is
+    // more than one. A stored pick of no known kind goes last.
+    function pickOptions(options) {
+        var queues = S.modules.adventures.queues;
+        var out = [{ label: CHOOSE_TEXT, value: '' }];
+        var byKind = {};
+        var rest = [];
+        var kinds = 0;
+        for (var k = 0; k < options.length; k++) {
+            var pick = queues.parsePick(options[k].value);
+            if (!pick) {
+                rest.push(options[k]);
+                continue;
+            }
+            if (!has(byKind, pick.kind)) {
+                byKind[pick.kind] = [];
+                kinds++;
+            }
+            byKind[pick.kind].push(options[k]);
+        }
+        var groups = queues.options();
+        for (var g = 0; g < groups.length; g++) {
+            if (!has(byKind, groups[g].kind)) continue;
+            if (kinds > 1) out.push({ header: true, label: groups[g].label });
+            out = out.concat(byKind[groups[g].kind]);
+        }
+        return out.concat(rest);
+    }
+
+    function pickLine($content, indented) {
+        var attrs = { 'class': 'steward-note' };
+        if (indented) attrs.style = PART_INDENT;
+        return $('<div>', attrs).append($content);
+    }
+
+    // The lines that pick the template of an open adventure step: the choice, or
+    // why there is none, and what a run does.
+    function pickerLines(h, entry, step) {
+        var choices = S.modules.quests.runs.choices(entry, step);
+        var indented = !!step.part;
+        var lines = [];
+        if (choices.options.length === 0 && choices.picked === '') {
+            var why = choices.unread ? UNREAD_TEXT :
+                'No template for ' + askedText(step.rule, null) + levelText(step.rule);
+            var $why = pickLine($('<span>').text(why), indented);
+            if (!choices.unread) {
+                $why.append(' ').append(h.button('Open adventure templates', {
+                    size: 'sm',
+                    onClick: function () { S.modules.adventures.dialog.open(); }
+                }));
+            }
+            lines.push($why);
+        } else {
+            var $select = h.dropdown(pickOptions(choices.options), { ns: 'quests', path: 'picks.' + choices.key });
+            lines.push(pickLine($select, indented));
+        }
+        lines.push(pickLine($('<span>', { 'class': 'steward-muted' }).text(RUN_TEXT), indented));
+        return lines;
+    }
+
     // The lines under a quest's row: its parts, its open steps, and the row's own
     // reason where no line already gives it. Null when there is nothing to say.
-    function notes(h, row) {
+    function notes(h, entry, row) {
         var lines = [];
         var said = false;
         var openLines = 0;
@@ -292,6 +416,9 @@
             if (badge && badge.text === reason) said = true;
             if (step.open !== false) openLines++;
             lines.push(noteLine(h, isPart ? partName(row, step) : stepLabel(step), badge, !!step.part));
+            if (step.kind === S.QuestStep.AdventureCompleted && step.open === true && step.rule) {
+                lines = lines.concat(pickerLines(h, entry, step));
+            }
         }
         if (reason !== null && !said) {
             var blockedRow = row.state === S.QuestState.Blocked && openLines === 0;
@@ -361,7 +488,7 @@
             }
             var on = has(isOn, entry.id);
             trs.push(questRow(h, entry, rows[entry.id], on));
-            var $notes = on && home ? notes(h, rows[entry.id]) : null;
+            var $notes = on && home ? notes(h, entry, rows[entry.id]) : null;
             if ($notes) trs.push({ span: $notes });
         }
 

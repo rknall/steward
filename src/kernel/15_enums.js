@@ -364,7 +364,11 @@
     // the item costs is missing. NotOrderable: the game does not offer the item
     // now. Counting: the item was used and the game has not counted it yet.
     // Waiting: nothing to do but wait for the player or the island.
-    // Users: modules/quests (work.js writes it, ui.js names it).
+    // The Run values are for a step that asks to finish an adventure. RunDue: a
+    // run starts next. RunWaits: it cannot start yet. RunNoMap: the star menu has
+    // no map for it. RunGoing: the run goes. RunCounting: it is over and the game
+    // has not counted it yet.
+    // Users: modules/quests (work.js and runs.js write it, ui.js names it).
     S.QuestWork = {
         ToApply:      'QuestWorkToApply',
         ToPay:        'QuestWorkToPay',
@@ -373,7 +377,23 @@
         Short:        'QuestWorkShort',
         NotOrderable: 'QuestWorkNotOrderable',
         Counting:     'QuestWorkCounting',
-        Waiting:      'QuestWorkWaiting'
+        Waiting:      'QuestWorkWaiting',
+        RunDue:       'QuestWorkRunDue',
+        RunWaits:     'QuestWorkRunWaits',
+        RunNoMap:     'QuestWorkRunNoMap',
+        RunGoing:     'QuestWorkRunGoing',
+        RunCounting:  'QuestWorkRunCounting'
+    };
+
+    // Where the adventure run started for one quest step stands. Finished: the
+    // map is over and the client is home again; the game may not have counted
+    // it yet. Stopped: the series ended with a reason and starts no more runs.
+    // Users: modules/adventures (run.js questRun answers it), modules/quests.
+    S.QuestRun = {
+        Running:  'QuestRunRunning',
+        Paused:   'QuestRunPaused',
+        Finished: 'QuestRunFinished',
+        Stopped:  'QuestRunStopped'
     };
 
     // How a listed quest is grouped. The values are the plain group names the

@@ -7,7 +7,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
- * loads first, then list.js, module.js, this file, ui.js, and work.js where
+ * loads first, then list.js, module.js, runs.js, this file, ui.js, and work.js where
  * present. Names from the other files are read through
  * S.modules.quests.* at call time.
  */
@@ -30,7 +30,13 @@
 
         // Whether the quest items are produced and applied.
         produce: true,
-        apply: true
+        apply: true,
+
+        // Step key (runs.js) -> the adventure template to run for that step, as
+        // the text of S.modules.adventures.queues.pickText. '' or a missing key:
+        // nothing picked, and never removed for the same reason as above. It
+        // stays while the quest is off, so the next round uses it again.
+        picks: {}
     };
 
     function readSettings() {

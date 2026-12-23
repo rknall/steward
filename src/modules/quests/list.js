@@ -19,7 +19,7 @@
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
- * loads first, then this file, module.js, settings.js, ui.js, and work.js where
+ * loads first, then this file, module.js, runs.js, settings.js, ui.js, and work.js where
  * present. The start item prefix comes from S.core.buffs, which
  * loads before every module.
  */

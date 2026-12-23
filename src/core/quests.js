@@ -96,6 +96,10 @@
  * remaining is a filler value, and for a payment it is the amount minus the
  * stock.
  *
+ * adventureRule() gives what a completed-adventure step accepts. Which of the
+ * step's fields carry the filters is known here only; comparing the rule with
+ * an adventure's definition is S.core.adventures.counts.
+ *
  * A payment in flight is not a finished quest. Paying sets PAY_MODE on the
  * client, and the client's isFinished is true in that mode too, before the
  * server has answered. So state().finished is false while a payment is out
@@ -927,15 +931,40 @@
             trigger.item, trigger.name, trigger.typeString
         ]);
         // An end condition carries its count in min. Completed adventures are the
-        // exception: there min reads 0 and amount is the count. Such a step
-        // without an item asks for any adventure only when typeString, modeString
-        // and tier of its end condition are empty too.
+        // exception: there min reads 0 and amount is the count. Which adventures
+        // such a step accepts is more than its item: see adventureRule.
         step.amount = trigger.type === END_TRIGGER_TYPE && step.kind === S.QuestStep.AdventureCompleted ?
             firstCount([end.amount]) :
             firstCount([trigger.amount, end ? end.min : null, trigger.min]);
         readStatus(step, statuses);
         step.left = leftOf(step);
         return step;
+    }
+
+    // A comma list as the client splits it: entries are not trimmed.
+    function splitList(text) {
+        return text === '' ? [] : text.split(',');
+    }
+
+    // What a completed-adventure step accepts: { names, types, modes, level },
+    // empty lists and level 0 for no filter. null for any other step, and when a
+    // field cannot be read: the client keeps an unset text as '', so a missing
+    // one is unread and must not pass for "any adventure". An unset tier is -1
+    // in the client, so every tier of 0 or less is no gate. The older trigger
+    // form has a name and nothing else.
+    function adventureRule(step) {
+        if (!step || step.kind !== S.QuestStep.AdventureCompleted) return null;
+        if (step.trigger.type !== END_TRIGGER_TYPE) {
+            if (typeof step.trigger.name !== 'string') return null;
+            return { names: splitList(step.trigger.name), types: [], modes: [], level: 0 };
+        }
+        var end = step.end;
+        if (typeof end.item !== 'string' || typeof end.typeString !== 'string' ||
+            typeof end.modeString !== 'string' || !S.kernel.is.finite(end.tier)) return null;
+        return {
+            names: splitList(end.item), types: splitList(end.typeString),
+            modes: splitList(end.modeString), level: Math.max(0, end.tier)
+        };
     }
 
     // What a live host quest asks for: { steps, problem }, one step per trigger
@@ -1389,6 +1418,7 @@
     S.core.quests.chain    = chain;
     S.core.quests.isPayStep = isPayStep;
     S.core.quests.isCounted = isCounted;
+    S.core.quests.adventureRule = adventureRule;
     S.core.quests.payable  = payable;
     S.core.quests.payment  = payment;
     S.core.quests.pay      = pay;

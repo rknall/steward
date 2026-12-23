@@ -1,59 +1,86 @@
-<p class="ug-lead">Steward starts the home-island quests you switch on from their start item in the star menu, opens them, shows their open steps, makes and uses quest items, pays what they ask for and claims the reward.</p>
+<p class="ug-lead">Quests runs the home-island quests that you switch on. Steward starts each quest from its start item in the star menu. It opens the quest and shows the open steps. It makes and uses quest items, pays the costs and claims the reward. It can also run an adventure that a step asks for.</p>
 <h2>What you can do</h2>
 <div class="ug-story">
-  <p class="ug-want">You want a quest to be started and claimed for you.</p>
+  <p class="ug-want">You want steward to start and claim a quest for you.</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open the Steward dashboard and select the Quests tab.</li>
-      <li>In the "Quests" card, switch on the quest in the "On" column, then press Save. Every quest is off until you switch it on. Six quests can be switched on: "The Little Panda", "Wedding Invitation", "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". A quest marked "Not available yet" cannot.</li>
+      <li>Payments can be large, so switch these quests on one at a time.</li>
+      <li>Open the Steward dashboard.</li>
+      <li>Select the Quests tab.</li>
+      <li>In the "Quests" card, switch on the quest in the "On" column.</li>
+      <li>Press Save.</li>
       <li>Stay on your home island.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd><strong>Each run spends one start item from the Star.</strong> The start is sent about a minute after steward first sees that the quest is not running. After the reward is claimed, the quest is started again while start items last, so switch it off if you want to keep the rest. Payments are sent without asking again, and they can be large: switch these quests on one at a time.</dd>
+    <dd><p><strong>Each run uses one start item from the Star.</strong> Steward sends the start about one minute after it first sees that the quest is not running. After steward claims the reward, it starts the quest again while you have start items. To keep the other start items, switch the quest off. Steward sends payments and does not ask you again.</p>
+    <p>Every quest is off until you switch it on. You can switch on six quests: "The Little Panda", "Wedding Invitation", "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". You cannot switch on a quest that shows "Not available yet".</p></dd>
   </dl>
 </div>
 <div class="ug-story">
-  <p class="ug-want">You want to see where a quest stands.</p>
+  <p class="ug-want">You want to see the status of a quest.</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
       <li>Open the Quests tab.</li>
-      <li>Read the "In Star", "State" and "Open steps" columns. Under a quest that is switched on, its open steps are listed.</li>
+      <li>Read the "In Star", "State" and "Open steps" columns. The open steps of a switched-on quest are listed below it.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd><p>The state says where the quest is: "Running", "Starting", "Unread", "User interaction required", "Finished", "Not started", "No start item" or "Unknown". "User interaction required" means that steward cannot go on by itself; the line under the quest says why.</p>
-    <p>Each open step has a badge saying what stands in its way or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Short of" a resource, "Not orderable yet" or "Not supported yet". Some steps count their progress, for example "2 of 5 done".</p></dd>
+    <dd><p>The state is one of these: "Running", "Starting", "Unread", "User interaction required", "Finished", "Not started", "No start item" or "Unknown". "User interaction required" means that steward cannot continue without you. The line below the quest tells you why.</p>
+    <p>Each open step has a badge. The badge tells you what stops the step or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Short of" a resource, "Not orderable yet" or "Not supported yet". An adventure step has its own badges, for example "User runs the map" or "No map in the Star". Some steps show their progress, for example "2 of 5 done".</p></dd>
   </dl>
 </div>
 <div class="ug-story">
-  <p class="ug-want">You want to work a quest that is made of parts.</p>
+  <p class="ug-want">You want steward to run the adventure that a quest asks for.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>Open the <strong>Settings</strong> screen, then the <strong>Adventures</strong> group, and choose <strong>Run templates&hellip;</strong>.</li>
+      <li>Build a run template for the adventure. See the Adventures page. A built-in scenario needs no template.</li>
+      <li>Open the Quests tab.</li>
+      <li>Switch the quest on.</li>
+      <li>Find the adventure step, for example "Complete adventure Tikki Island". The step shows only after the game opens that part of the quest.</li>
+      <li>Below the step, select your template in the list "Choose a template...".</li>
+      <li>Press Save.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd><p><strong>Each run uses one map and your troops.</strong> Steward takes the client to the adventure. The home modules wait until the run is back. Steward starts the run without a question. If a step asks for several adventures, steward runs them one after the other. In the next round of the quest, steward uses the same template again.</p>
+    <p>The list shows only templates that count for the step. A step can name an adventure or an adventure type. It can also ask for "level 9 or higher". This is the level of the adventure, not your player level. Steward offers scenarios and ventures only when the step names that adventure or its type.</p>
+    <p>If no template counts, the step shows "No template for" and what it asks for. Press "Open adventure templates" to build one. If the card shows "The adventures cannot be read right now", open the tab again later.</p></dd>
+  </dl>
+</div>
+<div class="ug-story">
+  <p class="ug-want">You want to do a quest that has parts.</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
       <li>Switch the quest on. It stays one row on the Quests tab.</li>
-      <li>Read the parts under the row, each with its own state and steps.</li>
+      <li>Read the parts below the row. Each part has its own state and steps.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Steward reads, works and claims each part in turn. A part that is not open yet reads "Not unlocked yet" or "Waiting for the next part to appear", and a claimed one reads "Claimed". "Open steps" counts the steps of all parts that are listed.</dd>
+    <dd>Steward reads, works and claims each part in turn. A part that is not open yet shows "Not unlocked yet" or "Waiting for the next part to appear". A claimed part shows "Claimed". "Open steps" counts the steps of all listed parts.</dd>
   </dl>
 </div>
 <div class="ug-story">
-  <p class="ug-want">You claimed a quest reward yourself and the quest now shows "User interaction required".</p>
+  <p class="ug-want">You claimed a quest reward yourself, and the quest now shows "User interaction required".</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>On the Quests tab, switch that quest off, then press Save.</li>
-      <li>Open the tab again, switch the quest back on and press Save.</li>
+      <li>A new run uses one more start item. If you do not want another run, leave the quest off.</li>
+      <li>On the Quests tab, switch the quest off.</li>
+      <li>Press Save.</li>
+      <li>Open the tab again.</li>
+      <li>Switch the quest on.</li>
+      <li>Press Save.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The quest is started again while start items last. This costs a start item, so leave the quest off if you do not want another run.</dd>
+    <dd>Steward starts the quest again while you have start items.</dd>
   </dl>
-  <p>The row reads "Quest gone, end not seen". Steward had started the quest, and it was claimed before steward saw it finished, for example by you or by autoTSO. Steward cannot tell a claimed quest from one that a read of the quest book missed, so it does not spend another start item by itself. Switching off the Quests tile does not clear this; only the quest's own switch or a script reload does.</p>
-  <p>The same applies to a row that reads "Start sent, quest not seen", except that a script reload does not clear that one: only the quest's own switch does.</p>
+  <p>The row shows "Quest gone, end not seen". This means that steward started the quest, and someone claimed it before steward saw it finish. For example, you or autoTSO claimed it. Steward cannot tell a claimed quest from a failed read of the quest book. Thus it does not use another start item without you. The Quests tile does not clear this message. Only the switch of the quest or a script reload clears it.</p>
+  <p>The same applies to a row that shows "Start sent, quest not seen". A script reload does not clear that message. Only the switch of the quest clears it.</p>
 </div>
 <div class="ug-story">
-  <p class="ug-want">You want to pause all quests for a while.</p>
+  <p class="ug-want">You want to pause all quests for some time.</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
@@ -61,63 +88,83 @@
       <li>Switch the Quests tile off.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The tile reads "Off" and nothing is started or claimed. The quest switches keep their choice.</dd>
+    <dd>The tile shows "Off". Steward starts and claims nothing. The quest switches keep their positions.</dd>
   </dl>
 </div>
 <h2>What steward does with a step</h2>
 <ul>
-  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings, and it pays what a quest asks for, with resources, Coins included, and free units.</li>
-  <li><strong>It waits:</strong> producing, gathering, owning or having something is left to your economy. The step reads "Waiting".</li>
-  <li><strong>It leaves to you:</strong> training units, using your own buffs on your buildings, refilling deposits, adventures, the Trade Office, friends, specialists and destroying buildings. Such a step reads "Not supported yet", or "Waiting" where steward only has to see the result. Do it yourself; the game counts it.</li>
-  <li>The four quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy" ask for large payments, for example "Wolf Puppy": 56900 Wheat, 50900 Meat and 32900 Flour, and units such as 200 Recruits or 100 Bowmen. These figures come from a fan wiki, and the game's own list counts.</li>
+  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It pays the costs of a quest with resources (Coins included) and free units.</li>
+  <li><strong>It runs:</strong> an adventure, with the template that you selected for the step.</li>
+  <li><strong>It waits:</strong> your economy must produce, gather, own or have the things. The step shows "Waiting".</li>
+  <li><strong>You do these:</strong> train units, use your own buffs on your buildings, refill deposits, use the Trade Office, help friends, send specialists and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
+  <li>The quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy" ask for large payments. For example, "Wolf Puppy" asks for 56900 Wheat, 50900 Meat and 32900 Flour. Some steps ask for units, such as 200 Recruits or 100 Bowmen. These numbers come from a fan wiki. The list in the game is the correct one.</li>
 </ul>
 <h2>Payments</h2>
 <ul>
-  <li>All payments a part asks for go out in one payment, once everything is there and every other step of that part is done.</li>
-  <li>Only free units are paid, never units a general holds. While the client's unit list cannot be read, a unit can show as short.</li>
-  <li>Per run, "The Little Panda" costs 500 Bread, 1000 Water, 50 Coins and a cage. "Wedding Invitation" costs a cake; when none is in the Star, steward needs 3000 Flour and 250 Gold Ore to make one.</li>
-  <li>Gems are never paid and the Trade Office is never used.</li>
-  <li>After a payment the row reads "Payment sent, waiting for the game". If it later reads "Payment sent, result not seen", check in the game whether the goods left your stock and whether the step closed. Switching the quest off and on lets steward try again, which may spend the goods a second time.</li>
+  <li>Steward pays all costs of a part in one payment. It does this after it has all the things and all other steps of the part are done.</li>
+  <li>Steward pays only free units, never units that a general holds. When steward cannot read the unit list of the client, a unit can show as short.</li>
+  <li>Each run of "The Little Panda" costs 500 Bread, 1000 Water, 50 Coins and a cage. Each run of "Wedding Invitation" costs a cake. If there is no cake in the Star, steward needs 3000 Flour and 250 Gold Ore to make one.</li>
+  <li>Steward never pays Gems and never uses the Trade Office.</li>
+  <li>After a payment, the row shows "Payment sent, waiting for the game".</li>
+  <li>If the row shows "Payment sent, result not seen", check in the game that the goods left your stock. Also check that the step is closed. To let steward try again, switch the quest off and on. This can use the goods a second time.</li>
 </ul>
 <h2>Quest items</h2>
 <ul>
-  <li>Missing items are ordered in the Provision House after the running order. A running order is never cancelled. The automatic row waits meanwhile, unless a resource is short.</li>
-  <li>Items are used one at a time. If the row reads "Applied, but not counted by the game", check in the game whether the item was used. Switching the quest off and on lets steward try again, which may spend another item.</li>
-  <li>Steward only makes and uses items the game ties to the quest. It never orders ordinary buffs.</li>
-  <li>With "Apply quest items" off, steward still makes items that a step wants used. An order steward does not see arrive may be repeated after 10 minutes.</li>
+  <li>Steward orders missing items in the Provision House after the running order. It never cancels a running order. The automatic row waits during this time, unless a resource is short.</li>
+  <li>Steward uses items one at a time.</li>
+  <li>If the row shows "Applied, but not counted by the game", check in the game that the item was used. To let steward try again, switch the quest off and on. This can use one more item.</li>
+  <li>Steward makes and uses only items that the game links to the quest. It never orders ordinary buffs.</li>
+  <li>When "Apply quest items" is off, steward still makes the items for a step that wants them used. If steward does not see an order arrive, it can repeat the order after 10 minutes.</li>
+</ul>
+<h2>Adventure runs</h2>
+<ul>
+  <li>If you select no template, the step shows "User runs the map". You can play the adventure yourself. The game counts it.</li>
+  <li>Steward waits while a run of your own is active or an adventure is open. It never replaces a run or takes over an open adventure. The badge tells you why steward waits.</li>
+  <li>"Finished, waiting for the game to count it" is normal for a short time after a run.</li>
+  <li>"Template problem" means that the selected template cannot run. It is missing, it does not count for the step, or steward cannot use it. Read the text after the colon. A template that does not count shows "(does not fit)" in the list. Select another template and press Save.</li>
+  <li>If the step shows "Run paused", read the reason. Then choose <strong>Resume run</strong> or <strong>Stop run</strong> in the <strong>~Adventures~</strong> menu.</li>
+  <li>If the step shows "Run stopped", read the reason and check the adventure.</li>
+  <li>If a badge says that <strong>Stop run</strong> clears a run, choose <strong>Stop run</strong> in the <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> menu. Until then, no new run starts.</li>
+  <li>If the step shows "Adventure finished, but not counted", check in the game that the step is still open.</li>
+  <li>Before steward starts a new run after "Run stopped" or "Adventure finished, but not counted", do one of these. Select another template and press Save. Or switch the quest off, press Save, switch it on and press Save again. The new run costs one more map.</li>
 </ul>
 <h2>Settings</h2>
-<p>Every setting, what it changes and when to touch it.</p>
+<p>This list shows each setting, its effect and the time to change it.</p>
 <div class="ug-set">
   <h3><code>enabled</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The switch on the Quests tile of the Overview. When off, no quest is started, opened or claimed. The quest switches are kept.</p>
-  <p><em>Change it when</em> you want to pause quests without losing your choices.</p>
+  <p>The switch on the Quests tile of the Overview. When it is off, steward does not start, open or claim quests. The quest switches keep their positions.</p>
+  <p><em>Change it when</em> you want to pause quests and keep your choices.</p>
 </div>
 <div class="ug-set">
   <h3><code>quests</code></h3>
   <p class="ug-def">Default: every quest off</p>
-  <p>The switches in the "On" column of the "Quests" card, one per quest. A quest that is off is never started, opened or claimed, even if it is running.</p>
-  <p><em>Change it when</em> you want steward to run a quest, or to stop spending its start items.</p>
+  <p>The switches in the "On" column of the "Quests" card, one for each quest. Steward never starts, opens or claims a quest that is off, also when the quest is running.</p>
+  <p><em>Change it when</em> you want steward to do a quest, or to stop the use of its start items.</p>
+</div>
+<div class="ug-set">
+  <h3><code>picks</code></h3>
+  <p class="ug-def">Default: no template selected</p>
+  <p>The template that you selected below each adventure step. Steward keeps it when the quest is off.</p>
+  <p><em>Change it when</em> you want another template for the step. Select "Choose a template..." to run the adventure yourself.</p>
 </div>
 <div class="ug-set">
   <h3><code>produce</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Make quest items": order missing quest items in the Provision House. The switch is in the "Quest settings" card.</p>
-  <p><em>Change it when</em> you want to make the items by hand.</p>
+  <p>"Make quest items": steward orders missing quest items in the Provision House. The switch is in the "Quest settings" card.</p>
+  <p><em>Change it when</em> you want to make the items yourself.</p>
 </div>
 <div class="ug-set">
   <h3><code>apply</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Apply quest items": use quest items on your buildings. The switch is in the "Quest settings" card.</p>
-  <p><em>Change it when</em> you want to apply the items by hand.</p>
+  <p>"Apply quest items": steward uses quest items on your buildings. The switch is in the "Quest settings" card.</p>
+  <p><em>Change it when</em> you want to apply the items yourself.</p>
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>Quests are worked on the home island only. Away from it the card shows "Away from home" and keeps your switches.</li>
-  <li>If a start is sent and the quest does not show up within two minutes, the row shows "User interaction required" with "Start sent, quest not seen". That quest is not started again until you switch it off and on as above. Reloading scripts does not change this.</li>
-  <li>A script reload keeps a start whose quest has not been seen yet. It forgets the rest, such as a quest it has already seen: one that is not in the quest book after the reload is started again, which spends another start item.</li>
-  <li>While autoTSO runs in the same client, quests wait, unless you turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>).</li>
-  <li>No gems are spent. Trade Office, friend-island and destroy-building steps are only listed; do them yourself.</li>
-  <li>A claim or read that fails is tried again after 10 minutes, and so is a start that was never sent. A start that may have gone out is not repeated.</li>
+  <li>Steward works quests on the home island only. When you are away, the card shows "Away from home" and keeps your switches.</li>
+  <li>If the quest does not show within two minutes after a start, the row shows "User interaction required" with "Start sent, quest not seen". Steward does not start that quest again until you switch it off and on. A script reload does not change this.</li>
+  <li>After a script reload, steward still knows about a start whose quest it has not seen. It forgets other starts. If such a quest is not in the quest book after the reload, steward starts it again. This uses one more start item.</li>
+  <li>Quests wait while autoTSO runs in the same client. To change this, turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>).</li>
+  <li>If the game refuses a claim or a read, steward tries again later, after 10 minutes at the longest. The same applies to a start that was never sent. Steward does not repeat a start that the game possibly received.</li>
 </ul>

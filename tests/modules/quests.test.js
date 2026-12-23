@@ -89,6 +89,11 @@ function plan(b) {
     drive(b);
 }
 
+// Lets the wait after a start or a claim run out.
+function settle(b) {
+    b.clock.t += b.api.SETTLE_MS;
+}
+
 // Two plans far enough apart for an absent quest to count as gone.
 function planGone(b) {
     plan(b);
@@ -183,7 +188,7 @@ t.test('boot stores the defaults, every quest off, and keeps stored values', fun
     b.H.settings.write('quests', null);
     b.mod.boot();
     assert.strictEqual(JSON.stringify(b.H.settings.read('quests')),
-        JSON.stringify({ enabled: true, quests: {}, produce: true, apply: true }));
+        JSON.stringify({ enabled: true, quests: {}, produce: true, apply: true, picks: {} }));
     assert.strictEqual(b.api.questsOn().length, 0);
     b = boot({ settings: { enabled: false, quests: { WeddingInvitation: true } } });
     b.mod.boot();
@@ -586,6 +591,7 @@ t.test('a claimed quest still in the pool is not claimed again, and the next sta
     var q = { key: 'i1', name: WEDDING_QUEST };
     startsWell(b, q);
     planGone(b);
+    settle(b);
     plan(b);
     q.finished = true;
     b.mod.plan();
@@ -980,6 +986,7 @@ t.test('finished sub-quests are claimed before the main quest is read, and only 
     planAnswered(b);
     assert.strictEqual(triggers(b, CLAIM_TYPE).sort().join(','), 'cake,cub');
     assert.strictEqual(triggers(b, READ_TYPE).length, 0);
+    settle(b);
     planAnswered(b);
     assert.strictEqual(triggers(b, READ_TYPE).join(','), 'wedding');
     b.clock.t += 2 * b.api.RETRY_MS;
@@ -1017,6 +1024,7 @@ t.test('the deepest sub-quest is claimed first', function () {
     ] });
     planAnswered(b);
     assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'b');
+    settle(b);
     planAnswered(b);
     assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'b,a');
 });
@@ -1304,6 +1312,7 @@ t.test('a quest seen in the pool leaves no record, so a reload changes nothing f
     plan(b);
     assert.strictEqual(record(b), false);
     q.finished = true;
+    settle(b);
     planAnswered(b);
     assert.strictEqual(triggers(b, CLAIM_TYPE).length, 1);
     b = reboot(store);
@@ -1441,4 +1450,129 @@ t.test('work forgets a quest only with its own switch', function () {
     assert.strictEqual(ids.indexOf(WEDDING), -1);
     set(b, WEDDING, false);
     assert.ok(ids.indexOf(WEDDING) >= 0);
+});
+
+// ---- the wait after a start or a claim -----------------------------------------------------------
+
+// The delays the module asked the scheduler to wake it after.
+function wakes(b) {
+    var out = [];
+    b.S.kernel.scheduler.wake = function (id, ms) {
+        assert.strictEqual(id, 'quests');
+        out.push(ms);
+        return true;
+    };
+    return out;
+}
+
+t.test('a started quest is read only after the wait, and a wake ends it', function () {
+    var b = boot({ on: [PANDA], stock: { TheLittlePanda: 2 } });
+    var asked = wakes(b);
+    b.onStart = function () {
+        b.buffs[0].amount--;
+        b.quests = QC.unread().slice(0, 2);
+    };
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    asked.length = 0;
+    b.clock.t += 2000;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).length, 0);
+    same(asked, [b.api.SETTLE_MS - 2000]);
+    // Nothing on the row tells of a problem.
+    assert.strictEqual(row(b, PANDA).state, b.S.QuestState.Unread);
+    assert.strictEqual(row(b, PANDA).reason, null);
+    agreesOn(b, PANDA);
+    b.clock.t += b.api.SETTLE_MS - 2001;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).length, 0);
+    b.clock.t += 1;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).join(','), 'panda');
+    // A read starts no such wait.
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).join(','), 'panda,cub');
+});
+
+t.test('after a claim the next part waits, while another quest goes on', function () {
+    var b = boot({ on: [PANDA, WEDDING], quests: QC.firstPartsDone().slice(0, 2) });
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'cub');
+    b.quests = QC.cageOpen().concat(QC.unread().slice(2));
+    b.clock.t += 4000;
+    planAnswered(b);
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).sort().join(','), 'cake,wedding');
+    assert.strictEqual(row(b, PANDA).state, b.S.QuestState.Running);
+    assert.strictEqual(row(b, PANDA).reason, null);
+    b.clock.t += b.api.SETTLE_MS - 4000;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, READ_TYPE).sort().join(','), 'cage,cake,wedding');
+});
+
+t.test('a claim that was not confirmed starts no such wait', function () {
+    var b = boot({ on: [PANDA], quests: QC.firstPartsDone().slice(0, 2) });
+    plan(b);
+    var asked = wakes(b);
+    plan(b);
+    assert.strictEqual(asked.length, 0);
+});
+
+t.test('the wait after the main claim does not bring the next start closer', function () {
+    var b = boot({ on: [PANDA], quests: QC.mainDone(), stock: { TheLittlePanda: 3 } });
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'panda');
+    b.quests = [];
+    plan(b);
+    b.clock.t += b.api.SETTLE_MS;
+    plan(b);
+    b.clock.t += b.api.ABSENT_MS - b.api.SETTLE_MS - 1;
+    plan(b);
+    assert.strictEqual(starts(b).length, 0);
+    b.clock.t += 1;
+    plan(b);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('a read or claim whose quest was not found is tried again after the short wait', function () {
+    [[UNREAD_MODE, READ_TYPE], [5, CLAIM_TYPE]].forEach(function (c) {
+        var q = { key: 'z1', name: WEDDING_QUEST, mode: c[0], finished: c[0] === 5 };
+        var b = boot({ on: [WEDDING], quests: [q] });
+        b.mod.plan();
+        // The pool changes between the plan and the send.
+        b.quests = [];
+        drive(b);
+        assert.strictEqual(sends(b), 0);
+        b.quests = [q];
+        b.clock.t += b.api.HOLD_MS - 1;
+        planAnswered(b);
+        assert.strictEqual(sends(b), 0);
+        assert.ok(row(b, WEDDING).reason.indexOf('quest not found') >= 0);
+        b.clock.t += 1;
+        planAnswered(b);
+        assert.strictEqual(triggers(b, c[1]).join(','), 'z1');
+    });
+});
+
+t.test('step work gets neither the look nor an order of a quest that waits', function () {
+    var b = boot({ on: [PANDA, WEDDING], quests: QC.firstPartsDone().slice(0, 2).concat(QC.unread().slice(2)) });
+    entryOf(b, 'wedding').mode = 3;
+    entryOf(b, 'cake').mode = 3;
+    planAnswered(b);
+    assert.strictEqual(triggers(b, CLAIM_TYPE).join(','), 'cub');
+    var synced = null;
+    var got = null;
+    b.api.work = {
+        canDo: function () { return true; },
+        sync: function (looks) { synced = looks; },
+        plan: function (looks, tools) { got = { looks: looks, tools: tools }; }
+    };
+    b.mod.plan();
+    var ids = function (looks) { return looks.map(function (l) { return l.entry.id; }).sort().join(','); };
+    assert.strictEqual(ids(synced), [PANDA, WEDDING].sort().join(','));
+    assert.strictEqual(ids(got.looks), WEDDING);
+    assert.ok(got.tools.parked(b.api.byId(PANDA), 'order', 'x'));
+    assert.strictEqual(got.tools.parked(b.api.byId(WEDDING), 'order', 'x'), null);
+    settle(b);
+    assert.strictEqual(got.tools.parked(b.api.byId(PANDA), 'order', 'x'), null);
 });

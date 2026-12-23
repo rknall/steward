@@ -520,3 +520,164 @@ t.test('definitions(true) is silent on a throwing or nameless host map', functio
     var warns = s.H.logs().filter(function (l) { return l.level === 'warn'; });
     assert.strictEqual(warns.length, 0);
 });
+
+// ---- which adventures a quest step counts -----------------------------------------
+
+function rule(extra) {
+    var r = { names: [], types: [], modes: [], level: 0 };
+    for (var k in (extra || {})) r[k] = extra[k];
+    return r;
+}
+
+// A described definition as definition() gives it.
+function full(extra) {
+    var d = def({ type: 'Mission', theme: '', mode: 0, difficulty: 9 });
+    for (var k in (extra || {})) d[k] = extra[k];
+    return d;
+}
+
+function countsTable(rows) {
+    var a = setup().adv;
+    rows.forEach(function (row, i) {
+        assert.strictEqual(a.counts(row[0], row[1]), row[2], 'row ' + i);
+    });
+}
+
+t.test('definitions carry mode and theme, and unreadable numbers are null', function () {
+    var bad = A.adventureDef({ name: 'Bad' });
+    bad.GetDifficulty = function () { throw new Error('boom'); };
+    bad.GetMode = function () { return NaN; };
+    var s = setup({ adventureDefs: [A.adventureDef({ name: 'Good', difficulty: 6, mode: 2, theme: 'Fairytale' }), bad] });
+    var list = plain(s.adv.definitions());
+    assert.deepStrictEqual([list[0].difficulty, list[0].mode, list[0].theme], [6, 2, 'Fairytale']);
+    assert.deepStrictEqual([list[1].difficulty, list[1].mode, list[1].theme], [null, null, '']);
+});
+
+t.test('definition: one described definition by name, null for a miss', function () {
+    var s = setup({ adventureDefs: defs() });
+    assert.deepStrictEqual(plain(s.adv.definition('AdvA')), plain(s.adv.byName(s.adv.definitions()).AdvA));
+    assert.strictEqual(s.adv.definition('Nope'), null);
+});
+
+t.test('definition: null without the class, without the lookup and when it throws', function () {
+    var s = setup();
+    assert.strictEqual(s.adv.definition('AdvA'), null);
+    s.H.host.game.def = function () { return {}; };
+    assert.strictEqual(s.adv.definition('AdvA'), null);
+    s.H.host.game.def = function () {
+        return { FindAdventureDefinition: function () { throw new Error('boom'); } };
+    };
+    assert.strictEqual(s.adv.definition('AdvA'), null);
+});
+
+t.test('counts: names, parts and any', function () {
+    countsTable([
+        [rule({ names: ['Adv'] }), full(), true],
+        [rule({ names: ['Other', 'Adv'] }), full(), true],
+        [rule({ names: ['Other'] }), full(), false],
+        [rule({ names: ['Ad'] }), full(), false],
+        [rule({ names: ['%Ad'] }), full(), true],
+        [rule({ names: ['%Zz'] }), full(), false],
+        [rule(), full(), true]
+    ]);
+});
+
+t.test('counts: types match type, theme or campaign, joined with names by or', function () {
+    var types = rule({ types: ['X'] });
+    countsTable([
+        [types, full({ type: 'X' }), true],
+        [types, full({ theme: 'X' }), true],
+        [types, full({ campaign: 'X' }), true],
+        [types, full(), false],
+        [rule({ types: ['%iss'] }), full(), true],
+        [rule({ names: ['Adv'], types: ['X'] }), full(), true],
+        [rule({ names: ['Other'], types: ['Mission'] }), full(), true],
+        [rule({ names: ['Other'], types: ['X'] }), full(), false],
+        // An empty entry must not match a theme that could not be read.
+        [rule({ types: ['X', ''] }), full(), false],
+        [rule({ types: ['%'] }), full({ type: 'Mission' }), true]
+    ]);
+});
+
+t.test('counts: every mode word stands for its number, unknown words match nothing', function () {
+    ['classic', 'expedition', 'pve', 'pvp', 'buff', 'mixed'].forEach(function (word, i) {
+        countsTable([
+            [rule({ modes: [word] }), full({ mode: i }), true],
+            [rule({ modes: [word] }), full({ mode: (i + 1) % 6 }), false]
+        ]);
+    });
+    countsTable([
+        [rule({ modes: ['foo', 'pve'] }), full({ mode: 2 }), true],
+        [rule({ modes: ['foo'] }), full(), false],
+        [rule({ modes: ['foo'] }), full({ mode: 6 }), false],
+        [rule({ modes: ['pve'] }), full({ mode: null }), null],
+        [rule(), full({ mode: null }), true]
+    ]);
+});
+
+t.test('counts: the level gate compares with the difficulty', function () {
+    var nine = rule({ level: 9 });
+    countsTable([
+        [nine, full({ difficulty: 8 }), false],
+        [nine, full({ difficulty: 9 }), true],
+        [nine, full({ difficulty: 12 }), true],
+        [nine, full({ difficulty: null }), null],
+        [rule(), full({ difficulty: null }), true]
+    ]);
+});
+
+t.test('counts: a colony never counts, and one sure failure wins over an unread field', function () {
+    countsTable([
+        [rule(), full({ type: 'Expedition' }), false],
+        [rule({ names: ['Adv'] }), full({ type: 'Expedition' }), false],
+        [rule({ names: ['Other'], level: 9 }), full({ difficulty: null }), false],
+        [rule({ modes: ['pve'], level: 9 }), full({ mode: null, difficulty: 8 }), false],
+        [rule({ modes: ['pve'], level: 9 }), full({ mode: 0, difficulty: null }), false]
+    ]);
+});
+
+t.test('counts: null without a rule, a definition or a readable type', function () {
+    countsTable([
+        [null, full(), null],
+        [rule(), null, null],
+        [rule(), full({ type: '' }), null],
+        [rule({ names: ['Adv'] }), full({ type: null }), null]
+    ]);
+    var broken = A.adventureDef({ name: 'AdvV' });
+    broken.GetType_string = function () { throw new Error('boom'); };
+    var s = setup({ adventureDefs: [broken] });
+    assert.strictEqual(s.adv.counts(rule(), s.adv.definition('AdvV')), null);
+});
+
+t.test('isSpecial: scenarios and ventures only', function () {
+    var a = setup().adv;
+    assert.strictEqual(a.isSpecial(full({ type: 'Scenario' })), true);
+    assert.strictEqual(a.isSpecial(full({ type: 'Venture' })), true);
+    ['Mission', 'Mini', 'Coop', ''].forEach(function (type) {
+        assert.strictEqual(a.isSpecial(full({ type: type })), false, type);
+    });
+    assert.strictEqual(a.isSpecial(null), false);
+});
+
+t.test('asksFor: only the full name or the own type is an explicit request', function () {
+    var a = setup().adv;
+    ['Scenario', 'Venture', 'Mission'].forEach(function (type) {
+        var d = full({ type: type, theme: 'Th', campaign: 'Ca' });
+        assert.strictEqual(a.asksFor(rule({ names: ['Adv'] }), d), true, type);
+        assert.strictEqual(a.asksFor(rule({ types: [type] }), d), true, type);
+        assert.strictEqual(a.asksFor(rule({ names: ['%Ad'], types: ['%' + type, 'Th', 'Ca'], modes: ['classic'] }), d), false, type);
+        assert.strictEqual(a.asksFor(rule(), d), false, type);
+    });
+    assert.strictEqual(a.asksFor(rule({ types: [''] }), full({ type: '' })), false);
+    assert.strictEqual(a.asksFor(null, full()), false);
+    assert.strictEqual(a.asksFor(rule(), null), false);
+});
+
+t.test('the client type Mini lands in Mini-missions, and typeText names one of a type', function () {
+    var s = setup();
+    var a = s.adv;
+    assert.deepStrictEqual(plain(a.folderPath(def({ name: 'MiadArcticExplosion', type: 'Mini' }), false)), ['Mini-missions']);
+    assert.deepStrictEqual(['Mission', 'Mini', 'Coop', 'Venture'].map(function (v) { return a.typeText(v); }),
+        ['mission', 'mini mission', 'co-op mission', 'venture']);
+    assert.strictEqual(a.typeText('Fairytale'), a.campaignLabel('Fairytale'));
+});

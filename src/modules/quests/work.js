@@ -11,6 +11,8 @@
  *   pay    everything one quest asks for in one payment, once every other step
  *          of that quest is closed. Resources, Coins included, and free units.
  *   order  a missing quest item, in the queue that makes it.
+ *   run    one adventure for a step that asks to finish one, only with a template
+ *          the user picked for that step. runs.js decides and starts it.
  *
  * What is never done: gems are never paid, neither to a quest nor as the price
  * of an item to make, and nothing is bought. Only an item
@@ -45,7 +47,8 @@
  * no host call takes the note back: any other outcome may have spent the goods.
  * forget() drops the applied and paid notes of one quest: when its main quest is
  * gone (look.gone), and when the player switches it off, which is what allows
- * another try. Order notes stay, the order is real.
+ * another try. Order notes stay, the order is real. runs.js keeps its own notes,
+ * and sync(), plan() and forget() pass every call on to it.
  * After a script reload the quest's own step status and mode are the guard.
  *
  * Bundle place: modules load in directory then file name order, so quests/
@@ -230,6 +233,7 @@
         if (has(WAITS, step.kind)) return true;
         if (S.core.quests.isPayStep(step)) return canPay(step, s);
         if (has(ITEMS, step.kind)) return canItem(step, s, entry);
+        if (step.kind === S.QuestStep.AdventureCompleted) return S.modules.quests.runs.canDo(step, s, entry);
         return step.kind === S.QuestStep.Unknown ?
             S.modules.quests.REASON.UnknownStep : S.modules.quests.REASON.NotSupported;
     }
@@ -538,6 +542,7 @@
         dropNeeds(next);
         priceNeeds(next);
         setHolds(next);
+        S.modules.quests.runs.sync(looks);
     }
 
     // ---- Actions ---------------------------------------------------------------
@@ -704,10 +709,11 @@
         for (i = 0; i < looks.length; i++) {
             if (tryPay(looks[i], tools)) return;
         }
-        tryOrder(tools);
+        if (!tryOrder(tools)) S.modules.quests.runs.plan(looks);
     }
 
-    // Allows another apply and payment for the quest with this list id.
+    // Allows another apply, payment and adventure run for the quest with this list
+    // id.
     function forget(id) {
         var key;
         for (key in applied) {
@@ -716,6 +722,7 @@
         for (key in paid) {
             if (has(paid, key) && paid[key] === id) delete paid[key];
         }
+        S.modules.quests.runs.forget(id);
     }
 
     S.modules.quests.work = {

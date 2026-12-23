@@ -45,13 +45,18 @@
  * the entry kinds apart, and the kinds and option values have their one home
  * in the queue store. A queue with an entry still to come is never settled.
  *
+ * A request may also carry a quest tag (request.quest; null for every other
+ * run): the quest step the run was started for. It is kept in the file, so
+ * the quest finds its run again after a client restart. This file only keeps
+ * it; run.js sets and reads it.
+ *
  * Storage: one file, <steward folder>/adventures/run.json, written whole
  * with S.kernel.files.writeText (temp file, then move). The file replaces
  * the previous one, so a field that is dropped from the run never lingers;
  * the host settings store is a deep merge and would keep it. File format:
  * JSON.stringify of { version, request, run, maps }, indented. request.queue
  * is optional, so a file written before queues existed loads with no queue
- * and the version stays the same.
+ * and the version stays the same; request.quest likewise.
  * The run's loadout generals are one list, run.generals ({ key, name,
  * homeGrid } each, see newRun). A run written before the list kept them as
  * three maps keyed by loadout key (loadoutKeys, loadoutNames, homeGrids);
@@ -1358,7 +1363,8 @@
             ended:      q.ended === true,
             requested:  num(q.requested),
             finished:   count(q.finished),
-            queue:      normQueue(q.queue)
+            queue:      normQueue(q.queue),
+            quest:      typeof q.quest === 'string' && q.quest ? q.quest : null
         };
     }
 

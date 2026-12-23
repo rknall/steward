@@ -227,6 +227,64 @@ t.test('an adventure step without an item carries its filters, null when missing
     t.assert.strictEqual(JSON.stringify([s.end.typeString, s.end.modeString, s.end.tier]), '[null,null,null]');
 });
 
+// The rule of an end condition with every filter field set, unset ones as the
+// client fills them. A key set to undefined is a missing field.
+function ruleOf(end) {
+    var en = { type_string: '', mode_string: '', tier: -1, amount: 1 };
+    Object.keys(end).forEach(function (k) { en[k] = end[k]; });
+    return JSON.stringify(boot([]).Q.adventureRule(adventure(en)));
+}
+
+function ruleText(names, types, modes, level) {
+    return JSON.stringify({ names: names, types: types, modes: modes, level: level });
+}
+
+t.test('adventureRule reads names, types, modes and level of the end condition', function () {
+    t.assert.strictEqual(ruleOf({ item_string: 'TheSiege' }), ruleText(['TheSiege'], [], [], 0));
+    t.assert.strictEqual(ruleOf({ item_string: 'OldFriends,%Woodcutter' }), ruleText(['OldFriends', '%Woodcutter'], [], [], 0));
+    t.assert.strictEqual(ruleOf({ item_string: 'A, B' }), ruleText(['A', ' B'], [], [], 0));
+    t.assert.strictEqual(ruleOf({}), ruleText([], [], [], 0));
+    t.assert.strictEqual(ruleOf({ type_string: 'Mini,Mission', mode_string: 'pve,buff', tier: 9 }),
+        ruleText([], ['Mini', 'Mission'], ['pve', 'buff'], 9));
+});
+
+t.test('adventureRule: a tier of 0 or less is no gate', function () {
+    [-1, 0].forEach(function (tier) {
+        t.assert.strictEqual(JSON.parse(ruleOf({ tier: tier })).level, 0, String(tier));
+    });
+});
+
+t.test('adventureRule is null when a filter field was not read', function () {
+    ['item_string', 'type_string', 'mode_string', 'tier'].forEach(function (key) {
+        [undefined, null].forEach(function (v) {
+            var end = { item_string: 'TheSiege' };
+            end[key] = v;
+            t.assert.strictEqual(ruleOf(end), 'null', key + ' ' + v);
+        });
+    });
+    t.assert.strictEqual(ruleOf({ tier: NaN }), 'null');
+    t.assert.strictEqual(ruleOf({ tier: '9' }), 'null');
+});
+
+t.test('adventureRule of the older trigger form has a name only', function () {
+    var Q = boot([]).Q;
+    function of(name) {
+        return JSON.stringify(Q.adventureRule(stepsOf({
+            triggers: [{ triggerIdx: 0, type: 10, condition: 14, name_string: name, amount: 1 }], statuses: []
+        }).steps[0]));
+    }
+    t.assert.strictEqual(of('SurpriseAttack'), ruleText(['SurpriseAttack'], [], [], 0));
+    t.assert.strictEqual(of(''), ruleText([], [], [], 0));
+    t.assert.strictEqual(of(undefined), 'null');
+});
+
+t.test('adventureRule is null for every other step and for none', function () {
+    var b = boot([]);
+    t.assert.strictEqual(b.Q.adventureRule(null), null);
+    t.assert.strictEqual(b.Q.adventureRule(adventure({ action_string: 'buffapplied', item_string: 'Cake' })), null);
+    t.assert.strictEqual(b.Q.adventureRule(stepsOf({ triggers: [thrower('type', 0)] }).steps[0]), null);
+});
+
 t.test('other actions keep min as their count although they carry an amount', function () {
     ['produceditemlist', 'buffappliedonfriend', 'specialisttaskfinished'].forEach(function (action) {
         t.assert.strictEqual(adventure({ action_string: action, item_string: 'X', amount: 5 }).amount, null, action);

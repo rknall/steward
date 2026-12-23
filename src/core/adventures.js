@@ -8,6 +8,11 @@
  * The folder rules (type, event, campaign, Other fallback) live here too, so
  * the menu and the diagnostics dump share one answer to where an adventure
  * belongs.
+ *
+ * counts() answers whether finishing an adventure counts for a quest step, the
+ * way the client itself decides it. The split: which fields of a step carry
+ * the filters belongs to core/quests.js, whose adventureRule() gives them as a
+ * plain rule; comparing that rule with a definition belongs here.
  */
 
 (function (S) {
@@ -19,38 +24,63 @@
     // The host class whose singleton lists the open adventures.
     var ADVENTURE_MANAGER = 'com.bluebyte.tso.adventure.logic::AdventureManager';
 
+    // Adventures with their own way of playing. A step that accepts any
+    // adventure does not ask for one of these.
+    var SPECIAL_TYPES = ['Scenario', 'Venture'];
+
+    // Colonies. The client never counts them for a completed-adventure step.
+    var COLONY_TYPE = 'Expedition';
+
+    // The client's words for GetMode() 0 to 5, in that order.
+    var MODES = ['classic', 'expedition', 'pve', 'pvp', 'buff', 'mixed'];
+
+    // A list entry that starts with this matches as a part of a value.
+    var PART_MARK = '%';
+
     function str(fn) {
         try { return fn(); } catch (e) { return ''; }
     }
 
+    // The number fn gives, or null when it throws or gives anything else.
+    function num(fn) {
+        try {
+            var v = fn();
+            return S.kernel.is.finite(v) ? v : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // difficulty and mode are null when unreadable: 0 is a real value of both,
+    // and an unread level must not pass for a low one.
     function describe(d) {
         var name = str(function () { return d.mName_string; });
         // A definition without a name cannot be started or labelled.
         if (typeof name !== 'string' || name === '') return null;
-        var diff = 0;
         var req = false;
-        try { diff = d.GetDifficulty(); } catch (e1) { /* default */ }
-        try { req = !!d.GetRequiresEvent(); } catch (e2) { /* default */ }
+        try { req = !!d.GetRequiresEvent(); } catch (e) { /* default */ }
         return {
             name:          name,
             label:         S.core.locale.adn(name),
             type:          str(function () { return d.GetType_string(); }),
             campaign:      str(function () { return d.GetCampaign_string(); }),
-            difficulty:    diff,
+            theme:         str(function () { return d.GetTheme_string(); }),
+            mode:          num(function () { return d.GetMode(); }),
+            difficulty:    num(function () { return d.GetDifficulty(); }),
             requiresEvent: req
         };
     }
 
-    // Host type value -> menu folder label, in menu order. The keys are host
-    // GetType_string values taken from autoTSO ('Coop') and the wiki's
-    // data-type values, so they are provisional: 'Dump adventure and buff
-    // definitions' lists the real ones. Keyed by host enum string, never by
+    // Host type value -> menu folder label, in menu order, and one: the same
+    // for a single adventure inside a sentence. The client's GetType_string
+    // values are Coop, Expedition, Mini, Mission, Scenario and Venture; the
+    // other spellings are the wiki's. Keyed by host enum string, never by
     // adventure.
     var TYPE_FOLDERS = [
-        { label: 'Missions',      types: ['Mission'] },
-        { label: 'Mini-missions', types: ['MiniMission'] },
-        { label: 'Co-op missions', types: ['Coop', 'CoopMission'] },
-        { label: 'Ventures',      types: ['Venture'] }
+        { label: 'Missions',      one: 'mission',       types: ['Mission'] },
+        { label: 'Mini-missions', one: 'mini mission',  types: ['Mini', 'MiniMission'] },
+        { label: 'Co-op missions', one: 'co-op mission', types: ['Coop', 'CoopMission'] },
+        { label: 'Ventures',      one: 'venture',       types: ['Venture'] }
     ];
     var EVENTS_FOLDER = 'Events';
     var OTHER_FOLDER = 'Other';
@@ -66,24 +96,29 @@
 
     // A host type or folder label reduced to lower-case letters and digits,
     // without a plural s: 'MiniMission', 'Mini_Missions' and 'Mini-missions'
-    // all read 'minimission'. The host spelling of a type is not confirmed
-    // (see above), so a folder takes every spelling of its types and of its
-    // own label, and only a type matching none falls to Other.
+    // all read 'minimission'. A folder takes every spelling of its types and of
+    // its own label, and only a type matching none falls to Other.
     function typeKey(v) {
         return String(v).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/s$/, '');
     }
 
-    function typeFolder(type) {
+    // The TYPE_FOLDERS row of a host type, or null.
+    function typeRow(type) {
         if (type === null || type === undefined || type === '') return null;
         var key = typeKey(type);
         for (var i = 0; i < TYPE_FOLDERS.length; i++) {
             var f = TYPE_FOLDERS[i];
-            if (typeKey(f.label) === key) return f.label;
+            if (typeKey(f.label) === key) return f;
             for (var j = 0; j < f.types.length; j++) {
-                if (typeKey(f.types[j]) === key) return f.label;
+                if (typeKey(f.types[j]) === key) return f;
             }
         }
         return null;
+    }
+
+    function typeFolder(type) {
+        var row = typeRow(type);
+        return row ? row.label : null;
     }
 
     // The host's localised campaign name; an unknown key gives null, so the
@@ -95,6 +130,13 @@
             .replace(/_/g, ' ')
             .replace(/([a-z])([A-Z0-9])/g, '$1 $2')
             .replace(/([0-9])([A-Za-z])/g, '$1 $2');
+    }
+
+    // Text for one entry of a rule's types, which can be an adventure's type,
+    // its theme or its campaign.
+    function typeText(value) {
+        var row = typeRow(value);
+        return row ? row.one : campaignLabel(value);
     }
 
     // Folder labels from the top down for one adventure. A def of null is an
@@ -150,6 +192,81 @@
             return [];
         }
         return out;
+    }
+
+    // The described definition of one adventure through the client's own lookup,
+    // so nobody walks the whole map for one name. null when the name is unknown
+    // or cannot be read.
+    function definition(name) {
+        try {
+            var cls = game.def('AdventureSystem::cAdventureDefinition');
+            var find = S.kernel.hostRead.fn(cls, 'FindAdventureDefinition');
+            var d = find ? find.call(cls, name) : null;
+            return d ? describe(d) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // Whether one entry of a rule's list matches one of the values. A text that
+    // could not be read is '' here, so an empty value never matches.
+    function listHits(entries, values) {
+        for (var i = 0; i < entries.length; i++) {
+            var part = entries[i].charAt(0) === PART_MARK;
+            var text = part ? entries[i].substring(1) : entries[i];
+            for (var j = 0; j < values.length; j++) {
+                if (!values[j]) continue;
+                if (part ? String(values[j]).indexOf(text) !== -1 : values[j] === text) return true;
+            }
+        }
+        return false;
+    }
+
+    function modeFits(modes, mode) {
+        if (modes.length === 0) return true;
+        if (mode === null) return null;
+        return modes.indexOf(MODES[mode]) !== -1;
+    }
+
+    function levelFits(level, difficulty) {
+        if (level <= 0) return true;
+        return difficulty === null ? null : difficulty >= level;
+    }
+
+    // Whether finishing the adventure counts for the step the rule is from
+    // (S.core.quests.adventureRule): true, false, or null when that cannot be
+    // told, which never means yes. Names and types are joined by "or", both
+    // empty accept any; mode and level apply on top. level is compared with the
+    // adventure's difficulty, not with its difficulty tier or the player's level.
+    // Without a type a colony, scenario or venture could pass for a plain
+    // adventure, so an unread type leaves the answer open.
+    function counts(rule, def) {
+        if (!rule || !def) return null;
+        if (typeof def.type !== 'string' || def.type === '') return null;
+        if (typeKey(def.type) === typeKey(COLONY_TYPE)) return false;
+        var any = rule.names.length === 0 && rule.types.length === 0;
+        if (!any && !listHits(rule.names, [def.name]) &&
+            !listHits(rule.types, [def.type, def.theme, def.campaign])) return false;
+        var mode = modeFits(rule.modes, def.mode);
+        var level = levelFits(rule.level, def.difficulty);
+        if (mode === false || level === false) return false;
+        return (mode === null || level === null) ? null : true;
+    }
+
+    function isSpecial(def) {
+        if (!def) return false;
+        for (var i = 0; i < SPECIAL_TYPES.length; i++) {
+            if (typeKey(SPECIAL_TYPES[i]) === typeKey(def.type)) return true;
+        }
+        return false;
+    }
+
+    // True when the rule names this adventure, or its type, itself. A match by
+    // part, theme, campaign or mode is no explicit request.
+    function asksFor(rule, def) {
+        if (!rule || !def) return false;
+        return rule.names.indexOf(def.name) !== -1 ||
+            (!!def.type && rule.types.indexOf(def.type) !== -1);
     }
 
     function hasCampaign(def) {
@@ -316,10 +433,15 @@
         SCENARIOS_FOLDER: SCENARIOS_FOLDER,
         folderOrder:  folderOrder,
         campaignLabel: campaignLabel,
+        typeText:     typeText,
         folderPath:   folderPath,
         byName:       byName,
         hasCampaign:  hasCampaign,
         definitions:  definitions,
+        definition:   definition,
+        counts:       counts,
+        isSpecial:    isSpecial,
+        asksFor:      asksFor,
         isSelectable: isSelectable,
         selectable:   selectable,
         label:        label,

@@ -338,7 +338,7 @@ t.test('the last part of Panda is read, then the cage is used, then it is paid',
     assert.strictEqual(triggers(b, 5), '');
     plan(b);
     assert.strictEqual(triggers(b, 5), 'cage');
-    plans(b, 3);
+    plans(b, 3, b.api.SETTLE_MS);
     assert.strictEqual(triggers(b, 1), 'cage,panda');
     assert.strictEqual(sends(b), 5);
     assert.strictEqual(b.w.stock.Coin, 950);
@@ -384,10 +384,35 @@ t.test('a missing cage waits for the running order, is ordered once and used onc
     assert.strictEqual(applies(b).length, 0);
     assert.strictEqual(notes(b, PANDA).split(';')[0], 'BuffOwned: Waiting');
     quest(b, 'cage').statuses[0].status = 1;
-    plans(b, 6);
+    plans(b, 6, b.api.SETTLE_MS);
     assert.strictEqual(applies(b).length, 1);
     assert.strictEqual(orders(b), CAGE + ' 1');
     assert.strictEqual(triggers(b, 1), 'cage,panda');
+});
+
+t.test('no item is ordered, used or paid for in the wait after a claim, and one goes out after it', function () {
+    [['order', {}, function (b) { return orders(b); }, CAGE + ' 1'],
+     ['apply', { EffectBuffPandaCage: 1 }, function (b) { return String(applies(b).length); }, '1'],
+     ['pay', { EffectBuffPandaCage: 1 }, function (b) { return triggers(b, 5); }, 'cage']].forEach(function (c) {
+        var b = boot({ on: [PANDA], quests: QC.firstPartsDone().slice(0, 2), star: c[1] });
+        plan(b);
+        assert.strictEqual(triggers(b, 1), 'cub', c[0]);
+        // The next part is there and was read already.
+        var cage = quest(b, 'cage');
+        cage.mode = 3;
+        if (c[0] === 'order') cage.statuses[0].status = 0;
+        if (c[0] === 'pay') cage.statuses[1].status = 1;
+        var n = sends(b);
+        b.clock.t += b.api.SETTLE_MS - 1;
+        plan(b);
+        assert.strictEqual(sends(b), n, c[0]);
+        assert.strictEqual(row(b, PANDA).state, b.S.QuestState.Running, c[0]);
+        assert.strictEqual(row(b, PANDA).reason, null, c[0]);
+        b.clock.t += 1;
+        plan(b);
+        assert.strictEqual(sends(b), n + 1, c[0]);
+        assert.strictEqual(c[2](b), c[3], c[0]);
+    });
 });
 
 t.test('need and hold go in the pass the main quest finishes, also when a claim is due', function () {
@@ -978,10 +1003,13 @@ t.test('every kind is waited for, worked on or says why it is not', function () 
     var worked = ['BuffApplied', 'BuffProduced', 'BuffOwned', 'Paid', 'ResourcePaid', 'UnitPaid', 'SubQuest'];
     Object.keys(K).forEach(function (k) {
         if (worked.indexOf(k) >= 0) return;
-        var step = { idx: 0, kind: K[k], open: true, item: 'Fish', amount: 1, left: 1, status: 0, delta: 0 };
-        var got = b.api.work.canDo(step, { key: 'k', steps: [step] }, b.api.byId(WEDDING));
+        var step = {
+            idx: 0, kind: K[k], open: true, item: 'Fish', amount: 1, left: 1, status: 0, delta: 0,
+            trigger: { type: 10, name: 'Fish' }
+        };
+        var got = b.api.work.canDo(step, { key: 'k', name: WEDDING_QUEST, steps: [step] }, b.api.byId(WEDDING));
         var want = waits.indexOf(k) >= 0 ? true : {
-            Unknown: 'Unknown step', BuffPaid: 'not a payment steward can make'
+            Unknown: 'Unknown step', BuffPaid: 'not a payment steward can make', AdventureCompleted: 'User runs the map'
         }[k] || 'Not supported yet';
         assert.strictEqual(got, want, k);
     });
@@ -995,4 +1023,25 @@ t.test('a row runs while something is waited for and is blocked once only unsupp
     plan(b);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
     assert.strictEqual(sends(b), 0);
+});
+
+t.test('an adventure run is looked at only when nothing was applied, paid or ordered', function () {
+    var b = panda();
+    var asked = 0;
+    b.api.runs.plan = function () { asked++; };
+    var kinds = {};
+    for (var i = 0; i < 12; i++) {
+        var was = sends(b);
+        var before = asked;
+        plan(b);
+        // The game makes the ordered cage and closes the step that asks to have it.
+        b.w.queues[TYPE].splice(0).forEach(function (e) { put(b, e.type, e.amount); });
+        if (quest(b, 'cage') && starOf(b, CAGE)) quest(b, 'cage').statuses[0].status = 1;
+        assert.strictEqual(asked - before, sends(b) > was ? 0 : 1);
+        if (orders(b)) kinds.order = true;
+        if (applies(b).length) kinds.apply = true;
+        if (triggers(b, 5)) kinds.pay = true;
+        if (Object.keys(kinds).length === 3) break;
+    }
+    assert.deepStrictEqual(Object.keys(kinds).sort(), ['apply', 'order', 'pay']);
 });
