@@ -4,31 +4,31 @@
 > links to its issue under the master issue #16 (autoTSO parity).
 > Source: `autoTSO/user_auto.js` (8174 lines, single file).
 >
-> Purpose: catalogue every autoTSO subsystem so we don't ship Steward
-> v1.0 without realising we left out a daily-use feature. This is a
-> living document — update with each Steward release.
+> Purpose: catalog every autoTSO subsystem, so that we do not ship Steward v1.0
+> without knowing that we left out a daily-use feature. This is a
+> living document. Update it with each Steward release.
 
 ## Dashboard scope (current)
 
 Steward's dashboard mirrors autoTSO's tab structure with one omission and
 one addition:
 
-- **Status** — Steward-only. Surfaces master pause, modules running, queue
-  depth and live events. autoTSO has no equivalent.
+- **Status** — Steward-only. It shows the master pause, the modules that run,
+  the queue depth and live events. autoTSO has no equivalent.
 - **Specialists / Geologists / Quests / Buildings / Events** — mirror
-  autoTSO where it has the tab; Steward modules slot in.
+  autoTSO where it has the tab. Steward modules go into these tabs.
 - **Settings** — a separate dialog, not a tab. It holds the Logging,
   Scheduler and `misc` sections.
-- **Mail** — its own tab. The Mail module (#6) renders its card there; Trade is
-  won't do, see aTrade.
+- **Mail** — its own tab. The Mail module (#6) renders its card there. Trade is
+  won't do (see aTrade).
 
 ## Reading the table
 
 - **Status**:
   - `✓` — implemented in Steward and verified live
   - `~` — partially implemented (foundations there, surface incomplete)
-  - `✗` — not yet started; the issue link names where it is tracked
-  - `n/a` — autoTSO has it but we deliberately won't (security risk, replaced by host integration, won't do, etc.)
+  - `✗` — not yet started. The issue link names where it is tracked
+  - `n/a` — autoTSO has it, but we deliberately will not add it (security risk, replaced by host integration, won't do, etc.)
 - **Tier**: rough priority for the v0.5–v1.0 roadmap.
   - **must** — daily-use feature most autoTSO users actually run
   - **should** — common, but not blocking
@@ -37,7 +37,8 @@ one addition:
 
 ## Top-level toggles (autoTSO `aSession.isOn.*`)
 
-These are the master on/off switches autoTSO surfaces in the menu (`aUI.menu.featureLabel` / `toggleFeature`).
+These are the master on/off switches that autoTSO shows in the menu (`aUI.menu.featureLabel` /
+`toggleFeature`).
 
 | autoTSO flag | Subsystem | Steward equivalent | Status | Tier |
 |---|---|---|---|---|
@@ -100,7 +101,7 @@ These are the master on/off switches autoTSO surfaces in the menu (`aUI.menu.fea
 | `getActiveEvent(type)` (substring match against host event names) | `core/events.active()` + `liveEventNames()` | ✓ |
 | `isEventWithDepos()` | `core/events/refill.js` `depositEvent()`: the live event whose `depositInfo` (in `core/events/data.js`) names workyard buildings | ✓ |
 | `calculateDailyItems` (per-explorer skill-aware items/hour estimate) | `core/specialists.estimateEventItems()`: best task per explorer, summed, shown in the Events tab. Loot-count traits on the event tables are modelled (autoTSO does not); each explorer is counted on the task the dispatch chooser would send | ✓ |
-| `calculateDeposits` (Valentine flowers / HW pumpkins for the rest of event) | `core/events/refill.js` `rows()` / `compute()`: one row per placed field, shown in the Events tab by the `eventcalc` module with its deposit, production per 12 h and production until the shop closes (buffed value in parentheses while a production buff is active), and the refill with the current deposit subtracted | ✓ |
+| `calculateDeposits` (Valentine flowers / HW pumpkins for the rest of event) | `core/events/refill.js` `rows()` / `compute()`: one row per placed field. The `eventcalc` module shows each row in the Events tab with its deposit, production per 12 h and production until the shop closes (buffed value in parentheses while a production buff is active), and the refill with the current deposit subtracted | ✓ |
 
 ### aBuffs — Buffs System
 | autoTSO | Steward | Status |
@@ -146,14 +147,14 @@ These are the master on/off switches autoTSO surfaces in the menu (`aUI.menu.fea
 | Buildings list / search / by-grid / by-name | `core.buildings.*` | ✓ |
 | Production toggle (`SetProductionActiveCommand` / `SendServerAction(107)`) | `core.production.setActive` (action 107, verified on `IsProductionActive`; mining uses it) | ✓ |
 | `aBuildings.production.{order, info, inProgress, affordable}` | `orderIn`, `itemsOf` / `itemInfo`, `queuedIn`, `jointShortfalls` (all with a production type) | ✓ |
-| `manage()` periodic auto-production | `modules/production`: automatic queues (one order while the queue is idle), a row's buff on the highest-level building of a name, sent only after an automatic-queue order of that row is verified and only while the building shows no running buff (stricter than autoTSO, which buffs while the queue has entries), Bookbinder auto-complete (follows the Bookbinder row; a switch in the Settings tab). A Bookbinder automatic queue goes beyond autoTSO, which never orders books | ✓ |
+| `manage()` periodic auto-production | `modules/production`: automatic queues (one order while the queue is idle). A row's buff goes on the highest-level building of a name. It is sent only after an automatic-queue order of that row is verified, and only while the building shows no running buff (stricter than autoTSO, which buffs while the queue has entries). Bookbinder auto-complete follows the Bookbinder row and has a switch in the Settings tab. A Bookbinder automatic queue goes beyond autoTSO, which never orders books | ✓ |
 | `collectibles.{check, collect, lootables, buildings, manage}` | `modules/collect` (refined: pure-collectible focus, event-aware patterns) | ✓ |
 | `deposits.{removeDepleted, manage}` (geo dispatch + mine build/upgrade) | `modules/geologists` + `modules/mining` (build, upgrade, pause, buff); `removeDepleted` — (#15) | ~ |
 | `production.getBook` (Bookbinder / skill book special handling) | `core.production.bookInfo`; completion (message 141) pending live confirmation | ~ |
 | Timed production viewer (host `6-timed.js`) | "Steward production" window: Production Manager, Queues and Settings tabs | ✓ |
 | Buff application during production | `modules/mining` `tryBuff` + `core/buffs.building` (mines and masons, per deposit type) | ✓ |
 
-Buffs on continuous (non-queue) production buildings, such as sawmills and farms, stay with `runProduction` (#17). The production module buffs only the producer of a queue that has entries. Adventures' Produce and Retrain steps are not yet on the planner and the demand ledger; adventures only holds troops while a run is active.
+Buffs on continuous (non-queue) production buildings, such as sawmills and farms, stay with `runProduction` (#17). The production module buffs only the producer of a queue that has entries. Adventures' Produce and Retrain steps are not yet on the planner and the demand ledger. Adventures only holds troops while a run is active.
 
 ### aMail — Mail Automation
 | autoTSO | Steward | Status |
@@ -250,8 +251,8 @@ Buffs on continuous (non-queue) production buildings, such as sawmills and farms
 
 | Improvement | Where |
 |---|---|
-| Modal-aware queue (collect doesn't yank user windows) | `60_queue.js:visibleDialogs` |
-| Module busy contract (no plan-ing while previous cycle drains) | `50_scheduler.js` |
+| Modal-aware queue (collect does not close user windows) | `60_queue.js:visibleDialogs` |
+| Module busy contract (no planning while the previous cycle drains) | `50_scheduler.js` |
 | Per-module queue cancellation | `60_queue.js:cancelByModule` |
 | Master pause toggle persisted across restart | `90_ui_shell.js` |
 | DEBUG-level logging gating (off by default) | `20_logger.js` |
@@ -292,6 +293,6 @@ If we want Steward at "daily-use parity" with autoTSO, this is the rough sequenc
 ## Explicit non-goals
 
 - **Trade** — closed on purpose (#21).
-- **Native process restart** — security risk; users can restart their client themselves.
-- **Pathfinder integration** — autoTSO requires a separate userscript; defer.
+- **Native process restart** — security risk. Users can restart their client themselves.
+- **Pathfinder integration** — autoTSO requires a separate userscript. The integration is deferred.
 - **Per-feature start/stop labels** — Steward's pause toggle covers the common case.

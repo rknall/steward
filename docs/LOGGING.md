@@ -14,13 +14,13 @@ Steward.kernel.log.isEnabled(category)          // gate expensive log constructi
 Steward.kernel.debug.isEnabled(category)        // also checks the debug master switch
 ```
 
-`category` is an arbitrary string, conventionally the module ID (`'collect'`, `'scheduler'`, `'buildings'`). Multiple values are joined with single spaces.
+`category` is an arbitrary string, by convention the module ID (`'collect'`, `'scheduler'`, `'buildings'`). The logger joins multiple values with single spaces.
 
 ### When to use which level
 
 | Level   | Use for                                                             | Example                                          |
 |---------|---------------------------------------------------------------------|--------------------------------------------------|
-| `debug` | Per-tick / per-action chatter that's only useful while diagnosing.  | scheduler tick, ui menu rebuilds, per-action collect lines |
+| `debug` | Per-tick / per-action chatter that is only useful while you diagnose.  | scheduler tick, ui menu rebuilds, per-action collect lines |
 | `log`   | One-shot or rate-limited events meaningful at runtime.              | "module registered", "boot complete", "queued N actions"  |
 | `warn`  | Recoverable surprises — game API quirks, malformed input.           | "buildings.list threw, returning empty"          |
 | `error` | Things that broke; user action may be needed.                       | "settings.json read failed", "module plan threw" |
@@ -43,8 +43,8 @@ Settings live under `Steward.kernel.settings.read('logger')` (mapped to `'stewar
 
 | Key            | Default | Meaning                                                         |
 |----------------|---------|-----------------------------------------------------------------|
-| `enabled`      | `true`  | Master switch. `false` disables both console and file output.   |
-| `debugEnabled` | `false` | When `true`, DEBUG-level lines are emitted; otherwise dropped.  |
+| `enabled`      | `true`  | Master switch. `false` turns off both console and file output.   |
+| `debugEnabled` | `false` | When `true`, the logger writes DEBUG-level lines. Otherwise it drops them.  |
 | `categories`   | `{}`    | Per-category enable map. A missing key defaults to `true`.      |
 | `fileEnabled`  | `true`  | Whether to also write to disk.                                  |
 | `maxFileSizeKB`| `5120`  | Rotate the file when it grows past this size. `0` = no size rotation. |
@@ -91,17 +91,17 @@ When the logger boots, it writes one of these to the console sink so users can c
 
 The tags are the values of `Steward.LogLevel` (kernel/15_enums.js). The file API's low-level notes use the same strings, so a tag means the same thing wherever it is printed.
 
-To find the absolute path programmatically, call this after boot (it returns `null` when no writable location exists):
+To find the absolute path in code, call this after boot. It returns `null` when no writable location exists:
 
 ```js
 Steward.kernel.log.filePath()
 ```
 
-Directory creation walks the parents, because `air.File.createDirectory()` is not recursive: `steward/` is created before `steward/logs/`.
+Directory creation walks the parents, because `air.File.createDirectory()` is not recursive. So `steward/` is created before `steward/logs/`.
 
 ### Why not alongside autoTSO?
 
-autoTSO writes to `applicationDirectory/auto/logs/console.log`, and that works because it **bypasses AIR's application-content security check** by round-tripping through `.nativePath`:
+autoTSO writes to `applicationDirectory/auto/logs/console.log`. That works because it **bypasses AIR's application-content security check**. It does this with a round trip through `.nativePath`:
 
 ```js
 // autoTSO pattern:
@@ -109,15 +109,15 @@ var path = air.File.applicationDirectory.resolvePath('auto/logs/console.log').na
 var file = new air.File(path);   // ← new File from a path string, not a resolvePath result
 ```
 
-`applicationDirectory.resolvePath(...)` returns a File object that AIR has marked as "application content" — writing to it throws `SecurityError: fileWriteResource`. Constructing a new `air.File(stringPath)` bypasses the marker because the resulting File object isn't classified as application content. Same path on disk, different AIR-internal flag.
+`applicationDirectory.resolvePath(...)` returns a File object that AIR has marked as "application content", so a write to it throws `SecurityError: fileWriteResource`. A new `air.File(stringPath)` bypasses the marker, because AIR does not classify the new File object as application content. The path on disk is the same, but the AIR-internal flag is different.
 
 Steward uses the same round trip, in `Steward.kernel.files.appFile`, so its logs sit under the install folder next to autoTSO's `auto/` folder. `applicationStorageDirectory` is the fallback when the install folder refuses the write.
 
-Settings remain delegated to the host's `settings` global (which uses its own per-profile path under `applicationDirectory` — and the host similarly bypasses the security check via the same `.nativePath` trick). Logs and settings are unrelated path-wise.
+The host's `settings` global still handles the settings. It uses its own per-profile path under `applicationDirectory`. The host also bypasses the security check, with the same `.nativePath` trick. The paths of the logs and the settings are not related.
 
 ### Rotation
 
-Either trigger rotates the file: it grew past `maxFileSizeKB`, or (with `rotateDaily`) its last write was on an earlier day. The two are independent; either can be off. Rotation is driven by writes, so a quiet log rotates at its first line after midnight, not at midnight itself.
+Either trigger rotates the file: it grew past `maxFileSizeKB`, or (with `rotateDaily`) its last write was on an earlier day. The two triggers are independent. Either one can be off. Writes drive the rotation, so a quiet log rotates at its first line after midnight, not at midnight itself.
 
 ```
 console.log              # current
@@ -127,9 +127,9 @@ console.log.2
 console.log.<keepRotated>
 ```
 
-The oldest is deleted before the chain shifts. With `keepRotated` at `0` no rotated file is kept. Lowering `keepRotated` deletes the excess files when the setting is saved.
+The oldest is deleted before the chain shifts. With `keepRotated` at `0` no rotated file is kept. If you lower `keepRotated`, the excess files are deleted when the setting is saved.
 
-If a rotation fails, history stays intact, the line that triggered it is still written, and the next attempt happens after a minute. While a rotation is in flight the current file is moved aside to `console.log.rotating`. That file may exist briefly, or remain after a failure, and goes through the chain at the next rotation.
+If a rotation fails, history stays intact and the line that triggered the rotation is still written. The next attempt then happens after a minute. While a rotation is in flight the current file is moved aside to `console.log.rotating`. That file may exist briefly, or remain after a failure. It goes through the chain at the next rotation.
 
 Disk use is bounded by `(keepRotated + 1) * maxFileSizeKB`, 40 MB with the defaults.
 
@@ -190,7 +190,7 @@ Examples:
 
 `<s>` is whole seconds, `<m>` whole minutes. No line is written per 2 s poll.
 
-`tick threw` and `runOne threw` each use one `S.kernel.log.limited(ms)` limiter (kernel/20_logger.js), which writes at most one line per `LOG_REPEAT_MS` and adds `(<n> more since the last line)` when lines were held back. `S.kernel.log.gate(ms)` is the shared stamp-and-held core of `limited`, for callers that must decide whether a line is due before building it: its pass returns -1 when held back, else the number held since the last pass. The deferral repeat keeps its own stamp, since it repeats a state line.
+`tick threw` and `runOne threw` each use one `S.kernel.log.limited(ms)` limiter (kernel/20_logger.js). It writes at most one line per `LOG_REPEAT_MS`. When lines were held back, it adds `(<n> more since the last line)`. `S.kernel.log.gate(ms)` is the shared core of `limited` and keeps the stamp and the held count. It is for callers that must decide whether a line is due before they build it. Its pass returns -1 when the line is held back, else the number held since the last pass. The deferral repeat keeps its own stamp, because it repeats a state line.
 
 Examples:
 
@@ -199,7 +199,7 @@ Examples:
 [LOG]   [2026-04-26 14:32:01] [queue] deferring 3 action(s): dialog visible: #steward-production
 ```
 
-Reading a stall: no heartbeat for more than 15 min means the timer stopped. A `deferring` line with no `resumed` means a dialog holds the queue. A `second hide` WARN marks the moment the stage may have been wedged.
+To read a stall, use these signs. No heartbeat for more than 15 min means the timer stopped. A `deferring` line with no `resumed` means a dialog holds the queue. A `second hide` WARN marks the moment the stage may have been wedged.
 
 ## Mail lines
 
@@ -227,20 +227,20 @@ The logger writes to (in order):
 1. **In-client JS console** via `air.Introspector.Console` when present (host-provided debug console). Falls back to `debug()` if available.
 2. **Log file** at the path above, when `fileEnabled` is `true`.
 
-Sinks fail safely — if the file write throws, the console write still happens. The kernel never raises a logger failure to module code.
+Sinks fail safely. If the file write throws, the console write still happens. The kernel never raises a logger failure to module code.
 
 ## Conventions
 
-- Use the module ID as the category. Don't reuse another module's category. The production module and the production core (queue readers, planner, demand ledger, complete and on/off actions) log under `production`; the diagnostics dump of the production queues logs under `diag:production`. The mail module and the mail core (headers, bodies, the dismiss, trade and invite defs and their action-log lines) log under `mail`; see Mail lines.
+- Use the module ID as the category. Do not reuse another module's category. The production module and the production core (queue readers, planner, demand ledger, complete and on/off actions) log under `production`. The diagnostics dump of the production queues logs under `diag:production`. The mail module and the mail core (headers, bodies, the dismiss, trade and invite defs and their action-log lines) log under `mail`. See Mail lines.
 - Reserve `kernel:*` prefixes for internal kernel logging (`scheduler`, `queue`, `lifecycle`).
-- Don't `try/catch` around `Steward.kernel.log` — the logger swallows its own failures.
-- Don't log at INFO level inside hot loops. The scheduler tick writes no INFO line per cycle; its only INFO line is the rate-limited heartbeat.
-- A condition that can repeat every tick logs through `S.kernel.log.limited`, or through `S.kernel.log.gate` when the caller must decide before building the line, never a hand-kept stamp and counter.
-- Errors caught from game APIs should be logged at ERROR with category context, then handled — never re-thrown into the kernel tick.
+- Do not put `try/catch` around `Steward.kernel.log`, because the logger swallows its own failures.
+- Do not log at INFO level inside hot loops. The scheduler tick writes no INFO line per cycle. Its only INFO line is the rate-limited heartbeat.
+- Log a condition that can repeat every tick through `S.kernel.log.limited`. When the caller must decide before it builds the line, use `S.kernel.log.gate` instead. Never use a hand-kept stamp and counter for this.
+- Errors caught from game APIs should be logged at ERROR with category context, and then handled. Never re-throw them into the kernel tick.
 
 ## What this replaces
 
-autoTSO had two parallel systems: `aDebug` (category-based) and `aConsoleLogger` (rotating file). Steward unifies both behind `Steward.kernel.log` and lets configuration distinguish them. Reference for the autoTSO patterns we're collapsing:
+autoTSO had two parallel systems: `aDebug` (category-based) and `aConsoleLogger` (rotating file). Steward unifies both behind `Steward.kernel.log` and lets configuration distinguish them. These are the references for the autoTSO patterns that Steward merges:
 
 - `autoTSO/user_auto.js:358` — `aDebug`
 - `autoTSO/docs/LOGGING.md` — original logging design

@@ -16,7 +16,7 @@ src/modules/<id>/
     └── img/      # Screenshots for that page (optional)
 ```
 
-You can split into more files if the module grows; the build picks them up alphabetically per directory. Just make sure `module.js` is concatenated last so its `register` call sees the rest of the module's helpers.
+If the module grows, you can split it into more files. The build picks them up alphabetically per directory. Just make sure `module.js` is concatenated last so its `register` call sees the rest of the module's helpers.
 
 ## The minimum viable module
 
@@ -34,7 +34,7 @@ You can split into more files if the module grows; the build picks them up alpha
 })(Steward);
 ```
 
-That's a complete module. After `npm run build` it'll be bundled into `user_steward.js` and the kernel will call its `plan` once per tick.
+That is a complete module. After `npm run build`, the module is part of the `user_steward.js` bundle, and the kernel will call its `plan` once per tick.
 
 ## Anatomy of a real module: `collect`
 
@@ -117,20 +117,20 @@ See [`SCHEDULER.md`](SCHEDULER.md) for the contract details.
 
 ## Settings
 
-Modules own their settings schema. Read and write through the kernel, namespaced by module id:
+Modules own their settings schema. Read and write through the kernel. The module id is the namespace:
 
 ```js
 var s = Steward.kernel.settings.read('collect');     // returns object or null
 Steward.kernel.settings.write('collect', { enabled: true, pickups: false });
 ```
 
-The kernel persists settings to a single JSON file on disk. Don't write outside your module's namespace.
+The kernel persists settings to a single JSON file on disk. Do not write outside the namespace of your module.
 
 ### Defaulting
 
 Two patterns are common:
 
-**Lazy:** `read()` returns `null` until first write; the module lays its stored values over the defaults on each call with the kernel merge.
+**Lazy:** `read()` returns `null` until the first write. On each call, the module uses the kernel merge to lay its stored values over the defaults.
 
 ```js
 function settings() {
@@ -138,15 +138,15 @@ function settings() {
 }
 ```
 
-`merged(id, defaults, opts)` returns a fresh deep copy (`Steward.kernel.settings.copy(v)` is the same JSON copy), so the caller may change it freely. With no options, defaults come first and every stored key wins, whatever its type. Options:
+`merged(id, defaults, opts)` returns a fresh deep copy, so the caller may change it freely. `Steward.kernel.settings.copy(v)` is the same JSON copy. With no options, defaults come first and every stored key wins, whatever its type. Options:
 
-- `only: true`: keep only keys the defaults declare; a stored extra key is dropped.
+- `only: true`: keep only keys that the defaults declare. A stored extra key is dropped.
 - `typed: true` (with `only`): a stored value wins only when its type equals the default's type.
-- `rows: { <key>: mode }`: the named key holds a map of rows merged per row. `'replace'`: a stored row replaces the default row whole. `'fields'`: a stored object row is laid over the default row field by field, and a stored-only row passes through raw. `{ template: T }`: each row is `T`, then the default row, then the stored row.
+- `rows: { <key>: mode }`: the named key holds a map of rows, and the merge works row by row. `'replace'`: a stored row replaces the default row whole. `'fields'`: the merge lays a stored object row over the default row field by field. A stored-only row passes through raw. `{ template: T }`: each row is `T`, then the default row, then the stored row.
 
-Keep exactly one reader per module, in the file that owns it. Other files call that export at call time (`S.modules.<id>.readSettings()`) and never repeat the merge or fall back to the raw defaults. Delay defaults (`dispatchDelay`, `actionDelay`) derive from `Steward.kernel.TIMEOUTS.QUEUE_ACTION_GAP_MS` (1500) instead of a literal.
+Keep exactly one reader per module, in the file that owns it. Other files call that export at call time (`S.modules.<id>.readSettings()`). They never repeat the merge or fall back to the raw defaults. Delay defaults (`dispatchDelay`, `actionDelay`) derive from `Steward.kernel.TIMEOUTS.QUEUE_ACTION_GAP_MS` (1500) instead of a literal.
 
-**Eager:** seed defaults in the `boot` hook so subsequent reads always return populated data.
+**Eager:** seed defaults in the `boot` hook, so later reads always return populated data.
 
 ```js
 boot: function () {
@@ -156,9 +156,9 @@ boot: function () {
 
 `seed` writes only if nothing usable is stored or a default key is missing. A stored value always wins.
 
-Eager is friendlier for debugging — you can inspect `settings.json` and see what every module expects. Prefer it.
+Eager is friendlier for debugging, because you can inspect `settings.json` and see what every module expects. Prefer it.
 
-`write` deep-merges into the stored object, so a key or array entry that was stored once is not removed by a later `write` that leaves it out. Records a module creates and deletes (for example adventure run templates, one JSON file per record) do not belong in settings. Keep them in files under `Steward.kernel.files.stewardDir('<module>/<folder>')`, which returns `{ dir, where }` or `null`, and write each one with `Steward.kernel.files.writeText`. A module's run state that must survive a client restart is the same case (the adventures run file, `run.json`): it goes in a steward file written with `writeText`, not in settings. A small record can use its own settings namespace (quests uses `questsState`). Publish the name as `STATE_NS` on the module's `S.modules` entry. Then the settings backups do not include it, and a restore keeps it.
+`write` deep-merges into the stored object. If a later `write` leaves out a key or array entry that was stored once, the stored one is not removed. Records that a module creates and deletes (for example adventure run templates, one JSON file per record) do not belong in settings. Keep them in files under `Steward.kernel.files.stewardDir('<module>/<folder>')`, which returns `{ dir, where }` or `null`. Write each one with `Steward.kernel.files.writeText`. Run state that must survive a client restart is the same case (the adventures run file, `run.json`). It goes in a steward file written with `writeText`, not in settings. A small record can use its own settings namespace (quests uses `questsState`). Publish the name as `STATE_NS` on the module's `S.modules` entry. Then the settings backups do not include the namespace, and a restore keeps it.
 
 ## Enqueueing actions
 
@@ -177,25 +177,25 @@ Steward.kernel.queue.action('collect', function (params) {
 });
 ```
 
-The kernel paces action execution; one `plan` call can enqueue dozens, the queue drains FIFO.
+The kernel paces action execution. One `plan` call can enqueue dozens of actions. The queue drains FIFO.
 
 ### Cancelling on disable
 
-When your module exposes an "off" switch, drop pending queued actions immediately so users don't see your work continue for tens of seconds after they disable you:
+When your module exposes an "off" switch, drop pending queued actions immediately. Then users do not see your work continue for tens of seconds after they disable you:
 
 ```js
 S.kernel.queue.cancelByModule('your-module-id');
 ```
 
-Actions enqueued from inside your `plan()` or `boot()` are automatically tagged with your module's id — you don't pass it explicitly. See `SCHEDULER.md` for the full contract.
+The kernel automatically tags actions enqueued from inside your `plan()` or `boot()` with the id of your module. You do not pass it explicitly. See `SCHEDULER.md` for the full contract.
 
 ### Plan is transactional — write it that way
 
 `plan()` runs once per cycle. Once it returns, the kernel will **not** call it again until every action it enqueued has completed (or been cancelled). Implications:
 
-- **Don't worry about re-entry.** You can safely scan game state and enqueue everything you found; the busy contract guarantees no second invocation racing with the first.
-- **Long-running game operations** that aren't fully represented in the queue (an adventure mid-flight, a production order placed) need additional gating in `isReady`. Return `false` while the operation is in progress; return `true` when it completes or is cancelled.
-- **Don't enqueue a "watcher" that re-enqueues itself forever.** The natural cycle is: scan → enqueue → drain → become idle → next tick re-evaluates `isReady`. If you need periodic checks during a long operation, that's `isReady`'s job, not the queue's.
+- **Don't worry about re-entry.** You can safely scan game state and enqueue everything you found. The busy contract guarantees that no second invocation races with the first.
+- **Long-running game operations** that the queue does not fully represent (an adventure mid-flight, a production order placed) need additional gating in `isReady`. Return `false` while the operation is in progress; return `true` when it completes or is cancelled.
+- **Don't enqueue a "watcher" that re-enqueues itself forever.** The natural cycle is: scan → enqueue → drain → become idle → next tick re-evaluates `isReady`. If you need periodic checks during a long operation, that is the job of `isReady`, not of the queue.
 
 See `SCHEDULER.md` "Module busy contract" for the full mechanism.
 
@@ -207,22 +207,22 @@ Steward.kernel.warn('collect', 'unexpected building shape:', JSON.stringify(b));
 Steward.kernel.error('collect', 'failed to read game state:', e);
 ```
 
-Use your module's `id` as the category. Don't log inside hot loops.
+Use the `id` of your module as the category. Do not log inside hot loops.
 
 ## UI
 
 A module shows things in the native menu and the dashboard through two optional fields of its register spec.
 
-- `ui` adds a section to one dashboard tab. `tab` is one of `specialists`, `geologists`, `mining`, `buildings`, `mail`, `events`, `production`, `quests` or `misc`. The Overview is built by the dashboard and is not a tab a module can target. `misc` renders on the Settings screen, for tools and module settings that need no dashboard tab (the diagnostics probes, the adventures stuck-step limit). `section.id` only has to be unique. It is not the settings buffer key: the buffer namespace is the module `id` (`collect` registers section `collect_pickups` and its buffer is `collect`). `render($main, h)` runs when the screen draws the section; `h` is `S.kernel.ui.helpers` (see below).
-- Section fields: `title` is the native quick-toggle label, so never change it for a module with an `enabled` flag; `heading` is the optional card, tile, nav and footer name (default `title`); `icon` is one Unicode glyph; `summary(h)` returns the compact strip text and reads the buffer through `h`; `side($side, h)` fills an optional settings column (split layout), with `wide: true` for the wider column; `render($main, h)` is required and fills the right column when `side` exists, else the whole panel; `tiles(h)` returns Overview tiles `{ title, icon, lines, badge, links, toggle }`; `runsNow: true` (misc only) lists the section under "Runs at once" and sets the footer note. There is no per-section action button: a module draws its own runs-now buttons with `h.button` and marks them with `h.now()`.
-- `ui.dashboard` picks the window that shows the section and the module's Overview tiles: `Steward.Dashboard.General` (the Steward dashboard, and the default when the key is missing) or `Steward.Dashboard.Economy` (the Economy Advisor window, opened from its own `~Steward~` menu entry). Values come from the enum in `src/kernel/15_enums.js`. An unknown value is logged and treated as General, and the section is kept. The module declares it once at registration; it is fixed then and is not user-configurable. Misc tiles follow the same rule. A tab used by both windows shows on each with only that window's sections. The menu entry of a window with no module is greyed out.
-- Use `title` for the native label and `heading` when the card needs a different name; the footer names a module's unsaved changes by `heading`.
-- Hover hints: every steward window shows an element's `title` as a Bootstrap tooltip (AIR draws no native one). A module only sets `title` on the element or the helper option that sets it; no `data-toggle` or per-element tooltip call is needed, and it also covers elements drawn after a redraw. A `title` that repeats the start of a table cell's own text shows only when the cell truncates it. The mechanism is `S.kernel.ui.tips` in `src/kernel/90_ui_shell.js`; never bind a tooltip to `body`.
-- Helpers: layout `card`, `subHead`, `field`, `grid`, `toolRow`, `banner`, `empty`; controls `toggle`, `input`, `number`, `dropdown`, `button`, `link`, `chips` (items may carry `active: true` for multi-select); data `table` (a row may be `{ span }` for one full-width cell), `stats`, `badge`, `statusBadge`, `now`, `duration`, `clock`; buffer `settings`, `update`, `set`, `get`, `shown`, `escape`, `isChanged`, `baseline`, `fit`.
-- `h.clock` and `h.duration` delegate to `Steward.kernel.text`. A module builds any other time, minute or plural text with those helpers (`Steward.kernel.text.clock`, `minText`, `plural` and so on) instead of keeping a local copy.
-- Bound controls take `ns` (the module id) and `path` (dotted). On a change they write the value to the buffer through `h.set` (or `opts.write(value)`), mark themselves `steward-dirty` when it differs from the stored value, then call `opts.onChange`. A reverted value counts as no change.
-- `baseline(ns, shown)` tells the buffer what the screen shows when that differs from the stored value (defaults merged in by the module's own reader). Call it once in `render` before drawing, so showing a default never counts as an unsaved change. `h.shown(ns, readSettings(), rows)` returns the values a view draws: the buffer laid over the merged settings (a copy, the buffer is never written). `rows` takes `'fields'` or `'replace'` per key, like the merge.
-- Escaping: every string passed to a helper goes in as text. Only table cells written `{ html: '...' }` take markup, and the caller must have run `h.escape` on every user string in them.
+- `ui` adds a section to one dashboard tab. `tab` is one of `specialists`, `geologists`, `mining`, `buildings`, `mail`, `events`, `production`, `quests` or `misc`. The Overview is built by the dashboard and is not a tab a module can target. `misc` renders on the Settings screen. It is for tools and module settings that need no dashboard tab (the diagnostics probes, the adventures stuck-step limit). `section.id` only has to be unique. It is not the settings buffer key. The buffer namespace is the module `id` (`collect` registers section `collect_pickups` and its buffer is `collect`). `render($main, h)` runs when the screen draws the section; `h` is `S.kernel.ui.helpers` (see below).
+- Section fields: `title` is the native quick-toggle label, so never change it for a module with an `enabled` flag. `heading` is the optional card, tile, nav and footer name (default `title`). `icon` is one Unicode glyph. `summary(h)` returns the compact strip text and reads the buffer through `h`. `side($side, h)` fills an optional settings column (split layout), with `wide: true` for the wider column. `render($main, h)` is required. It fills the right column when `side` exists, else the whole panel. `tiles(h)` returns Overview tiles `{ title, icon, lines, badge, links, toggle }`. `runsNow: true` (misc only) lists the section under "Runs at once" and sets the footer note. There is no per-section action button. A module draws its own runs-now buttons with `h.button` and marks them with `h.now()`.
+- `ui.dashboard` picks the window that shows the section and the module's Overview tiles: `Steward.Dashboard.General` (the Steward dashboard, and the default when the key is missing) or `Steward.Dashboard.Economy` (the Economy Advisor window, opened from its own `~Steward~` menu entry). Values come from the enum in `src/kernel/15_enums.js`. The kernel logs an unknown value, treats it as General and keeps the section. The module declares `ui.dashboard` once at registration. It is fixed then, and the user cannot configure it. Misc tiles follow the same rule. A tab that both windows use shows on each with only the sections of that window. The menu entry of a window with no module is greyed out.
+- Use `title` for the native label. Use `heading` when the card needs a different name. The footer names the unsaved changes of a module by `heading`.
+- Hover hints: every steward window shows the `title` of an element as a Bootstrap tooltip (AIR draws no native one). A module only sets `title` on the element or the helper option that sets it. No `data-toggle` or per-element tooltip call is needed, and the tooltip also covers elements drawn after a redraw. If a `title` repeats the start of a table cell's own text, it shows only when the cell truncates that text. The mechanism is `S.kernel.ui.tips` in `src/kernel/90_ui_shell.js`. Never bind a tooltip to `body`.
+- Helpers. Layout: `card`, `subHead`, `field`, `grid`, `toolRow`, `banner`, `empty`. Controls: `toggle`, `input`, `number`, `dropdown`, `button`, `link`, `chips` (items may carry `active: true` for multi-select). Data: `table` (a row may be `{ span }` for one full-width cell), `stats`, `badge`, `statusBadge`, `now`, `duration`, `clock`. Buffer: `settings`, `update`, `set`, `get`, `shown`, `escape`, `isChanged`, `baseline`, `fit`.
+- `h.clock` and `h.duration` delegate to `Steward.kernel.text`. A module builds any other time, minute or plural text with those helpers (`Steward.kernel.text.clock`, `minText`, `plural` and so on). It does not keep a local copy.
+- Bound controls take `ns` (the module id) and `path` (dotted). On a change they write the value to the buffer through `h.set` (or `opts.write(value)`). They mark themselves `steward-dirty` when the value differs from the stored value. Then they call `opts.onChange`. A reverted value counts as no change.
+- `baseline(ns, shown)` tells the buffer what the screen shows when that differs from the stored value. The values differ when the module's own reader merges in defaults. Call it once in `render` before drawing, so showing a default never counts as an unsaved change. `h.shown(ns, readSettings(), rows)` returns the values that a view draws: the buffer laid over the merged settings. The result is a copy, and the buffer is never written. `rows` takes `'fields'` or `'replace'` per key, like the merge.
+- Escaping: every string that you pass to a helper goes in as text. Only table cells written `{ html: '...' }` take markup, and the caller must have run `h.escape` on every user string in them.
 
 ```js
 // shape only
@@ -266,30 +266,30 @@ S.kernel.register({
 });
 ```
 
-`S.kernel.ui.openDashboard(tab[, dashboard])` opens a dashboard window on `tab`. With `dashboard` (a `Steward.Dashboard` value) it opens that window. Without it, the window is the general one when a general module is on the tab, otherwise the first window that has a module on the tab, and the general window when no window has one. A tile's `{ tab }` link uses the same call when the tab is shown on the other window.
+`S.kernel.ui.openDashboard(tab[, dashboard])` opens a dashboard window on `tab`. With `dashboard` (a `Steward.Dashboard` value), it opens that window. Without `dashboard`, it opens the general window when a general module is on the tab. Otherwise, it opens the first window that has a module on the tab, and the general window when no window has one. The `{ tab }` link of a tile uses the same call when the tab is shown on the other window.
 
-Menu items come in four shapes: an action `{ label, onSelect }`, a separator `{ separator: true }`, a display-only line `{ label, enabled: false }` (no `onSelect`) and a submenu `{ label, items: [...] }`. A submenu's children use the same four shapes and are normalised the same way; the submenu itself has no `onSelect`, is always enabled, and is dropped with a warning when it has no valid children. It is built with its parent and refreshed with it. An action may also set `enabled` to a function `enabled(pass)`, beside `onSelect`. The kernel evaluates it with the labels and writes the flag only when it changes. Without a function, actionable items stay enabled, and an item that depends on game state reports that itself when selected, as the event calculator's estimate alert does.
+Menu items come in four shapes: an action `{ label, onSelect }`, a separator `{ separator: true }`, a display-only line `{ label, enabled: false }` (no `onSelect`) and a submenu `{ label, items: [...] }`. The children of a submenu use the same four shapes, and the kernel normalizes them the same way. The submenu itself has no `onSelect` and is always enabled. The kernel drops it with a warning when it has no valid children. The kernel builds the submenu with its parent and refreshes it with the parent. An action may also set `enabled` to a function `enabled(pass)`, beside `onSelect`. The kernel evaluates it with the labels and writes the flag only when it changes. Without a function, actionable items stay enabled. An item that depends on game state then reports that itself when selected, as the estimate alert of the event calculator does.
 
-A module may declare `barMenu: { title, items }` to add a root item beside `~Steward~`, validated like its submenus. It is refreshed when the bar opens and never on the tick, so its labels and enabled flags are current at each open. Rebuild its items with `S.kernel.ui.refreshBarMenu(id)` only on a user action, never from the tick. In linear menu style it lands in Tools with `~Steward~`. A `barMenu` may also declare `visible: function ()`: while it returns false the entry stays built but out of the bar, and the module moves it in and out with `S.kernel.ui.showBarMenu(id, on)`. Moving an entry creates no native object, so this may run from `plan()`; a rebuild does not, and stays on a user action. `src/modules/adventures/runmenu.js` is the example; it groups its stage rows into submenus this way.
+A module may declare `barMenu: { title, items }` to add a root item beside `~Steward~`. The kernel validates it like the submenus of the module. The kernel refreshes it when the bar opens and never on the tick, so its labels and enabled flags are current at each open. Rebuild its items with `S.kernel.ui.refreshBarMenu(id)` only on a user action, never from the tick. In linear menu style it lands in Tools with `~Steward~`. A `barMenu` may also declare `visible: function ()`. While it returns false, the entry stays built but out of the bar, and the module moves it in and out with `S.kernel.ui.showBarMenu(id, on)`. Moving an entry creates no native object, so this may run from `plan()`. A rebuild does not run from `plan()`, and stays on a user action. `src/modules/adventures/runmenu.js` is the example. It groups its stage rows into submenus this way.
 
-`label` may be a function `label(pass)` returning the text. The kernel re-evaluates label functions on the 5 s status tick and writes only text that changed, in place. `pass` is one plain object shared by all label functions of the module within a single pass, so an expensive read can be cached on it (`pass.maps = ...`) instead of repeated per item.
+`label` may be a function `label(pass)` that returns the text. The kernel re-evaluates label functions on the 5 s status tick and writes only text that changed, in place. `pass` is one plain object shared by all label functions of the module within a single pass. So you can cache an expensive read on it (`pass.maps = ...`) and not repeat the read per item.
 
-`items` may be a function. It is evaluated when the module's submenu is built (at init and on `S.kernel.ui.refreshModuleMenu(id)`), never at registration. When the set of items changes (for example a user saved a template), call `S.kernel.ui.refreshModuleMenu(id)` from the user action that caused it; it rebuilds only that module's submenu. Never call it on a timer: every rebuild leaks native objects in the AIR client. The one exception is a single guarded rebuild per bundle instance when data the layout needs first becomes readable, deferred out of the status refresh; the adventures submenu does this when the game's adventure list first becomes readable, so it can show its category folders. `S.kernel.ui.notify(text)` shows a game alert with the `Steward:` prefix; empty text shows nothing. The adventures module (`src/modules/adventures/menu.js`) is the example.
+`items` may be a function. The kernel evaluates it when it builds the submenu of the module (at init and on `S.kernel.ui.refreshModuleMenu(id)`), never at registration. When the set of items changes (for example a user saved a template), call `S.kernel.ui.refreshModuleMenu(id)` from the user action that caused the change. The call rebuilds only the submenu of that module. Never call it on a timer: every rebuild leaks native objects in the AIR client. The one exception is a single guarded rebuild per bundle instance, when data that the layout needs first becomes readable. This rebuild is deferred out of the status refresh. The adventures submenu does this when the adventure list of the game first becomes readable, so it can show its category folders. `S.kernel.ui.notify(text)` shows a game alert with the `Steward:` prefix. Empty text shows nothing. The adventures module (`src/modules/adventures/menu.js`) is the example.
 
-Dashboard settings go through a buffer: `h.settings(id)` returns it, `h.update(id, patch)` merges changes into it, and the Save button in the footer writes only the namespaces that changed to the module's settings. Keep state that describes the current moment out of the buffer; a session-only value is cleared when the menu entry reopens the dashboard.
+Dashboard settings go through a buffer. `h.settings(id)` returns it, and `h.update(id, patch)` merges changes into it. The Save button in the footer writes only the namespaces that changed to the settings of the module. Keep state that describes the current moment out of the buffer. A session-only value is cleared when the menu entry reopens the dashboard.
 
-A module can also own a dialog of its own, opened from its `menu` items, when a dashboard tab does not fit (the adventures module's template dialog is the example). Settings is a dialog of the same kind, with its own id. Such a module registers only a `menu` (plus, if it has settings, a `misc` section), so it gets no dashboard section and no quick toggle. Its dialog uses its own `Modal` id, calls `S.kernel.ui.ensureStyle(id)` before it is first shown so it shares the dashboard stylesheet, and passes every user string through `h.escape` before it reaches the page. The dialog opens with `S.kernel.ui.showModal(modal)` and closes with `S.kernel.ui.hideModal(modal)`, never `modal.hide()`: a second hide during the fade unbalances the host stage swap (see TSO_API.md, UI helpers). The host hides the dashboard when the dialog shows. A dialog whose Save writes settings the dashboard buffers calls `S.kernel.ui.releaseDashboard()` right before it shows, as the production window does. A zone load closes host modals and drops unsaved edits.
+If a dashboard tab does not fit, a module can also own a dialog of its own, opened from its `menu` items (the template dialog of the adventures module is the example). Settings is a dialog of the same kind, with its own id. Such a module registers only a `menu` (plus, if it has settings, a `misc` section), so it gets no dashboard section and no quick toggle. Its dialog uses its own `Modal` id. It calls `S.kernel.ui.ensureStyle(id)` before it is first shown, so it shares the dashboard stylesheet. It passes every user string through `h.escape` before the string reaches the page. The dialog opens with `S.kernel.ui.showModal(modal)` and closes with `S.kernel.ui.hideModal(modal)`, never `modal.hide()`, because a second hide during the fade unbalances the host stage swap (see TSO_API.md, UI helpers). The host hides the dashboard when the dialog shows. If the Save of a dialog writes settings that the dashboard buffers, the dialog calls `S.kernel.ui.releaseDashboard()` right before it shows, as the production window does. A zone load closes host modals and drops unsaved edits.
 
-UI primitives are host-provided; see [`TSO_API.md`](TSO_API.md).
+The host provides the UI primitives. See [`TSO_API.md`](TSO_API.md).
 
 ## Error handling
 
 The kernel guards both `isReady` and `plan` with try/catch. If your code throws:
 
 - `isReady` throw → treated as `false`. Logged at WARN.
-- `plan` throw → swallowed. Logged at ERROR. Module is unaffected on next tick.
+- `plan` throw → swallowed. Logged at ERROR. The module is unaffected on the next tick.
 
-Don't rely on this as your only error handling — wrap risky game-API calls in try/catch yourself so you can decide what to do (skip, defer, disable). Failing silently to the kernel makes diagnosis harder.
+Do not rely on this as your only error handling. Wrap risky game-API calls in try/catch yourself, so you can decide what to do (skip, defer, disable). Failing silently to the kernel makes diagnosis harder.
 
 ## Module lifecycle
 
@@ -301,9 +301,9 @@ tick N:  isReady(ctx) → plan(ctx) → kernel drains queue
 …
 ```
 
-There is no module unload. When the host reloads scripts, the new bundle shuts down the previous instance's scheduler, queue and status interval, and the old module closures are orphaned. Do not start timers of your own (`setInterval`, `setTimeout` loops): they are not stopped on reload and would keep running beside the new instance. Plan work through `plan(ctx)` so the kernel owns the timing. To run sooner than the next tick, call `S.kernel.scheduler.wake(id, delayMs)` (see `SCHEDULER.md`, Module wake) instead of a timer. If you need to disable a module at runtime, gate everything behind `settings.enabled` in `isReady`.
+There is no module unload. When the host reloads scripts, the new bundle shuts down the scheduler, queue and status interval of the previous instance. The old module closures are then orphaned. Do not start timers of your own (`setInterval`, `setTimeout` loops), because a reload does not stop them. They would keep running beside the new instance. Plan work through `plan(ctx)`, so the kernel owns the timing. To run sooner than the next tick, call `S.kernel.scheduler.wake(id, delayMs)` (see `SCHEDULER.md`, Module wake) instead of a timer. If you need to disable a module at runtime, gate everything behind `settings.enabled` in `isReady`.
 
-One exception exists: a diagnostic chain that is bounded, read-only and stops itself on reload. It captures `S.kernel.lifecycle` when it starts; each tick returns without work or re-arming once `S.kernel.lifecycle` is a different object, because every bundle load assigns a new one. The diagnostics generals sampler (`src/modules/diagnostics/army.js`) is the example. Anything that acts on the game still plans through `plan(ctx)`.
+One exception exists: a diagnostic chain that is bounded, read-only and stops itself on reload. It captures `S.kernel.lifecycle` when it starts. When `S.kernel.lifecycle` is a different object, each tick returns without work or re-arming. This works because every bundle load assigns a new one. The diagnostics generals sampler (`src/modules/diagnostics/army.js`) is the example. Anything that acts on the game still plans through `plan(ctx)`.
 
 ## Naming and discoverability
 
@@ -313,7 +313,7 @@ One exception exists: a diagnostic chain that is bounded, read-only and stops it
 
 ## Declaring production demand
 
-A module that needs items or troops produced does not order them itself. It tells the production ledger and lets the planner price the request against everyone else's, in priority order:
+A module that needs items or troops produced does not order them itself. It tells the production ledger. The planner then prices the request against the requests of all others, in priority order:
 
 ```js
 Steward.core.production.demand.put('mymodule', 'trip-3', {
@@ -323,8 +323,8 @@ Steward.core.production.demand.put('mymodule', 'trip-3', {
 ```
 
 - Re-`put` on every pass. A need not renewed within 2 minutes is dropped, so a stopped module never reserves anything.
-- To keep other owners away from a kind or item, `hold` it, or register a provider with `provide(owner, fn)` that returns `{ needs, holds }` and is read each time the ledger is read. `src/modules/adventures/demand.js` is the example: it holds troops while a template run is active.
-- No timers. A provider is a pure read of state the module already keeps, and the module's `plan()` does the re-`put`. Do not start an interval or a delayed call to keep an entry alive.
+- To keep other owners away from a kind or item, `hold` it, or register a provider with `provide(owner, fn)` that returns `{ needs, holds }` and is read each time the ledger is read. `src/modules/adventures/demand.js` is the example. It holds troops while a template run is active.
+- No timers. A provider is a pure read of state that the module already keeps, and the `plan()` of the module does the re-`put`. Do not start an interval or a delayed call to keep an entry alive.
 - Only the `actFor` owner orders. Pass your own id to `production.plan` and send what it returns with `production.orderIn`.
 
 See [CORE_USAGE.md](CORE_USAGE.md), Rule 6.5.
@@ -337,15 +337,15 @@ See [CORE_USAGE.md](CORE_USAGE.md), Rule 6.5.
 ## User guide page
 
 Every module directory needs `guide/page.html`, or `npm run guide` and CI fail. The
-file is an HTML fragment: the build adds the crumb, the sidebar and the page title,
-and the title is the module's `ui.section.title`, so the page has no `<h1>`. It is
+file is an HTML fragment. The build adds the crumb, the sidebar and the page title.
+The title is the `ui.section.title` of the module, so the page has no `<h1>`. It is
 not bundled or linted, and the ES5 rule does not apply to it.
 
 The page has this structure:
 
-- A lead, `<p class="ug-lead">`: one sentence saying what the module is for.
+- A lead, `<p class="ug-lead">`: one sentence that says what the module is for.
 - `<h2>What you can do</h2>` with one `ug-story` per use case. Each story says
-  where to find the control (dashboard tab, Settings group, menu entry) and quotes
+  where to find the control (dashboard tab, Settings group, menu entry). It quotes
   on-screen labels verbatim:
 
   ```html
@@ -379,14 +379,14 @@ Follow [STYLE.md](STYLE.md) for the wording of the page.
 
 ## Testing
 
-Steward has a small custom test runner at `tests/runner.js`. Tests load source files into a fresh `vm` context per test, with stubbed host globals — pure logic and planner decisions can be exercised without an AIR client.
+Steward has a small custom test runner at `tests/runner.js`. Tests load source files into a fresh `vm` context per test, with stubbed host globals. So you can exercise pure logic and planner decisions without an AIR client.
 
 ```bash
 npm test                                    # all tests
 node tests/runner.js tests/core/foo.test.js # single file
 ```
 
-Test API is flat: `var t = require('../runner'); t.test(name, fn);` plus `t.assert` (Node's built-in `assert.strict`). No describe/it nesting, no global `expect`.
+The test API is flat: `var t = require('../runner'); t.test(name, fn);` plus `t.assert` (the built-in `assert.strict` of Node). There is no describe/it nesting and no global `expect`.
 
 The harness gives each test a fresh Steward, capturable kernel logs and queue, and an in-memory settings store:
 
@@ -404,13 +404,13 @@ t.test('plan enqueues nothing when disabled', function () {
 
 Stubs live under `tests/stubs/`:
 
-- `host.js` — `game`, `loca`, `air`, `$`, `settings`, `globalFlash`. Defaults are no-ops or null sentinels so an accidental host call surfaces as a loud failure rather than a silent zero.
+- `host.js` — `game`, `loca`, `air`, `$`, `settings`, `globalFlash`. Defaults are no-ops or null sentinels, so an accidental host call surfaces as a loud failure rather than a silent zero.
 - `zone.js` — fluent fake-zone builder: `zone().deposits('IronOre', [...]).building({...}).specialists([...]).buildQueue(used, max).mountOnPlayer(player)`.
 - `specialists.js` — factories for `geologist({...})`, `explorer({...})`, `task(typeId, subTypeId)`.
-- `kernel.js` — wraps `kernel.log/queue.add/settings.read/write` after source load with capturing versions; the harness wires this for you.
+- `kernel.js` — wraps `kernel.log/queue.add/settings.read/write` after source load with capturing versions. The harness wires this for you.
 
-Canonical example: `tests/modules/geologists.test.js`. It builds a zone with a single idle geologist, writes settings, calls `plan()`, asserts the resulting `queue.add` payload — end-to-end planner test in ~25 lines.
+Canonical example: `tests/modules/geologists.test.js`. It builds a zone with a single idle geologist, writes settings, calls `plan()` and asserts the resulting `queue.add` payload. This is an end-to-end planner test in ~25 lines.
 
-What the runner does **not** cover: `SendServerAction` payloads (host-side state), UI rendering against the dashboard DOM, anything depending on AIR-only globals. Those stay validated by the live-host smoke test in each module's plan.
+What the runner does **not** cover: `SendServerAction` payloads (host-side state), UI rendering against the dashboard DOM, anything that depends on AIR-only globals. The live-host smoke test in the plan of each module still validates those.
 
-When adding a module, write planner tests alongside the implementation. Lint already ignores `tests/` so test files use modern JS freely; only `src/` is held to the AIR-32 ES5 subset.
+When you add a module, write planner tests alongside the implementation. Lint already ignores `tests/`, so test files use modern JS freely. Only `src/` is held to the AIR-32 ES5 subset.
