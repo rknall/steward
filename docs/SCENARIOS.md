@@ -140,7 +140,11 @@ adventures). It uses the scenario file format, with `"kind": "venture"`, a
   maps, or Trip does not wait for pick-ups.
 - Shipped: `evil_queen_fisherman` (block `fish_curse`, grid 1030) and
   `evil_queen_hansel_gretel` (block `white_stones`, seven white stone detector
-  grids). The grids were confirmed in the client on 2026-12-23.
+  grids, and block `sleeping_powder`, grid 2687). The grids were confirmed in the
+  client on 2026-12-23.
+- In a Hansel and Gretel template, put the `sleeping_powder` row after the wave
+  that finishes Sub2. Sub3 opens after Sub1 and Sub2 are finished and claimed. Add
+  the row by hand to a template that you saved without it.
 
 ## Rules
 
