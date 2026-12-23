@@ -1,4 +1,4 @@
-<p class="ug-lead">Adventures runs a whole series of adventure maps for you, from home and back, either from a scenario that steward already knows or from a run template you build.</p>
+<p class="ug-lead">Adventures runs a whole series of adventure maps for you, from home and back. It uses either a scenario that steward already knows or a run template that you build.</p>
 
 <h2>What you can do</h2>
 
@@ -14,7 +14,7 @@
       <li>If a map of that adventure is already open, steward also asks <strong>Start at which trip</strong>. Answer 1 to start from the beginning.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The run starts. At home it produces the items the first trip needs, starts the map and applies the items on the island while the quests ask for them. Collect Pickups finishes each trip, then the run closes the map and goes on to the next one. It needs no generals.</dd>
+    <dd>The run starts. At home, it produces the items that the first trip needs. It then starts the map and applies the items on the island while the quests ask for them. Collect Pickups finishes each trip, then the run closes the map and continues with the next one. A scenario run needs no generals.</dd>
   </dl>
 </div>
 
@@ -23,17 +23,17 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open the <strong>Settings</strong> screen, then the <strong>Adventures</strong> group, and choose <strong>Run templates&hellip;</strong>. The <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> menu has the same <strong>Run templates&hellip;</strong> entry.</li>
-      <li>In the window <strong>Steward adventures</strong>, choose <strong>New template</strong>.</li>
+      <li>Open the <strong>Settings</strong> screen, then the <strong>Adventures</strong> group. Click <strong>Run templates&hellip;</strong>. The <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> menu has the same <strong>Run templates&hellip;</strong> entry.</li>
+      <li>In the window <strong>Steward adventures</strong>, click <strong>New template</strong>.</li>
       <li>Fill the <strong>Template</strong> card: a <strong>Label</strong> (the name shown in the menu), the <strong>Adventure</strong>, and the <strong>Loadout</strong> battle file (<strong>Choose&hellip;</strong>).</li>
-      <li>In <strong>Speed</strong>, switch <strong>Use a horseshoe</strong> on if you want one, and pick it in <strong>Horseshoe</strong>. In <strong>On arrival</strong>, <strong>Send to the star on arrival</strong> is set to <strong>Every general</strong> by default.</li>
-      <li>In <strong>Waves and steps</strong>, choose <strong>Add waves&hellip;</strong> and pick the battle files in the order they run. Drag a row or use the arrows to reorder them.</li>
-      <li>Optionally switch <strong>Optional</strong> on for a wave row (the switch sits before the arrows). On an optional wave, an attack line whose target camp is already gone is skipped instead of holding the run. See Wave runs.</li>
-      <li>Choose <strong>Save template</strong>. It stays disabled until the template has everything it needs, and the footer says what is missing.</li>
-      <li>Go home, or view the adventure island, then open <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> and choose the template. Answer how many consecutive runs you want. From the island steward also asks <strong>Start at which wave</strong>.</li>
+      <li>In <strong>Speed</strong>, if you want a horseshoe, turn on <strong>Use a horseshoe</strong>. Then select it in <strong>Horseshoe</strong>. In <strong>On arrival</strong>, <strong>Send to the star on arrival</strong> is set to <strong>Every general</strong> by default.</li>
+      <li>In <strong>Waves and steps</strong>, click <strong>Add waves&hellip;</strong>. Then select the battle files in the order they run. To reorder them, drag a row or use the arrows.</li>
+      <li>Optionally, turn on <strong>Optional</strong> for a wave row (the switch is before the arrows). On an optional wave, an attack line whose target camp is already gone is skipped instead of holding the run. See Wave runs.</li>
+      <li>Click <strong>Save template</strong>. The button stays disabled until the template has everything it needs. The footer says what is missing.</li>
+      <li>Go home, or view the adventure island. Then open <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> and choose the template. Answer how many consecutive runs you want. If you start from the island, steward also asks <strong>Start at which wave</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The template is a file in the steward folder, so you can share it, and it survives a profile switch. The run musters the loadout generals, starts the map, sends the waves and closes the map, moves the generals back to the grids they stood on when the run left home, then retrains if you switched that on (see Settings).</dd>
+    <dd>The template is a file in the steward folder, so you can share it, and it survives a profile switch. The run musters the loadout generals, starts the map, sends the waves and closes the map. It then moves the generals back to the grids they stood on when the run left home. After that, it retrains if you turned that on (see Settings).</dd>
   </dl>
   <figure class="ug-shot" data-shot="adventures-template-window.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>The Steward adventures window with a template open.</figcaption></figure>
 </div>
@@ -45,12 +45,12 @@
     <dd><ol>
       <li>While a run is running or paused, the <strong>~Adventures~</strong> menu appears in the client's menu bar. It is not there when no run is active.</li>
       <li>Open it. The top rows show the run title and where it stands.</li>
-      <li>Choose <strong>Pause run</strong> while the run is running. Choose <strong>Resume run</strong> while it is paused: the run enters the step it stopped at again, so nothing is skipped.</li>
-      <li>Choose <strong>End repetition</strong> to finish the run in progress and not start another one, when you asked for more than one run.</li>
+      <li>To pause a run in progress, choose <strong>Pause run</strong>. To continue a paused run, choose <strong>Resume run</strong>. The resumed run enters the step it stopped at again, so nothing is skipped.</li>
+      <li>If you asked for more than one run, choose <strong>End repetition</strong> to finish the run in progress and not start another one.</li>
       <li>Choose <strong>Stop run</strong> to drop the run and its request.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Each command is greyed out unless it applies now. The menu also lists the steps of the run in groups, with a mark for done, current and not yet reached, and a step that does not apply to the run shows <code>not used</code>. When a check fails the run pauses and the status line says where it stands and why. The same four commands are also in the <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> menu.</dd>
+    <dd>Each command is greyed out unless it applies now. The menu also lists the steps of the run in groups, with a mark for done, current and not yet reached. A step that does not apply to the run shows <code>not used</code>. When a check fails, the run pauses, and the status line says where it stands and why. The same four commands are also in the <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> menu.</dd>
   </dl>
 </div>
 
@@ -59,12 +59,12 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open your template in <strong>Run templates</strong> and go to the <strong>Waves and steps</strong> card.</li>
-      <li>Choose <strong>Add step&hellip;</strong>. In the <strong>Add a step</strong> card pick <strong>Unload generals</strong>, <strong>Send generals home</strong>, <strong>Pause with a sound</strong> or <strong>Pause x min</strong>, and where it goes (<strong>At the end</strong> or <strong>After wave</strong> a number).</li>
+      <li>Open your template in <strong>Run templates</strong>. Then go to the <strong>Waves and steps</strong> card.</li>
+      <li>Click <strong>Add step&hellip;</strong>. In the <strong>Add a step</strong> card, select <strong>Unload generals</strong>, <strong>Send generals home</strong>, <strong>Pause with a sound</strong> or <strong>Pause x min</strong>. Then select where the step goes (<strong>At the end</strong> or <strong>After wave</strong> a number).</li>
       <li>Save the template.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The step runs between those two waves, never inside a battle file. A step can only be changed by removing it and adding a new one.</dd>
+    <dd>The step runs between those two waves, never inside a battle file. There is only one way to change a step: remove it and add a new one.</dd>
   </dl>
 </div>
 
@@ -73,15 +73,15 @@
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>Open <strong>Run templates&hellip;</strong> and switch the window from <strong>Templates</strong> to <strong>Queues</strong>.</li>
-      <li>Create a new queue and give it a <strong>Label</strong>. A queue without a label, or with a label another queue already uses, is refused at save.</li>
-      <li>Choose <strong>Add entry</strong>. The select lists your templates under <strong>Adventures</strong> and the built-in and own scenarios under <strong>Scenarios</strong>. Give each entry its own number of runs.</li>
+      <li>Open <strong>Run templates&hellip;</strong>. Then switch the window from <strong>Templates</strong> to <strong>Queues</strong>.</li>
+      <li>Create a new queue. Give it a <strong>Label</strong>. At save, steward refuses a queue without a label or with a label that another queue already uses.</li>
+      <li>Click <strong>Add entry</strong>. The list shows your templates under <strong>Adventures</strong> and the built-in and own scenarios under <strong>Scenarios</strong>. Give each entry its own number of runs.</li>
       <li>Set the options you want: loop the whole queue (with an optional limit on passes), start the next entry early, retrain, and what to do when an entry has no map.</li>
       <li>Save the queue.</li>
-      <li>Go home, open <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> and open the queue in the <strong>Queues</strong> folder after <strong>Scenarios</strong>. Each queue is a submenu. Its row reads the label, which entry Start would begin with (for example <code>(1 of 3)</code>) and the runs and maps of its entries, such as <code>3/5 2/10</code>. Inside, choose <strong>Start queue</strong>; below it one greyed row per entry shows its runs and maps. <strong>Start queue</strong> is greyed out when the entry it would begin with has no map.</li>
+      <li>Go home. Open <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong>. Then open the queue in the <strong>Queues</strong> folder, which comes after <strong>Scenarios</strong>. Each queue is a submenu. Its row shows the label, the entry that Start would begin with (for example <code>(1 of 3)</code>) and the runs and maps of its entries, such as <code>3/5 2/10</code>. In the submenu, choose <strong>Start queue</strong>. Below it, one greyed row per entry shows the runs and maps of that entry. <strong>Start queue</strong> is greyed out when the entry it would begin with has no map.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The queue starts at its first entry. Steward asks only that entry's start questions (start wave for an open template map, start trip for an open scenario map) and does not ask how many runs, because each entry has its own count. When an entry's last run is done, the next entry begins by itself. The status line reads the queue label and the entry, for example <code>Short then long 2/3</code>, with the pass when the queue loops.</dd>
+    <dd>The queue starts at its first entry. Steward asks only the start questions of that entry (start wave for an open template map, start trip for an open scenario map). It does not ask how many runs you want, because each entry has its own count. When the last run of an entry is done, the next entry begins by itself. The status line shows the queue label and the entry, for example <code>Short then long 2/3</code>. When the queue loops, the line also shows the pass.</dd>
   </dl>
   <figure class="ug-shot" data-shot="adventures-queue-view.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>The Queues view of the Steward adventures window with a queue open.</figcaption></figure>
 </div>
@@ -95,13 +95,13 @@
       <li>Open <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> and choose <strong>Skip entry</strong>. It is greyed out unless a queue is paused and you are at home.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>If the entry's map has not been started yet, its remaining runs are dropped without counting and the next entry begins. If the queue paused because an entry could not start, that entry is stepped over and the queue carries on by itself. If the next entry cannot begin either, a notice says why and the queue stays paused.</dd>
+    <dd>If the map of the entry has not been started yet, steward drops the remaining runs of the entry without counting them. The next entry then begins. If the queue paused because an entry could not start, steward skips that entry, and the queue continues by itself. If the next entry cannot begin either, a notice says why, and the queue stays paused.</dd>
   </dl>
 </div>
 
 <h2>Scenario runs</h2>
 
-<p>A scenario run plays a scenario adventure without generals. Each trip to the map applies items to their grids, picks up what the quests ask for and returns home to produce the next trip's items. Steward ships these scenarios, listed in the <strong>Scenarios</strong> folder, in a sub-folder per campaign when the adventure has one:</p>
+<p>A scenario run plays a scenario adventure without generals. On each trip to the map, the run applies items to their grids and picks up what the quests ask for. It then returns home to produce the items of the next trip. Steward ships the scenarios below. They are in the <strong>Scenarios</strong> folder, in a sub-folder per campaign when the adventure has one:</p>
 
 <ul>
   <li>A New Experience</li>
@@ -119,45 +119,45 @@
 
 <p>How a scenario run behaves:</p>
 <ul>
-  <li><strong>Start from home.</strong> A scenario can only be started at home. If steward cannot read an item the scenario needs, the start is refused and nothing is stored.</li>
-  <li><strong>Production first.</strong> The run leaves home only when the items of the trip are in stock and nothing of them is still queued or on its way. An order that has left the queue but not yet reached the star menu still counts as on its way; if it shows in neither for 10 minutes, steward plans it again. The run waits as long as that takes.</li>
-  <li><strong>Other modules first.</strong> While a map start is pending, the run holds every other module (for example mining, production or collect): they plan and send nothing new, and work they already queued still finishes. The run then waits until nothing is waiting or in flight, and until 20 seconds have passed since another module's last packet and 60 seconds since the last building order, so the server can settle. The status line names what it waits for. If the map has not loaded 15 minutes after the hold began and you are still on the home island, the run stops and the other modules are freed. A manual Stop or Pause frees them at once.</li>
-  <li><strong>Only what a quest asks for.</strong> On the island an item is applied and an object picked up only while a running quest asks for it, so nothing is wasted on a quest that does not take it.</li>
-  <li><strong>Waiting between maps.</strong> The run waits after the last map it saw closed before it starts the next one. The wait is 180 seconds unless you change <code>mapGapSeconds</code> (see Settings). It also holds across Stop, a new start and a client restart.</li>
-  <li><strong>Your own scenario files.</strong> A scenario file with the same name as a built-in one in the <code>adventures/scenarios</code> folder of the steward data folder replaces the built-in one. A file that cannot be read is listed greyed out as a broken scenario file, so you can see why it is missing.</li>
+  <li><strong>Start from home.</strong> You can start a scenario only at home. If steward cannot read an item that the scenario needs, it refuses the start and stores nothing.</li>
+  <li><strong>Production first.</strong> The run leaves home only when the items of the trip are in stock and none of them is still queued or on its way. An order that has left the queue but has not yet reached the star menu still counts as on its way. If the order shows in neither of these for 10 minutes, steward plans it again. The run waits for the items as long as necessary.</li>
+  <li><strong>Other modules first.</strong> While a map start is pending, the run holds every other module (for example mining, production or collect). The held modules plan and send nothing new, but work that they already queued still finishes. The run then waits until nothing is waiting or in flight. It also waits until 20 seconds have passed since the last packet of another module and 60 seconds since the last building order. These waits let the server settle. The status line names what the run waits for. If the map has not loaded 15 minutes after the hold began and you are still on the home island, the run stops, and the other modules are freed. A manual Stop or Pause frees them at once.</li>
+  <li><strong>Only what a quest asks for.</strong> On the island, an item is applied and an object is picked up only while a running quest asks for it. Because of this, nothing is wasted on a quest that does not take it.</li>
+  <li><strong>Waiting between maps.</strong> After the last map that it saw closed, the run waits before it starts the next one. The wait is 180 seconds unless you change <code>mapGapSeconds</code> (see Settings). It also applies across Stop, a new start and a client restart.</li>
+  <li><strong>Your own scenario files.</strong> If a scenario file in the <code>adventures/scenarios</code> folder of the steward data folder has the same name as a built-in one, it replaces the built-in one. If a file cannot be read, the menu lists it greyed out as a broken scenario file, so you can see why it is missing.</li>
 </ul>
 
-<p>For the exact file format and every rule, see the scenario notes in the repository documentation. Problems you may meet are collected on the <a href="troubleshooting.html">Troubleshooting</a> page.</p>
+<p>For the exact file format and every rule, see the scenario notes in the repository documentation. For problems that you may meet, see the <a href="troubleshooting.html">Troubleshooting</a> page.</p>
 
 <h2>Queues</h2>
 
 <p>A queue is a saved, ordered list of templates and scenarios, each with its own number of runs. It runs inside the normal run, so the same pauses, commands and restart handling apply.</p>
 
 <ul>
-  <li><strong>Hand-over.</strong> If the next entry's generals are not home yet, the queue waits for them. The wait after the last map (<code>mapGapSeconds</code>, 180 seconds by default) holds across entries, so the next entry never starts a map too soon.</li>
-  <li><strong>Early start.</strong> With <strong>early</strong> on, the next entry starts while the generals of the finished template travel home, as long as it uses a different template or is a scenario. The finished entry then skips its retraining.</li>
+  <li><strong>Hand-over.</strong> If the generals of the next entry are not home yet, the queue waits for them. The wait after the last map (<code>mapGapSeconds</code>, 180 seconds by default) also applies across entries, so the next entry never starts a map too soon.</li>
+  <li><strong>Early start.</strong> With <strong>early</strong> on, the next entry starts while the generals of the finished template travel home. This happens only if the next entry uses a different template or is a scenario. When it happens, the finished entry skips its retraining.</li>
   <li><strong>Loop.</strong> A looping queue repeats from the first entry until you choose <strong>End repetition</strong> or <strong>Stop run</strong>, or until the pass limit you set is reached.</li>
-  <li><strong>No map left.</strong> With <strong>pause</strong>, an entry without a map pauses the queue, as a single run does. With <strong>skip</strong>, the entry is stepped over with a log line and a notice. If every entry lacks a map the queue pauses.</li>
-  <li><strong>Retrain.</strong> The queue can follow the <strong>Retrain lost troops</strong> setting, or force it on or off for every entry. A scenario entry retrains nothing either way.</li>
-  <li><strong>Edits.</strong> A running queue uses its own copy. Changes you save apply at the next start, and the edit view warns you about it.</li>
-  <li><strong>Restart.</strong> A client restart in the middle of a queue resumes on the entry it was on.</li>
-  <li><strong>Broken entries.</strong> An entry whose template or scenario is gone, or of a kind this build does not know, stops the queue from starting until you remove it.</li>
+  <li><strong>No map left.</strong> With <strong>pause</strong>, an entry without a map pauses the queue, as a single run does. With <strong>skip</strong>, the entry is skipped with a log line and a notice. If every entry lacks a map, the queue pauses.</li>
+  <li><strong>Retrain.</strong> The queue can follow the <strong>Retrain lost troops</strong> setting, or override it with on or off for every entry. A scenario entry retrains nothing either way.</li>
+  <li><strong>Edits.</strong> A running queue uses its own copy. Changes that you save apply at the next start, and the edit view warns you about it.</li>
+  <li><strong>Restart.</strong> After a client restart in the middle of a queue, the queue continues on the entry it was on.</li>
+  <li><strong>Broken entries.</strong> If the template or scenario of an entry is gone, or if this build does not know the kind of the entry, the queue cannot start until you remove the entry.</li>
 </ul>
 
 <p>Each queue is its own file in the <code>adventures/queues</code> folder of the steward data folder. For the file format and every rule, see the queue notes (<code>docs/QUEUES.md</code>) in the repository documentation.</p>
 
 <h2>Wave runs</h2>
 
-<p>A wave run plays the waves of your template one after the other. Within a wave the attack and buff lines go out in file order: the first at once, and each later one after its own delay.</p>
+<p>A wave run plays the waves of your template one after the other. Within a wave, the attack and buff lines go out in file order. The first goes out at once, and each later one goes out after its own delay.</p>
 
 <ul>
-  <li><strong>Buff lines.</strong> A buff line aimed at a camp is applied from the star menu. It counts as done when your stock drops, not when the camp dies, so a buff that only weakens a camp does not hold the wave. A later line on a camp that a buff killed is dropped.</li>
-  <li><strong>Send to the star.</strong> The <strong>Send to the star on arrival</strong> choice in the template says who goes to the star after arrival. <strong>Every general</strong> (the default) sends all of them empty, so each wave loads from a known state. <strong>Carriers only</strong> sends just the carriers; every other general hands his troops back where he landed and waits on the map, so wave 1 moves him straight to his grid instead of through the star and a landing field. <strong>Nobody</strong> moves anyone, and the run menu then shows <code>Send to the star</code> as <code>not used</code>. In Carriers only mode a fighter whose wave grid overlaps the field he arrived on is not moved out of the way, and fighters left on the map can crowd targets or landing fields for later waves. A general whose class cannot be read yet holds the arrival step until it can.</li>
-  <li><strong>Back to the home grids.</strong> When the map is done and every general is home and idle, each loadout general who stands off the grid he occupied when the run left home is sent back to it once, before the troop count. Steward records that grid at departure, so the grids in the loadout file do not matter here. This happens whether or not retraining is on. A general with no recorded grid, one who is in the star menu or busy, is left where he is. A walk that does not arrive in time is logged as not moved, is not retried and does not pause the run. Lines aimed at the star keep their general where he is.</li>
-  <li><strong>Placing generals from the star.</strong> A wave that needs generals from the star lands each one on the safe landing field nearest his own grid, so the walk is short. Only fields of your own landing zone count as landing fields: a target on another player's landing field is reached by hopping through one of your own fields. Several generals land in the same round when their fields are safe and do not overlap, and the next general lands while an earlier one is still walking to his grid. A general who would block his own target or another general's target on a field is handled alone, after the others: he steps back to the star if needed and lands on a better field. If no landing field fits, the best placeable one is used, and a refusal is logged with the map width and the blocked cells. A general who is still walking to his grid gets no new order: the wave waits and plans again, and pauses only if a refusal as not idle never clears. If the map width cannot be read, generals are placed one per round in list order.</li>
-  <li><strong>A general in the way.</strong> When the game refuses a wave general's grid because another of your own generals stands on it, or so close that their garrisons overlap, steward sends that blocker to the star in the same round and places the line on a later pass, instead of waiting in Settle. Only generals of the running adventure's loadout are moved, and the log shows <code>move aside: Name (1.3)</code>. A general not in the loadout (for example one you placed by hand) is never moved: the run waits and then pauses with <em>held by Name outside the loadout</em>. A blocker that cannot move now pauses with <em>held by Name who cannot move</em>, and two lines of the same wave that stand too close to each other pause with <em>too close to Name on his own grid</em>, which points to a wave file problem. A loadout general who has no line in the wave and idles on the only landing field is sent to the star too, so the next general can land. If the map width cannot be read, only a general exactly on the grid is moved; an overlapping neighbour is not noticed. Refusals that are not about a general in the way move nobody.</li>
-  <li><strong>Optional waves.</strong> With the <strong>Optional</strong> switch on a wave row, an attack line whose target camp is gone (for example a boss that survived an earlier run) is dropped with an info line in the log and the run goes on. A camp that still stands, a blocked path or a refusal after a real send still pauses as usual. The switch is off by default, is saved in the template and travels with the wave when you reorder it, and the run menu shows the wave as <code>name (optional)</code>. A wave file whose target grid never held a camp is skipped too on an optional wave, so check the grids. A template saved with the switch on loses that wave when an older build loads it.</li>
-  <li><strong>Starting in the middle.</strong> From the island you choose a start wave. Wave 1 runs the steps before it as well. A later wave starts at its own battle file and skips the steps before it, because they belong to the part of the map already played.</li>
+  <li><strong>Buff lines.</strong> A buff line aimed at a camp is applied from the star menu. It counts as done when your stock drops, not when the camp dies. Because of this, a buff that only weakens a camp does not hold the wave. A later line on a camp that a buff killed is dropped.</li>
+  <li><strong>Send to the star.</strong> The <strong>Send to the star on arrival</strong> choice in the template says who goes to the star after arrival. <strong>Every general</strong> (the default) sends all of them empty, so each wave loads from a known state. <strong>Carriers only</strong> sends only the carriers. With this choice, every other general hands his troops back where he landed and waits on the map. Because of this, wave 1 moves him straight to his grid instead of through the star and a landing field. With <strong>Nobody</strong>, steward moves no general, and the run menu then shows <code>Send to the star</code> as <code>not used</code>. In Carriers only mode, a fighter whose wave grid overlaps the field he arrived on is not moved out of the way. Also in this mode, fighters left on the map can crowd targets or landing fields for later waves. If the class of a general cannot be read yet, he holds the arrival step until the class can be read.</li>
+  <li><strong>Back to the home grids.</strong> This step starts when the map is done and every general is home and idle. If a loadout general stands off the grid he occupied when the run left home, steward sends him back to it. It does this once, before the troop count. Steward records that grid at departure, so the grids in the loadout file do not matter here. The step runs whether or not retraining is on. Steward leaves a general where he is if he has no recorded grid, is in the star menu or is busy. If a general does not arrive in time, steward logs him as not moved. It does not try again, and the run does not pause. Lines aimed at the star keep their general where he is.</li>
+  <li><strong>Placing generals from the star.</strong> A wave that needs generals from the star lands each one on the safe landing field nearest his own grid, so the walk is short. Only fields of your own landing zone count as landing fields. To reach a target on another player's landing field, a general hops through one of your own fields. Several generals land in the same round when their fields are safe and do not overlap. The next general lands while an earlier one is still walking to his grid. If a general would block his own target or the target of another general from the field where he lands, he is handled alone, after the others. He steps back to the star if needed and lands on a better field. If no landing field fits, steward uses the best placeable one. It logs a refusal with the map width and the blocked cells. A general who is still walking to his grid gets no new order. The wave waits and plans again. It pauses only if a refusal as not idle never clears. If the map width cannot be read, steward places one general per round, in list order.</li>
+  <li><strong>A general in the way.</strong> The game can refuse the grid of a wave general because another of your own generals stands on it, or so close that their garrisons overlap. Steward then sends that blocker to the star in the same round and places the line on a later pass, instead of waiting in Settle. Steward moves only generals of the running adventure's loadout, and the log shows <code>move aside: Name (1.3)</code>. A general not in the loadout (for example one that you placed by hand) is never moved. If he is the blocker, the run waits and then pauses with <em>held by Name outside the loadout</em>. If a blocker cannot move now, the run pauses with <em>held by Name who cannot move</em>. If two lines of the same wave stand too close to each other, the run pauses with <em>too close to Name on his own grid</em>. This reason points to a problem in the battle file. If a loadout general who has no line in the wave is idle on the only landing field, steward sends him to the star too. The next general can then land. If the map width cannot be read, steward moves only a general exactly on the grid and does not notice an overlapping neighbour. If a refusal is not about a general in the way, steward moves nobody.</li>
+  <li><strong>Optional waves.</strong> With the <strong>Optional</strong> switch on for a wave row, an attack line whose target camp is gone (for example a boss that survived an earlier run) is dropped, and the run continues. An info line in the log reports the dropped line. A camp that still stands, a blocked path or a refusal after a real send still pauses the run as usual. The switch is off by default. It is saved in the template and moves with the wave when you reorder it. The run menu shows the wave as <code>name (optional)</code>. On an optional wave, a battle file whose target grid never held a camp is skipped too, so check the grids. If an older build loads a template that was saved with the switch on, the template loses that wave.</li>
+  <li><strong>Starting in the middle.</strong> From the island, you choose a start wave. Wave 1 runs the steps before it as well. A later wave starts at its own battle file and skips the steps before it, because they belong to the part of the map already played.</li>
 </ul>
 
 <p>Two things a wave run cannot do:</p>
@@ -168,81 +168,81 @@
 
 <h2>Settings</h2>
 
-<p>These settings are in the <strong>Adventures</strong> group of the <strong>Settings</strong> screen. They are saved with the screen's own save button. Run templates and queues are not settings: each one is its own file.</p>
+<p>These settings are in the <strong>Adventures</strong> group of the <strong>Settings</strong> screen. The screen's own save button saves them. Run templates and queues are not settings. Each one is its own file.</p>
 
 <div class="ug-set">
   <h3><code>lastDir</code></h3>
   <p class="ug-def">Default: empty</p>
-  <p>The folder where the battle-file picker opened last, so the next pick starts there. It has no control on the Settings screen: steward writes it when you pick battle files in the template window.</p>
+  <p>The folder where the battle-file picker opened last. The next pick starts there. This setting has no control on the Settings screen. Steward writes it when you select battle files in the template window.</p>
   <p><em>Change it when</em> you do not need to: it only saves you browsing to the same folder again.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>stuckMinutes</code></h3>
   <p class="ug-def">Default: 45</p>
-  <p>The <strong>Stuck step limit</strong>, in minutes, in the card <strong>Running an adventure</strong>. A step on the island that has waited this long goes home and back, which makes the client refresh what it reports. <code>0</code> turns it off. The busy gate refresh usually ends a wait on a busy general long before this limit.</p>
-  <p><em>Change it when</em> a run seems to wait for something that has already happened. Values below 10 let the trip fire during the normal waits of a scenario run, which only costs travel time.</p>
+  <p>The <strong>Stuck step limit</strong>, in minutes, in the card <strong>Running an adventure</strong>. If a step on the island has waited this long, the run goes home and back. This makes the client refresh what it reports. <code>0</code> turns the limit off. The busy gate refresh usually ends a wait on a busy general long before this limit.</p>
+  <p><em>Change it when</em> a run seems to wait for something that has already happened. Values below 10 let the trip start during the normal waits of a scenario run. This only costs travel time.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>busyRefreshMinutes</code></h3>
   <p class="ug-def">Default: 5</p>
-  <p>The <strong>Busy gate refresh</strong>, in minutes, in the card <strong>Running an adventure</strong>. A wave Gate that waits this long on a general the game still shows busy sends the game's own Update, and the server resends the island. It repeats each interval while the wait lasts. It leaves the Stuck step limit alone. <code>0</code> turns it off. The value must be between 0 and 60; a stored value outside that range is read as 5.</p>
-  <p><em>Change it when</em> battles end and the Gate still waits: lower it to refresh sooner. Set it to <code>0</code> if the refreshes disturb play.</p>
+  <p>The <strong>Busy gate refresh</strong>, in minutes, in the card <strong>Running an adventure</strong>. If a wave Gate waits this long on a general that the game still shows as busy, it sends the game's own Update. The server then resends the island. The refresh repeats at each interval while the wait lasts. It does not affect the Stuck step limit. <code>0</code> turns it off. The value must be between 0 and 60. Steward reads a stored value outside that range as 5.</p>
+  <p><em>Change it when</em> battles end and the Gate still waits. Lower the value to refresh sooner. If the refreshes disturb play, set it to <code>0</code>.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>mapGapSeconds</code></h3>
   <p class="ug-def">Default: 180</p>
-  <p>The <strong>Wait between maps</strong>, in seconds, in the card <strong>Running an adventure</strong>. After a map closes, a run waits this long before it starts the next one; the time is counted again right before the map start and holds across Stop, a new start and a client restart. It applies to template runs, scenario runs and queues. The value must be between 30 and 600: the settings field refuses anything else, and a stored value outside that range is read as 180. The new value is used for the wait already running, which can end earlier or later.</p>
-  <p><em>Change it when</em> the default wait is longer than you need or shorter than you want. The minimum keeps the wait from being switched off.</p>
+  <p>The <strong>Wait between maps</strong>, in seconds, in the card <strong>Running an adventure</strong>. After a map closes, a run waits this long before it starts the next one. The time is counted again right before the map start. The wait also applies across Stop, a new start and a client restart. The setting applies to template runs, scenario runs and queues. The value must be between 30 and 600. The settings field refuses anything else, and steward reads a stored value outside that range as 180. A new value is used for the wait already running. That wait can then end earlier or later.</p>
+  <p><em>Change it when</em> the default wait is longer than you need or shorter than you want. Because of the minimum, you cannot turn the wait off.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>retrain</code></h3>
   <p class="ug-def">Default: off</p>
-  <p>The <strong>Retrain lost troops</strong> switch, in the card <strong>After each map</strong>: orders the troops lost on a map back, for every run. It is read again each time a run reaches the retrain step, so changing it takes effect in the middle of a run. A running queue can override it with its own retrain option.</p>
-    <p>If free settlers run short, the run tops them up with population buffs. When the game's population limit stops a buff short, no more buffs are bought: the run retrains the lost unit types the free settlers cover and skips the rest, and the log says which (unless <strong>Only with enough settlers</strong> is on). If the home island lacks a resource other than settlers that the orders need, the run pauses with a reason, unless <strong>Only with enough resources</strong> is on.</p>
+  <p>The <strong>Retrain lost troops</strong> switch, in the card <strong>After each map</strong>. It orders back the troops lost on a map, for every run. A run reads the switch again each time it reaches the retrain step, so a change takes effect in the middle of a run. A running queue can override it with its own retrain option.</p>
+    <p>If free settlers run short, the run tops them up with population buffs. When the game's population limit stops a buff short, the run buys no more buffs. It then retrains the lost unit types that the free settlers cover and skips the rest, and the log says which (unless <strong>Only with enough settlers</strong> is on). If the home island lacks a resource that the orders need, other than settlers, the run pauses with a reason, unless <strong>Only with enough resources</strong> is on.</p>
   <p><em>Change it when</em> you want every run to restore its army without your help.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>retrainSettlersOnly</code></h3>
   <p class="ug-def">Default: off</p>
-  <p>The <strong>Only with enough settlers</strong> switch, also in <strong>After each map</strong>. While retraining is on, a run that lacks the free settlers for the orders, and cannot top them up with a population buff, skips retraining and carries on instead of pausing. This includes the game's population limit: when a population buff raises free settlers by less than it asked, no further buff is bought and the retrain is skipped. It is greyed out, with the note <em>Needs Retrain lost troops</em>, while retraining is off; its stored value is kept.</p>
-  <p><em>Change it when</em> an unattended series should keep going even if it cannot retrain every map.</p>
+  <p>The <strong>Only with enough settlers</strong> switch, also in <strong>After each map</strong>. It applies while retraining is on. If a run lacks the free settlers for the orders and cannot top them up with a population buff, it skips retraining and continues instead of pausing. This includes the game's population limit. When a population buff raises free settlers by less than it asked, the run buys no further buff and skips the retrain. While retraining is off, the switch is greyed out, with the note <em>Needs Retrain lost troops</em>. Its stored value is kept.</p>
+  <p><em>Change it when</em> an unattended series should continue even if it cannot retrain every map.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>retrainResourcesOnly</code></h3>
   <p class="ug-def">Default: off</p>
-  <p>The <strong>Only with enough resources</strong> switch, in <strong>After each map</strong> beside <strong>Only with enough settlers</strong>. While retraining is on, a run whose orders need a resource the home island does not have enough of skips retraining and carries on instead of pausing. The check happens once every amount has been read; an amount that cannot be read yet is waited for and never counted as short. A skip spends no population buff, sends no order, and the log says <em>retraining skipped: not enough resources</em> with the missing ones. With the switch off, a resource shortage pauses the run as before. It is greyed out, with the note <em>Needs Retrain lost troops</em>, while retraining is off; its stored value is kept.</p>
-  <p>The two switches are independent. With both on, the run retrains only when the free settlers and the resources are both enough, and skips otherwise. When a series stops, its message names the switch or switches that are on, so it can name a cause that is not the true one.</p>
-  <p><em>Change it when</em> an unattended series should keep going even if the home island runs short of a resource for the retrain.</p>
+  <p>The <strong>Only with enough resources</strong> switch, in <strong>After each map</strong> beside <strong>Only with enough settlers</strong>. It applies while retraining is on. If the home island does not have enough of a resource that the orders need, the run skips retraining and continues instead of pausing. The check happens after all amounts have been read. If an amount cannot be read yet, the run waits for it and never counts it as short. A skip spends no population buff and sends no order. The log says <em>retraining skipped: not enough resources</em> with the missing resources. With the switch off, a resource shortage pauses the run as before. While retraining is off, the switch is greyed out, with the note <em>Needs Retrain lost troops</em>. Its stored value is kept.</p>
+  <p>The two switches are independent. With both on, the run retrains only when the free settlers and the resources are both enough, and skips otherwise. When a series stops, its message names the switch or switches that are on. Because of this, it can name a cause that is not the true one.</p>
+  <p><em>Change it when</em> an unattended series should continue even if the home island runs short of a resource for the retrain.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>pauseHome</code></h3>
   <p class="ug-def">Default: on</p>
-  <p>The <strong>Go home on a problem pause</strong> switch, also in <strong>After each map</strong>. When a run pauses on a problem while you are on the adventure island, the client makes one trip to the home island, so home modules (explorers, geologists, mining, production) can work again. A problem pause is any pause except your own <strong>Pause run</strong> and a template <strong>Pause</strong> step; a pause that happens while you are already home needs no trip. This includes the pause at the end of a map when the troops could not be packed.</p>
+  <p>The <strong>Go home on a problem pause</strong> switch, also in <strong>After each map</strong>. When a run pauses on a problem while you are on the adventure island, the client makes one trip to the home island. Home modules (explorers, geologists, mining, production) can then work again. A problem pause is any pause except your own <strong>Pause run</strong> and a template <strong>Pause</strong> step. A problem pause includes the pause at the end of a map when the troops could not be packed. A pause that happens while you are already home needs no trip.</p>
   <ul>
-    <li>It is one trip per pause: Steward visits the home island, tries once more if home has not loaded after the jump wait, and then gives up with a warning in the log.</li>
-    <li>The run stays <strong>Paused</strong>, with its reason and message still shown. Nothing is resumed for you.</li>
+    <li>It is one trip per pause. Steward visits the home island. If home has not loaded after the jump wait, it tries once more. If home still does not load, it gives up with a warning in the log.</li>
+    <li>The run stays <strong>Paused</strong>, with its reason and message still shown. Steward does not resume the run for you.</li>
     <li><strong>Resume run</strong> does not travel back. View the adventure island first, then resume.</li>
     <li>An open map keeps its game timer while you are away. Troops that were not packed stay on the island.</li>
   </ul>
-  <p><em>Change it when</em> you want the client to stay on the adventure island after a problem pause: turn it off. It is on by default so home modules are not left waiting while a series is unattended.</p>
+  <p><em>Change it when</em> you want the client to stay on the adventure island after a problem pause. To do this, turn the switch off. It is on by default, so that home modules do not have to wait while a series is unattended.</p>
 </div>
 
 <h2>Notes</h2>
 
 <ul>
-  <li>The run only acts while you view the right zone: home, the run's island, or either, as the current step needs. On another zone nothing is sent and nothing pauses, and the run carries on when you view the right zone again.</li>
-  <li>When the game's star menu cannot be read for a moment, a buff or item apply waits and tries again instead of pausing the run. Only if it stays unreadable for 3 tries and 60 seconds does the run pause, with a status line ending <code>buff stock unreadable; refused N times in S s</code>. Choose <strong>Resume run</strong> to start the tries again. Nothing is sent while the menu is unreadable.</li>
-  <li>The same wait applies when sending the free troops home at the end of a map: if the free troop pool or a specialist cannot be read, the run tries again quietly. Only if it stays unreadable for 3 tries and 60 seconds does the run pause with a pack failure that names what could not be read. Choose <strong>Resume run</strong> to start the tries again. Troops are only reported as packed when their raise was confirmed.</li>
-  <li>When a general cannot be sent from home at the start of a map, the run tries again instead of pausing at once: after 10 seconds, then 20 seconds, up to 3 tries in all, while the other generals carry on. Only then does it pause with a status line like <code>send NAME failed: send failed (3 tries)</code>. Choose <strong>Resume run</strong> and a general who is still home is sent again. A general you sent by hand during the pause is counted as departed once he has left home and stayed away for about a minute; until then the menu says he is waited for, and the run never moves on to the island while a general is still owed. If a general reads as travelling but stays listed at home with his travel time standing still, the run pauses with <code>departure of NAME not confirmed</code>; check the general, then choose <strong>Resume run</strong>. Sending home at the end of a map treats a hand-sent general the same way.</li>
-  <li>A run survives a script reload or a client restart. Its state is kept in its own file, so it picks up again without sending an order twice. After a script reload in the middle of a run, steward waits about 10 seconds before it places generals from the star, so an order sent just before the reload can show first; the status line reads <code>script reloaded, waiting for orders sent before it to show</code>. A client restart needs no such wait.</li>
+  <li>The run acts only while you view the right zone. This is home, the run's island, or either, as the current step needs. On another zone, the run sends nothing and does not pause. It continues when you view the right zone again.</li>
+  <li>When the game's star menu cannot be read for a moment, a buff or item apply waits and tries again instead of pausing the run. The run pauses only if the menu stays unreadable for 3 tries and 60 seconds. The status line then ends with <code>buff stock unreadable; refused N times in S s</code>. To start the tries again, choose <strong>Resume run</strong>. Nothing is sent while the menu is unreadable.</li>
+  <li>The same wait applies when the run sends the free troops home at the end of a map. If the free troop pool or a specialist cannot be read, the run tries again quietly. The run pauses only if the pool or the specialist stays unreadable for 3 tries and 60 seconds. The pause then shows a pack failure that names what could not be read. To start the tries again, choose <strong>Resume run</strong>. Steward reports troops as packed only when their raise was confirmed.</li>
+  <li>When a general cannot be sent from home at the start of a map, the run tries again instead of pausing at once. It tries again after 10 seconds, then after 20 seconds, up to 3 tries in all. The other generals continue meanwhile. The run pauses only after the last try, with a status line like <code>send NAME failed: send failed (3 tries)</code>. After you choose <strong>Resume run</strong>, a general who is still home is sent again. If you sent a general by hand during the pause, he counts as departed once he has left home and stayed away for about a minute. Until then, the menu says that the run waits for him. The run never moves on to the island while a general is still owed. If a general reads as travelling but stays listed at home, and his travel time stands still, the run pauses with <code>departure of NAME not confirmed</code>. Check the general. Then choose <strong>Resume run</strong>. When the run sends the generals home at the end of a map, it treats a general that you sent by hand the same way.</li>
+  <li>A run survives a script reload or a client restart. Its state is kept in its own file, so it continues without sending an order twice. After a script reload in the middle of a run, steward waits about 10 seconds before it places generals from the star. An order sent just before the reload can then show first. During this wait, the status line reads <code>script reloaded, waiting for orders sent before it to show</code>. A client restart needs no such wait.</li>
   <li>Scenario runs let Collect Pickups click quest objects on the island. If Collect Pickups cannot do that, the start warns that quest objects will not be clicked.</li>
-  <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, a map start waits and the run shows a wait line that names autoTSO; the run does not fail or pause. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
+  <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, a map start waits and the run shows a wait line that names autoTSO. The run does not fail or pause. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
   <li>The Overview tile of Adventures shows whether a run is active and how many run templates you have, with links to <strong>Templates</strong> and <strong>Settings</strong>.</li>
 </ul>
