@@ -325,6 +325,7 @@
         ResourceOwned:     'QuestStepResourceOwned',
         BuildingOwned:     'QuestStepBuildingOwned',
         UnitOwned:         'QuestStepUnitOwned',
+        UnitProduced:      'QuestStepUnitProduced',
         UnitPaid:          'QuestStepUnitPaid',
         ResourcePaid:      'QuestStepResourcePaid',
         BuffApplied:       'QuestStepBuffApplied',
@@ -359,11 +360,14 @@
     };
 
     // What steward does about one open quest step. ToApply and ToPay: its next
-    // action. Ordered: the item is queued or on its way to the star menu.
+    // action. Ordered: the item is queued or on its way to the star menu, or the unit
+    // is in training.
     // WaitQueue: the item is ordered once its queue is free. Short: a resource
     // the item costs is missing. NotOrderable: the game does not offer the item
     // now. Counting: the item was used and the game has not counted it yet.
     // Waiting: nothing to do but wait for the player or the island.
+    // AfterRun: units are missing, but none are trained while an adventure run has
+    // its troops away.
     // The Run values are for a step that asks to finish an adventure. RunDue: a
     // run starts next. RunWaits: it cannot start yet. RunNoMap: the star menu has
     // no map for it. RunGoing: the run goes. RunCounting: it is over and the game
@@ -378,6 +382,7 @@
         NotOrderable: 'QuestWorkNotOrderable',
         Counting:     'QuestWorkCounting',
         Waiting:      'QuestWorkWaiting',
+        AfterRun:     'QuestWorkAfterRun',
         RunDue:       'QuestWorkRunDue',
         RunWaits:     'QuestWorkRunWaits',
         RunNoMap:     'QuestWorkRunNoMap',

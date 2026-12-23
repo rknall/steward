@@ -79,7 +79,7 @@ t.test('every quest is listed, and one not ready has a disabled switch', functio
         assert.ok($tds, e.id);
         assert.strictEqual($tds.eq(0).find('input').attr('disabled') === 'disabled', !e.ready, e.id);
     });
-    assert.strictEqual(texts(cells($el, 'Sharp Claw')), '—|Not available yet|—');
+    assert.strictEqual(texts(cells($el, 'Miranda')), '—|Not available yet|—');
 });
 
 t.test('every state, step kind and group has a label', function () {
@@ -334,6 +334,42 @@ t.test('counted steps are done, owned ones only counted', function () {
         'Produce Beer (1500) Waiting']);
 });
 
+t.test('a step that trains units names them, its progress and what it waits for', function () {
+    same(lines(function (b) {
+        return [
+            full(b, 'UnitProduced', { item: 'Recruit', amount: 200, done: 50, work: work(b, 'Ordered') }),
+            full(b, 'UnitOwned', { item: 'Bowman', amount: 100, work: work(b, 'AfterRun') }),
+            full(b, 'UnitOwned', { item: 'Militia', amount: 100, work: work(b, 'Short', 'Population') })
+        ];
+    }), ['Train Recruit: 50 of 200 done Ordered', 'Have Bowman (100) Waiting for the adventure run to end',
+        'Have Militia (100) Short of Population']);
+});
+
+t.test('a trade step names the goods and says that the player trades', function () {
+    var b = boot();
+    b.S.core.locale.res = function (k) { return 'res ' + k; };
+    assert.strictEqual(b.api.stepLabel(step(b.S.QuestStep.GoodsSold, true, null, 'Corn', 1000)),
+        'Sell res Corn at the Trade Office yourself (1000)');
+    assert.strictEqual(b.api.stepLabel(step(b.S.QuestStep.GoodsBought, true, null, null, 10)),
+        'Buy items at the Trade Office yourself (10)');
+});
+
+t.test('a refill step tells how many items are left, where the yield can be read', function () {
+    function text(kind, item, done, per) {
+        return lines(function (b) {
+            b.S.core.production.yieldOf = function () { return per; };
+            return [full(b, kind, { item: item, amount: 16000, done: done })];
+        })[0];
+    }
+    var name = 'FillDeposit_Hunter';
+    assert.strictEqual(text('BuffProduced', name, 0, 100), 'Make ' + name + ': 0 of 16000 done, 160 items left');
+    assert.strictEqual(text('BuffProduced', name, 15850, 100), 'Make ' + name + ': 15850 of 16000 done, 2 items left');
+    assert.strictEqual(text('BuffProduced', name, 0, null), 'Make ' + name + ': 0 of 16000 done');
+    assert.strictEqual(text('BuffProduced', name, null, 100), 'Make ' + name + ' (16000)');
+    assert.strictEqual(text('BuffProduced', 'Cake', 0, 100), 'Make Cake: 0 of 16000 done');
+    assert.strictEqual(text('BuffApplied', name, 0, 100), 'Apply ' + name + ': 0 of 16000 done');
+});
+
 t.test('every kind of work has a badge', function () {
     var b = boot({ on: [PANDA] });
     Object.keys(b.S.QuestWork).forEach(function (k) {
@@ -406,7 +442,7 @@ t.test('building and adventure names come from their own texts', function () {
         'Unknown step: Recruit (200)', 'Unreadable trigger']);
 });
 
-t.test('no text of the card or the tile says Blocked, and six quests can be switched on', function () {
+t.test('no text of the card or the tile says Blocked, and every ready quest can be switched on', function () {
     var b = boot({ on: [WEDDING] });
     b.rows = [row(WEDDING, b.S.QuestState.Blocked)];
     var $el = render(b);
@@ -417,7 +453,7 @@ t.test('no text of the card or the tile says Blocked, and six quests can be swit
     b.api.LIST.forEach(function (e) {
         if (cells($el, b.api.nameOf(e)).eq(0).find('input').attr('disabled') !== 'disabled') enabled++;
     });
-    assert.strictEqual(enabled, 6);
+    assert.strictEqual(enabled, 11);
 });
 
 // ---- adventure steps and their picker -----------------------------------------

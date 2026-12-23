@@ -34,11 +34,12 @@
     // Shown for a quest the game has no text for; the families have no quest
     // name the game could translate.
     var NAMES = {
-        SharpClaw:         'Sharp Claw',
-        Annoholics:        'Annoholics',
-        SilkCat:           'Silk Cat',
+        SharpClaw:         'A Sharp Claw',
+        StrangeIdols:      'Strange Idols',
+        Annoholics:        '"The Annoholics" On Tour',
+        SilkCat:           'The Larsian Silk Cat',
         Miranda:           'Miranda',
-        Vigilante:         'Vigilante',
+        Vigilante:         'A Vigilante\'s Insignia',
         SettlersBandits:   'Settlers & Bandits',
         LostCompass:       'Lost Compass',
         AThreat:           'A Threat',
@@ -77,14 +78,16 @@
     }
 
     // What a step asks for, per step kind. {0} is the item, where it has one.
+    // Steward never trades, so a trade step says that the player does it.
     var STEPS = {};
     STEPS[S.QuestStep.ResourceGathered]  = 'Gather {0}';
     STEPS[S.QuestStep.ResourceProduced]  = 'Produce {0}';
-    STEPS[S.QuestStep.GoodsBought]       = 'Buy goods at the Trade Office';
-    STEPS[S.QuestStep.GoodsSold]         = 'Sell goods at the Trade Office';
+    STEPS[S.QuestStep.GoodsBought]       = 'Buy {0} at the Trade Office yourself';
+    STEPS[S.QuestStep.GoodsSold]         = 'Sell {0} at the Trade Office yourself';
     STEPS[S.QuestStep.ResourceOwned]     = 'Own {0}';
     STEPS[S.QuestStep.BuildingOwned]     = 'Have {0}';
     STEPS[S.QuestStep.UnitOwned]         = 'Have {0}';
+    STEPS[S.QuestStep.UnitProduced]      = 'Train {0}';
     STEPS[S.QuestStep.UnitPaid]          = 'Hand in {0}';
     STEPS[S.QuestStep.ResourcePaid]      = 'Pay {0}';
     STEPS[S.QuestStep.BuffApplied]       = 'Apply {0}';
@@ -118,6 +121,7 @@
     WORK[S.QuestWork.NotOrderable] = { text: 'Not orderable yet',                kind: 'paused' };
     WORK[S.QuestWork.Counting]     = { text: 'Waiting for the game to count it', kind: 'busy' };
     WORK[S.QuestWork.Waiting]      = { text: 'Waiting',                          kind: 'busy' };
+    WORK[S.QuestWork.AfterRun]     = { text: 'Waiting for the adventure run to end', kind: 'busy' };
     WORK[S.QuestWork.RunDue]       = { text: 'Starting the run',                 kind: 'busy' };
     WORK[S.QuestWork.RunWaits]     = { text: '{0}',                              kind: 'busy' };
     WORK[S.QuestWork.RunNoMap]     = { text: 'No map in the Star',               kind: 'off' };
@@ -210,6 +214,16 @@
             [step.item ? itemName(step) : 'items']);
     }
 
+    // The items still to make for a step that asks for refills, as the game counts
+    // those in deposit units. Empty for any other step, and while the yield of an
+    // item or the progress cannot be read.
+    function refillText(step) {
+        if (!S.modules.quests.isRefill(step) || !S.kernel.is.finite(step.done)) return '';
+        var per = S.core.production.yieldOf(step.item);
+        if (!S.kernel.is.finite(per)) return '';
+        return ', ' + S.kernel.text.plural(Math.ceil((step.amount - step.done) / per), 'item') + ' left';
+    }
+
     // With progress where it is known: what the game counts up is 'done', what
     // only has to be there is just counted.
     function stepLabel(step) {
@@ -217,7 +231,7 @@
         var text = stepText(step);
         if (S.kernel.is.finite(step.done) && step.amount > 0) {
             return text + ': ' + step.done + ' of ' + step.amount +
-                (S.core.quests.isCounted(step) ? ' done' : '');
+                (S.core.quests.isCounted(step) ? ' done' : '') + refillText(step);
         }
         return step.amount > 0 ? text + ' (' + step.amount + ')' : text;
     }
@@ -450,7 +464,8 @@
 
     function settingsCard(h) {
         var $card = h.card({ icon: '❖', title: 'Quest settings' });
-        $card.append(h.field('Make quest items', 'Order missing quest items in the Provision House.',
+        $card.append(h.field('Make quest items', 'Order missing quest items and the refills for meat and fish that a quest asks for in the Provision House, ' +
+            'and train the units it asks for in the barracks.',
             h.toggle({ ns: 'quests', path: 'produce', label: 'Make quest items' })));
         $card.append(h.field('Apply quest items', 'Use quest items on your buildings.',
             h.toggle({ ns: 'quests', path: 'apply', label: 'Apply quest items' })));

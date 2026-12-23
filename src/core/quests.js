@@ -94,7 +94,16 @@
  * step.left turns it into how many are still to do. The host's own counts
  * (total, remaining) are no help: for a trigger that points at an end condition
  * remaining is a filler value, and for a payment it is the amount minus the
- * stock.
+ * stock. The one exception is a trigger that asks to have units: there remaining
+ * is the amount less the units the game counts as owned, below 0 when there are
+ * more. Dumps show one and the same owned number behind steps of different
+ * amounts, so left takes it. An end condition that asks to have units has no such
+ * count, and left compares its amount with the units at home, free or with a
+ * general.
+ *
+ * A trigger that asks to train units (type 7, condition 15) was never seen in the
+ * game. It is read like the produce triggers of resources and buffs, which use
+ * the same condition. Any other condition of type 7 is Unknown.
  *
  * adventureRule() gives what a completed-adventure step accepts. Which of the
  * step's fields carry the filters is known here only; comparing the rule with
@@ -712,6 +721,9 @@
         return null;
     }
 
+    // The trigger type that asks for units.
+    var OWN_UNITS_TYPE = 7;
+
     // What a trigger asks for by its type and condition; a row without a
     // condition fits every condition of the type.
     var TRIGGER_STEPS = [
@@ -722,7 +734,8 @@
         { type: 2, condition: 15, kind: S.QuestStep.ResourceProduced },
         { type: 2, condition: 17, kind: S.QuestStep.GoodsBought },
         { type: 2, condition: 18, kind: S.QuestStep.GoodsSold },
-        { type: 7, kind: S.QuestStep.UnitOwned },
+        { type: OWN_UNITS_TYPE, condition: 3, kind: S.QuestStep.UnitOwned },
+        { type: OWN_UNITS_TYPE, condition: 15, kind: S.QuestStep.UnitProduced },
         { type: 8, condition: 15, kind: S.QuestStep.BuffProduced },
         { type: 8, condition: 16, kind: S.QuestStep.BuffApplied },
         { type: 10, condition: 14, kind: S.QuestStep.AdventureCompleted },
@@ -879,7 +892,7 @@
     // Kinds whose status entry counts up what was done.
     var COUNTED = [
         S.QuestStep.BuffApplied, S.QuestStep.BuffProduced, S.QuestStep.ResourceProduced,
-        S.QuestStep.AdventureCompleted
+        S.QuestStep.UnitProduced, S.QuestStep.AdventureCompleted
     ];
 
     // Kinds that compare the whole amount with what is owned. The caller
@@ -891,12 +904,38 @@
         return inList(COUNTED, step.kind);
     }
 
+    // The units of one type at home: { total, free }, total with those the
+    // generals hold, or null when any of it is unreadable. One read of all troops
+    // per read pass.
+    function unitStock(item) {
+        var inv = S.kernel.hostRead.cached('quests.troops', function () { return S.core.army.inventory(); });
+        if (!inv.ok) return null;
+        return {
+            total: hasOwn(inv.total, item) ? inv.total[item] : 0,
+            free:  hasOwn(inv.free, item) ? inv.free[item] : 0
+        };
+    }
+
+    // How many units an open step that asks to have some still misses, or null
+    // when unreadable. More missing than asked for cannot be a count of units.
+    function unitsMissing(q, step) {
+        if (step.item === null) return null;
+        if (step.trigger.type === OWN_UNITS_TYPE) {
+            var n = hostCount('GetRemainingValuesForQuestTrigger', q, step.idx);
+            return S.kernel.is.finite(n) && n <= step.amount ? Math.max(0, n) : null;
+        }
+        var stock = unitStock(step.item);
+        return stock === null ? null : Math.max(0, step.amount - stock.total);
+    }
+
     // How many are still to do, 0 for a closed step. null when that cannot be
     // told: the step's state, amount or count is unreadable, or its kind counts
-    // in a way that is not known. A payment is made whole, never in parts.
-    function leftOf(step) {
+    // in a way that is not known. A payment is made whole, never in parts. q is
+    // the live host quest.
+    function leftOf(q, step) {
         if (step.open === false) return 0;
         if (step.open === null || step.amount === null) return null;
+        if (step.kind === S.QuestStep.UnitOwned) return unitsMissing(q, step);
         if (inList(OWNED, step.kind) || isPayStep(step)) return step.amount;
         if (!isCounted(step)) return null;
         // An open step without a status has no entry yet: nothing was counted.
@@ -907,7 +946,7 @@
 
     // The step of one trigger. A trigger that throws gives an Unknown step
     // that is neither open nor done, so it still shows that something is asked.
-    function stepOf(t, ends, statuses) {
+    function stepOf(q, t, ends, statuses) {
         var step = {
             idx: null, kind: S.QuestStep.Unknown, open: null, item: null, amount: null, left: null,
             trigger: null, end: null, status: null, delta: null, total: null, remaining: null
@@ -940,7 +979,7 @@
             firstCount([end.amount]) :
             firstCount([trigger.amount, end ? end.min : null, trigger.min]);
         readStatus(step, statuses);
-        step.left = leftOf(step);
+        step.left = leftOf(q, step);
         return step;
     }
 
@@ -976,8 +1015,8 @@
     // plain copies of the trigger and of its end condition, open is null when it
     // cannot be told, left is leftOf's answer. problem is a text, with no steps, when the definition or
     // its triggers cannot be read. opts.host also asks the host for total and
-    // remaining. Those are for dumps only: they do not say how much is left to
-    // do, so nothing may decide on them.
+    // remaining. Those are for dumps only: for most kinds they do not say how much
+    // is left to do, so nothing may decide on them but through left.
     function stepsOf(q, opts) {
         var def = definition(q).def;
         if (!def) return { steps: [], problem: 'quest definition missing' };
@@ -987,7 +1026,7 @@
         var statuses = vectorOf(q, 'mQuestTriggersFinished_vector');
         var out = [];
         for (var i = 0; i < triggers.length; i++) {
-            var step = stepOf(triggers[i], ends, statuses);
+            var step = stepOf(q, triggers[i], ends, statuses);
             if (opts && opts.host === true && typeof step.idx === 'number') {
                 step.total = hostCount('GetTotalValuesForQuestTrigger', q, step.idx);
                 step.remaining = hostCount('GetRemainingValuesForQuestTrigger', q, step.idx);
@@ -1100,13 +1139,18 @@
     var OTHER_STEPS_OPEN = 'other steps still open';
     var NOTHING_TO_PAY = 'nothing to pay';
 
-    // How much there is of what a pay step takes, or null when unreadable. A
-    // payment trigger does not say whether it takes a resource or a unit; the
-    // client's unit list tells. Only free units count, never those with a
-    // general, and a type missing from a readable pool is none.
+    // True for a pay step that takes units. A payment trigger does not say
+    // whether it takes a resource or a unit; the client's unit list tells.
+    function paysUnit(step) {
+        return step.kind === S.QuestStep.UnitPaid ||
+            (step.kind === S.QuestStep.Paid && !!S.core.army.unitBase(step.item));
+    }
+
+    // How much there is of what a pay step takes, or null when unreadable. Only
+    // free units count, never those with a general, and a type missing from a
+    // readable pool is none.
     function stockToPay(step) {
-        if (step.kind === S.QuestStep.UnitPaid ||
-            (step.kind === S.QuestStep.Paid && S.core.army.unitBase(step.item))) {
+        if (paysUnit(step)) {
             var free = S.core.army.readFreeArmy();
             if (!free) return null;
             return hasOwn(free, step.item) ? free[step.item] : 0;
@@ -1422,6 +1466,8 @@
     S.core.quests.chain    = chain;
     S.core.quests.isPayStep = isPayStep;
     S.core.quests.isCounted = isCounted;
+    S.core.quests.paysUnit = paysUnit;
+    S.core.quests.unitStock = unitStock;
     S.core.quests.adventureRule = adventureRule;
     S.core.quests.payable  = payable;
     S.core.quests.payment  = payment;

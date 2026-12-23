@@ -64,7 +64,11 @@ function column(r, key) {
     [2, 15, 'ResourceProduced'],
     [2, 17, 'GoodsBought'],
     [2, 18, 'GoodsSold'],
-    [7, 0, 'UnitOwned'],
+    [7, 3, 'UnitOwned'],
+    [7, 15, 'UnitProduced'],
+    [7, 0, 'Unknown'],
+    [7, 14, 'Unknown'],
+    [7, undefined, 'Unknown'],
     [8, 15, 'BuffProduced'],
     [8, 16, 'BuffApplied'],
     [8, 14, 'Unknown'],
@@ -300,7 +304,7 @@ t.test('isPayStep and isCounted answer for every kind', function () {
         if (b.Q.isCounted({ kind: b.S.QuestStep[k] })) counts.push(k);
     });
     t.assert.strictEqual(pays.sort().join(','), 'BuffPaid,Paid,ResourcePaid,UnitPaid');
-    t.assert.strictEqual(counts.sort().join(','), 'AdventureCompleted,BuffApplied,BuffProduced,ResourceProduced');
+    t.assert.strictEqual(counts.sort().join(','), 'AdventureCompleted,BuffApplied,BuffProduced,ResourceProduced,UnitProduced');
 });
 
 // ---- left --------------------------------------------------------------------
@@ -309,6 +313,7 @@ t.test('isPayStep and isCounted answer for every kind', function () {
     ['ResourceProduced', 2, 15, null, 7],
     ['BuffProduced', 45, 0, 'buffproduced', 7],
     ['BuffApplied', 45, 0, 'buffapplied', 7],
+    ['UnitProduced', 7, 15, null, 7],
     ['AdventureCompleted', 10, 14, null, 7],
     ['BuffOwned', 45, 0, 'buffowned', 10],
     ['ResourceOwned', 45, 0, 'resource', 10],
@@ -321,7 +326,7 @@ t.test('isPayStep and isCounted answer for every kind', function () {
     ['ResourceGathered', 2, 14, null, null],
     ['GoodsBought', 2, 17, null, null],
     ['GoodsSold', 2, 18, null, null],
-    ['UnitOwned', 7, 0, null, null],
+    ['UnitOwned', 7, 3, null, null],
     ['ItemsProduced', 45, 0, 'produceditemlist', null],
     ['FriendBuffed', 16, 0, null, null],
     ['SpecialistTask', 45, 0, 'specialisttaskfinished', null],
@@ -349,6 +354,39 @@ t.test('isPayStep and isCounted answer for every kind', function () {
         t.assert.strictEqual(of(null, 10), null);
         t.assert.strictEqual(of([{ status: 0, deltaStart: 0 }], 0), null);
     });
+});
+
+// The one open step that asks to have 200 Recruits, as trigger or end condition.
+function haveUnits(b, isEnd) {
+    return b.Q.stepsOf(quest({
+        triggers: [isEnd ? { triggerIdx: 0, type: 45 } :
+            { triggerIdx: 0, type: 7, condition: 3, name_string: 'Recruit', amount: 200 }],
+        ends: isEnd ? [{ triggerIdx: 0, action_string: 'unitowned', item_string: 'Recruit', min: 200 }] : [],
+        statuses: [{ status: 0, deltaStart: 0 }]
+    })).steps[0];
+}
+
+t.test('left of a trigger that asks to have units is the game\'s own count', function () {
+    [[150, 150], [200, 200], [0, 0], [-3986, 0], [201, null], [NaN, null], [undefined, null], ['3', null]].forEach(function (c) {
+        var b = boot([], { GetRemainingValuesForQuestTrigger: function () { return c[0]; } });
+        t.assert.strictEqual(haveUnits(b).left, c[1], String(c[0]));
+    });
+    var b = boot([], { GetRemainingValuesForQuestTrigger: function () { throw new Error('x'); } });
+    t.assert.strictEqual(haveUnits(b).left, null);
+    t.assert.strictEqual(haveUnits(boot([])).left, null);
+});
+
+t.test('left of an end condition that asks to have units counts the troops at home', function () {
+    var b = boot([], { GetRemainingValuesForQuestTrigger: function () { return 5; } });
+    var inv = { ok: true, total: { Recruit: 60 }, free: { Recruit: 10 } };
+    b.S.core.army.inventory = function () { return inv; };
+    t.assert.strictEqual(haveUnits(b, true).left, 140);
+    inv.total.Recruit = 900;
+    t.assert.strictEqual(haveUnits(b, true).left, 0);
+    inv.total = {};
+    t.assert.strictEqual(haveUnits(b, true).left, 200);
+    inv.ok = false;
+    t.assert.strictEqual(haveUnits(b, true).left, null);
 });
 
 // ---- open --------------------------------------------------------------------
@@ -397,7 +435,7 @@ t.test('a missing definition or trigger vector is a problem, an empty vector is 
 t.test('a throwing or empty trigger gives an Unknown step and keeps the others', function () {
     var b = boot([]);
     var r = b.Q.stepsOf(quest({
-        triggers: [thrower('type', 0), null, { triggerIdx: 2, type: 7, name_string: 'Bowman', amount: 1 }],
+        triggers: [thrower('type', 0), null, { triggerIdx: 2, type: 7, condition: 3, name_string: 'Bowman', amount: 1 }],
         statuses: []
     }));
     t.assert.strictEqual(r.problem, null);

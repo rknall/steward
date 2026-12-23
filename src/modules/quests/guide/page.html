@@ -1,4 +1,4 @@
-<p class="ug-lead">Quests runs the home-island quests that you switch on. Steward starts each quest from its start item in the star menu. It opens the quest and shows the open steps. It makes and uses quest items, pays the costs and claims the reward. It can also run an adventure that a step asks for.</p>
+<p class="ug-lead">Quests runs the home-island quests that you switch on. Steward starts each quest from its start item in the star menu. It opens the quest and shows the open steps. It makes and uses quest items, trains units, pays the costs and claims the reward. It can also run an adventure that a step asks for.</p>
 <h2>What you can do</h2>
 <div class="ug-story">
   <p class="ug-want">You want steward to start and claim a quest for you.</p>
@@ -14,7 +14,7 @@
     </ol></dd>
     <dt>Result</dt>
     <dd><p><strong>Each run uses one start item from the Star.</strong> Steward sends the start about one minute after it first sees that the quest is not running. After steward claims the reward, it starts the quest again while you have start items. To keep the other start items, switch the quest off. Steward sends payments and does not ask you again.</p>
-    <p>Every quest is off until you switch it on. You can switch on six quests: "The Little Panda", "Wedding Invitation", "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". You cannot switch on a quest that shows "Not available yet".</p></dd>
+    <p>Every quest is off until you switch it on. You can switch on these mini quests: "The Little Panda", "Wedding Invitation", "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". You can also switch on these letter quests: "A Sharp Claw", "Strange Idols", "The Annoholics" On Tour, "The Larsian Silk Cat" and "A Vigilante's Insignia". The start item in the Star can have a different name than the quest. You cannot switch on a quest that shows "Not available yet".</p></dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -27,7 +27,7 @@
     </ol></dd>
     <dt>Result</dt>
     <dd><p>The state is one of these: "Running", "Starting", "Unread", "User interaction required", "Finished", "Not started", "No start item" or "Unknown". "User interaction required" means that steward cannot continue without you. The line below the quest tells you why.</p>
-    <p>Each open step has a badge. The badge tells you what stops the step or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Short of" a resource, "Not orderable yet" or "Not supported yet". An adventure step has its own badges, for example "User runs the map" or "No map in the Star". Some steps show their progress, for example "2 of 5 done".</p></dd>
+    <p>Each open step has a badge. The badge tells you what stops the step or what steward does about it: "To apply", "To pay", "Ordered", "Waiting for the queue", "Waiting for the other steps", "Waiting for the game to count it", "Waiting", "Waiting for the adventure run to end", "Short of" a resource, "Not orderable yet" or "Not supported yet". An adventure step has its own badges, for example "User runs the map" or "No map in the Star". Some steps show their progress, for example "2 of 5 done".</p></dd>
   </dl>
 </div>
 <div class="ug-story">
@@ -101,16 +101,17 @@
 </figure>
 <h2>What steward does with a step</h2>
 <ul>
-  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It pays the costs of a quest with resources (Coins included) and free units.</li>
+  <li><strong>It does:</strong> it makes quest items in the Provision House and uses them on your buildings. It also makes the refills "Musk Deer Fragrance" and "Fishfood" when a step asks you to make them. It trains the units that a step asks for. It pays the costs of a quest with resources (Coins included) and free units.</li>
   <li><strong>It runs:</strong> an adventure, with the template that you selected for the step.</li>
   <li><strong>It waits:</strong> your economy must produce, gather, own or have the things. The step shows "Waiting".</li>
-  <li><strong>You do these:</strong> train units, use your own buffs on your buildings, refill deposits, use the Trade Office, help friends, send specialists and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
+  <li><strong>You do these:</strong> use your own buffs on your buildings, refill deposits, use the Trade Office, help friends, send specialists and destroy buildings. Such a step shows "Not supported yet", or "Waiting" when steward only has to see the result. The game counts what you do.</li>
+  <li>The letter quests have steps for you. For example, "Strange Idols" asks you to sell goods. The step then shows "Sell" with the goods and "at the Trade Office yourself". Steward does the other steps at the same time. It pays the costs of a part only after you complete your steps in that part.</li>
   <li>The quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy" ask for large payments. For example, "Wolf Puppy" asks for 56900 Wheat, 50900 Meat and 32900 Flour. Some steps ask for units, such as 200 Recruits or 100 Bowmen. These numbers come from a fan wiki. The list in the game is the correct one.</li>
 </ul>
 <h2>Payments</h2>
 <ul>
   <li>Steward pays all costs of a part in one payment. It does this after it has all the things and all other steps of the part are done.</li>
-  <li>Steward pays only free units, never units that a general holds. When steward cannot read the unit list of the client, a unit can show as short.</li>
+  <li>Steward pays only free units, never units that a general holds. When steward cannot read the unit list of the client, a unit can show as short. Steward trains missing units. See "Units".</li>
   <li>Each run of "The Little Panda" costs 500 Bread, 1000 Water, 50 Coins and a cage. Each run of "Wedding Invitation" costs a cake. If there is no cake in the Star, steward needs 3000 Flour and 250 Gold Ore to make one.</li>
   <li>Steward never pays Gems and never uses the Trade Office.</li>
   <li>After a payment, the row shows "Payment sent, waiting for the game".</li>
@@ -125,8 +126,29 @@
   <li>Do not order a quest item yourself while steward waits for the same item. This can also make one item too many.</li>
   <li>If you cancel some of several queued quest items, steward counts them as on the way for some time. It orders again 10 minutes after the last one leaves the queue.</li>
   <li>If the row shows "Applied, but not counted by the game", check in the game that the item was used. To let steward try again, switch the quest off and on. This can use one more item.</li>
-  <li>Steward makes and uses only items that the game links to the quest. It never orders ordinary buffs.</li>
+  <li>Steward makes and uses only items that the game links to the quest, and the refills below. It never orders other ordinary buffs.</li>
   <li>When "Apply quest items" is off, steward still makes the items for a step that wants them used. If steward does not see an order arrive, it can repeat the order after 10 minutes.</li>
+</ul>
+<h2>Refills for meat and fish</h2>
+<ul>
+  <li>A step can ask you to make "Musk Deer Fragrance" (meat) or "Fishfood" (fish). Steward orders these refills in the Provision House, behind the running order.</li>
+  <li>The step counts deposit units, not items. One item gives 100 units, so "Save the Deers" needs 160 items for 16000 units. The step shows how many items are left.</li>
+  <li>Refills that you already have in the Star do not count. The step counts only new refills.</li>
+  <li><strong>Steward orders all missing refills at the same time.</strong> The order starts only when you have the resources for all of them. Until then, the step shows "Short of" a resource.</li>
+  <li>A large order keeps the Provision House busy for a long time. The automatic row and new orders for quest items wait behind it.</li>
+  <li>Steward does not use the refills on your deposits. They stay in the Star for you.</li>
+  <li>To make the refills yourself, switch "Make quest items" off.</li>
+</ul>
+<h2>Units</h2>
+<ul>
+  <li>A step can ask you to have, train or hand in units, for example 200 Recruits. Steward trains only the units that are missing. It uses the barracks or the elite barracks.</li>
+  <li><strong>Training uses your resources and free settlers.</strong> If the stock does not cover the full order, steward trains nothing. The step then shows "Short of" the resource or the settlers. Steward does not use buffs to get more settlers and does not pay Gems.</li>
+  <li>A new order goes behind the orders that are in the barracks. Units in the barracks count, also when you ordered them.</li>
+  <li>Steward trains no units while an adventure run is requested, active, paused or stopped with a reason, or while its troops travel home. The step shows "Waiting for the adventure run to end". <strong>Stop run</strong> clears a stopped run.</li>
+  <li>If you play an adventure yourself, units that are away can count as missing. Steward can then train more units than you need. To prevent this, switch "Make quest items" off during the adventure.</li>
+  <li>A payment takes only free units. If your generals hold the units, steward trains new ones. To use the units that you have, unload the generals first.</li>
+  <li>Steward cannot train units of other buildings, for example expedition units. Such a step shows "Not orderable yet".</li>
+  <li>To train the units yourself, switch "Make quest items" off.</li>
 </ul>
 <h2>Adventure runs</h2>
 <ul>
@@ -165,8 +187,8 @@
 <div class="ug-set">
   <h3><code>produce</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>"Make quest items": steward orders missing quest items in the Provision House. The switch is in the "Quest settings" card.</p>
-  <p><em>Change it when</em> you want to make the items yourself.</p>
+  <p>"Make quest items": steward orders missing quest items, and the refills for meat and fish that a quest asks for, in the Provision House. It also trains the units that a quest asks for in the barracks. The switch is in the "Quest settings" card.</p>
+  <p><em>Change it when</em> you want to make the items or train the units yourself.</p>
 </div>
 <div class="ug-set">
   <h3><code>apply</code></h3>
@@ -176,7 +198,7 @@
 </div>
 <h2>Notes</h2>
 <ul>
-  <li>Some functions are not yet confirmed in the game: an adventure run for a step, and the quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". Watch the first run of each.</li>
+  <li>Some functions are not yet confirmed in the game: an adventure run for a step, the orders for refills, the training of units, the letter quests, and the quests "Mysterious Coin", "A New Stone", "Save the Deers" and "Wolf Puppy". Watch the first run of each.</li>
   <li>Steward works quests on the home island only. When you are away, the card shows "Away from home" and keeps your switches.</li>
   <li>If the quest does not show within two minutes after a start, the row shows "User interaction required" with "Start sent, quest not seen". Steward does not start that quest again until you switch it off and on. A script reload does not change this.</li>
   <li>After a script reload, steward still knows about a start whose quest it has not seen. It forgets other starts. If such a quest is not in the quest book after the reload, steward starts it again. This uses one more start item.</li>

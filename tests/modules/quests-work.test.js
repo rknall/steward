@@ -20,6 +20,8 @@ var PANDA = 'TheLittlePanda';
 var PANDA_QUEST = 'BuffQuestTheLittlePanda';
 var CAKE = 'EffectBuffWeddingCake';
 var CAGE = 'EffectBuffPandaCage';
+var HUNTER = 'FillDeposit_Hunter';
+var FISHFOOD = 'FillDeposit_Fishfood';
 
 // The Provision House, and the Rarity Provision House whose list holds the items.
 var TYPE = 1;
@@ -31,19 +33,23 @@ var ORDER = 91;
 var TRIGGER = 100;
 
 // A running quest whose steps are [action, item, amount]; the action 'pay' is a
-// payment trigger, every other one an end condition.
+// payment trigger, 'have' and 'train' are the triggers that ask for units, 'sell'
+// asks to sell goods, 'friend' to buff a friend, every other one is an end condition.
+var TRIGGERS = { pay: [18, 0], have: [7, 3], train: [7, 15], other: [7, 4], sell: [2, 18], friend: [16, 14] };
+
 function questOf(key, name, steps) {
     return {
         key: key, name: name, mode: 3, finished: false,
         triggers: steps.map(function (s, i) {
-            return s[0] === 'pay' ? { triggerIdx: i, type: 18, condition: 0, name_string: s[1], amount: s[2] } :
+            var own = TRIGGERS[s[0]];
+            return own ? { triggerIdx: i, type: own[0], condition: own[1], name_string: s[1], amount: s[2] } :
                 { triggerIdx: i, type: 45, condition: 0, name_string: '', amount: 0 };
         }),
         ends: steps.map(function (s, i) {
             return {
                 triggerIdx: i, action_string: s[0], item_string: s[1], name_string: '', amount: 0, min: s[2] || 1
             };
-        }).filter(function (e) { return e.action_string !== 'pay'; }),
+        }).filter(function (e) { return !TRIGGERS[e.action_string]; }),
         statuses: steps.map(function () { return { status: 0, deltaStart: 0 }; })
     };
 }
@@ -51,7 +57,8 @@ function questOf(key, name, steps) {
 // opts: on, quests, star ({ item: n }), stock ({ resource: n }), free (units),
 // queue (entries of the item queue), split (the cage has a queue of its own).
 // The Rarity Provision House always works on an order. Also
-// settings (extra keys).
+// settings (extra keys), held (units a general holds), barracks (entries), items
+// (more quest items, { name, group, quest, target }).
 function boot(opts) {
     opts = opts || {};
     var clock = { t: 1000000 };
@@ -62,9 +69,14 @@ function boot(opts) {
     var cake = {
         name: CAKE, group: '14', yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: WEDDING_QUEST
     };
+    var own = [cake, cage].concat((opts.items || []).map(function (d) {
+        return {
+            name: d.name, group: d.group, yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: d.quest
+        };
+    }));
     var w = PS.world({
         enumNames: { 0: 'MilitaryUnit', 1: 'StandardBuff', 5: 'RareBuff', 6: 'CombatThreeWeapons' },
-        queues: { 1: opts.queue || [], 5: [{ type: 'Manuscript', amount: 5, produced: 0 }], 6: [] },
+        queues: { 0: opts.barracks || [], 8: [], 1: opts.queue || [], 5: [{ type: 'Manuscript', amount: 5, produced: 0 }], 6: [] },
         star: Object.keys(opts.star || {}).map(function (k) { return { type: k, amount: opts.star[k] }; }),
         stock: opts.stock || { Titanium: 1000, Bread: 10000, Water: 10000, Coin: 1000 },
         buffMap: {
@@ -73,24 +85,43 @@ function boot(opts) {
             Basket: { target: 'Farm', group: '', type: 0 }
         },
         timed: { 5: [
-            { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' }, cake, cage
-        ] },
+            { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' }
+        ].concat(own) },
         buildings: [
             { name: 'ProvisionHouse', grid: 11, type: 1 }, { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, { name: 'Farm', grid: 20 },
             { name: 'WeaponSmith', grid: 13, type: 6 }
         ]
     });
+    (opts.items || []).forEach(function (d) { w.buffMap[d.name] = { target: d.target, group: '', type: 2 }; });
     var H = harness.boot({ now: function () { return clock.t; }, host: { swmmo: w.swmmo } });
-    A.install(H, { free: opts.free || {}, units: A.unitCatalogue([], ['Recruit']) });
+    var army = { free: opts.free || {}, held: opts.held || {} };
+    var general = A.fighter({ uid: 'g1', army: army.held });
+    var units = A.unitCatalogue(['Swordsman'], ['Recruit', 'ExpeditionPikeman']);
+    units.GetAllUnit().forEach(function (u) {
+        u.GetCosts_vector = function () {
+            return [{ name_string: 'Population', amount: 1 }, { name_string: 'Beer', amount: 5 }].concat(army.extra || []);
+        };
+    });
+    A.install(H, { free: {}, units: units });
+    H.host.game.zone.GetArmy = function () { return army.free && A.armyOf(army.free); };
     H.host.game.createResponder = function (ok, fault) { return { ok: ok, fault: fault }; };
     var sent = PS.install(H, w);
+    H.host.game.gi.mCurrentPlayerZone.GetSpecialists_vector = function () { return [general]; };
+    sent.registerDef('MilitarySystem::cMilitaryUnitDescription', { GetAllUnitDescriptions: function () {
+        return units.GetAllUnit().filter(function (u) { return u.GetType() !== 'ExpeditionPikeman'; }).map(function (u) {
+            return { GetIsElite: u.GetIsElite, GetProductionName_string: u.GetType };
+        });
+    } });
     H.host.game.zone.GetBuildingFromGridPosition = function (grid) {
         return H.host.game.gi.mCurrentPlayerZone.mStreetDataMap.GetBuildings_vector()
             .filter(function (x) { return x.GetGrid() === grid; })[0] || null;
     };
     var b = {
         H: H, S: H.Steward, mod: H.module('quests'), api: H.Steward.modules.quests, w: w, sent: sent, clock: clock,
-        quests: opts.quests || [], mute: {}, results: [], cage: cage
+        quests: opts.quests || [], mute: {}, results: [], cage: cage, army: army,
+        refills: [HUNTER, FISHFOOD, 'FillDeposit_Corn'].map(function (name) {
+            return { name: name, group: '2', yield: 100, costs: [{ name_string: 'Bread', amount: 10 }] };
+        })
     };
     // A quest item can be made while its main quest is unread or running.
     Object.defineProperty(w, 'quests', { get: function () {
@@ -99,12 +130,17 @@ function boot(opts) {
     // The game lists a quest's item as produceable only while that quest runs,
     // unless a test sets listAll.
     Object.defineProperty(w, 'buffs', { get: function () {
-        return [{ name: 'Basket', group: '3', yield: 1, costs: [] }].concat([cake, cage].filter(function (d) {
+        return [{ name: 'Basket', group: '3', yield: 1, costs: [] }].concat(b.refills, own.filter(function (d) {
             return b.listAll === true || w.quests.indexOf(d.requiresQuest) >= 0;
         }));
     } });
     H.host.game.quests = {
-        GetQuestPool: function () { return { GetQuest_vector: function () { return b.quests.map(QC.live); } }; }
+        GetQuestPool: function () { return { GetQuest_vector: function () { return b.quests.map(QC.live); } }; },
+        // What a unit trigger still misses, as the game tells it.
+        GetRemainingValuesForQuestTrigger: function (player, q, idx) {
+            var tr = q.mQuestDefinition.questTriggers_vector[idx];
+            return b.missing !== undefined ? b.missing : tr.amount - ownUnits(b, tr.name_string);
+        }
     };
     serve(b);
     b.S.kernel.queue.cancelByModule = function () { H.clearQueued(); return 0; };
@@ -136,6 +172,23 @@ function put(b, item, n) {
 
 function quest(b, key) {
     return b.quests.filter(function (q) { return q.key === key; })[0] || null;
+}
+
+function ownUnits(b, unit) {
+    return ((b.army.free || {})[unit] || 0) + (b.army.held[unit] || 0);
+}
+
+// The barracks finish everything queued: the units are free, and with count the
+// steps that ask to train them have counted them.
+function trained(b, count) {
+    b.w.queues[0].splice(0).forEach(function (e) {
+        b.army.free[e.type] = (b.army.free[e.type] || 0) + e.amount;
+        b.quests.forEach(function (q) {
+            q.triggers.forEach(function (tr, i) {
+                if (count && tr.type === 7 && tr.condition === 15 && tr.name_string === e.type) q.statuses[i].deltaStart += e.amount;
+            });
+        });
+    });
 }
 
 function actionOf(q, i) {
@@ -187,7 +240,8 @@ function claimed(b, key) {
 function paid(b, q) {
     q.statuses.forEach(function (s, i) {
         if (actionOf(q, i) !== 'pay' || s.status === 1) return;
-        b.w.stock[q.triggers[i].name_string] -= q.triggers[i].amount;
+        var goods = q.triggers[i].name_string in b.army.free ? b.army.free : b.w.stock;
+        goods[q.triggers[i].name_string] -= q.triggers[i].amount;
         s.status = 1;
     });
     q.mode = 3;
@@ -214,7 +268,9 @@ function serve(b) {
     msgs.SendMessagetoServer = function (id, zone, data) {
         send.apply(this, arguments);
         if (id === ORDER && !b.mute.order) {
-            b.w.queues[data.productionType].push({ type: data.type_string, amount: data.amount, produced: 0 });
+            for (var i = 0; i < data.stacks; i++) {
+                b.w.queues[data.productionType].push({ type: data.type_string, amount: data.amount, produced: 0 });
+            }
         }
         if (id !== TRIGGER) return;
         var key = data.data.toKeyString();
@@ -1059,7 +1115,7 @@ t.test('gems and buff items are never paid', function () {
 
 t.test('units and a resource of one part go in one payment, once both are there', function () {
     var steps = [['pay', 'Recruit', 200], ['pay', 'Beer', 3000]];
-    var b = plain(steps, { stock: { Beer: 3000 }, free: { Recruit: 199 } });
+    var b = plain(steps, { stock: { Beer: 3000 }, free: { Recruit: 199 }, settings: { produce: false } });
     plans(b, 2);
     assert.strictEqual(sends(b), 0);
     assert.strictEqual(notes(b, WEDDING), 'Paid: Short of Recruit; Paid: ToPay');
@@ -1111,6 +1167,397 @@ t.test('a normal buff is waited for, never ordered and never used', function () 
     assert.strictEqual(ledger(b).needs, '');
 });
 
+// ---- letter quests ---------------------------------------------------------------
+
+// Quest id -> its items as [name, buff group, target], as the game defines them. The
+// last item is made up: another kind of name and another building.
+var LETTER_ITEMS = {
+    SharpClaw:    [['EffectBuffArmoredCage', '36', 'Mayorhouse']],
+    StrangeIdols: [['EffectBuffRustBGone', '35', 'Mayorhouse']],
+    Annoholics:   [['EffectBuffLiveStage', '33', 'Mayorhouse'], ['EffectBuffLute', '33', 'Mayorhouse'],
+        ['EffectBuffFlute', '33', 'Mayorhouse'], ['EffectBuffDrum', '33', 'Mayorhouse']],
+    SilkCat:      [['EffectBuffTentDecoration', '44', 'Mayorhouse'], ['EffectBuffCatChow', '44', 'Mayorhouse'],
+        ['EffectBuffScratchingPost', '44', 'Mayorhouse']],
+    Vigilante:    [['EffectBuffFakeCoins', '38', 'Mayorhouse'], ['EffectBuffFlimsyProp', '38', 'Mayorhouse'],
+        ['MadeUpItem', '38', 'Farm']]
+};
+
+// The letter quest running with one part that has these steps.
+function letter(id, steps, opts) {
+    opts = opts || {};
+    var name = 'BuffQuest' + id + 'Main';
+    opts.on = [id];
+    opts.items = LETTER_ITEMS[id].map(function (d) {
+        return { name: d[0], group: d[1], quest: name, target: d[2] };
+    });
+    opts.quests = [questOf('main', name, [['questcomplete', name + '_Sub1']]), questOf('part', name + '_Sub1', steps)];
+    return boot(opts);
+}
+
+// The Provision House finishes everything queued.
+function made(b) {
+    b.w.queues[TYPE].splice(0).forEach(function (e) { put(b, e.type, e.amount); });
+}
+
+t.test('every item of a letter quest is made in the Provision House and used once on its building', function () {
+    Object.keys(LETTER_ITEMS).forEach(function (id) {
+        var items = LETTER_ITEMS[id];
+        var b = letter(id, items.map(function (d) { return ['buffapplied', d[0]]; }));
+        plans(b, items.length + 1, 1000);
+        assert.strictEqual(orderSends(b), items.map(function (d) { return '1: 1x1 ' + d[0]; }).sort().join(', '), id);
+        assert.strictEqual(applies(b).length, 0, id);
+        made(b);
+        plans(b, items.length + 4, b.api.SETTLE_MS);
+        assert.strictEqual(applies(b).map(function (a) { return a.data.toKeyString() + ' ' + a.p2; }).join(),
+            items.map(function (d) { return d[0] + ' ' + (d[2] === 'Farm' ? 20 : MAYOR); }).join(), id);
+        assert.strictEqual(orders(b).split(',').length, items.length, id);
+        assert.strictEqual(b.w.queues[RARE].length, 1, id);
+        assert.strictEqual(triggers(b, 1), 'part,main', id);
+    });
+});
+
+t.test('a step to sell goods or to buff a friend stays with the player and holds up no other step', function () {
+    var b = letter('StrangeIdols', [
+        ['sell', 'Corn', 1000], ['friend', '', 15], ['have', 'Recruit', 5], ['resourceproduced', 'Stone', 200],
+        ['buffapplied', 'EffectBuffRustBGone']
+    ], { free: { Recruit: 0 }, stock: { Titanium: 1000, Beer: 1000, Corn: 5000, Population: 100 } });
+    plans(b, 4, 1000);
+    made(b);
+    trained(b);
+    plans(b, 4, 1000);
+    assert.strictEqual(orders(b).split(',').sort().join(), 'EffectBuffRustBGone 1,Recruit 5');
+    assert.strictEqual(applies(b).length, 1);
+    assert.strictEqual(sends(b), 3);
+    assert.strictEqual(b.w.stock.Corn, 5000);
+    assert.strictEqual(notes(b, 'StrangeIdols'),
+        'GoodsSold: Not supported yet; FriendBuffed: Not supported yet; UnitOwned: Waiting; ResourceProduced: Waiting');
+    assert.strictEqual(row(b, 'StrangeIdols').state, b.S.QuestState.Running);
+    close(quest(b, 'part'), 2);
+    close(quest(b, 'part'), 3);
+    plans(b, 2, 1000);
+    assert.strictEqual(row(b, 'StrangeIdols').state, b.S.QuestState.Blocked);
+    assert.strictEqual(sends(b), 3);
+    // The player sells and helps the friend.
+    close(quest(b, 'part'), 0);
+    close(quest(b, 'part'), 1);
+    plans(b, 3, b.api.SETTLE_MS);
+    assert.strictEqual(triggers(b, 1), 'part,main');
+});
+
+// ---- refills for meat and fish ---------------------------------------------------
+
+// Wedding with one step that asks to make this much of a refill, of which done
+// was counted.
+function refill(item, amount, done, opts) {
+    var b = plain([['buffproduced', item, amount]], opts);
+    b.quests[0].statuses[0].deltaStart = done || 0;
+    return b;
+}
+
+// Runs of an item in the queue of the Provision House.
+function runs(b, item) {
+    return b.w.queues[TYPE].reduce(function (n, e) { return n + (e.type === item ? e.amount : 0); }, 0);
+}
+
+function orderSends(b) {
+    return b.sent.messages.filter(function (m) { return m.id === ORDER; }).map(function (m) {
+        return m.data.productionType + ': ' + m.data.stacks + 'x' + m.data.amount + ' ' + m.data.type_string;
+    }).join(', ');
+}
+
+t.test('a refill step is made in the Provision House, in runs of what one yields', function () {
+    [[HUNTER, 16000, 0, 160, '1: 6x25 X, 1: 1x10 X'],
+     [HUNTER, 16000, 4000, 120, '1: 4x25 X, 1: 1x20 X'],
+     [HUNTER, 16000, 15950, 1, '1: 1x1 X'],
+     [FISHFOOD, 200, 0, 2, '1: 1x2 X']].forEach(function (c) {
+        // The star menu holds plenty, which does not count for a step that makes.
+        var star = {};
+        star[c[0]] = 50000;
+        var b = refill(c[0], c[1], c[2], { star: star, queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
+        plans(b, 4, 60000);
+        assert.strictEqual(orderSends(b), c[4].replace(/X/g, c[0]));
+        assert.strictEqual(runs(b, c[0]), c[3]);
+        assert.strictEqual(b.w.queues[TYPE][0].type, 'Basket');
+        assert.strictEqual(b.w.queues[RARE].length, 1);
+        assert.strictEqual(ledger(b).holds, '1');
+        assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered');
+        assert.strictEqual(applies(b).length, 0);
+    });
+});
+
+t.test('refills already queued are not ordered again, only what is missing', function () {
+    var b = refill(HUNTER, 16000, 0, { queue: [{ type: HUNTER, amount: 25, produced: 0 }] });
+    plans(b, 3, 60000);
+    assert.strictEqual(runs(b, HUNTER), 160);
+    assert.strictEqual(orderSends(b), '1: 5x25 ' + HUNTER + ', 1: 1x10 ' + HUNTER);
+});
+
+t.test('refills between queue, star menu and count are on their way, each step of it', function () {
+    var b = refill(HUNTER, 5000);
+    var step = b.quests[0].statuses[0];
+    plans(b, 2, 30000);
+    assert.strictEqual(runs(b, HUNTER), 50);
+    // The first batch left the queue, then shows in the star menu, then counts.
+    b.w.queues[TYPE].shift();
+    plans(b, 3, 30000);
+    put(b, HUNTER, 2500);
+    plans(b, 10, 30000);
+    step.deltaStart = 2500;
+    plans(b, 2, 30000);
+    // The last one too.
+    b.w.queues[TYPE] = [];
+    put(b, HUNTER, 2500);
+    plans(b, 10, 30000);
+    assert.strictEqual(orders(b), HUNTER + ' 25');
+    step.deltaStart = 5000;
+    close(b.quests[0], 0);
+    plans(b, 2, 30000);
+    assert.strictEqual(orders(b), HUNTER + ' 25');
+});
+
+t.test('a batch that is never counted is made again after ten minutes', function () {
+    var b = refill(FISHFOOD, 200);
+    plans(b, 2, 60000);
+    b.w.queues[TYPE] = [];
+    put(b, FISHFOOD, 200);
+    plans(b, 8, 60000);
+    assert.strictEqual(orders(b), FISHFOOD + ' 2');
+    plans(b, 3, 60000);
+    assert.strictEqual(orders(b), FISHFOOD + ' 2,' + FISHFOOD + ' 2');
+});
+
+t.test('a step that counts items instead of deposit units gets too few refills, not too many', function () {
+    var b = refill(HUNTER, 300);
+    plans(b, 2, 60000);
+    b.w.queues[TYPE] = [];
+    put(b, HUNTER, 300);
+    b.quests[0].statuses[0].deltaStart = 3;
+    plans(b, 12, 60000);
+    assert.strictEqual(orders(b), HUNTER + ' 3,' + HUNTER + ' 3');
+});
+
+t.test('without a readable yield no refill is ordered, and it is tried again', function () {
+    [undefined, 0, NaN].forEach(function (bad) {
+        var b = refill(HUNTER, 16000);
+        b.refills[0].yield = bad;
+        plans(b, 3, 60000);
+        assert.strictEqual(orders(b), '');
+        b.refills[0].yield = 100;
+        plan(b);
+        assert.strictEqual(runs(b, HUNTER), 160);
+    });
+});
+
+t.test('refills short of a resource for all of them are not ordered and do not hold the queue', function () {
+    var b = refill(HUNTER, 16000, 0, { stock: { Bread: 1599 } });
+    plan(b);
+    assert.strictEqual(orders(b) + ledger(b).holds, '');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Bread');
+    b.w.stock.Bread = 1600;
+    plan(b);
+    assert.strictEqual(runs(b, HUNTER), 160);
+});
+
+t.test('only a step that makes meat or fish refills orders them, and only with making on', function () {
+    [[['buffproduced', 'FillDeposit_Corn', 200], {}, 'BuffProduced: Waiting'],
+     [['buffapplied', HUNTER, 200], {}, 'BuffApplied: Not supported yet'],
+     [['buffapplied', 'FillDeposit', 200], {}, 'BuffApplied: Not supported yet'],
+     [['buffowned', FISHFOOD, 200], {}, 'BuffOwned: Waiting'],
+     [['buffproduced', HUNTER, 200], { produce: false }, 'BuffProduced: Making quest items is off']
+    ].forEach(function (c) {
+        var b = plain([c[0]], { settings: c[1], star: { FillDeposit_Hunter: 500 } });
+        plans(b, 2, 60000);
+        assert.strictEqual(sends(b), 0, c[2]);
+        assert.strictEqual(ledger(b).needs + ledger(b).holds, '', c[2]);
+        assert.strictEqual(notes(b, WEDDING), c[2]);
+    });
+});
+
+// ---- units --------------------------------------------------------------------
+
+function barracks(b) { return b.w.queues[0].reduce(function (n, e) { return n + e.amount; }, 0); }
+
+// Wedding with these steps, beer and settlers for 1000 units, and no unit there.
+function army(steps, opts) {
+    opts = opts || {};
+    if (!opts.stock) opts.stock = { Beer: 5000 };
+    return plain(steps, opts);
+}
+
+t.test('a step that asks to have units trains only what the game counts as missing', function () {
+    var b = army([['have', 'Recruit', 200]], {
+        free: { Recruit: 30 }, held: { Recruit: 20 }, barracks: [{ type: 'Bowman', amount: 5, produced: 0 }]
+    });
+    plans(b, 4, 60000);
+    assert.strictEqual(orderSends(b), '0: 6x25 Recruit');
+    assert.strictEqual(b.w.queues[0][0].type, 'Bowman');
+    assert.strictEqual(ledger(b).holds, '0');
+    assert.strictEqual(notes(b, WEDDING), 'UnitOwned: Ordered');
+    // The first units come out one by one, while their entry is still queued.
+    b.army.free.Recruit += 24;
+    plans(b, 3, 60000);
+    b.army.free.Recruit -= 24;
+    trained(b);
+    plans(b, 3, 60000);
+    assert.strictEqual(orders(b), 'Recruit 25');
+    assert.strictEqual(notes(b, WEDDING), 'UnitOwned: Waiting');
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+});
+
+t.test('an elite unit is trained in the elite barracks, one of another building not at all', function () {
+    var b = army([['unitowned', 'Swordsman', 10]], { free: { Swordsman: 4 } });
+    plans(b, 3);
+    assert.strictEqual(orderSends(b), '8: 1x6 Swordsman');
+    b = army([['have', 'ExpeditionPikeman', 10]]);
+    plans(b, 3);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(notes(b, WEDDING), 'UnitOwned: NotOrderable');
+});
+
+t.test('a step that asks to train units orders the rest of its count, whatever is at home', function () {
+    var b = army([['train', 'Recruit', 200]], { free: { Recruit: 4000 } });
+    b.quests[0].statuses[0].deltaStart = 75;
+    plans(b, 3, 60000);
+    assert.strictEqual(orderSends(b), '0: 5x25 Recruit');
+    // The units are there before the step counts them.
+    trained(b);
+    plans(b, 5, 60000);
+    assert.strictEqual(orders(b), 'Recruit 25');
+    b.quests[0].statuses[0].deltaStart = 200;
+    plans(b, 2, 60000);
+    assert.strictEqual(orders(b), 'Recruit 25');
+    assert.strictEqual(notes(b, WEDDING), 'UnitProduced: Waiting');
+});
+
+t.test('units to have and to hand in are trained once, and go in one payment', function () {
+    var b = army([['have', 'Recruit', 200], ['pay', 'Recruit', 200]]);
+    plans(b, 3, 60000);
+    assert.strictEqual(orderSends(b), '0: 8x25 Recruit');
+    assert.strictEqual(notes(b, WEDDING), 'UnitOwned: Ordered; Paid: Ordered');
+    trained(b);
+    plan(b);
+    assert.strictEqual(notes(b, WEDDING), 'UnitOwned: Waiting; Paid: ToPay');
+    assert.strictEqual(triggers(b, 5), '');
+    close(b.quests[0], 0);
+    plans(b, 3, 60000);
+    assert.strictEqual(triggers(b, 5), 'w');
+    assert.strictEqual(b.army.free.Recruit, 0);
+    assert.strictEqual(orders(b), 'Recruit 25');
+});
+
+t.test('only free units count for a payment, and each payment takes its own', function () {
+    var b = army([['pay', 'Recruit', 50], ['unitpaid', 'Recruit', 30]], { free: { Recruit: 60 }, held: { Recruit: 500 } });
+    b.quests[0].triggers[1].type = 18;
+    b.quests[0].triggers[1].name_string = 'Recruit';
+    b.quests[0].triggers[1].amount = 30;
+    plans(b, 2);
+    assert.strictEqual(orderSends(b), '0: 1x20 Recruit');
+});
+
+t.test('a payment that was sent and not seen trains nothing', function () {
+    var b = army([['pay', 'Recruit', 50]], { free: { Recruit: 50 } });
+    b.mute.pay = true;
+    plan(b);
+    assert.strictEqual(triggers(b, 5), 'w');
+    b.quests[0].mode = 3;
+    b.army.free.Recruit = 0;
+    plans(b, 3, 60000);
+    assert.strictEqual(orders(b), '');
+});
+
+t.test('units already queued or found after a reload are not trained twice', function () {
+    var b = army([['have', 'Recruit', 200]], { barracks: [{ type: 'Recruit', amount: 50, produced: 0 }] });
+    plans(b, 2, 60000);
+    assert.strictEqual(orderSends(b), '0: 6x25 Recruit');
+    [['have', 'UnitOwned: Ordered'], ['pay', 'Paid: Ordered']].forEach(function (c) {
+        b = army([[c[0], 'Recruit', 200]], { barracks: [{ type: 'Recruit', amount: 200, produced: 0 }] });
+        plans(b, 2, 60000);
+        b.w.queues[0] = [];
+        plans(b, 5, 60000);
+        assert.strictEqual(orders(b), '', c[0]);
+        assert.strictEqual(notes(b, WEDDING), c[1]);
+        b.army.free.Recruit = 200;
+        plans(b, 1, 60000);
+        assert.strictEqual(orders(b), '', c[0]);
+    });
+});
+
+t.test('short of settlers or of a resource nothing is trained, and the row says which', function () {
+    [['free', 199, 200, 'Population'], ['stock', { Beer: 999 }, { Beer: 1000 }, 'Beer']].forEach(function (c) {
+        var b = army([['have', 'Recruit', 200]]);
+        b.w[c[0]] = c[1];
+        plans(b, 2);
+        assert.strictEqual(sends(b), 0);
+        assert.strictEqual(ledger(b).holds, '');
+        assert.strictEqual(notes(b, WEDDING), 'UnitOwned: Short ' + c[3]);
+        b.w[c[0]] = c[2];
+        plan(b);
+        assert.strictEqual(barracks(b), 200);
+    });
+    var gem = army([['have', 'Recruit', 200]], { stock: { Beer: 5000, HardCurrency: 9000 } });
+    gem.army.extra = [{ name_string: 'HardCurrency', amount: 1 }];
+    plans(gem, 2);
+    assert.strictEqual(sends(gem), 0);
+    assert.strictEqual(notes(gem, WEDDING), 'UnitOwned: NotOrderable');
+});
+
+t.test('no unit is trained while an adventure run is there or has troops on their way home', function () {
+    var b = army([['have', 'Recruit', 200], ['pay', 'Recruit', 200]]);
+    var rs = b.S.modules.adventures.state.current();
+    var R = b.S.RunStatus;
+    var away = [{ from: 1, army: { Recruit: 200 }, until: b.clock.t + 9000000 }];
+    [{ request: { label: 'x' }, run: null }, { run: null, fileUnread: true },
+     { run: { status: R.Running } }, { run: { status: R.Paused } }, { run: { status: R.Done, stopReason: 'x' } },
+     { run: { status: R.Done, transit: away } }].forEach(function (c, i) {
+        rs.request = c.request || null;
+        rs.run = c.run;
+        rs.fileUnread = c.fileUnread === true;
+        plan(b);
+        assert.strictEqual(orders(b), '', 'case ' + i);
+        assert.strictEqual(ledger(b).needs + ledger(b).holds, '', 'case ' + i);
+        assert.strictEqual(notes(b, WEDDING), 'UnitOwned: AfterRun; Paid: AfterRun', 'case ' + i);
+    });
+    rs.run = { status: R.Done };
+    // A run that begins between the look and the send stops the order too.
+    b.mod.plan();
+    assert.strictEqual(b.H.queued().length, 1);
+    rs.run = { status: R.Running };
+    AC.drive(b.H);
+    assert.strictEqual(orders(b), '');
+    rs.run = { status: R.Done };
+    b.clock.t += b.api.RETRY_MS;
+    plan(b);
+    assert.strictEqual(barracks(b), 200);
+});
+
+t.test('an unreadable count, troop list or queue trains nothing, and it is tried again', function () {
+    [[function (b) { b.missing = NaN; }, function (b) { delete b.missing; }],
+     [function (b) { b.army.free = null; }, function (b) { b.army.free = {}; }],
+     [function (b) { b.saved = b.w.queues[0]; delete b.w.queues[0]; }, function (b) { b.w.queues[0] = b.saved; }]
+    ].forEach(function (c, i) {
+        var b = army([['have', 'Recruit', 200]]);
+        c[0](b);
+        plans(b, 2);
+        assert.strictEqual(orders(b), '', 'case ' + i);
+        c[1](b);
+        plan(b);
+        assert.strictEqual(barracks(b), 200, 'case ' + i);
+    });
+});
+
+t.test('an unknown unit condition or making switched off trains nothing', function () {
+    var b = army([['other', 'Recruit', 200]]);
+    plans(b, 2);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(notes(b, WEDDING), 'Unknown: Unknown step');
+    b = army([['have', 'Recruit', 200], ['train', 'Recruit', 200], ['pay', 'Recruit', 200]], { settings: { produce: false } });
+    plans(b, 2);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+    assert.strictEqual(notes(b, WEDDING), 'UnitOwned: Making quest items is off; UnitProduced: Making quest items is off; ' +
+        'Paid: Short of Recruit');
+});
+
 t.test('a quest item of another type is neither used nor made for using', function () {
     var b = plain([['buffapplied', CAKE]], { star: { EffectBuffWeddingCake: 1 } });
     b.S.core.buffs.buffTypeOf = function () { return 0; };
@@ -1125,7 +1572,8 @@ t.test('a quest item of another type is neither used nor made for using', functi
 t.test('every kind is waited for, worked on or says why it is not', function () {
     var b = boot();
     var K = b.S.QuestStep;
-    var waits = ['ResourceProduced', 'ResourceGathered', 'ResourceOwned', 'BuildingOwned', 'UnitOwned', 'ItemsProduced'];
+    var waits = ['ResourceProduced', 'ResourceGathered', 'ResourceOwned', 'BuildingOwned', 'UnitOwned', 'UnitProduced',
+        'ItemsProduced'];
     var worked = ['BuffApplied', 'BuffProduced', 'BuffOwned', 'Paid', 'ResourcePaid', 'UnitPaid', 'SubQuest'];
     Object.keys(K).forEach(function (k) {
         if (worked.indexOf(k) >= 0) return;

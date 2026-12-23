@@ -10,17 +10,29 @@
  *          leave that step open with an empty star menu and cost a second item.
  *   pay    everything one quest asks for in one payment, once every other step
  *          of that quest is closed. Resources, Coins included, and free units.
- *   order  a missing quest item. The core picks its queue, as for every buff.
+ *   order  a missing quest item or missing units. The core picks the queue, as for
+ *          every buff and unit.
  *   run    one adventure for a step that asks to finish one, only with a template
  *          the user picked for that step. runs.js decides and starts it.
  *
  * What is never done: gems are never paid, neither to a quest nor as the price
  * of an item to make, and nothing is bought. Only an item
  * the game itself ties to the running quest (S.core.production.isQuestItem) is
- * made or used. A normal buff a quest asks for is waited for, or left to the
- * player to use, so "Make quest items" never orders ordinary buffs. Units are
- * not trained and resources not produced: such steps are waited for. A running
- * order is never cancelled.
+ * made or used. The one exception is a step that asks to make a refill for meat
+ * or fish deposits (isRefill in list.js): it is made as a quest item is, but
+ * never used. Any other normal buff a quest asks for is waited for, or left to
+ * the player to use, so "Make quest items" never orders those.
+ * Resources are not produced: such steps are waited for. A running order is never
+ * cancelled.
+ *
+ * Units are trained for a step that asks to have, to train or to hand in some, as
+ * many as are missing. The steps of one chain that ask for the same unit share
+ * them: one unit can be had first and handed in later. For a payment only free
+ * units count, as only those are paid. None are trained while an adventure run is
+ * requested, goes, or still has troops on their way home: its troops would read as
+ * missing, and the run counts its losses against a number taken before. A series
+ * that stopped with a reason counts as such a run until the player clears it.
+ * Settlers are a cost like any other, and no buff is used to get more.
  *
  * sync() keeps what the quests need in the demand ledger. A missing item is a
  * need of owner 'quests' on the Queue basis, already reduced by the star menu
@@ -37,6 +49,11 @@
  * and runs out with the ledger's TTL, so one failed read does not let the
  * automatic queue in. Nothing is ordered from such a leftover.
  *
+ * Amounts are what the game counts: deposit units for a refill, of which one run
+ * yields many. The counter of a step, the queue readers and the planner all use
+ * that unit, and only the planner turns it into runs, by the yield it reads. One
+ * run of a unit is one unit.
+ *
  * What is remembered, in memory only:
  *   applied  per quest object and step, how many items were used that the game
  *            has not counted yet, so no more are used than the step asks for.
@@ -44,7 +61,10 @@
  *   orders   per item, what was ordered and what was there before, as an entry
  *            leaves its queue a while before the item shows in the star menu. An
  *            item found queued without a note, after a script reload or ordered
- *            by the player, gets one too.
+ *            by the player, gets one too. For a unit the troops at home stand in
+ *            for the star menu.
+ *   unseen   per quest and refill or unit, how much was made or queued that the
+ *            step has not counted yet, so a late count orders no batch twice.
  * Each is noted before the packet goes out, and only a send that says it made
  * no host call takes the note back: any other outcome may have spent the goods.
  * forget() drops the applied and paid notes of one quest: when its main quest is
@@ -103,7 +123,6 @@
     WAITS[S.QuestStep.ResourceGathered] = true;
     WAITS[S.QuestStep.ResourceOwned] = true;
     WAITS[S.QuestStep.BuildingOwned] = true;
-    WAITS[S.QuestStep.UnitOwned] = true;
     WAITS[S.QuestStep.ItemsProduced] = true;
 
     // Kinds that can ask for a quest item.
@@ -112,22 +131,32 @@
     ITEMS[S.QuestStep.BuffProduced] = true;
     ITEMS[S.QuestStep.BuffOwned] = true;
 
+    // Kinds that ask to have or train units. Paying some is a pay step.
+    var UNITS = {};
+    UNITS[S.QuestStep.UnitOwned] = true;
+    UNITS[S.QuestStep.UnitProduced] = true;
+
     // Uid key and step index -> { id, sent, delta, at }: sent items since the
     // game's count read delta; at is the last progress.
     var applied = {};
     // Uid key -> quest id of the list.
     var paid = {};
-    // Item -> { count, queued, stock, way, since, last }: count items
-    // ordered while queued were in the queue and stock in the star menu, way how
+    // Item -> { unit, count, queued, stock, way, since, last }: count items
+    // ordered while queued were in the queue and stock in the star menu (for a
+    // unit, at home, with or without a general), way how
     // many are in neither place now, null when unreadable. since and last are the
     // first and the latest look of the run that found items in neither place and
     // none queued, null outside of one.
     var orders = {};
+    // Need key of a refill, or need key and step kind of a unit -> { left, owed,
+    // at }: left as last read, owed what was queued or on its way and is not
+    // counted since, at the last look that found some of it queued.
+    var unseen = {};
     // What this file has in the demand ledger: need key -> { id, type }, and
     // held type -> true.
     var placed = {};
     var holding = {};
-    // [{ entry, item, runs }], what the planner said to order in the latest
+    // [{ entry, item, unit, runs }], what the planner said to order in the latest
     // sync(), most urgent first. Only needs that sync() read in full are in it,
     // never one it left in the ledger from an earlier pass.
     var due = [];
@@ -139,6 +168,14 @@
     function starStock(item) {
         var n = S.core.buffs.stock(item, '');
         return finite(n) ? n : null;
+    }
+
+    // How many of an item there are, or null when unreadable: units at home, or
+    // items in the star menu.
+    function stockOf(item, unit) {
+        if (!unit) return starStock(item);
+        var units = S.core.quests.unitStock(item);
+        return units === null ? null : units.total;
     }
 
     // ---- Items used and not counted yet ---------------------------------------
@@ -206,6 +243,9 @@
     }
 
     function canItem(step, s, entry) {
+        if (S.modules.quests.isRefill(step)) {
+            return S.modules.quests.readSettings().produce === true ? true : REASON.MakeOff;
+        }
         var own = S.core.production.isQuestItem(step.item, entry.quest);
         if (own === null) return REASON.ItemUnreadable;
         // A normal buff: made or had by the player, never used by steward.
@@ -226,9 +266,16 @@
         // Asked over the whole quest, as several steps can take the same goods.
         var missing = S.core.quests.payment(s.steps).missing;
         for (var i = 0; i < missing.length; i++) {
-            if (missing[i].name === step.item) return 'Short of ' + S.core.locale.res(step.item);
+            if (missing[i].name !== step.item) continue;
+            // Missing units are trained.
+            if (S.core.quests.paysUnit(step) && S.modules.quests.readSettings().produce === true) return true;
+            return 'Short of ' + S.core.locale.res(step.item);
         }
         return true;
+    }
+
+    function canTrain(step) {
+        return step.left === 0 || S.modules.quests.readSettings().produce === true ? true : REASON.MakeOff;
     }
 
     // True when steward works on this open step or waits for it, else a text
@@ -237,6 +284,7 @@
         if (has(WAITS, step.kind)) return true;
         if (S.core.quests.isPayStep(step)) return canPay(step, s);
         if (has(ITEMS, step.kind)) return canItem(step, s, entry);
+        if (has(UNITS, step.kind)) return canTrain(step);
         if (step.kind === S.QuestStep.AdventureCompleted) return S.modules.quests.runs.canDo(step, s, entry);
         return step.kind === S.QuestStep.Unknown ?
             S.modules.quests.REASON.UnknownStep : S.modules.quests.REASON.NotSupported;
@@ -279,7 +327,7 @@
             if (!has(orders, item)) continue;
             var o = orders[item];
             var queued = S.core.production.queuedItems(item);
-            var star = starStock(item);
+            var star = stockOf(item, o.unit);
             o.way = S.core.production.onTheWay(o, queued, star);
             if (o.way === null) continue;
             if (queued > 0) {
@@ -295,22 +343,42 @@
     // Notes an item that is queued without a note, as nothing else would tell that
     // it is on its way once it leaves the queue. What cannot be read now is noted
     // by a later look.
-    function noteQueued(item, queued, star) {
+    function noteQueued(item, unit, queued, star) {
         if (has(orders, item) || !(queued > 0) || star === null) return;
-        orders[item] = { count: 0, queued: queued, stock: star, way: 0, since: null, last: null };
+        orders[item] = { unit: unit, count: 0, queued: queued, stock: star, way: 0, since: null, last: null };
     }
 
     function onWay(item) {
         return has(orders, item) ? orders[item].way : 0;
     }
 
+    // What to take as on its way for refills and units. The game's count of a step
+    // may come after they left the queue and reached the star menu, or the troops
+    // at home. Until it does they stay on their way, or the same batch would be
+    // ordered again. Given up after the time an order may take to show, so a lost
+    // batch is made in the end. null when any of the numbers is unreadable.
+    function uncountedWay(key, left, queued, way) {
+        if (!finite(left) || !finite(queued) || !finite(way)) return null;
+        var now = S.kernel.now();
+        var was = has(unseen, key) ? unseen[key] : null;
+        // More left than before is a new round of the quest.
+        if (was !== null && left > was.left) was = null;
+        var at = queued > 0 || was === null ? now : was.at;
+        var owed = queued + way;
+        if (was !== null && now - at < ORDER_SEEN_MS) owed = Math.max(owed, was.owed - (was.left - left));
+        if (left === 0 || owed === 0) delete unseen[key];
+        else unseen[key] = { left: left, owed: owed, at: at };
+        return Math.max(way, owed - queued);
+    }
+
     // Whether steward may order the item: true or false, null when unreadable. An
     // item that costs gems counts as one the game does not offer. The game lists a
     // quest item as produceable only while its quest runs, and without that it has
-    // no queue.
-    function canOrder(item) {
+    // no queue. A unit has the queue its definition names, but the list of that
+    // queue must hold it: some are trained in another building.
+    function canOrder(item, unit) {
         var P = S.core.production;
-        var listed = P.isProduceable(item);
+        var listed = unit ? true : P.isProduceable(item);
         if (listed !== true) return listed;
         var can = P.isProducible(P.queueIdFor(item), item);
         if (can !== true) return can;
@@ -326,22 +394,32 @@
         return { state: state, detail: detail === undefined ? null : detail };
     }
 
-    // Declares the need for what the steps in items still miss of an item, to be
-    // priced by priceNeeds. Answers the steps' note when nothing was declared,
-    // null when that is because something was unreadable; what stands in the
-    // ledger is then kept through next.
+    // The need for what the steps in items still miss of a quest item or refill.
+    // Answers as declare does.
     function want(look, item, items, star, next) {
-        var P = S.core.production;
         var key = look.entry.id + '|' + item;
-        var queued = P.queuedItems(item);
-        noteQueued(item, queued, star);
-        var n = needs(needRows(items, item), star, onWay(item));
+        var queued = S.core.production.queuedItems(item);
+        noteQueued(item, false, queued, star);
+        var rows = needRows(items, item);
+        var way = onWay(item);
+        if (S.modules.quests.isRefill(items[0].step)) way = uncountedWay(key, needs(rows, star, 0), queued, way);
+        return declare(look, { item: item, unit: false, items: items, star: star }, needs(rows, star, way), queued, way, next);
+    }
+
+    // Declares the need for n of the item in ask ({ item, unit, items, star }), n
+    // with what is queued, to be priced by priceNeeds. Answers the steps' note
+    // when nothing was declared, null when that is because something was
+    // unreadable; what stands in the ledger is then kept through next.
+    function declare(look, ask, n, queued, way, next) {
+        var P = S.core.production;
+        var item = ask.item;
+        var key = look.entry.id + '|' + item;
         if (n === null) {
             next.keep[key] = true;
             return null;
         }
-        if (n === 0) return work(queued > 0 || onWay(item) > 0 ? S.QuestWork.Ordered : S.QuestWork.Waiting);
-        var can = canOrder(item);
+        if (n === 0) return work(queued > 0 || way > 0 ? S.QuestWork.Ordered : S.QuestWork.Waiting);
+        var can = canOrder(item, ask.unit);
         if (can === null) {
             next.keep[key] = true;
             return null;
@@ -355,7 +433,9 @@
             basis: S.DemandBasis.Queue, priority: S.ProductionPriority.Quest
         });
         next.needs[key] = { id: look.entry.id, type: type };
-        next.asked[key] = { entry: look.entry, item: item, type: type, label: label, items: items, star: star };
+        next.asked[key] = {
+            entry: look.entry, item: item, unit: ask.unit, type: type, label: label, items: ask.items, star: ask.star
+        };
         return null;
     }
 
@@ -394,7 +474,7 @@
         for (i = 0; i < got.orders.length; i++) {
             var o = got.orders[i];
             if (!has(next.asked, o.key)) continue;
-            due.push({ entry: next.asked[o.key].entry, item: o.item, runs: o.runs });
+            due.push({ entry: next.asked[o.key].entry, item: o.item, unit: next.asked[o.key].unit, runs: o.runs });
         }
     }
 
@@ -464,6 +544,69 @@
         noteItems(items, star, make);
     }
 
+    // The steps of one chain that ask to make the same refill.
+    function syncRefill(look, item, items, produce, next) {
+        var star = starStock(item);
+        noteItems(items, star, produce ? want(look, item, items, star, next) : null);
+    }
+
+    // True while units at home may be fewer only because an adventure run has them.
+    // Only a run that is done without a reason to stop gives way, as for the start
+    // of a run. A state file that could not be read may hold a run.
+    function isRunOut() {
+        var A = S.modules.adventures.state;
+        var now = A.current();
+        if (!now.run) return !!now.request || now.fileUnread === true;
+        if (now.run.status !== S.RunStatus.Done || now.run.stopReason) return true;
+        return S.core.army.total(A.transit(now.run).army) > 0;
+    }
+
+    // Pure. How many units of one type are asked for: { have, make, pay }, each
+    // null when a step of that sort is unreadable. steps: the open ones of one
+    // chain. One unit counts for every step that asks to have or train some, but
+    // each payment takes its own.
+    function unitsAsked(steps) {
+        var out = { have: 0, make: 0, pay: 0 };
+        for (var i = 0; i < steps.length; i++) {
+            var sort = steps[i].kind === S.QuestStep.UnitOwned ? 'have' :
+                (steps[i].kind === S.QuestStep.UnitProduced ? 'make' : 'pay');
+            var left = steps[i].left;
+            if (left === null || out[sort] === null) out[sort] = null;
+            else out[sort] = sort === 'pay' ? out.pay + left : Math.max(out[sort], left);
+        }
+        return out;
+    }
+
+    // The steps of one chain that ask for the same unit.
+    function syncUnit(look, item, items, produce, next) {
+        var asked = unitsAsked(items.map(function (it) { return it.step; }));
+        var units = S.core.quests.unitStock(item);
+        var unpaid = asked.pay === null || units === null ? null : Math.max(0, asked.pay - units.free);
+        var open = [];
+        for (var i = 0; i < items.length; i++) {
+            var isPay = !has(UNITS, items[i].step.kind);
+            if ((isPay ? unpaid : items[i].step.left) !== 0) open.push(items[i]);
+            else noteItems([items[i]], null, work(isPay ? S.QuestWork.ToPay : S.QuestWork.Waiting));
+        }
+        if (!produce || open.length === 0) return;
+
+        var key = look.entry.id + '|' + item;
+        var total = units === null ? null : units.total;
+        var queued = S.core.production.queuedItems(item);
+        noteQueued(item, true, queued, total);
+        var way = onWay(item);
+        var haveWay = uncountedWay(key + '|' + S.QuestStep.UnitOwned, asked.have, queued, way);
+        var makeWay = uncountedWay(key + '|' + S.QuestStep.UnitProduced, asked.make, queued, way);
+        var n = haveWay === null || makeWay === null || unpaid === null ? null :
+            Math.max(0, asked.have - haveWay, asked.make - makeWay, unpaid - way);
+        if (n !== null && n > queued && isRunOut()) {
+            noteItems(open, null, work(S.QuestWork.AfterRun));
+            return;
+        }
+        noteItems(open, null, declare(look, { item: item, unit: true, items: open, star: total }, n, queued,
+            Math.max(way, haveWay, makeWay), next));
+    }
+
     // True when the state of a quest, or of one of its steps, could not be read,
     // so that a step it lacks may only be unread.
     function isUnsure(s) {
@@ -494,14 +637,22 @@
             }
         }
         var byItem = {};
+        var refills = {};
+        var units = {};
         for (var i = 0; i < look.items.length; i++) {
             var it = look.items[i];
             var step = it.step;
             if (has(ITEMS, step.kind)) {
                 if (step.kind === S.QuestStep.BuffApplied) settleApplied(it.s, step);
                 if (typeof step.item !== 'string') continue;
-                if (!has(byItem, step.item)) byItem[step.item] = [];
-                byItem[step.item].push(it);
+                var into = S.modules.quests.isRefill(step) ? refills : byItem;
+                if (!has(into, step.item)) into[step.item] = [];
+                into[step.item].push(it);
+            } else if (has(UNITS, step.kind) || S.core.quests.paysUnit(step)) {
+                // A blocked payment was sent already, or cannot be made.
+                if (typeof step.item !== 'string' || it.row.blocked !== null) continue;
+                if (!has(units, step.item)) units[step.item] = [];
+                units[step.item].push(it);
             } else if (it.row.blocked === null) {
                 if (has(WAITS, step.kind)) it.row.work = work(S.QuestWork.Waiting);
                 else if (S.core.quests.isPayStep(step)) it.row.work = work(S.QuestWork.ToPay);
@@ -509,6 +660,12 @@
         }
         for (var item in byItem) {
             if (has(byItem, item)) syncItem(look, item, byItem[item], produce, next);
+        }
+        for (var refill in refills) {
+            if (has(refills, refill)) syncRefill(look, refill, refills[refill], produce, next);
+        }
+        for (var unit in units) {
+            if (has(units, unit)) syncUnit(look, unit, units[unit], produce, next);
         }
     }
 
@@ -676,7 +833,8 @@
         if (main.present === false) return S.core.quests.NOT_FOUND;
         if (main.finished === null) return S.core.quests.UNREADABLE;
         if (main.finished === true) return 'quest finished';
-        var can = canOrder(need.item);
+        if (need.unit && isRunOut()) return 'an adventure run has troops away';
+        var can = canOrder(need.item, need.unit);
         if (can === true) return null;
         return can === false ? 'item not orderable' : ITEM_UNREADABLE;
     }
@@ -689,12 +847,15 @@
             if (why !== null) return why;
             var per = P.yieldOf(need.item);
             var queued = P.queuedItems(need.item);
-            var star = starStock(need.item);
+            var star = stockOf(need.item, need.unit);
             // Not the last look's answer: an item may have left the queue since.
             var way = has(orders, need.item) ? P.onTheWay(orders[need.item], queued, star) : 0;
             // Without these numbers the order could not be told from a missing one.
             if (!finite(per) || !finite(queued) || star === null || way === null) return ITEM_UNREADABLE;
-            rec = { count: way + need.runs * per, queued: queued, stock: star, way: null, since: null, last: null };
+            rec = {
+                unit: need.unit, count: way + need.runs * per, queued: queued, stock: star,
+                way: null, since: null, last: null
+            };
             return null;
         });
         // An item unseen in queue and star menu may still be made.

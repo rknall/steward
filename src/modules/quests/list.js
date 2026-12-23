@@ -13,9 +13,13 @@
  * A repeatable entry stands for a family of quests the game starts itself, so
  * it has match, a RegExp over the pool's quest names, and no quest or start.
  *
- * A listed pool name that has not been seen in the game is a guess. A wrong one
+ * A listed pool name that has not been seen in the game is a guess. For a letter
+ * quest it is the name its own quest items carry (requiresQuest). A wrong one
  * costs one start item at most: module.js notes a start and does not repeat it
  * while the quest was not seen.
+ *
+ * REFILLS are the only ordinary buffs steward makes for a quest: the refills for
+ * meat and fish deposits, and only for a step that asks to make them.
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it dashboard.js
@@ -32,10 +36,10 @@
         return S.core.buffs.QUEST_START_PREFIX + id;
     }
 
-    function letter(id) {
+    function letter(id, ready) {
         return {
             id: id, group: S.QuestGroup.Letter, quest: 'BuffQuest' + id + 'Main', start: startItem(id),
-            ready: false
+            ready: ready === true
         };
     }
 
@@ -52,11 +56,12 @@
     }
 
     var LIST = [
-        letter('SharpClaw'),
-        letter('Annoholics'),
-        letter('SilkCat'),
+        letter('SharpClaw', true),
+        letter('StrangeIdols', true),
+        letter('Annoholics', true),
+        letter('SilkCat', true),
         letter('Miranda'),
-        letter('Vigilante'),
+        letter('Vigilante', true),
         letter('SettlersBandits'),
         letter('LostCompass'),
         letter('AThreat'),
@@ -73,6 +78,14 @@
         family('Starfall', /Starfall_Repeatable_.*_Main_lvl.*/)
     ];
 
+    var REFILLS = ['FillDeposit_Hunter', 'FillDeposit_Fishfood'];
+
+    // True for a step that asks to make a refill steward may order. step is a
+    // step of S.core.quests or a row step.
+    function isRefill(step) {
+        return step.kind === S.QuestStep.BuffProduced && REFILLS.indexOf(step.item) >= 0;
+    }
+
     // The entry with this id, or null.
     function byId(id) {
         for (var i = 0; i < LIST.length; i++) {
@@ -83,5 +96,6 @@
 
     S.modules.quests.LIST = LIST;
     S.modules.quests.byId = byId;
+    S.modules.quests.isRefill = isRefill;
 
 }(Steward));

@@ -19,6 +19,8 @@ var WEDDING = 'WeddingInvitation';
 var WEDDING_QUEST = 'BuffQuestWeddingInvitation';
 var PANDA = 'TheLittlePanda';
 var PANDA_QUEST = 'BuffQuestTheLittlePanda';
+// The letter quests that can be switched on.
+var LETTERS = ['SharpClaw', 'StrangeIdols', 'Annoholics', 'SilkCat', 'Vigilante'];
 var HOME = { zone: { isHome: true } };
 
 var UNREAD_MODE = 2;
@@ -157,7 +159,7 @@ function startsWell(b, quest) {
 
 // ---- list and settings ---------------------------------------------------------
 
-t.test('the list has every quest once, and the mini quests are ready', function () {
+t.test('the list has every quest once, and which ones are ready', function () {
     var b = boot();
     var ids = {};
     var ready = [];
@@ -174,10 +176,13 @@ t.test('the list has every quest once, and the mini quests are ready', function 
             assert.strictEqual(e.start, itemOf(e.id));
         }
     });
-    assert.strictEqual(JSON.stringify(groups), JSON.stringify({ letter: 8, mini: 6, repeatable: 5 }));
+    assert.strictEqual(JSON.stringify(groups), JSON.stringify({ letter: 9, mini: 6, repeatable: 5 }));
     assert.strictEqual(ready.sort().join(','),
-        ['ANewStone', 'MysteriousCoin', 'SaveTheDeers', PANDA, WEDDING, 'WolfPuppy'].sort().join(','));
-    assert.strictEqual(b.api.byId('SharpClaw').quest, 'BuffQuestSharpClawMain');
+        ['ANewStone', 'MysteriousCoin', 'SaveTheDeers', PANDA, WEDDING, 'WolfPuppy'].concat(LETTERS).sort().join(','));
+    // The quest names that the letter quests' own items carry in the game.
+    LETTERS.forEach(function (id) {
+        assert.strictEqual(b.api.byId(id).quest, 'BuffQuest' + id + 'Main');
+    });
     assert.strictEqual(b.api.byId(WEDDING).quest, WEDDING_QUEST);
     assert.strictEqual(b.api.byId('ANewStone').quest, 'BuffQuestNewStone');
     assert.strictEqual(b.api.byId('Nope'), null);
@@ -221,12 +226,12 @@ t.test('ready only at home with a quest switched on', function () {
     ['every switch off', { quests: {} }],
     ['switched off as false', { quests: { WeddingInvitation: false, TheLittlePanda: false } }],
     ['the module off', { enabled: false, quests: { WeddingInvitation: true, TheLittlePanda: true } }],
-    ['a quest that is not ready switched on', { quests: { SharpClaw: true, Daily: true } }]
+    ['a quest that is not ready switched on', { quests: { Miranda: true, Daily: true } }]
 ].forEach(function (c) {
     t.test('nothing is sent or queued with ' + c[0], function () {
         var b = boot({
             settings: { enabled: c[1].enabled !== false, quests: c[1].quests },
-            stock: { WeddingInvitation: 5, TheLittlePanda: 5, SharpClaw: 5 },
+            stock: { WeddingInvitation: 5, TheLittlePanda: 5, Miranda: 5 },
             quests: [
                 { key: 'c1', name: WEDDING_QUEST, finished: true },
                 { key: 'c2', name: PANDA_QUEST, mode: UNREAD_MODE }
@@ -465,6 +470,23 @@ t.test('a start whose quest never shows is reported once and costs one item', fu
     set(b, WEDDING, true);
     planGone(b);
     assert.strictEqual(starts(b).length, 2, 'switching off and on allows another start');
+});
+
+t.test('a letter quest that shows under another name costs one item, and the log gives that name', function () {
+    LETTERS.forEach(function (id) {
+        var stock = {};
+        stock[id] = 9;
+        var b = boot({ on: [id], stock: stock });
+        startsWell(b, { key: 'x1', name: 'BuffQuest' + id + 'Other' });
+        planGone(b);
+        for (var i = 0; i < 5; i++) {
+            b.clock.t += b.api.START_SEEN_MS;
+            plan(b);
+        }
+        assert.strictEqual(starts(b).join(','), itemOf(id));
+        assert.strictEqual(row(b, id).reason, b.api.REASON.StartNotSeen);
+        assert.ok(lines(b, 'warn').join().indexOf('new in the quest book: BuffQuest' + id + 'Other)') >= 0, id);
+    });
 });
 
 t.test('a start not confirmed by the stock is not repeated', function () {
@@ -914,7 +936,7 @@ t.test('the row reader does not count as an absent reading, and sends and logs n
 
 t.test('the switch filter ignores the module switch and entries that are not ready', function () {
     var b = boot();
-    var s = { enabled: false, quests: { WeddingInvitation: true, TheLittlePanda: false, SharpClaw: true } };
+    var s = { enabled: false, quests: { WeddingInvitation: true, TheLittlePanda: false, Miranda: true } };
     var ids = b.api.switchedOn(s).map(function (e) { return e.id; });
     assert.strictEqual(ids.join(','), WEDDING);
     assert.strictEqual(b.api.switchedOn(null).length, 0);
