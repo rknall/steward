@@ -2184,7 +2184,7 @@ t.test('a refill counted in part keeps the rest open', function () {
     assert.strictEqual(notes(b, WEDDING), 'BuffApplied: Applied, but not counted by the game');
 });
 
-t.test('no packet leaves no note, and without a stored note no packet goes out', function () {
+t.test('no packet leaves no note, and a write the store refuses holds the packet back', function () {
     var b = refill([refilling('Meat', 16000)], 50000);
     var send = b.S.core.buffs.sendStack;
     b.S.core.buffs.sendStack = function () { return b.S.core.actions.NOT_SENT; };
@@ -2255,6 +2255,48 @@ t.test('short of stock, what is there goes out, the rest is made and then sent',
     refillsMade(b);
     plans(b, 6, 1000);
     assert.strictEqual(unitsSent(b), 5000);
+});
+
+// One look without a status entry, then two good ones.
+function noStatus(b) {
+    var kept = b.quests[0].statuses;
+    b.quests[0].statuses = [undefined];
+    plans(b, 1, 1000);
+    b.quests[0].statuses = kept;
+    plans(b, 2, 1000);
+}
+
+t.test('one look with another uid key orders no refills, with all units out and an empty star menu', function () {
+    var b = refill([refilling('Meat', 16000)], 16000);
+    b.mute.count = true;
+    plans(b, 1, 1000);
+    b.quests[0].key = 'junk';
+    plans(b, 1, 1000);
+    b.quests[0].key = 'w';
+    plans(b, 2, 1000);
+    assert.strictEqual(unitsSent(b), 16000);
+    assert.strictEqual(orders(b), '');
+});
+
+t.test('one look without a status entry orders no refills beside the queued rest', function () {
+    // A part was counted.
+    var b = refill([refilling('Meat', 16000)], 10000);
+    plans(b, 6, 1000);
+    assert.strictEqual(runs(b, HUNTER), 60);
+    noStatus(b);
+    assert.strictEqual(runs(b, HUNTER), 60);
+});
+
+t.test('the same while a second part is not counted yet', function () {
+    var b = refill([refilling('Meat', 16000)], 5000);
+    plans(b, 1, 1000);
+    b.mute.count = true;
+    put(b, HUNTER, 5000);
+    plans(b, 6, 1000);
+    assert.strictEqual(unitsSent(b), 10000);
+    assert.strictEqual(runs(b, HUNTER), 60);
+    noStatus(b);
+    assert.strictEqual(runs(b, HUNTER), 60);
 });
 
 t.test('for a refill the game does not count nothing more is made', function () {

@@ -383,8 +383,9 @@
     }
 
     // Notes units that go out now, before the packet, in place of an older note for the
-    // step. Answers what takes it back, null when the note could not be stored: without
-    // it a reload would send the same again.
+    // step. Answers what takes it back, null when the store refused the note: without it a
+    // reload would send the same again. A failed save to disk is not seen here, as the
+    // client keeps that to itself; the note then lasts until the client restarts.
     function noteRefill(key, note) {
         var was = null;
         for (var k in applied) {
@@ -404,20 +405,26 @@
         return null;
     }
 
-    // Why no refill may go out for this step now, or null. Units for another quest
-    // object of this name count too: which of the two the game means is not sure until
-    // that note is given up.
-    function refillRefusal(s, step) {
+    // True when this look at a refill step does not fit the notes, so what it says is
+    // left is not to be trusted: the count reads lower than before, or units for another
+    // quest object of this name are open. Which of the two the game means is not sure
+    // until that note is given up.
+    function isOddLook(s, step) {
         var key = stepKey(s, step);
         if (has(applied, key)) {
             var n = countOf(step);
-            if (n === null || n < applied[key].delta || uncounted(s, step) > 0) return REFILL_OUT;
+            if (n === null || n < applied[key].delta) return true;
         }
         for (var k in applied) {
             if (!has(applied, k) || !applied[k].refill || applied[k].sent === 0) continue;
-            if (applied[k].refill.quest === s.name && applied[k].refill.key !== s.key) return REFILL_OUT;
+            if (applied[k].refill.quest === s.name && applied[k].refill.key !== s.key) return true;
         }
-        return null;
+        return false;
+    }
+
+    // Why no refill may go out for this step now, or null.
+    function refillRefusal(s, step) {
+        return isOddLook(s, step) || uncounted(s, step) > 0 ? REFILL_OUT : null;
     }
 
     // The state of a quest of the chain by its name, null when it is not in it.
@@ -493,7 +500,7 @@
     }
 
     // The buildings the item of a step may go to, in the order to use them, or the
-    // deposits that take its refills, by grid; null when unreadable. Read once per pass,
+    // deposits that take its refills, as the game lists them; null when unreadable. Read once per pass,
     // as both the plan and every row ask.
     function targetsOf(step) {
         var resource = S.modules.quests.refillOf(step);
@@ -955,16 +962,18 @@
     // The steps' left for needs(), less what was used and not counted yet: those
     // items are gone from the star menu already. A step to use an item of another
     // buff type than usedType is not worked on, so it asks for nothing. A step to use
-    // refills always counts, as item is only what was picked to be made for it.
+    // refills always counts, as item is only what was picked to be made for it, but what
+    // an odd look says of it is unknown: runs made for it could not be taken back.
     function needRows(items, item, usedType) {
         var out = [];
         for (var i = 0; i < items.length; i++) {
             var step = items[i].step;
             var left = step.left;
             if (step.kind === S.QuestStep.BuffApplied) {
-                var type = S.modules.quests.refillOf(step) ? usedType : S.core.buffs.buffTypeOf(item);
+                var isRefill = !!S.modules.quests.refillOf(step);
+                var type = isRefill ? usedType : S.core.buffs.buffTypeOf(item);
                 if (type !== null && type !== usedType) continue;
-                if (type === null) left = null;
+                if (type === null || (isRefill && isOddLook(items[i].s, step))) left = null;
                 else if (left !== null) left = Math.max(0, left - uncounted(items[i].s, step));
             }
             out.push({ kind: step.kind, left: left });
