@@ -172,4 +172,4 @@ Biome's formatter is also disabled for source files. The IIFE / kernel-prefix co
 
 ## Why does any of this matter?
 
-The Adobe AIR 32 runtime is from 2019 and is no longer updated. It does not get the JavaScript engine improvements that modern browsers received. Its failure mode for unsupported syntax is worse. It is not a thrown `SyntaxError`. The engine often fails to parse a whole file, and this also breaks the surrounding userscript ecosystem. **One stray `let` can crash the client on launch.** Use the patterns above, and let ESLint catch what you miss.
+The Adobe AIR 32 runtime is from 2019 and is no longer updated. It does not get the JavaScript engine improvements that modern browsers received. There is a worse problem: unsupported syntax does not cause a thrown `SyntaxError`. Instead, the engine often fails to parse a whole file, and this also breaks the surrounding userscript ecosystem. **One stray `let` can crash the client on launch.** Use the patterns above, and let ESLint catch what you miss.

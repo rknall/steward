@@ -66,7 +66,7 @@
   <figcaption>The Updates group of the Settings screen.</figcaption>
 </figure>
 <h2>How an install is checked</h2>
-<p>The file comes only from the steward repository's releases on GitHub. Before steward writes the file, it checks that the size matches the release. It checks that the SHA-256 checksum matches the one that GitHub lists. It also checks that the file is the version that the release names. If a download fails a check, steward rejects it and nothing changes. If a release lists no checksum, steward does not install it automatically. The confirm box then says that it is checked by size and version only.</p>
+<p>The file comes only from the steward repository's releases on GitHub. Before steward writes the file, it checks that the size matches the release. Also before the write, it checks that the SHA-256 checksum matches the one that GitHub lists and that the file is the version that the release names. If a download fails a check, steward rejects it and nothing changes. If a release lists no checksum, steward does not install it automatically. The confirm box then says that it is checked by size and version only.</p>
 <p>Steward then saves your settings as a backup file in <code>steward/backups</code> and keeps the old script next to the new one as <code>user_steward.js.backup</code>. All profiles share the script file, so an install changes the version for every profile.</p>
 <h2>Settings</h2>
 <p>All of these are in the Updates group of the Settings screen, under "Update options". Changes apply with Save.</p>
@@ -85,7 +85,7 @@
 <div class="ug-set">
   <h3><code>checkEveryHours</code></h3>
   <p class="ug-def">Default: 6</p>
-  <p>Shown as "Check every", in whole hours from 1 to 24. When the regular check is off, it stays editable but has no effect.</p>
+  <p>Shown as "Check every", in whole hours from 1 to 24. When the regular check is off, this field stays editable but has no effect.</p>
   <p><em>Change it when</em> you want steward to notice newer versions sooner, or you want fewer checks.</p>
 </div>
 <div class="ug-set">
@@ -103,7 +103,7 @@
 <div class="ug-set">
   <h3><code>showOldReleases</code></h3>
   <p class="ug-def">Default: Off</p>
-  <p>Shown as "Show versions before 0.12.0". Those releases have no updater. After you install one, steward cannot update itself. You must copy the file into <code>userscripts</code> by hand.</p>
+  <p>Shown as "Show versions before 0.12.0". Those releases have no updater. After you install one, steward cannot update itself. Because of this, you must copy the file into <code>userscripts</code> by hand.</p>
   <p><em>Change it when</em> you need to go back past the first release with an updater.</p>
 </div>
 <div class="ug-set">

@@ -6,7 +6,7 @@
 
 ## TL;DR
 
-Special explorer behaviour ("Princess bonus", trait stat boosts, etc.) is
+Special explorer behavior ("Princess bonus", trait stat boosts, etc.) is
 on **`spec.skills`**. This skill collection is separate from `spec.getSkillTree()`.
 Each special explorer carries one or more "trait" entries here. Their
 `name_string` looks like `Trait_<Name>Explorer`. The trait's
@@ -300,8 +300,8 @@ For Princess Zoe: captured. The hypothesis was wrong. She does **not** introduce
 a new modifier name. She uses `ChangeLoottableRolls` (the same modifier that
 Courageous / Candid use), but targets it through three private `name_string`
 drop tables: `FindTreasure_Zoe_Buffs`, `FindTreasure_Zoe_Adventures`, and
-`FindAdventure_Zoe_Buffs`. Because `type_string` is empty, the engine must
-match purely on `name_string`. The effect count is 2 treasure : 1
+`FindAdventure_Zoe_Buffs`. `type_string` is empty. From this we conclude that the
+engine matches purely on `name_string`. The effect count is 2 treasure : 1
 adventure, so the algorithm above returns `treasure` for her. But a
 mechanical reading is "she rolls extra buff/adventure-scroll loot
 regardless of which family she's dispatched on." The `_Zoe_Buffs` table

@@ -94,16 +94,16 @@ When the last run of an entry is done, the run state machine hands over at Next:
   travel home. Before its map start, the next entry still waits for the map gap
   (`mapGapSeconds`, 180 s by default) after the last map.
 - **Map gap.** The first run of every entry goes through the same Muster and
-  StartMap checks as a repeat. The checks are the map gap after the last map (kept
-  across entries, Stop and restart) and no map start while the own adventures
+  StartMap checks as a repeat. The run waits for the map gap after the last map (kept
+  across entries, Stop and restart). It starts no map while the own adventures
   cannot be read.
 - **Retrain.** The `retrain` option decides for the whole queue. `settings`
   reads the module setting as before.
 - **No map left.** With `noMap` `pause`, a missing map pauses at StartMap as
   for a single run (Skip entry moves on). With `skip`, an entry whose map count
-  is 0 in the star menu is skipped at hand-over with a log line and a notice. If
-  an entry runs out of maps, its remaining runs are dropped with a note. If every
-  entry has no map while the queue loops, the queue pauses with "no map for
+  is 0 in the star menu is skipped at hand-over with a log line and a notice. Also
+  with `skip`, if an entry runs out of maps, its remaining runs are dropped with a
+  note. If every entry has no map while the queue loops, the queue pauses with "no map for
   any queue entry".
 
   At Start, `skip` begins at the first entry with a map and names the skipped

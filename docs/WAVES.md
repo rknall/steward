@@ -70,8 +70,8 @@ wave precedes it).
 Kinds:
 
 - **Unload**: the troops of the named generals go back to the pool. Each general
-  stays on his grid. The step waits for a busy general. If a general is missing
-  from the island, the run pauses GeneralMissing after the usual grace.
+  stays on his grid. The step waits for a busy general. If one of them is
+  missing from the island, the run pauses GeneralMissing after the usual grace.
 - **Send home**: the named generals travel home now. Later waves and the
   end-of-map steps leave them out (Arrive, Send to the star, pack plan,
   Clear). Arrive home still waits for them to be listed home and idle.
@@ -107,10 +107,11 @@ and nothing seeds the mark.
 After arrival the generals go to the star empty, so each wave loads from a
 known state. Two template keys decide who goes. `starAll` (default true; a
 template without the key reads as on) turns the step on or off. `starCarriers`
-(default false, true only when set explicitly) narrows it once `starAll` is on.
-Then only carriers go to the star. Every other general is unloaded where he
-landed and waits on the map, so wave 1 moves him straight to his grid. A general
-whose class is not known yet holds the pass until it is read. A fighter whose
+(default false, true only when set explicitly) narrows the step once `starAll` is
+on. When both are true, only carriers go to the star. Every other general is then
+unloaded where he landed and waits on the map, so wave 1 moves him straight to
+his grid. A general whose class is not known yet holds the pass until it is
+read. A fighter whose
 wave grid overlaps his arrival field is not moved away, and fighters left on the
 map can crowd targets or landing fields.
 
@@ -121,11 +122,11 @@ nobody. A scenario run never uses it.
 
 ### Blocking generals
 
-These rules apply when the grid of a wave general is refused because another own
-general holds it, or stands close enough that the garrisons overlap.
-`blockersOf` in `loader.js` lists the blockers: exact holder first, then
+The grid of a wave general can be refused because another own general holds it,
+or stands close enough that the garrisons overlap. `placePlan` then sorts the
+blockers. `blockersOf` in `loader.js` lists them: exact holder first, then
 overlapping footprints. When the map width is unknown, it lists exact holders
-only. `placePlan` then sorts the blockers.
+only.
 
 An idle general of the running adventure's loadout is sent to the star in the
 same Position round, and the line is placed on a later pass

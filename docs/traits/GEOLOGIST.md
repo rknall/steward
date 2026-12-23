@@ -37,9 +37,9 @@ use them yet:
   varies. It is likely a host-side hook that rolls a per-deposit
   "premium" modifier (e.g. larger / richer deposits).
 
-Steward excludes `friendpremiumbuff1` (id=301) from scoring. Every spec
-carries it (a universal premium buff that applies `searchTime ×0.8` to
-every task family). Because of this, it is neutral for ranking purposes.
+Steward excludes `friendpremiumbuff1` (id=301) from scoring, because it is
+neutral for ranking purposes. Every spec carries it (a universal premium buff
+that applies `searchTime ×0.8` to every task family).
 
 ## What lives where
 
@@ -94,9 +94,9 @@ The display names are cross-referenced with
 [settlersportal](https://settlersportal.com/specialists/geologists).
 The "Verified?" column indicates how the row was confirmed:
 
-- `wiki` — display name + bias inferred from public wikis. Mechanically
-  consistent with raw effect data but not yet test-dispatched in our
-  automation.
+- `wiki` — display name + bias inferred from public wikis. They are
+  mechanically consistent with raw effect data, but not yet test-dispatched in
+  our automation.
 - `yes` — observed end-to-end in our own dispatch + log capture.
 - `no` — neither verified.
 
@@ -121,8 +121,9 @@ The "Verified?" column indicates how the row was confirmed:
 
 1. **`findDeposit` modifier semantics.** Does `add=1, chance=0.5` mean
    "+1 deposit found, 50% chance to fire" or "the search yields N+1 with
-   probability 0.5"? It is worth a live spike on a `versed` or
-   `conscientious` geologist before you extend `geologistScoreFor`.
+   probability 0.5"? A live spike on a `versed` or
+   `conscientious` geologist is worthwhile before you extend
+   `geologistScoreFor`.
 
 2. **`modifierEffect` semantics.** This is the same question. Is the `chance`
    field the probability of rolling a "premium" deposit modifier, and

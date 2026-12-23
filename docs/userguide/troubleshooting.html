@@ -25,7 +25,7 @@
 <h2 id="autotso-holds">Map starts, building or deposit removal wait</h2>
 <p>Steward and autoTSO (<code>user_auto.js</code>) both start maps, build and remove deposits, so they must not act at the same time. When steward sees autoTSO running in the same client, it writes one warning to the log (category <code>foreign</code>) and shows one alert in the game. It also adds <code>autoTSO running: map starts and building held</code> to the menu status line. It then waits instead of sending map starts, building (placing, rebuilding, upgrading) and deposit removal. Adventures keeps running and shows a wait line. Mining and Geologists wait and try again. Army raises and run starts are not held.</p>
 <ul>
-  <li>To end the wait, stop or remove autoTSO. It has no shutdown, so it counts as running until about 2 minutes after its last action. A removed script stays loaded until you restart the client. The log says when autoTSO is no longer running.</li>
+  <li>To end the wait, stop or remove autoTSO. It has no shutdown, so it counts as running until about 2 minutes after its last action. For the same reason, a removed script stays loaded until you restart the client. The log says when autoTSO is no longer running.</li>
   <li>To run both on purpose, turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>). Then click Save. It is off by default.</li>
   <li>Only an autoTSO in the same client is detected, not one in a second client.</li>
 </ul>

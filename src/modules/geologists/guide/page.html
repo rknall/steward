@@ -27,7 +27,7 @@
       <li>Click <strong>Save</strong>. To undo the override, open the row again. Then click <strong>Back to default</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The word reads <strong>override</strong> for that deposit. Only the ticked kinds search it. A kind ticked for any deposit is kept for the deposits that list it. Otherwise, it stays idle. A kind covers every geologist of that kind, now and later.</dd>
+    <dd>The word reads <strong>override</strong> for that deposit. Only the ticked kinds search it. A kind ticked for any deposit is kept for the deposits that list it and stays idle otherwise. A kind covers every geologist of that kind, now and later.</dd>
   </dl>
 </div>
 
@@ -126,7 +126,7 @@
 <div class="ug-set">
   <h3><code>overrides</code></h3>
   <p class="ug-def">Default: none</p>
-  <p>Pins a named geologist to a list of deposits: it is only considered for those. A geologist must pass both this rule and the kind rule above. This setting is not shown on the tab. Edit it by hand in the settings file.</p>
+  <p>Pins a named geologist to a list of deposits: it is only considered for those. A geologist must pass both this rule and the kind rule above. This setting is not shown on the tab. To change it, edit the settings file by hand.</p>
   <p><em>Change it when</em> one named geologist should only ever search certain deposits.</p>
 </div>
 
@@ -155,7 +155,7 @@
 <ul>
   <li>The module works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting. It continues by itself after you are back home.</li>
   <li>If a search may have finished while you were away from home, steward does not count it as a failed send.</li>
-  <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, the removal of depleted deposits waits. Steward tries it again on a later check. This does not apply if <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
+  <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, the removal of depleted deposits waits. Steward tries it again on a later check. The removal does not wait if <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
   <li>The game's per-deposit default task (F4) is now read per deposit kind, including values such as <code>0,s</code>.</li>
   <li>Steward chooses the best geologist for a deposit by search amount first and speed second.</li>
   <li>If steward could not read the list of geologists in full, it sends nothing in that check. The tab then says that the geologists could not be read.</li>
