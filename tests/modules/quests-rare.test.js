@@ -463,7 +463,7 @@ t.test('the Provision House comes first, and only the two tabs, no gems and no s
     plans(b, 3);
     assert.strictEqual(orders(b), '');
     assert.strictEqual(note(b), 'NotOrderable');
-    assert.strictEqual(b.api.rare.pagesText(), 'Buffs and Deposits');
+    assert.strictEqual(b.api.makePagesText(b.api.rare.PAGES), 'Buffs and Deposits');
 });
 
 t.test('the automatic queue of the building goes on while the quest still needs more', function () {

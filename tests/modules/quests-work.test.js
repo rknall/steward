@@ -1991,7 +1991,7 @@ function rareMaker(b, order) {
         rare.most = 0;
     };
     rare.forget = function (id) { rare.forgot.push(id); };
-    rare.pagesText = function () { return ''; };
+    rare.PAGES = ['0', '2'];
     b.api.rare = rare;
     return rare;
 }

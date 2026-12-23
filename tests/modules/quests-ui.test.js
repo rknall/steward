@@ -416,7 +416,8 @@ t.test('the item switches say which buffs are made and used, and name the Rarity
     assert.ok(text.indexOf('Use quest items on your buildings. Also use the buffs from your Star that a quest asks you to apply, ' +
         'on mines and masons first, then on farms, then on other workyards.') >= 0);
     assert.ok(text.indexOf('Rarity Provision House') < 0);
-    b.api.rare = { pagesText: function () { return 'Puffer and Vorkommen'; } };
+    b.api.rare = { PAGES: ['0', '2'] };
+    b.S.core.locale.known = function (cat, k) { return cat === 'LAB' && { BuffGroup0: 'Puffer', BuffGroup2: 'Vorkommen' }[k] || null; };
     assert.ok(render(b).text().indexOf('The Rarity Provision House makes items of its tabs Puffer and Vorkommen that the ' +
         'Provision House does not offer.') >= 0);
 });

@@ -470,6 +470,16 @@
         return maker.type === null ? null : S.core.production.queuedItemsIn(maker.type, maker.order);
     }
 
+    // Whether what a record waits for was missed for its whole time. The time runs
+    // from the first look that misses it, and only while looks follow each other.
+    // rec is { since, last }, the first and the latest such look, null before one.
+    function overdue(rec) {
+        var now = S.kernel.now();
+        if (rec.since === null || now - rec.last > lookGapMs()) rec.since = now;
+        rec.last = now;
+        return now - rec.since >= ORDER_SEEN_MS;
+    }
+
     // Works out what is on its way. A note ends when its items arrived and none
     // is queued any more, not before: while the entry is still queued nothing is
     // on its way yet, but the gap after it is still to come.
@@ -478,8 +488,6 @@
     // while autoTSO holds the module, nobody sees when the entry leaves its queue,
     // so after a long pause the item may have left it just now.
     function settleOrders() {
-        var now = S.kernel.now();
-        var gap = lookGapMs();
         for (var item in orders) {
             if (!has(orders, item)) continue;
             var o = orders[item];
@@ -491,9 +499,7 @@
                 o.since = o.last = null;
                 continue;
             }
-            if (o.since === null || now - o.last > gap) o.since = now;
-            o.last = now;
-            if (o.way === 0 || now - o.since >= ORDER_SEEN_MS) delete orders[item];
+            if (o.way === 0 || overdue(o)) delete orders[item];
         }
     }
 
@@ -596,7 +602,7 @@
     // What is queued of an item and on its way: { queued, way }, each null when
     // unreadable.
     function supplyOf(look, item, maker, unit, star) {
-        if (maker.rare) return S.modules.quests.rare.look(look.entry, item, maker, star);
+        if (maker.rare) return S.modules.quests.rare.look(look.entry, item, maker);
         var queued = queuedOf(maker);
         noteQueued(item, maker, unit, queued, star);
         return { queued: queued, way: onWay(item) };
@@ -1386,7 +1392,7 @@
         forget: forget,
         needs:  needs,
         openSearches: openSearches,
-        lookGapMs: lookGapMs
+        overdue: overdue
     };
 
 }(Steward));

@@ -109,9 +109,10 @@
         return maker === null ? null : maker !== false;
     }
 
-    // The titles of those pages as the game shows them, for a text: 'A, B and C'.
-    function makePagesText() {
-        var names = MAKE_PAGES.map(function (page) {
+    // The titles of these pages, without an argument those of MAKE_PAGES, as the game
+    // shows them, for a text: 'A, B and C'.
+    function makePagesText(pages) {
+        var names = (pages || MAKE_PAGES).map(function (page) {
             return S.kernel.text.plain(S.core.production.buffPageTitle(page));
         });
         var last = names.pop();

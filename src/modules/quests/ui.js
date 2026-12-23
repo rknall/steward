@@ -486,7 +486,7 @@
         var rare = S.modules.quests.rare;
         $card.append(h.field('Make quest items', 'Order missing quest items in the Provision House. Also order the items of its tabs ' +
             S.modules.quests.makePagesText() + ' that a quest asks you to make, and the buffs it asks you to apply. ' +
-            (rare ? 'The Rarity Provision House makes items of its tabs ' + rare.pagesText() +
+            (rare ? 'The Rarity Provision House makes items of its tabs ' + S.modules.quests.makePagesText(rare.PAGES) +
                 ' that the Provision House does not offer. ' : '') +
             'Train the units a quest asks for in the barracks.',
             h.toggle({ ns: 'quests', path: 'produce', label: 'Make quest items' })));

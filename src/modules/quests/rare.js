@@ -79,11 +79,6 @@
         return PAGES.indexOf(made.page) >= 0 ? { type: P().QUEUE_RARE, order: made.order, rare: true } : false;
     }
 
-    // The titles of PAGES as the game shows them, for a text: 'A and B'.
-    function pagesText() {
-        return PAGES.map(function (page) { return S.kernel.text.plain(P().buffPageTitle(page)); }).join(' and ');
-    }
-
     // The profile of a production type for the planner. The entry limit of this building
     // does not count, as its orders go behind those of the player.
     function profile(type) {
@@ -138,13 +133,8 @@
 
     // Whether the order of an item was missed for its whole time.
     function isOverdue(item) {
-        var now = S.kernel.now();
-        var gap = S.modules.quests.work.lookGapMs();
-        var run = has(missing, item) ? missing[item] : null;
-        if (run === null || now - run.last > gap) run = { since: now, last: now };
-        run.last = now;
-        missing[item] = run;
-        return now - run.since >= P().ORDER_LOST_MS;
+        if (!has(missing, item)) missing[item] = { since: null, last: null };
+        return S.modules.quests.work.overdue(missing[item]);
     }
 
     // Brings the note of an item in line with queue and star menu. Answers { queued,
@@ -246,7 +236,6 @@
         PAGES:     PAGES,
         RUNS:      RUNS,
         makerOf:   makerOf,
-        pagesText: pagesText,
         profile:   profile,
         look:      look,
         lose:      lose,
