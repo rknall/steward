@@ -375,13 +375,15 @@ family, the choice of a specific subtask follows two different rules:
   individually cheap (off-event, dispatch slots do not limit your
   throughput). `pickTask`
   (`core/specialists/explorers.js`) follows this rule. The host's
-  per-type default task comes first. Then an adventure trait gets
-  `AdventureZoneVeryLong`. A treasure trait gets
-  `TravellingErudite` or `BeanACollada` if the explorer has the skill.
-  Otherwise it gets the user default if that is a treasure search, else
-  `Prolonged`. `pickTask` does not check the player level for
-  `AdventureZoneVeryLong`, `Prolonged` or the user default. It also does
-  not apply the size limits of a trait. To
+  per-type default task comes first. Then an adventure trait gets the
+  longest adventure search that the player level allows. If the level
+  allows none (levels 8 to 25), it gets the longest treasure search
+  that the level allows. A treasure trait gets `TravellingErudite` or
+  `BeanACollada` if the explorer has the skill. Otherwise it gets the
+  user default if that is a treasure search that the level allows, else
+  the longest treasure search that the level allows. An unreadable level
+  (0) sets no limit. `pickTask` does not apply the size limits of a
+  trait. To
   limit the sizes, use the allowed searches of the explorer type
   (`explorers.kinds`). Dorina has a suggested set.
 - **On-event (items/hour optimisation)**: pick the variant with the
@@ -416,8 +418,10 @@ The "follow user default" outcome (vanilla Explorer, Experienced
 Explorer, off-event Fluffy Butte) uses the **Default task** setting of the
 explorers module, stored as `explorers.defaultTask`. The list has
 `Auto (Prolonged baseline)` and every treasure and adventure search that
-needs no learned skill. With Auto, `pickTask` uses the host's global default
-(`mainSettings.explDefTask`) if the explorer can run it, else `Prolonged`.
+needs no learned skill. `pickTask` ignores a stored default that the player
+level does not allow. With Auto, `pickTask` uses the host's global default
+(`mainSettings.explDefTask`) if the explorer can run it, else the longest
+treasure search that the level allows.
 
 ## Open questions
 
