@@ -37,14 +37,13 @@
         return S.kernel.settings.merged('quests', S.modules.quests.defaultSettings);
     }
 
-    // The list entries the module acts on, in list order: ready ones switched
-    // on, none while the module is off. A stored true for an entry that is
-    // not ready is ignored.
-    function questsOn(s) {
-        s = s || readSettings();
+    // The list entries switched on in the given settings, in list order,
+    // whether or not the module itself is on. A stored true for an entry that
+    // is not ready is ignored. The caller passes the settings, so the card can
+    // ask about the ones it shows before they are saved.
+    function switchedOn(s) {
         var out = [];
-        if (!s || s.enabled !== true) return out;
-        var pick = s.quests || {};
+        var pick = (s && s.quests) || {};
         var list = S.modules.quests.LIST;
         for (var i = 0; i < list.length; i++) {
             if (list[i].ready === true && pick[list[i].id] === true) out.push(list[i]);
@@ -52,7 +51,16 @@
         return out;
     }
 
+    // The list entries the module acts on: the switched-on ones, none while
+    // the module is off.
+    function questsOn(s) {
+        s = s || readSettings();
+        if (!s || s.enabled !== true) return [];
+        return switchedOn(s);
+    }
+
     S.modules.quests.readSettings = readSettings;
+    S.modules.quests.switchedOn   = switchedOn;
     S.modules.quests.questsOn     = questsOn;
 
 }(Steward));

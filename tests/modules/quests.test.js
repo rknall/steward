@@ -750,3 +750,155 @@ t.test('a slow tick still reaches a start', function () {
     plan(b);
     assert.strictEqual(starts(b).length, 1);
 });
+
+// ---- the row reader and the switch filter ----------------------------------------------
+
+function read(b, id) {
+    var out = null;
+    b.S.kernel.hostRead.pass(function () { out = b.api.readRow(b.api.byId(id)); });
+    return out;
+}
+
+// The reader must agree with the row of the plan that just ran.
+function agrees(b, state, reason) {
+    var planned = row(b, WEDDING);
+    assert.strictEqual(planned.state, state);
+    if (reason !== undefined) assert.strictEqual(planned.reason, reason);
+    assert.strictEqual(JSON.stringify(read(b, WEDDING)), JSON.stringify(planned));
+}
+
+t.test('the row reader agrees with the plan on an absent quest', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+    var Q = b.S.QuestState;
+    b.mod.plan();
+    agrees(b, Q.NotStarted, null);
+    b.buffs[0].amount = 0;
+    b.mod.plan();
+    agrees(b, Q.NoStartItem, null);
+    b.H.host.game.gi.mCurrentPlayer.getAvailableBuffs_vector = function () { throw new Error('boom'); };
+    b.mod.plan();
+    agrees(b, Q.NotStarted, b.api.REASON.StockUnreadable);
+});
+
+t.test('the row reader agrees with the plan on a failed start that waits, and after the wait', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+    var questStart = b.S.core.buffs.questStart;
+    b.S.core.buffs.questStart = function (item) {
+        var def = questStart(item);
+        def.send = function () { return b.S.core.actions.NOT_SENT; };
+        return def;
+    };
+    planGone(b);
+    b.mod.plan();
+    agrees(b, b.S.QuestState.NotStarted, b.S.core.actions.NOT_SENT);
+    b.clock.t += b.api.RETRY_MS;
+    b.mod.plan();
+    agrees(b, b.S.QuestState.NotStarted, null);
+});
+
+t.test('the row reader agrees with the plan on a sent start', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+    startsWell(b, null);
+    planGone(b);
+    b.mod.plan();
+    agrees(b, b.S.QuestState.Starting, null);
+    b.clock.t += b.api.START_SEEN_MS;
+    b.mod.plan();
+    agrees(b, b.S.QuestState.Blocked, b.api.REASON.StartNotSeen);
+});
+
+t.test('the row reader agrees with the plan on a quest in the pool', function () {
+    [
+        ['Unread',   { key: 't1', name: WEDDING_QUEST, mode: UNREAD_MODE }, null],
+        ['Finished', { key: 't2', name: WEDDING_QUEST, finished: true }, null],
+        ['Running',  { key: 't3', name: WEDDING_QUEST }, null],
+        ['Blocked',  stepped(), 'Not supported yet'],
+        ['Unknown',  { key: 't4', name: WEDDING_QUEST, noDef: true }, 'quest definition missing']
+    ].forEach(function (c) {
+        var b = boot({ on: [WEDDING], quests: [c[1]] });
+        b.mod.plan();
+        agrees(b, b.S.QuestState[c[0]], c[2]);
+    });
+    var broken = boot({ on: [WEDDING] });
+    broken.broken = true;
+    broken.mod.plan();
+    agrees(broken, broken.S.QuestState.Unknown, broken.S.core.quests.UNREADABLE);
+});
+
+t.test('the row reader agrees with the plan on a claimed quest still in the pool', function () {
+    var q = { key: 'u1', name: WEDDING_QUEST, finished: true };
+    var b = boot({ on: [WEDDING], quests: [q] });
+    b.mod.plan();
+    drive(b, { max: 200, onStep: function () {
+        if (b.sent.messages.length === 1) b.sent.messages[0].responder.ok({});
+    } });
+    assert.strictEqual(triggers(b, CLAIM_TYPE).length, 1);
+    // Only the memory of the claim still tells that this one is over.
+    q.finished = false;
+    b.mod.plan();
+    agrees(b, b.S.QuestState.Finished, null);
+});
+
+t.test('with the module off the reader still tells of a start never seen, and leaves the warning to the plan', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    startsWell(b, null);
+    planGone(b);
+    enable(b, false);
+    b.clock.t += b.api.START_SEEN_MS;
+    var r = read(b, WEDDING);
+    assert.strictEqual(r.state, b.S.QuestState.Blocked);
+    assert.strictEqual(r.reason, b.api.REASON.StartNotSeen);
+    assert.strictEqual(lines(b, 'warn').length, 0);
+    enable(b, true);
+    plan(b);
+    assert.strictEqual(lines(b, 'warn').length, 1);
+    plan(b);
+    assert.strictEqual(lines(b, 'warn').length, 1);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('with the module off the reader still tells of a quest that left unfinished', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    startsWell(b, { key: 'v1', name: WEDDING_QUEST });
+    planGone(b);
+    plan(b);
+    remove(b, 'v1');
+    planGone(b);
+    agrees(b, b.S.QuestState.Blocked, b.api.REASON.EndNotSeen);
+    enable(b, false);
+    var r = read(b, WEDDING);
+    assert.strictEqual(r.state, b.S.QuestState.Blocked);
+    assert.strictEqual(r.reason, b.api.REASON.EndNotSeen);
+    enable(b, true);
+    plan(b);
+    agrees(b, b.S.QuestState.Unknown, b.api.REASON.EndNotSeen);
+    b.clock.t += b.api.ABSENT_MS;
+    plan(b);
+    agrees(b, b.S.QuestState.Blocked, b.api.REASON.EndNotSeen);
+    assert.strictEqual(lines(b, 'warn').length, 1);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('the row reader does not count as an absent reading, and sends and logs nothing', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 3 } });
+    read(b, WEDDING);
+    b.clock.t += b.api.ABSENT_MS;
+    read(b, WEDDING);
+    assert.strictEqual(b.H.queued().length, 0);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(b.H.logs().length, 0);
+    assert.strictEqual(b.api.status().rows.length, 0);
+    plan(b);
+    assert.strictEqual(starts(b).length, 0);
+});
+
+t.test('the switch filter ignores the module switch and entries that are not ready', function () {
+    var b = boot();
+    var s = { enabled: false, quests: { WeddingInvitation: true, TheLittlePanda: false, SharpClaw: true } };
+    var ids = b.api.switchedOn(s).map(function (e) { return e.id; });
+    assert.strictEqual(ids.join(','), WEDDING);
+    assert.strictEqual(b.api.switchedOn(null).length, 0);
+    assert.strictEqual(b.api.questsOn(s).length, 0);
+    s.enabled = true;
+    assert.strictEqual(b.api.questsOn(s).length, 1);
+});

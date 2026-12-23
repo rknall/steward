@@ -184,3 +184,34 @@ t.test('the tile counts the switched-on quests by state', function () {
     b.S.kernel.ui.bufferedSettings('quests').enabled = false;
     assert.strictEqual(b.api.tiles(h)[0].lines[0], 'Off');
 });
+
+t.test('with the module off a switched-on quest shows what the module holds, an off one only its state', function () {
+    var b = boot({ on: [WEDDING] });
+    var buf = b.S.kernel.ui.bufferedSettings('quests');
+    buf.enabled = false;
+    b.api.readRow = function (entry) {
+        return row(entry.id, b.S.QuestState.Blocked, {
+            reason: 'Quest gone, end not seen', steps: [step(b.S.QuestStep.BuffProduced, false, null, 'Cake', 1)]
+        });
+    };
+    var $el = render(b);
+    assert.strictEqual(texts(cells($el, 'Wedding Invitation')), '3|Blocked|0 of 1');
+    assert.strictEqual(texts(cells($el, 'The Little Panda')), '3|Blocked|—');
+    assert.strictEqual(noteTexts($el).join('; '), 'Quest gone, end not seen Blocked');
+    buf.quests[WEDDING] = false;
+    $el = render(b);
+    assert.strictEqual(texts(cells($el, 'Wedding Invitation')), '3|Blocked|—');
+    assert.strictEqual(noteTexts($el).length, 0);
+});
+
+t.test('a quest with a planned row is not read again', function () {
+    var b = boot({ on: [WEDDING] });
+    var asked = [];
+    b.api.readRow = function (entry) {
+        asked.push(entry.id);
+        return row(entry.id, b.S.QuestState.NotStarted);
+    };
+    b.rows = [row(WEDDING, b.S.QuestState.Running)];
+    assert.strictEqual(texts(cells(render(b), 'Wedding Invitation')), '3|Running|—');
+    assert.strictEqual(asked.join(','), PANDA);
+});

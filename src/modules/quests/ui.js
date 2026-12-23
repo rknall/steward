@@ -8,10 +8,11 @@
  * for making and applying quest items is drawn only when S.modules.quests.work
  * exists, so no control is shown that has no effect.
  *
- * A switched-on quest shows the row of the module's last plan(). Any other
- * quest is read here through the core readers, and only for the state: its
- * steps are not shown. Away from the home island every state and count is a
- * dash. Nothing here sends anything.
+ * A quest shows its row of the module's last plan(). One without such a row is
+ * read through the module's own row reader, so the card and the module never
+ * disagree on a state or its reason. The steps of a quest that is switched off
+ * are not shown. Away from the home island every state and count is a dash.
+ * Nothing here sends anything.
  *
  * Bundle place: modules load in directory then file name order, so quests/
  * sits after production/ and before updater/; inside it this file loads after
@@ -99,11 +100,6 @@
         return S.kernel.is.has(obj, key);
     }
 
-    function isHome() {
-        try { return S.core.zone.isHome() === true; }
-        catch (e) { return false; }
-    }
-
     function nameOf(entry) {
         var known = entry.quest ? S.core.locale.known('QUL', entry.quest) : null;
         if (known !== null) return S.kernel.text.plain(known);
@@ -126,28 +122,6 @@
         return S.core.actions.refusalOf(reason);
     }
 
-    // The row of a quest the last plan() did not look at.
-    function readRow(entry) {
-        var n = S.core.buffs.stock(entry.start, '');
-        var row = {
-            id: entry.id, state: S.QuestState.Unknown, startStock: S.kernel.is.finite(n) ? n : null,
-            steps: [], reason: null
-        };
-        var s = S.core.quests.state(entry.quest);
-        if (s.present === false) {
-            row.state = row.startStock === 0 ? S.QuestState.NoStartItem : S.QuestState.NotStarted;
-        } else if (s.present !== true) {
-            row.reason = s.problem;
-        } else if (s.unread === true) {
-            row.state = S.QuestState.Unread;
-        } else if (s.finished === true) {
-            row.state = S.QuestState.Finished;
-        } else if (s.running === true) {
-            row.state = S.QuestState.Running;
-        }
-        return row;
-    }
-
     function unknownRow(entry) {
         return { id: entry.id, state: S.QuestState.Unknown, startStock: null, steps: [], reason: null };
     }
@@ -168,7 +142,7 @@
             var entry = list[k];
             if (entry.ready !== true) continue;
             if (!home) out[entry.id] = unknownRow(entry);
-            else out[entry.id] = has(last, entry.id) ? last[entry.id] : readRow(entry);
+            else out[entry.id] = has(last, entry.id) ? last[entry.id] : S.modules.quests.readRow(entry);
         }
         return out;
     }
@@ -236,17 +210,8 @@
             name,
             row.startStock === null ? dash() : String(row.startStock),
             { $: h.badge(state.kind, stateLabel(row.state)) },
-            row.steps.length === 0 ? dash() : openSteps(row) + ' of ' + row.steps.length
+            !on || row.steps.length === 0 ? dash() : openSteps(row) + ' of ' + row.steps.length
         ];
-    }
-
-    // The quests switched on in the settings shown, whether or not the module
-    // itself is on.
-    function switchedOn(s) {
-        var pick = (s && s.quests) || {};
-        return S.modules.quests.LIST.filter(function (e) {
-            return e.ready === true && pick[e.id] === true;
-        });
     }
 
     function settingsCard(h) {
@@ -260,8 +225,10 @@
 
     function draw($main, h) {
         var s = h.settings('quests');
-        var pick = (s && s.quests) || {};
-        var home = isHome();
+        var active = S.modules.quests.switchedOn(s);
+        var isOn = {};
+        for (var a = 0; a < active.length; a++) isOn[active[a].id] = true;
+        var home = S.core.zone.isHome();
         var status = S.modules.quests.status();
         var rows = rowsOf(status, home);
 
@@ -278,15 +245,14 @@
                 trs.push(listedRow(h, entry));
                 continue;
             }
-            var on = pick[entry.id] === true;
+            var on = has(isOn, entry.id);
             trs.push(questRow(h, entry, rows[entry.id], on));
             var $notes = on && home ? notes(h, rows[entry.id]) : null;
             if ($notes) trs.push({ span: $notes });
         }
 
         if (status.hold) $main.append(h.banner('Quests wait: ' + status.hold + '.'));
-        var count = switchedOn(s).length;
-        var $card = h.card({ icon: '❖', title: 'Quests', meta: (count || 'none') + ' on' });
+        var $card = h.card({ icon: '❖', title: 'Quests', meta: (active.length || 'none') + ' on' });
         $card.append(h.table({
             cols: [
                 { label: 'On',         width: '8%',  cls: 'steward-c' },
@@ -309,7 +275,7 @@
 
     // How many switched-on quests are in each state, as '1 running, 1 starting'.
     function stateCounts(on) {
-        var home = isHome();
+        var home = S.core.zone.isHome();
         var status = S.modules.quests.status();
         if (!home) return 'Away from home';
         if (status.hold) return 'Waiting: ' + status.hold;
@@ -334,7 +300,7 @@
         if (!s || s.enabled !== true) {
             lines = ['Off', 'Nothing is started or claimed'];
         } else {
-            var on = switchedOn(s);
+            var on = S.modules.quests.switchedOn(s);
             lines = on.length === 0
                 ? ['No quest on', 'Switch a quest on to run it']
                 : [S.kernel.text.plural(on.length, 'quest') + ' on', stateCounts(on)];

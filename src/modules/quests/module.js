@@ -79,8 +79,11 @@
     var state = {
         // Retry key -> { until, reason }.
         retries: {},
-        // Quest id -> { at, seen, over, warned } from the start sent for it:
-        // seen once it was in the pool, over once it was finished there.
+        // Quest id -> { at, seen, over, lost, warned } from the start sent for
+        // it: seen once it was in the pool, over once it was finished there,
+        // lost while the latest plan() counts it as gone. lost is kept here
+        // because absentSince is dropped when the module is switched off, and
+        // the row must still say then what became of the start.
         awaiting: {},
         // Quest id -> { since, last }: the first and the latest reading of the
         // current run of absent readings.
@@ -108,12 +111,11 @@
         return entry.id + ':' + action + ':' + (key || '');
     }
 
-    // The running wait of an action, or null.
+    // The running wait of an action, or null. An expired one is left in place,
+    // as rows are also read outside a plan and that must change nothing.
     function parked(rkey) {
         if (!has(state.retries, rkey)) return null;
-        if (state.retries[rkey].until > S.kernel.now()) return state.retries[rkey];
-        delete state.retries[rkey];
-        return null;
+        return state.retries[rkey].until > S.kernel.now() ? state.retries[rkey] : null;
     }
 
     function park(rkey, ms, reason) {
@@ -186,7 +188,9 @@
             return precheck();
         };
         def.send = function (base) {
-            state.awaiting[entry.id] = { at: S.kernel.now(), seen: false, over: false, warned: false };
+            state.awaiting[entry.id] = {
+                at: S.kernel.now(), seen: false, over: false, lost: false, warned: false
+            };
             var sent = send(base);
             // Any other answer, or a throw, leaves open whether the packet went out.
             if (sent === S.core.actions.NOT_SENT) delete state.awaiting[entry.id];
@@ -257,10 +261,12 @@
             if (s.finished === true) wait.over = true;
         }
         if (s.present !== false) {
+            if (wait) wait.lost = false;
             delete state.absentSince[entry.id];
             return;
         }
         noteAbsent(entry.id);
+        if (wait) wait.lost = isGone(entry);
         // Gone after it was finished: that run is over and the next may start.
         if (wait && wait.over && isGone(entry)) delete state.awaiting[entry.id];
         delete state.claimed[entry.id];
@@ -276,29 +282,38 @@
             '; not started again until it is switched off and on');
     }
 
+    // Warns when the row of a plan shows that a start was lost. Kept out of the
+    // row reader, so that drawing the card never uses up the one warning.
+    function reportBlocked(entry, row) {
+        if (!has(state.awaiting, entry.id) || row.state !== S.QuestState.Blocked) return;
+        var wait = state.awaiting[entry.id];
+        if (row.reason === REASON.EndNotSeen) {
+            warnBlocked(entry, wait, 'left the quest pool, but was not seen finished');
+        } else if (row.reason === REASON.StartNotSeen) {
+            warnBlocked(entry, wait, 'start sent, but the quest was not seen in ' + (START_SEEN_MS / 1000) + ' s');
+        }
+    }
+
     // State and reason of an awaited quest that reads as absent.
-    function awaitedState(entry, wait, row) {
+    function awaitedState(wait, row) {
         if (wait.over) {
             row.state = S.QuestState.Finished;
         } else if (wait.seen) {
             row.reason = REASON.EndNotSeen;
             // Until it is surely gone this may be a pool read that missed it.
-            if (!isGone(entry)) return;
-            row.state = S.QuestState.Blocked;
-            warnBlocked(entry, wait, 'left the quest pool, but was not seen finished');
+            if (wait.lost) row.state = S.QuestState.Blocked;
         } else if (S.kernel.now() - wait.at < START_SEEN_MS) {
             row.state = S.QuestState.Starting;
         } else {
             row.state = S.QuestState.Blocked;
             row.reason = REASON.StartNotSeen;
-            warnBlocked(entry, wait, 'start sent, but the quest was not seen in ' + (START_SEEN_MS / 1000) + ' s');
         }
     }
 
     // State and reason of a quest that is not in the pool.
     function absentState(entry, row) {
         if (has(state.awaiting, entry.id)) {
-            awaitedState(entry, state.awaiting[entry.id], row);
+            awaitedState(state.awaiting[entry.id], row);
             return;
         }
         if (row.startStock === 0) {
@@ -336,6 +351,8 @@
         return s.key !== null && has(state.claimed, entry.id) && state.claimed[entry.id] === s.key;
     }
 
+    // The row of a quest for one reading of it. Changes no state and logs
+    // nothing: plan() and the card both use it.
     function rowOf(entry, s) {
         var n = S.core.buffs.stock(entry.start, '');
         var row = {
@@ -346,6 +363,14 @@
         else if (s.present === true) presentState(entry, s, row);
         else row.reason = s.problem || REASON.StateUnreadable;
         return row;
+    }
+
+    // The row of a quest that has none from the last plan(), read now. For
+    // ready entries only, as a quest family has no quest name to look up. Call
+    // it at home and inside a read pass. It is not a reading for the start
+    // guard: drawing the card must not bring a start closer.
+    function readRow(entry) {
+        return rowOf(entry, S.core.quests.state(entry.quest));
     }
 
     function claimDue(look) {
@@ -391,6 +416,7 @@
             var s = S.core.quests.state(on[i].quest);
             track(on[i], s);
             var row = rowOf(on[i], s);
+            reportBlocked(on[i], row);
             rows.push(row);
             looks.push({ entry: on[i], s: s, row: row });
         }
@@ -468,6 +494,7 @@
     S.modules.quests.ABSENT_MS     = ABSENT_MS;
     S.modules.quests.REASON        = REASON;
     S.modules.quests.status        = status;
+    S.modules.quests.readRow       = readRow;
     S.modules.quests.applySettings = applySettings;
 
     S.kernel.register({
