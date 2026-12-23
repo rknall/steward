@@ -1,6 +1,6 @@
 # TSO Client API
 
-The host TSO client exposes a number of globals to userscripts. This document is a working reference for the surface Steward depends on. It is _descriptive_ — the client is the source of truth and these names may shift between client builds.
+The host TSO client exposes a number of globals to userscripts. This document is a working reference for the surface that steward depends on. It is _descriptive_. The client is the source of truth, and these names may shift between client builds.
 
 ## Globals
 
@@ -15,7 +15,7 @@ The host TSO client exposes a number of globals to userscripts. This document is
 | `$`          | jQuery (loaded by client)             | Used for DOM and iteration helpers.                |
 | `debug`      | TSO client                            | Original logging hook used by tso_client itself.    |
 
-Steward modules **must not rely on globals introduced by other userscripts** (e.g. autoTSO's `aSettings`). Use only the host client globals listed above.
+Steward modules **must not rely on globals introduced by other userscripts** (for example autoTSO's `aSettings`). Use only the host client globals listed above.
 
 ## Adobe AIR — file system
 
@@ -32,7 +32,7 @@ Steward keeps its files under `<client install>/steward/` (for example `steward/
 2. `applicationStorageDirectory`, when the install folder refuses the directory.
 3. `documentsDirectory`, as the last resort.
 
-`Steward.kernel.files.writableDir(rel)` returns `{ dir, where }`, with `where` set to a `Steward.FileLocation` value (`Steward.FileLocation.Application`, `.Storage` or `.Documents`), or `null` when none works. `stewardDir(sub)` is the same under `steward/`. `stewardPath(sub)` returns that path as text, `steward/<sub>`, without touching the file system, for display and for building names. Modules do not build `air.File` or `air.FileStream` objects themselves; they use the file API:
+`Steward.kernel.files.writableDir(rel)` returns `{ dir, where }`, or `null` when none works. `where` is a `Steward.FileLocation` value (`Steward.FileLocation.Application`, `.Storage` or `.Documents`). `stewardDir(sub)` is the same under `steward/`. `stewardPath(sub)` returns that path as text, `steward/<sub>`, for display and for building names. It does not touch the file system. Modules do not build `air.File` or `air.FileStream` objects themselves. They use the file API:
 
 | Call | Purpose |
 |------|---------|
@@ -59,11 +59,11 @@ if (dir) {
 
 ### Important: writability
 
-A File obtained from `applicationDirectory.resolvePath(...)` is marked as read-only application content: writing to it, or creating a directory through it, throws `SecurityError: fileWriteResource`. Constructing a new `air.File` from its `nativePath` clears the mark. `Steward.kernel.files.appFile` does that round trip, the same one autoTSO uses (see [LOGGING.md](LOGGING.md#why-not-alongside-autotso)), and the fallbacks above cover a client that refuses it anyway.
+A File obtained from `applicationDirectory.resolvePath(...)` is marked as read-only application content. An attempt to write to it, or to create a directory through it, throws `SecurityError: fileWriteResource`. Constructing a new `air.File` from its `nativePath` clears the mark. `Steward.kernel.files.appFile` does that round trip, the same one autoTSO uses (see [LOGGING.md](LOGGING.md#why-not-alongside-autotso)). The fallbacks above cover a client that refuses the round trip anyway.
 
 ## `game`
 
-The main game controller. Lots of it; only the parts Steward uses are listed here.
+The main game controller. It is large, and only the parts that steward uses are listed here.
 
 ### Identity / current state
 
@@ -79,7 +79,7 @@ game.zone                                // shorthand for current zone
 game.player                              // shorthand for current player
 ```
 
-Steward's home rule is `S.kernel.home` (`isOnHomzone()` + the current player's id equal to the home player's id + the viewed zone id equal to the home zone id). Every home reader calls it; nothing else compares these members.
+Steward's home rule is `S.kernel.home`. It combines `isOnHomzone()`, a current player id equal to the home player id, and a viewed zone id equal to the home zone id. Every home reader calls it. Nothing else compares these members.
 
 ### Navigation
 
@@ -96,27 +96,27 @@ game.gi.SendServerAction(actionId, p1, p2, p3, data);
 game.gi.mClientMessages.SendMessagetoServer(messageId, zoneId, payload, responder);
 ```
 
-Host calls behind the core write actions (each is wrapped by `Steward.core.packets` or the owning core, so modules do not call them):
+This table lists host calls behind the core write actions. `Steward.core.packets` or the owning core wraps each of them, so modules do not call them:
 
 | Call | Used by |
 |------|---------|
-| `SendMessagetoServer(1031, dRaiseArmyVO)` with `armyHolderSpecialistVO` and one `dResourceVO` per unit | `army.raise` (the general must stand on a map grid: `GetGarrison()` is null at the star and the server refuses the raise) |
+| `SendMessagetoServer(1031, dRaiseArmyVO)` with `armyHolderSpecialistVO` and one `dResourceVO` per unit | `army.raise` (the general must stand on a map grid. At the star, `GetGarrison()` is null and the server refuses the raise) |
 | `cMilitaryUtil.SendRaiseArmyToServer(game.gi, spec, null)` | `army.unload` |
 | `SendMessagetoServer(91, dTimedProductionVO)`, one per stack shape, with `type` the queue id and `buildingGrid` the producing building; see Timed production | `production.order`, `production.orderIn` |
 | `SendMessagetoServer(141, type)`, `data` = the production type. Finishes a queue whose head entry waits for completion (the Bookbinder). Verified by the entry leaving the queue or the item stock rising. What it does is not confirmed live | `production.complete` |
 | `SendServerAction(107, 1 or 0, grid, 0, null)`. Sets an absolute state (1 resume, 0 pause), so a retry is safe. Verified by `IsProductionActive()` on the building | `production.setActive` |
-| `quest.SetQuestMode(1)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 1`, `data` a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below) and `responder = game.createResponder(onResult, onFault)` (`ServerState::ResponderSimple`). The claim is verified by the server's result callback for the current send, or by the quest leaving the zone's pool (a claimed quest stays in the pool for a while). A fault, a stale callback or `isFinished` turning false is never a success | `quests.claim` |
-| `quest.SetQuestMode(3)`, then `SendMessagetoServer(100, dServerAction, responder)` with `type = 0` (`SERVER_STACK_QUEST_BUTTON_OK`) and `data` a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below). This is what the client's `QuestOkButtonPressedFromGui` sends when the player opens a quest in mode 2 ("New Quest", unread). The read is verified by the server's result callback for the current send, or by new quests entering the zone's pool. Mode 3 alone is never proof | `quests.read` |
-| `quest.SetQuestMode(10)`, then `SendMessagetoServer(100, ...)` with `type = 5` (`SERVER_STACK_PAY_FOR_QUEST_FINISH`), the client's own "Pay" button. One message pays every open pay step. Never retried. Verified by the quest reading finished outside mode 10, or by all paid steps reading closed. Seen in the client | `quests.pay` |
-| `SendServerAction(61, 0, 8825, 0, <entry uid>)` with a `QuestStart_` item: starts the quest. Never retried. Verified by the stock of the item going down. Seen in the client | `buffs.questStart` |
-| `SendServerAction(61, 0, <building grid>, 0, <entry uid>)` with an item of buff type 2 (acts at once). Never retried. Verified by the stock of the item going down. Seen in the client | `effectbuffs.apply` |
+| `quest.SetQuestMode(1)`, then `SendMessagetoServer(100, dServerAction, responder)`. Here `type = 1`, `data` is a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below) and `responder = game.createResponder(onResult, onFault)` (`ServerState::ResponderSimple`). The claim is verified by the server's result callback for the current send, or by the quest leaving the zone's pool (a claimed quest stays in the pool for a while). A fault, a stale callback or `isFinished` turning false is never a success | `quests.claim` |
+| `quest.SetQuestMode(3)`, then `SendMessagetoServer(100, dServerAction, responder)`. Here `type = 0` (`SERVER_STACK_QUEST_BUTTON_OK`) and `data` is a fresh `dUniqueID` built from the parts of `quest.GetUniqueId()` (see Unique ids below). This is what the client's `QuestOkButtonPressedFromGui` sends when the player opens a quest in mode 2 ("New Quest", unread). The read is verified by the server's result callback for the current send, or by new quests entering the zone's pool. Mode 3 alone is never proof | `quests.read` |
+| `quest.SetQuestMode(10)`, then `SendMessagetoServer(100, ...)` with `type = 5` (`SERVER_STACK_PAY_FOR_QUEST_FINISH`). This is what the client's own "Pay" button sends. One message pays every open pay step. The payment is never retried. It is verified by the quest reading finished outside mode 10, or by all paid steps reading closed. Seen in the client | `quests.pay` |
+| `SendServerAction(61, 0, 8825, 0, <entry uid>)` with a `QuestStart_` item. This starts the quest. The send is never retried. It is verified by the stock of the item going down. Seen in the client | `buffs.questStart` |
+| `SendServerAction(61, 0, <building grid>, 0, <entry uid>)` with an item of buff type 2 (acts at once). The send is never retried. It is verified by the stock of the item going down. Seen in the client | `effectbuffs.apply` |
 | `AdventureManager.removeAdventure(zoneId)` | `adventures.close` |
 | `game.getResources().GetResourceAmount(name)` and `.GetFree()` | `resources.amount`, `resources.freePopulation` |
 | `game.getResources().GetPlayerResources_vector('')`, entries with `name_string` and `amount` (not yet confirmed in steward logs beyond the April 2026 storehouse dump) | `resources.list`, `events.heldResources` |
 | `game.def('ServerState::gEconomics').GetResourcesDefaultDefinition(name).requiredEventName_string`, non-empty for an event resource (not yet confirmed in steward logs beyond the April 2026 storehouse dump) | `resources.eventName`, `events.heldResources` |
 | `unitBase.GetCosts_vector()` | `production.costs` |
-| `SendServerAction(95, code, grid, 0, dStartSpecialistTaskVO)` after `mCurrentCursor.mCurrentSpecialist = general`; codes 4 move, 5 attack, 7 travel to zone, 12 to star menu (not yet confirmed in steward logs); code 6 is not an order: the client sets it while a general recovers after a lost battle (seen in steward logs), steward only reads it | `specialists.orders.move`, `.attack`, `.star` (via `sendTask`) |
-| `game.zone.mStreetDataMap.mLandingFields_vector[i].GetGrid()`; `lf.mId` is the landing zone id of the field; steward keeps the fields whose `mId` equals `game.gi.FindPlayerFromId(game.gi.mCurrentPlayer.GetPlayerId()).mLandingZoneID` (read from client.swf, the client's star placement rule; not yet confirmed in steward logs); when that id cannot be read it lists all fields and warns once | `zone.landingGrids` (returns an array of grid numbers of the player's own landing zone only, empty when unreadable or while the zone view is not ok) |
+| `SendServerAction(95, code, grid, 0, dStartSpecialistTaskVO)` after `mCurrentCursor.mCurrentSpecialist = general`; codes 4 move, 5 attack, 7 travel to zone, 12 to star menu (not yet confirmed in steward logs); code 6 is not an order. The client sets it while a general recovers after a lost battle (seen in steward logs), and steward only reads it | `specialists.orders.move`, `.attack`, `.star` (via `sendTask`) |
+| `game.zone.mStreetDataMap.mLandingFields_vector[i].GetGrid()`; `lf.mId` is the landing zone id of the field; steward keeps the fields whose `mId` equals `game.gi.FindPlayerFromId(game.gi.mCurrentPlayer.GetPlayerId()).mLandingZoneID` (read from client.swf, the client's star placement rule; not yet confirmed in steward logs); when that id cannot be read, steward lists all fields and warns once | `zone.landingGrids` (returns an array of grid numbers of the player's own landing zone only, empty when unreadable or while the zone view is not ok) |
 | `game.zone.mMapWidth` (cells per row of the zone grid, so grid = row * width + column; the garrison overlap geometry derives rows and columns from it); `general.GetGarrison().GetGOContainer().mBlocking_vector` (the cells a garrison blocks, each with `x`, `y` and type; read for the log only; null for a general at the star). Not yet confirmed in steward logs | `zone.mapWidth`, `zone.latticeOf`, `zone.garrisonsOverlap` (reach `zone.GARRISON_REACH`), `army.garrisonBlocking` |
 | `ServiceManager.getInstance().specialist.sendToZone(general, zoneId)`, home to an adventure and back home from one (the client's battle window uses the same call for Return home) | `specialists.orders.sendToZone` |
 | `game.player.GetHomeZoneId()`, else `game.gi.mCurrentPlayer.GetHomeZoneId()` | `S.kernel.home.homeZoneId` (returns a number or null; `zone.homeId` delegates to it) |
@@ -133,7 +133,7 @@ Host calls behind the core write actions (each is wrapped by `Steward.core.packe
 | `SendMessagetoServer(1050, ...)` accept and `1053` reject a trade mail, sent to the player's zone, verified by the current send's answer. Not yet confirmed in steward logs | `mail.trade` |
 | `SendMessagetoServer(1054, ...)` collects the player's own trade. Not yet confirmed in steward logs | `mail.completeTrade` |
 | `SendMessagetoServer(93, ...)` accepts an invite, sent to the invite's zone, only after its body was read. Not yet confirmed in steward logs | `mail.acceptInvite` |
-| `MailUtils.CanCollectMail(raw)`: true when a mail may be collected; a missing or throwing check refuses the action. `gui.mMailWindow` is a `GUI.GAME::cMailWindow` (sealed, no `visible` or `stage`); its `IsVisible()` (declared by `GUI::cGuiBaseElement`) is confirmed live as true while the window is open and false once closed, and is read first; `IsOpen()`, then `isOpen`, then `visible` with `stage` remain fallbacks; a window that cannot be read, or whose `IsVisible()` throws, holds every write. The diagnostics "Dump mail" probe records the window's class and declared members through `window.runtime.flash.utils.describeType`, because for-in over a sealed AS3 instance lists nothing. Message 1184 is never sent | `mail.dismiss`, `mail.collectCheckAvailable` (probe), `mail.windowOpen` |
+| `MailUtils.CanCollectMail(raw)`: true when a mail may be collected; a missing or throwing check refuses the action. `gui.mMailWindow` is a `GUI.GAME::cMailWindow` (sealed, no `visible` or `stage`); its `IsVisible()` (declared by `GUI::cGuiBaseElement`) is confirmed live as true while the window is open and false once closed, and is read first. `IsOpen()`, then `isOpen`, then `visible` with `stage` remain fallbacks. A window that cannot be read, or whose `IsVisible()` throws, holds every write. The diagnostics "Dump mail" probe records the window's class and declared members through `window.runtime.flash.utils.describeType`, because for-in over a sealed AS3 instance lists nothing. Message 1184 is never sent | `mail.dismiss`, `mail.collectCheckAvailable` (probe), `mail.windowOpen` |
 | `window.runtime.flash.utils.getQualifiedClassName(obj)` and `.describeType(obj)` (XML text with accessor, variable, constant and method nodes), read-only; `kernel.reflect` reads them for class names and declared members (diagnostics, the specialists class-name lookup, the uid probe) | `kernel.reflect` |
 | `new air.Sound(new air.URLRequest('images/drop.mp3')).play()`; if `air.Sound` is missing or throws, `game.def('Sound::cSoundManager').getInstance().playEffect('QuestComplete')` (a missing file reports through `IOErrorEvent.IO_ERROR`, not a throw; not yet confirmed in steward logs) | `sound.alert` |
 
@@ -194,7 +194,7 @@ zone.mStreetDataMap.getDeposits_vectorByType('IronOre');
 A `dUniqueID` read from the host (`GetUniqueId()` of a star-menu entry or a quest,
 `GetUniqueID()` of a specialist) is never forwarded into a packet. The read value
 can be junk, such as the string `'object'`, and a junk id reaching the server drops
-the connection; a second read and call of the same `GetUniqueId` has returned the real id.
+the connection. A second read and call of the same `GetUniqueId` has returned the real id.
 Steward reads `uniqueID1` and `uniqueID2` once, as integers, and sends
 `game.def('Communication.VO::dUniqueID').Create(id1, id2)`, as the client's own
 scripts build one (`Steward.core.packets.uidOk` and `freshUid`).
@@ -228,9 +228,9 @@ game.def('global').buildingGroup.GetSpriteLibContainer(name).mConstructionDurati
 ```
 
 Steward reads the first four only through `Steward.core.construction.capacity()`.
-The last line is the construction duration of a building type; steward reads it only
+The last line is the construction duration of a building type. Steward reads it only
 through `Steward.core.construction.buildDuration(name)` (not yet confirmed in steward
-logs; the unit is unverified).
+logs, and the unit is unverified).
 
 ### Quest accessors
 
@@ -245,22 +245,22 @@ q.GetQuestDefinition().questTriggers_vector[k];   // .triggerIdx, .type, .condit
 q.mQuestTriggersFinished_vector[triggerIdx].status; // 0 = open
 ```
 
-`cQuestBook.Show()` sends the read for the preselected quest when it is in mode 2 (through
+When the preselected quest is in mode 2, `cQuestBook.Show()` sends the read for it (through
 `DisplayQuest` and `QuestOkButtonPressedFromGui`). `Hide()` sends nothing.
 
 ### Tribute buildings
 
 Christmas Tree (`GiftChristmasTree`), Balloon Market (`BalloonMarket_mini`), Flying House
 (`FlyingHouse`) and Ghost Ship (`GiftGhostShip`) hand out a tribute on the home island.
-Selecting the placed building with `game.gi.SelectBuilding(building)` collects it, the same
-click as a pickup. The cooldown is a pool quest named `BuiBonus_<key>_Timer_Loop` or
-`BuiBonus_<key>_Timer`; `<key>` is the building name except `GhostLantern` for the Ghost Ship.
-A placed building with neither quest has a tribute waiting, and the timer quest appears after
-the server answers the click. These quest names come from the autoTSO rule and are not yet
-confirmed in steward logs; the diagnostics "Dump tributes" probe logs the real pool entries
-(category `diag:tribute`). `game.quests.getQuest(name)` is the lookup, read through
-`Steward.core.quests.named()`; steward reads `Steward.core.tributes.list()` and takes a tribute
-with `tributes.click`.
+To collect the tribute, select the placed building with `game.gi.SelectBuilding(building)`.
+This is the same click as a pickup. The cooldown is a pool quest named `BuiBonus_<key>_Timer_Loop`
+or `BuiBonus_<key>_Timer`. `<key>` is the building name, except that it is `GhostLantern` for
+the Ghost Ship. A placed building with neither quest has a tribute waiting, and the timer quest
+appears after the server answers the click. These quest names come from the autoTSO rule and are
+not yet confirmed in steward logs. The diagnostics "Dump tributes" probe logs the real pool
+entries (category `diag:tribute`). `game.quests.getQuest(name)` is the lookup, and it is read
+through `Steward.core.quests.named()`. Steward reads `Steward.core.tributes.list()` and takes a
+tribute with `tributes.click`.
 
 ### Specialist accessors
 
@@ -317,7 +317,7 @@ getImageTag('Coin', '24px');
 assets.GetResourceIcon('Coin');
 ```
 
-The host answers synchronously, with no load event. It returns a grey `<span>` placeholder when the bitmap is not decoded yet and a Base64 `<img>` otherwise. Steward caches only the `<img>` and redraws a table view once a second later when it got a placeholder.
+The host answers synchronously, with no load event. It returns a grey `<span>` placeholder when the bitmap is not decoded yet and a Base64 `<img>` otherwise. Steward caches only the `<img>` and redraws a table view once, a second later, when it got a placeholder.
 
 ### Modal show and hide: the stage swap
 
@@ -329,19 +329,20 @@ events is odd. The rules that follow from this:
 - Bootstrap 3.4.1 fires `hide.bs.modal` (and `show.bs.modal`) before it checks `isShown`. A hide
   on a modal that is already hiding therefore swaps again, and the count goes even.
 - A `fade` dialog stays `:visible` for about 300 ms after it hides. Host `Modal.show()` runs
-  `.modal('hide')` on every other `div[role='dialog']:visible`, a fading one included, so a
+  `.modal('hide')` on every other `div[role='dialog']:visible`, a fading one included. So a
   dialog that was just closed is hidden a second time.
 - An even count leaves the HTML layer behind the game. It survives a script reload, so a client
-  restart is needed to clear it. While it lasts the queue's modal guard sees a dialog that is not
+  restart is needed to clear it. While it lasts, the queue's modal guard sees a dialog that is not
   on screen and defers every action.
 
-Steward rule: open a steward dialog with `S.kernel.ui.showModal(modal)` and close it with
-`S.kernel.ui.hideModal(modal)`. Never call `modal.hide()` before showing another window.
+Steward rule: open a steward dialog with `S.kernel.ui.showModal(modal)`. Close it with
+`S.kernel.ui.hideModal(modal)`. Never call `modal.hide()` before you show another window.
 `hideModal` hides only a modal the Bootstrap instance reports as shown. `showModal` first takes
 any other dialog that is still fading out off the screen, so the host's show does not hide it a
 second time. A window that
-replaces the dashboard calls `S.kernel.ui.releaseDashboard()` first, which drops the dashboard
-state without a hide, because the host's show hides the dashboard with its own single event.
+replaces the dashboard calls `S.kernel.ui.releaseDashboard()` first. This call drops the
+dashboard state without a hide, because the host's show hides the dashboard with its own single
+event.
 
 Known host hazard, not preventable from steward: clicking the header X or a `.btnClose` twice
 during a fade. The host binds the swap before steward code runs, so a second host hide still
@@ -375,7 +376,7 @@ values from this base are meaningful.
 
 ## Building production buffs
 
-Read from the client bytecode of one client build; re-check after a client update.
+Read from the client bytecode of one client build. Re-check after a client update.
 
 ```js
 b.GetResourceOutputFactor();   // pumpkins etc. delivered per cycle, buffs included
@@ -385,12 +386,12 @@ b.productionBuff;              // single appliance, used by host scripts
 ```
 
 - `GetResourceOutputFactor()` is `ceil(base + base*(timed/100 - 1) + base*(zone - 1))`.
-  `base` is the upgrade bonus percent / 100 truncated to an integer, `timed` multiplies
-  `percent/100 * buffMultiplier` over every timed or zone appliance, `zone` sums the zone
-  buffs. Delivery multiplies the definition's `amountRemoved` by this factor; the deposit
-  consumption is not changed by an output buff.
+  `base` is the upgrade bonus percent / 100 truncated to an integer. `timed` multiplies
+  `percent/100 * buffMultiplier` over every timed or zone appliance. `zone` sums the zone
+  buffs. Delivery multiplies the definition's `amountRemoved` by this factor. An output buff
+  does not change the deposit consumption.
 - `buffMultiplier` is a game-wide server effect that scales productivity buffs on
-  workyards. It can start or end independently of a buff, so never hard-code it: read
+  workyards. It can start or end independently of a buff, so never hard-code it. Read
   the factor from the host.
 - Appliance members: `GetBuffDefinition()` (`getProductivityOutputPercent()`,
   `getDuration(mode)`), `GetStartTime()`, `GetApplicanceMode()` (host spelling).
@@ -409,8 +410,8 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
 - Targets come from `GetTargetDescription_string()`: a comma list of building names, or the
   token `Workyard` (every workyard, industrial mines included). Confirmed live: `Workyard` reaches all nine
   deposit types, and named targets match by name. `GetTargetGroup_string()` is empty for these
-  buffs; when it is not, `BuffSystem.cBuffDefinition` `targetGroups.groupContains` decides.
-  Target groups: not seen live.
+  buffs. When it is not empty, `BuffSystem.cBuffDefinition` `targetGroups.groupContains`
+  decides. Target groups: not seen live.
 - Eligibility of a building: `GetResourceCreation().GetProductionState()` is 0 when it is
   working. Confirmed live: all working mines and masons read 0. Paused (5) and other values
   not seen live, from an older client.
@@ -420,15 +421,15 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
   `productionBuilding.GetGrid()` equals the building's grid.
 - Upgrading, under construction and being destroyed are read from `IsUpgradeInProgress()`,
   `IsInConstructionMode()` and `IsInDestruction()`. All three are present live on every
-  building, and all read false. A value of true was not seen. An absent method is skipped; a
+  building, and all read false. A value of true was not seen. An absent method is skipped. A
   throwing one blocks the building.
 - Before an upgrade, steward also treats `IsUpgradeInitiated()` and `IsWaitForCommand()`
-  reading true as busy (`S.core.buildings.upgradeBusy`). Both are optional: an absent method
+  reading true as busy (`S.core.buildings.upgradeBusy`). Both are optional. An absent method
   is skipped, and a throwing one makes steward wait rather than send. Neither is a buff
   blocker. Their values have not been seen live.
 - Depleted-deposit removal (`removeDepleted`) reads `IsInDestruction()` before sending the
-  destruct command: true is reported as `S.RemoveResult.Destroying` and a throwing read as
-  `Unreadable`, and nothing is sent in either case.
+  destruct command. A true value is reported as `S.RemoveResult.Destroying`, and a throwing
+  read as `Unreadable`. In either case, nothing is sent.
 - Depleted mines are separate building types (`MineDepletedDeposit*`), not seen live.
 - Apply is server action 61 with the building grid and the buff entry uid:
   `sendAction(61, 0, <building grid>, 0, <entry uid>)`. Confirmed by verified applies. It is
@@ -436,18 +437,18 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
   applied unseen.
 - Applied means `productionBuff` is non-null within 15 s. Confirmed by verified applies: each
   one was seen inside the window after a single send. `mBuffs_vector` has length 1 on a buffed
-  building; it is recorded in the dump only. A stock drop alone is not treated as success.
+  building. It is recorded in the dump only. A stock drop alone is not treated as success.
 
 ## Timed production
 
-Read from the client bytecode and the host scripts of one client build; re-check after a client update.
+Read from the client bytecode and the host scripts of one client build. Re-check after a client update.
 
-- Queues are per production type, not per building: `zone.GetProductionQueue(type)`. An order is a `dTimedProductionVO` whose `buildingGrid` picks the building. Of several buildings with one name, the highest-level one produces, so steward orders into and buffs that one only (level descending, then grid).
+- Queues are per production type, not per building: `zone.GetProductionQueue(type)`. An order is a `dTimedProductionVO` whose `buildingGrid` picks the building. Of several buildings with one name, the highest-level one produces. So steward orders into and buffs that one only (level descending, then grid).
 - The type id has a name in the host enum `Enums::TIMED_PRODUCTION_TYPE`. A profile is derived from the id and that name, never from a list of building names.
-- A VO's `amount` is items per stack and `stacks` is the stack count. The host's order panel bounds the amount by `defines.MAX_PRODUCTION_AMOUNT` (25) for every type; the Bookbinder sends one book per order. `Steward.core.production.maxProductionAmount()` reads the constant. A queue has no known capacity.
+- A VO's `amount` is items per stack and `stacks` is the stack count. The host's order panel bounds the amount by `defines.MAX_PRODUCTION_AMOUNT` (25) for every type. The Bookbinder sends one book per order. `Steward.core.production.maxProductionAmount()` reads the constant. A queue has no known capacity.
 - Entry fields read: `GetAmount()`, `GetProducedItems()`, `GetProductionTime()`, `GetCollectedTime()`, the time bonus, and the VO's `producedItems`. Time left for one entry is `((amount - produced) * productionTime - collectedTime) / timeBonus` in ms. In-progress counts sum `GetAmount()` without subtracting `GetProducedItems()`.
-- A finished entry can leave `mTimedProductions_vector` before its items show in `getAvailableBuffs_vector()`; the gap was seen to last minutes (#109). `orderIn` also verifies a buff ordered into an idle queue through the star-menu stock rise, and adventure Produce keeps an order on its way until the queue or the stock shows it. The stock before the send is read a second time when the first read fails, never taken as 0, and such an order is not retried while its stock is unreadable.
-- A run of a timed item or buff yields `GetProductionAmount()` items; units and books yield 1.
+- A finished entry can leave `mTimedProductions_vector` before its items show in `getAvailableBuffs_vector()`. The gap was seen to last minutes (#109). `orderIn` also verifies a buff ordered into an idle queue through the star-menu stock rise. Adventure Produce keeps an order on its way until the queue or the stock shows it. When the first read of the stock before the send fails, the stock is read a second time. It is never taken as 0, and such an order is not retried while its stock is unreadable.
+- A run of a timed item or buff yields `GetProductionAmount()` items. Units and books yield 1.
 
 | Kind | Queue ids | Items from | Order shape | Entries at most |
 |------|-----------|------------|-------------|-----------------|
@@ -469,17 +470,17 @@ Read from the client bytecode and the host scripts of one client build; re-check
 | page | the def's `GetGroup()` (timed defs also `GetType()`); the title is the loca key `BuffGroup<g>` for buffs and `<TIMED_PRODUCTION_TYPE.toString(type)>Group<g>` for timed types |
 
 - A recipe-locked item is greyed in the client and cannot be ordered. The buff list from `GetProduceableBuffDefinitions` is already filtered by event and quest.
-- A quest's own item is a timed definition whose `requiresQuest` names the quest (one text, names separated by commas). The timed list of type 5 (the Rarity Provision House) holds such definitions, and also most produceable buffs. Thus the list does not tell where an item is made. Steward takes the queue from the buff group, as for every buff (see Scenario items), so a quest item goes to queue 1. An order for a quest item in the Provision House is seen in the client.
+- A quest's own item is a timed definition whose `requiresQuest` names the quest (one text, names separated by commas). The timed list of type 5 (the Rarity Provision House) holds such definitions, and also most produceable buffs. Because of this, the list does not tell where an item is made. Steward takes the queue from the buff group, as for every buff (see Scenario items), so a quest item goes to queue 1. An order for a quest item in the Provision House was seen in the client.
 - The items of the letter quests name `BuffQuest<Key>Main` in `requiresQuest` (seen in quest dumps for `SharpClaw`, `StrangeIdols`, `Annoholics`, `SilkCat` and `Vigilante`). Steward uses this text as the quest name in the pool. A start of these quests is not yet confirmed. All their items have buff type 2 and the target `Mayorhouse`.
-- A quest step `buffproduced` that names `FillDeposit_Hunter` or `FillDeposit_Fishfood` counts deposit units, not items. One run of these buffs yields 100 (`GetProductionAmount()`), so a step of 16000 needs 160 runs. The evidence is a finished step of 200 that shows a count of 2500; a live run is not yet confirmed. Steward orders these refills in queue 1 and does not apply them.
+- A quest step `buffproduced` that names `FillDeposit_Hunter` or `FillDeposit_Fishfood` counts deposit units, not items. One run of these buffs yields 100 (`GetProductionAmount()`), so a step of 16000 needs 160 runs. The evidence is a finished step of 200 that shows a count of 2500. A live run is not yet confirmed. Steward orders these refills in queue 1 and does not apply them.
 - A quest step `buffproduced` that names `ProductivityBuffLvl3` (Aunt Irma's Gift Basket) asks for 25 (seen in a quest dump of `BuffQuestNewStone_Sub2`). One run yields 1, so the step needs 25 runs. Steward orders them in queue 1 and does not apply them. The count is not yet confirmed.
-- A quest step `buffproduced` can name any item of the Provision House. Steward orders it only if its buff group is `0` (Buffs), `1` (Resources) or `2` (Deposits) and its queue is 1. Type 5 (the Rarity Provision House) also has the pages 0, 1 and 2, with other items (seen in a production dump). For the page `1`, the count follows the yield in finished steps: `AddResource_ConvertBreadToPopulationLvl2` yields 5 and shows 5 of 5, and `AddResource_ConvertBreadToPopulationLvl3` yields 25 and shows 25 of 25. An order of steward for this page is not yet confirmed.
-- A quest trigger of type 7 asks for units. Condition 3 asks to have them: `GetRemainingValuesForQuestTrigger(game.player, quest, idx)` gives the amount less the owned units, below 0 when there are more (seen in quest dumps). Condition 15 is read as units to train, with a count in `deltaStart`. This follows the triggers 2/15 and 8/15 and was never seen in the client. Steward reads each other condition as unknown. It orders missing units in queue 0 or 8, by `GetIsElite()`. An order for a quest is not yet confirmed.
-- A quest step can ask for specialist tasks in two forms (seen in quest dumps, only in closed quests). The end condition `specialisttaskfinished` has the task name in `item_string` and the number of tasks in `amount`, with `min` 0. Its `deltaStart` counts finished tasks. The trigger type 34 with condition 29 has the task name in `name_string`, but its count is not a number of tasks: one quest asks for 60 and 100 of the same search and shows 75 and 750. Steward thus sends one geologist at a time for this form. The names of the geologist tasks are taken as `FindDeposit` and the deposit name, as in the skill effects (`S.core.deposits.types()`). They were not yet seen in a quest. For titanium ore, the client names its own text `FindDepositAlloyOre`, so that name is the least certain.
+- A quest step `buffproduced` can name any item of the Provision House. Steward orders it only if its buff group is `0` (Buffs), `1` (Resources) or `2` (Deposits) and its queue is 1. Type 5 (the Rarity Provision House) also has the pages 0, 1 and 2, with other items (seen in a production dump). For the page `1`, the count follows the yield in finished steps: `AddResource_ConvertBreadToPopulationLvl2` yields 5 and shows 5 of 5, and `AddResource_ConvertBreadToPopulationLvl3` yields 25 and shows 25 of 25. An order by steward for this page is not yet confirmed.
+- A quest trigger of type 7 asks for units. Condition 3 asks to have the units. `GetRemainingValuesForQuestTrigger(game.player, quest, idx)` then gives the amount less the owned units, and this is below 0 when there are more owned units than that amount (seen in quest dumps). Steward reads condition 15 as units to train, with a count in `deltaStart`. This reading follows the triggers 2/15 and 8/15. Such a trigger for units was never seen in the client. Steward reads every other condition as unknown. It orders missing units in queue 0 or 8, by `GetIsElite()`. An order of units for a quest is not yet confirmed.
+- A quest step can ask for specialist tasks in two forms (seen in quest dumps, only in closed quests). The end condition `specialisttaskfinished` has the task name in `item_string` and the number of tasks in `amount`, with `min` 0. Its `deltaStart` counts finished tasks. The trigger type 34 with condition 29 has the task name in `name_string`. But its count is not a number of tasks: one quest asks for 60 and 100 of the same search and shows 75 and 750. Because of this, steward sends one geologist at a time for this form. Steward takes `FindDeposit` and the deposit name as the name of a geologist task, as in the skill effects (`S.core.deposits.types()`). These names were not yet seen in a quest. For titanium ore, the client names its own text `FindDepositAlloyOre`, so the name of the titanium ore task is the least certain.
 - A book's price is the level whose `amountProduced` the player's lifetime `producedAmount` of that book has reached. A finished head entry (VO `producedItems` 1) needs message 141.
 - `culturebuilding` has a cooldown, `productionBuilding.getRemainingCooldown()`, not a queue. When the enum name cannot be read, a queue whose building has that method is treated the same way.
 - Profiles marked not confirmed order with no retry and at most one entry in the queue, so a wrong assumption costs one order.
-- autoTSO never orders books; a Bookbinder order in steward is new behaviour.
+- autoTSO never orders books. A Bookbinder order in steward is new behaviour.
 
 ## Scenario items
 
@@ -492,8 +493,8 @@ game.def('BuffSystem::cBuff').GetProduceableBuffDefinitions(game.gi);
   (provision house).
 - `GetProductionAmount()` is the yield of one production run.
 - Applying an item to an adventure grid is server action 61 with the grid and the amount.
-- Quest `endConditions` carry `action_string`, `item_string` and `triggerIdx`;
-  quest mode 2 is unread.
+- Quest `endConditions` carry `action_string`, `item_string` and `triggerIdx`.
+  Quest mode 2 is unread.
 
 ## Where to look in autoTSO for working examples
 

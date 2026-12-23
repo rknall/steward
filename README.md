@@ -7,19 +7,19 @@
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/rknall)](https://github.com/sponsors/rknall)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-rpk79-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/rpk79)
 
-Modular automation framework for [The Settlers Online](https://www.thesettlersonline.com/), shipped as one userscript for the Adobe AIR 32 TSO client. It is a clean-sheet replacement for [autoTSO](https://github.com/adly98/autoTSO) with the same runtime constraints, split into three layers:
+Steward is a modular automation framework for [The Settlers Online](https://www.thesettlersonline.com/). It ships as one userscript for the Adobe AIR 32 TSO client. It is a clean-sheet replacement for [autoTSO](https://github.com/adly98/autoTSO) with the same runtime constraints. It has three layers:
 
-- **Kernel**: priority and cooperative round-robin task scheduler, action queue, settings store, logger and the in-game UI shell.
+- **Kernel**: task scheduler with priority tiers and cooperative round-robin, action queue, settings store, logger and the in-game UI shell.
 - **Core library**: general TSO operations (zones, buildings, specialists, deposits, packets, locale, events) shared by every module.
 - **Modules**: opt-in automation. Each module declares `isReady` and `plan`, and the kernel runs it.
 
-Releases are built and published by the Release workflow; the badge above shows the latest one.
+The Release workflow builds and publishes releases. The badge above shows the latest one.
 
-A full documentation for Steward is available [here](https://rknall.github.io/steward/)
+The full documentation for steward is available [here](https://rknall.github.io/steward/)
 
 ## Thanks
 
-Steward stands on the work of others, and a big thank you goes to them:
+Steward builds on the work of others. A big thank you goes to them:
 
 - [fedorovvl](https://github.com/fedorovvl), creator of the community [The Settlers Online client](https://github.com/fedorovvl/tso_client) that steward runs in.
 - [adly98](https://github.com/adly98), creator of the community project [autoTSO](https://github.com/adly98/autoTSO), which steward is modelled after.
@@ -30,15 +30,15 @@ Steward stands on the work of others, and a big thank you goes to them:
 | Module | What it does |
 |---|---|
 | adventures | Runs adventure templates and scenario files as persisted series of maps, from home back to home, with pause and resume. |
-| collect | Clicks map pickups on the home island and the quest objects open quests wait for on adventures. |
+| collect | Clicks map pickups on the home island and the quest objects that open quests wait for on adventures. |
 | diagnostics | Read-only probes on the Settings screen that dump kernel, host and specialist state to the log. |
-| eventcalc | Read-only event calculator: explorer event-item estimate and refill calculator for event fields. |
+| eventcalc | Read-only event calculator: estimate of explorer event items and refill calculator for event fields. |
 | explorers | Sends idle explorers to the task chosen by the precedence chain in `docs/CORE_USAGE.md`. |
-| geologists | Sends idle geologists to deposit-search tasks, up to the wanted number of deposits per type, and for quest steps that ask for searches. |
+| geologists | Sends idle geologists to deposit-search tasks, up to the wanted number of deposits per type. Also sends them for quest steps that ask for searches. |
 | mail | Opens the mail types you choose (loot and treasure finds, geologist finds, adventure loot, adventure shipments, gifts, battle reports) on the home island, from a card on the Mail tab. |
 | mining | Builds, upgrades, pauses and buffs the mines and masons on the home island. |
 | production | Keeps the timed production queues of the home island busy with automatic orders and buffs, managed in its own Steward production window. |
-| quests | Runs the home-island quests you switch on: starts and reads them, makes and uses quest items, pays costs, claims rewards and can run an adventure template you pick. |
+| quests | Runs the home-island quests that you turn on. Starts and reads them, makes and uses quest items, pays costs, claims rewards and can run an adventure template that you pick. |
 | updater | Checks GitHub Releases, installs a chosen release and steps down to an older one. |
 
 ## Install
@@ -53,13 +53,13 @@ See the [user guide](https://rknall.github.io/steward/) for a walk-through of th
 
 ## Updates
 
-After the first install Steward updates itself. The controls are in the `~Steward~ > Updates` menu and in the Updates section of the Settings screen.
+After the first install, steward updates itself. The controls are in the `~Steward~ > Updates` menu and in the Updates section of the Settings screen.
 
-- **Check:** on start (at most once per hour) and then every 6 hours by default (`checkRegularly`, `checkEveryHours`: 1 to 24) Steward quietly looks for a newer release. A newer one adds a "New version available" entry beside `~Steward~` in the menu bar; there is no popup, and failures back off silently. Nothing installs without a confirm, unless the opt-in automatic install is on. Automatic install only replaces a plain release with a newer plain release.
-- **Install:** the bundle is downloaded from the `rknall/steward` release asset only. Its size, the SHA-256 digest GitHub publishes and the version banner in the bundle are verified. The current profile's settings are backed up to `steward/backups/` (20 kept per profile), the old bundle is kept as `userscripts/user_steward.js.backup`, then the new bundle is written and scripts are reloaded.
-- **Step down:** pick an older release from the version list. The settings backup taken when that version was left is restored; without an exact match the newest backup from an older version is used, and with none, settings stay as they are. Releases older than 0.12.0 have no updater, so stepping below it removes the updater. They are listed only when the `showOldReleases` setting is on (off by default).
-- **Test releases** appear with the `showPrereleases` setting; a running test (prerelease) build always sees them.
-- **Development builds** (git describe ahead of a tag, or a dirty tree) are shown as such and are alerted to newer releases like any build, but are never installed automatically. An unversioned `0.0.0` / `0.0.0-git` build is never offered an update.
+- **Check:** steward quietly looks for a newer release on start (at most once per hour). It then looks again every 6 hours by default (`checkRegularly`, `checkEveryHours`: 1 to 24). A newer release adds a "New version available" entry beside `~Steward~` in the menu bar. There is no popup, and failures back off silently. Nothing installs without your confirmation, unless the opt-in automatic install is on. Automatic install only replaces a plain release with a newer plain release.
+- **Install:** steward downloads the bundle from the `rknall/steward` release asset only. It verifies the size of the bundle, the SHA-256 digest that GitHub publishes and the version banner in it. The current profile's settings are backed up to `steward/backups/` (20 kept per profile), the old bundle is kept as `userscripts/user_steward.js.backup`, then the new bundle is written and scripts are reloaded.
+- **Step down:** pick an older release from the version list. The settings backup taken when that version was left is restored; without an exact match the newest backup from an older version is used, and with none, settings stay as they are. Releases older than 0.12.0 have no updater, so a step down below 0.12.0 removes the updater. The list shows these releases only when the `showOldReleases` setting is on (off by default).
+- **Test releases** appear with the `showPrereleases` setting. A running test (prerelease) build always sees them.
+- **Development builds** (git describe ahead of a tag, or a dirty tree) are shown as such. They are alerted to newer releases like any build, but are never installed automatically. An unversioned `0.0.0` / `0.0.0-git` build is never offered an update.
 
 ## Develop
 
@@ -73,11 +73,11 @@ npm run build          # produces build/user_steward.js
 npm run release        # dry run: next version and release notes, changes nothing
 ```
 
-The bundle is a single concatenated script. Source lives under `src/` split into kernel, core and modules, and the build concatenates it into one file because Adobe AIR has no module system. See [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) for how to add a module.
+The bundle is a single concatenated script. The source is under `src/`, split into kernel, core and modules. The build concatenates it into one file because Adobe AIR has no module system. See [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) for how to add a module.
 
-Steward targets Adobe AIR 32, which has an outdated JavaScript engine: no `let`/`const`, arrow functions, template literals, `Promise`, `Set`/`Map`, `.includes()`/`.startsWith()`/`.find()`, destructuring or spread in `src/`. ESLint enforces this in CI. Full reference: [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
+Steward targets Adobe AIR 32, which has an outdated JavaScript engine. So `src/` uses no `let`/`const`, arrow functions, template literals, `Promise`, `Set`/`Map`, `.includes()`/`.startsWith()`/`.find()`, destructuring or spread. ESLint enforces this in CI. Full reference: [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md).
 
-The version comes from `git describe`; `package.json` holds the placeholder `0.0.0-git`. A `Bump: minor` or `Bump: major` trailer in a commit to main drives a CI release. See [`docs/RELEASING.md`](docs/RELEASING.md).
+The version comes from `git describe`. `package.json` holds the placeholder `0.0.0-git`. A `Bump: minor` or `Bump: major` trailer in a commit to main causes a CI release. See [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ## Documentation
 
