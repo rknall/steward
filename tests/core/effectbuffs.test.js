@@ -79,6 +79,22 @@ function breakStock(s) {
     s.H.host.game.gi.mCurrentPlayer.getAvailableBuffs_vector = boom;
 }
 
+// Makes the item's unique id junk for the first `reads` reads of the star menu
+// (every read when null). Returns { reads } counting the menu reads.
+function junkUid(s, reads) {
+    var ctl = { reads: 0 };
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        ctl.reads++;
+        if (reads !== null && ctl.reads > reads) return vec;
+        for (var i = 0; i < vec.length; i++) vec[i].GetUniqueId = function () { return 'string'; };
+        return vec;
+    };
+    return ctl;
+}
+
 t.test('targets: the matching buildings, lowest grid first, on one read of the definition', function () {
     var s = setup(1);
     var reads = 0;
@@ -193,6 +209,34 @@ t.test('apply: an unreadable type or target is a read refusal and sends nothing'
     refused(s, s.E.TYPE_UNREADABLE);
     assert.strictEqual(s.S.kernel.read.isReadRefusal(s.E.TARGET_UNREADABLE), true);
     assert.strictEqual(s.S.kernel.read.isReadRefusal(s.E.TYPE_UNREADABLE), true);
+});
+
+t.test('apply: a bad uid on the first read is read again and the item goes out in the same attempt', function () {
+    var s = setup(2);
+    junkUid(s, 1);
+    s.env.onSend = function () { s.buff.amount = 1; };
+    var res = apply(s);
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.sent.actions[0].data.toKeyString(), CAKE);
+});
+
+t.test('apply: a uid that stays bad is a read refusal and sends nothing', function () {
+    var s = setup(1);
+    junkUid(s, null);
+    refused(s, s.S.core.buffs.UID_UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(s.S.core.buffs.UID_UNREADABLE), true);
+});
+
+t.test('apply: a menu gone bad right after the precheck does not stop the send', function () {
+    var s = setup(1);
+    var d = s.E.apply(CAKE, 300, 'Mayorhouse');
+    assert.strictEqual(d.precheck(), null);
+    junkUid(s, null);
+    assert.strictEqual(d.send(), true);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(d.send(), s.S.core.actions.NOT_SENT, 'one entry, one send');
+    assert.strictEqual(s.sent.actions.length, 1);
 });
 
 t.test('apply: waits while autoTSO runs in this client', function () {

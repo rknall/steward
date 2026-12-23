@@ -19,7 +19,10 @@
  * read id: it sends an id freshly built from its parts
  * (S.core.packets.freshUid).
  * An unreadable stock at a precheck is the registered read refusal
- * STOCK_UNREADABLE, so a caller retries instead of counting a failure.
+ * STOCK_UNREADABLE, so a caller retries instead of counting a failure. An item
+ * that is sent only once (questStart, core/effectbuffs apply) goes through
+ * itemRead: when its unique id is bad the menu is read once more, and an id
+ * that stays bad is the read refusal UID_UNREADABLE.
  */
 
 (function (S) {
@@ -59,6 +62,8 @@
     // went out, and a later look may read. Registered as a read refusal so a
     // caller retries instead of counting a failure.
     var STOCK_UNREADABLE = S.kernel.read.readRefusal('buff stock unreadable');
+    // The same for an item in stock whose unique id could not be read.
+    var UID_UNREADABLE = S.kernel.read.readRefusal('item id unreadable');
 
     // How long a buff action watches for its effect. Callers read it as
     // S.core.buffs.BUFF_TIMEOUT_MS so the window is never copied.
@@ -360,6 +365,25 @@
     function pick(type, resource, amount) {
         var raw = readEntries();
         return raw ? pickIn(raw, type, resource, amount) : null;
+    }
+
+    // What a precheck needs to send one item that is not bound to a resource, as
+    // { refusal, stock, entry }: refusal is the read refusal when the stock or
+    // the unique id cannot be read, else null; entry is the one to send, null
+    // when none is in stock. An odd id is mostly gone on the next read of the
+    // menu, so a bad one gets one more read here, before anything goes out. That
+    // read skips the memo of a host-read pass, which would give the same list.
+    function itemRead(item) {
+        var r = itemIn(readEntries(), item);
+        return r.refusal === UID_UNREADABLE ? itemIn(readEntriesNow(), item) : r;
+    }
+
+    function itemIn(raw, item) {
+        var n = raw ? stockIn(raw, item, '') : null;
+        if (!isNum(n)) return { refusal: STOCK_UNREADABLE, stock: null, entry: null };
+        var e = pickIn(raw, item, '', 0);
+        if (e && e.uidBad) return { refusal: UID_UNREADABLE, stock: n, entry: null };
+        return { refusal: null, stock: n, entry: e };
     }
 
     // The parts of the entry's unique id, or null with a warning when it has
@@ -1198,8 +1222,8 @@
     // item, so it is never sent twice. Verified by the stock of the item falling
     // below a readable baseline: which quest an item starts is the caller's
     // knowledge, so the quest pool is not read here. The entry is read once, in
-    // the precheck, and the send uses it (see map). heldByForeign: autoTSO
-    // starts quests on its own.
+    // the precheck (once more when its unique id is bad, see itemRead), and the
+    // send uses it. heldByForeign: autoTSO starts quests on its own.
     function questStart(item) {
         var found = null;
         return {
@@ -1213,11 +1237,10 @@
                 var off = S.core.zone.homeRefusal();
                 if (off) return off;
                 if (typeof item !== 'string' || item.indexOf(QUEST_START_PREFIX) !== 0) return 'not a quest start item';
-                var raw = readEntries();
-                var n = raw ? stockIn(raw, item, '') : null;
-                if (!isNum(n)) return STOCK_UNREADABLE;
-                if (!(n > 0)) return 'no start item in stock';
-                found = pickIn(raw, item, '', 0);
+                var r = itemRead(item);
+                if (r.refusal) return r.refusal;
+                if (!(r.stock > 0)) return 'no start item in stock';
+                found = r.entry;
                 return null;
             },
             baseline: function () { return { stock: stock(item, '') }; },
@@ -1245,12 +1268,14 @@
         ZONE_GRID:     ZONE_GRID,
         ADD_RESOURCE_TYPE: ADD_RESOURCE_TYPE,
         STOCK_UNREADABLE: STOCK_UNREADABLE,
+        UID_UNREADABLE: UID_UNREADABLE,
         inventory:     inventory,
         entry:         entry,
         stock:         stock,
         stack:         stack,
         isRunning:     isRunning,
-        send:          send,
+        itemRead:      itemRead,
+        sendEntry:     sendEntry,
         amount:        amount,
         speed:         speed,
         camp:          camp,

@@ -521,7 +521,7 @@ t.test('a start whose send itself throws is not repeated', function () {
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
 });
 
-t.test('a start that sent nothing is tried again later', function () {
+t.test('a start whose item id cannot be read is tried again after the short wait', function () {
     var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
     var player = b.H.host.game.gi.mCurrentPlayer;
     var menu = player.getAvailableBuffs_vector;
@@ -533,11 +533,33 @@ t.test('a start that sent nothing is tried again later', function () {
     planGone(b);
     player.getAvailableBuffs_vector = menu;
     assert.strictEqual(sends(b), 0);
+    b.clock.t += b.api.HOLD_MS - 1;
     plan(b);
+    assert.strictEqual(sends(b), 0);
     assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NotStarted);
-    assert.strictEqual(row(b, WEDDING).reason, b.S.core.actions.NOT_SENT);
-    b.clock.t += b.api.RETRY_MS;
+    assert.strictEqual(row(b, WEDDING).reason, b.S.core.buffs.UID_UNREADABLE);
+    b.clock.t += 1;
+    plan(b);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('a start stopped by the guard before the packet is tried again after the long wait', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 } });
+    var packets = b.S.core.packets;
+    var uidOk = packets.uidOk;
+    packets.uidOk = function () { return null; };
     planGone(b);
+    packets.uidOk = uidOk;
+    assert.strictEqual(sends(b), 0);
+    // A long gap restarts the count of absent readings, so it is run again
+    // inside the wait: only the wait is left to hold the start.
+    b.clock.t += b.api.RETRY_MS - b.api.ABSENT_MS - 1;
+    planGone(b);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NotStarted, 'not noted as started');
+    assert.strictEqual(row(b, WEDDING).reason, b.S.core.actions.NOT_SENT);
+    b.clock.t += 1;
+    plan(b);
     assert.strictEqual(starts(b).length, 1);
 });
 

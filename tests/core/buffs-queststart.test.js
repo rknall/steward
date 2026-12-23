@@ -42,6 +42,22 @@ function breakStock(s) {
     s.H.host.game.gi.mCurrentPlayer.getAvailableBuffs_vector = function () { throw new Error('boom'); };
 }
 
+// Makes the item's unique id junk for the first `reads` reads of the star menu
+// (every read when null). Returns { reads } counting the menu reads.
+function junkUid(s, reads) {
+    var ctl = { reads: 0 };
+    var player = s.H.host.game.gi.mCurrentPlayer;
+    var menu = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () {
+        var vec = menu.apply(this, arguments);
+        ctl.reads++;
+        if (reads !== null && ctl.reads > reads) return vec;
+        for (var i = 0; i < vec.length; i++) vec[i].GetUniqueId = function () { return 'string'; };
+        return vec;
+    };
+    return ctl;
+}
+
 t.test('quest start sends one packet to grid 8825 with amount 0, verified by the stock drop', function () {
     var buff = entry(2);
     var s = acting([buff]);
@@ -78,15 +94,62 @@ t.test('quest start refuses off home, another item, no stock and unreadable stoc
     assert.strictEqual(s.sent.actions.length, 0);
 });
 
-t.test('quest start with a bad uid sends nothing (NOT_SENT)', function () {
+t.test('quest start: a bad uid on the first read is read again and the item goes out in the same attempt', function () {
+    var buff = entry(2);
+    var s = acting([buff]);
+    junkUid(s, 1);
+    s.env.onSend = function () { buff.amount = 1; };
+    var res = run(s, s.buffs.questStart(ITEM));
+    assert.strictEqual(res.status, s.S.ActionResult.Verified);
+    assert.strictEqual(res.sends, 1);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.sent.actions[0].data.toKeyString(), ITEM);
+});
+
+t.test('quest start: the second read is a real one inside a host-read pass too', function () {
+    var s = acting([entry(2)]);
+    junkUid(s, 1);
+    var def = s.buffs.questStart(ITEM);
+    s.S.kernel.hostRead.pass(function () {
+        s.buffs.stock(ITEM, '');
+        assert.strictEqual(def.precheck(), null);
+    });
+});
+
+t.test('quest start: a uid that stays bad is a read refusal after one more read and sends nothing', function () {
     var s = acting([entry(1)]);
+    junkUid(s, null);
+    var res = run(s, s.buffs.questStart(ITEM));
+    assert.strictEqual(res.status, s.S.ActionResult.Refused);
+    assert.strictEqual(res.reason, s.buffs.UID_UNREADABLE);
+    assert.strictEqual(s.S.kernel.read.isReadRefusal(res.reason), true);
+    assert.strictEqual(res.sends, 0);
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('quest start: the second read decides on the stock as well', function () {
+    var buff = entry(1);
+    var s = acting([buff]);
+    var ctl = junkUid(s, 1);
     var player = s.H.host.game.gi.mCurrentPlayer;
     var menu = player.getAvailableBuffs_vector;
     player.getAvailableBuffs_vector = function () {
-        var vec = menu.apply(this, arguments);
-        for (var i = 0; i < vec.length; i++) vec[i].GetUniqueId = function () { return 'junk'; };
-        return vec;
+        if (ctl.reads === 1) throw new Error('boom');
+        return menu.apply(this, arguments);
     };
+    assert.strictEqual(s.buffs.questStart(ITEM).precheck(), s.buffs.STOCK_UNREADABLE);
+    ctl.reads = 0;
+    player.getAvailableBuffs_vector = function () {
+        if (ctl.reads === 1) buff.amount = 0;
+        return menu.apply(this, arguments);
+    };
+    assert.strictEqual(s.buffs.questStart(ITEM).precheck(), 'no start item in stock');
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('quest start: an id that turns bad after the precheck still stops at the send', function () {
+    var s = acting([entry(1)]);
+    s.S.core.packets.uidOk = function () { return null; };
     var res = run(s, s.buffs.questStart(ITEM));
     assert.strictEqual(res.status, s.S.ActionResult.Refused);
     assert.strictEqual(res.reason, s.S.core.actions.NOT_SENT);

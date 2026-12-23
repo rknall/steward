@@ -61,8 +61,10 @@
     // stands there and the item's definition still reaches it. The amount on
     // the wire is 0, as the client sends for an item of this type; one send
     // uses one item. Verified by the stock falling below a readable baseline.
+    // The send uses the entry the precheck read (S.core.buffs.itemRead).
     // heldByForeign: autoTSO works quests on its own.
     function apply(item, grid, buildingName) {
+        var found = null;
         return {
             label:     'item ' + S.core.locale.resNamed(item) + ' -> ' +
                        S.core.locale.buiNamed(buildingName) + ' ' + grid,
@@ -71,23 +73,30 @@
             retries:   0,
             heldByForeign: S.ForeignHold.Quests,
             precheck: function () {
+                found = null;
                 var off = S.core.zone.homeRefusal();
                 if (off) return off;
                 if (!S.kernel.is.num(grid) || !(grid > 0)) return 'no target grid';
                 var type = S.core.buffs.buffTypeOf(item);
                 if (type === null) return TYPE_UNREADABLE;
                 if (type !== S.core.buffs.INSTANT_BUFF_TYPE) return 'item does not act at once';
-                var n = stockOf(item);
-                if (!S.kernel.is.num(n)) return S.core.buffs.STOCK_UNREADABLE;
-                if (!(n > 0)) return 'no item in stock';
+                var r = S.core.buffs.itemRead(item);
+                if (r.refusal) return r.refusal;
+                if (!(r.stock > 0)) return 'no item in stock';
                 S.core.buildings.invalidate();
                 if (S.core.buildings.name(S.core.buildings.byGrid(grid)) !== buildingName) return 'building changed';
                 var hit = S.core.buffs.reaches(item, buildingName);
                 if (hit === null) return TARGET_UNREADABLE;
-                return hit ? null : 'item does not target ' + buildingName;
+                if (!hit) return 'item does not target ' + buildingName;
+                found = r.entry;
+                return null;
             },
             baseline: function () { return { stock: stockOf(item) }; },
-            send: function () { return S.core.buffs.send(item, '', grid, 0); },
+            send: function () {
+                var e = found;
+                found = null;
+                return S.core.buffs.sendEntry(e, grid, 0);
+            },
             check: function (base) {
                 var n = stockOf(item);
                 return !!base && S.kernel.is.num(base.stock) && S.kernel.is.num(n) && n < base.stock;
