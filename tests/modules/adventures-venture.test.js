@@ -3,9 +3,10 @@
 // Venture block rows of a template run: the leg the row starts (home for the
 // block's items and back to apply them, the generals left on the island),
 // its guards in state, home and module, the run file, and the wave-finish
-// gate that holds the row until every earlier wave is over. Runs on the home
-// world of tests/stubs/adventures.js with the island open and viewed, one
-// venture file with blocks A and B in the built-in table.
+// gate that holds the row until every earlier wave is over, and the jump home
+// after a block, which the block's finished jump must not hold back. Runs on
+// the home world of tests/stubs/adventures.js with the island open and viewed,
+// one venture file with blocks A and B in the built-in table.
 //
 // drive() ticks and plays one pass at a time and helps the world the way the
 // game would between passes: production finishes at Produce.
@@ -842,4 +843,75 @@ t.test('empty trip: in a second block the leg starts at it and stays inside the 
     assert.strictEqual(w.st.run().trip, 3);
     assert.deepStrictEqual(sendsTo(w, FISH).map(function (s) { return s.grid; }), [1030]);
     assert.deepStrictEqual(sendsTo(w, STONE), []);
+});
+
+// ---- the jump home after a block ------------------------------------------------
+
+// Every visitZone call from here on, with its time.
+function countVisits(w) {
+    var visit = w.gi.visitZone;
+    w.visits = [];
+    w.gi.visitZone = function (id) {
+        w.visits.push({ id: id, t: w.t });
+        return visit.apply(this, arguments);
+    };
+}
+
+// The run at Close after block A went home and back, the island closed and no
+// zone loading any more. The jump home of the block left its mark seen, ageMs old.
+function closeAfterBlock(ageMs) {
+    var w = ventureWorld();
+    startVenture(w, PATHS, { waveIndex: 1 });
+    drive(w, { until: waveTwo });
+    var m = w.st.run().marks.visitHome;
+    assert.ok(m && m.seen === true && typeof m.sentAt === 'number', 'the block left a seen jump mark');
+    m.sentAt = w.t - ageMs;
+    countVisits(w);
+    w.auto.visit = false;
+    w.adventures = [];
+    w.logFrom = logLines(w).length;
+    w.st.go(w.S.RunStep.Close, 'test');
+    for (var i = 0; i < 10 && stepName(w) !== 'JumpHome'; i++) pass(w, 1000);
+    assertStep(w, 'JumpHome');
+    return w;
+}
+
+function jumpLines(w, re) {
+    return logLines(w).slice(w.logFrom).filter(function (l) { return re.test(l); }).length;
+}
+
+[10 * 60000, 1000].forEach(function (ageMs) {
+    t.test('jump home after a block: a finished jump ' + ageMs / 1000 + ' s ago does not count', function () {
+        var w = closeAfterBlock(ageMs);
+        var away = w.S.modules.adventures.away;
+        if (!w.visits.length) pass(w, 1000);
+        assert.deepStrictEqual(w.visits.map(function (v) { return v.id; }), [HOME]);
+        assert.strictEqual(jumpLines(w, /visiting zone /), 1, logLines(w).join('\n'));
+        assert.strictEqual(jumpLines(w, /visiting again/), 0, logLines(w).join('\n'));
+        pass(w, away.JUMP_MS);
+        assert.strictEqual(w.visits.length, 1);
+        pass(w, 1);
+        assert.strictEqual(w.visits.length, 2, 'the first retry comes after JUMP_MS');
+        assert.strictEqual(jumpLines(w, /visiting again/), 1);
+        pass(w, away.JUMP_RETRY_MS);
+        assert.strictEqual(w.visits.length, 2);
+        pass(w, 1);
+        assert.strictEqual(w.visits.length, 3);
+    });
+});
+
+t.test('jump home after a block: Resume in mid-jump visits at once, then keeps the long interval', function () {
+    var w = closeAfterBlock(10 * 60000);
+    var away = w.S.modules.adventures.away;
+    if (!w.visits.length) pass(w, 1000);
+    pass(w, away.JUMP_MS + 1);
+    assert.strictEqual(w.visits.length, 2);
+    w.st.pause(w.S.RunPause.User, 'paused by you');
+    assert.strictEqual(w.S.modules.adventures.run.resume(), true);
+    pass(w, 1000);
+    assert.strictEqual(w.visits.length, 3, 'visits at once');
+    pass(w, away.JUMP_MS + 1);
+    assert.strictEqual(w.visits.length, 3, 'the retry of before the pause still counts');
+    pass(w, away.JUMP_RETRY_MS);
+    assert.strictEqual(w.visits.length, 4);
 });

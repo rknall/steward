@@ -282,13 +282,6 @@
         return true;
     }
 
-    // A new leg visits at once: the jump marks of the earlier leg would hold
-    // the visit back up to the jump retry time.
-    function newLeg(r) {
-        ld().dropMark(r, 'visit');
-        ld().dropMark(r, 'visitHome');
-    }
-
     // ---- Venture block legs -------------------------------------------------
 
     // One past the last trip this walk may use: the block's end in a leg, so
@@ -374,7 +367,6 @@
         r.trip = t;
         var step = legStart(r, t);
         if (step === S.RunStep.Apply) noteSkip(r, b, t);
-        else newLeg(r);
         st().enterLeg(r, step, why);
     }
 
@@ -1171,7 +1163,6 @@
             for (i = 0; i < shorts.length; i++) {
                 log('out of ' + itemName(shorts[i].buff) + ' with ' + shorts[i].left + ' grid(s) left; going home for more');
             }
-            newLeg(r);
             st().go(RS.JumpHome, 'out of ' + itemName(shorts[0].buff));
             return;
         }
@@ -1324,12 +1315,10 @@
                 st().go(S.RunStep.Apply, why);
                 return;
             }
-            newLeg(r);
             st().go(S.RunStep.JumpHome, why);
             return;
         }
         r.trip = done;
-        newLeg(r);
         st().go(S.RunStep.JumpHome, 'trip ' + done + '/' + n + ' done');
     }
 
@@ -1365,7 +1354,6 @@
         st().save();
         log(text + ' after ' + S.kernel.text.minText(lim) + '; next trip short of ' + short +
             '; going home and back to reload the island (' + k + '/' + TRIP_REVISITS + ')');
-        newLeg(r);
         st().go(S.RunStep.JumpHome, 're-visit ' + k + '/' + TRIP_REVISITS);
     }
 
