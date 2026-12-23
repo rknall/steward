@@ -1,12 +1,12 @@
 <h1>The steward UI</h1>
-<p class="ug-lead">Steward shows itself in three places: a menu in the client's menu bar, the Steward dashboard and the Steward settings screen.</p>
+<p class="ug-lead">Steward shows itself in four places: a menu in the client's menu bar, the Steward dashboard, the Economy Advisor window and the Steward settings screen.</p>
 
 <h2>The ~Steward~ menu</h2>
 <p>The menu holds, from the top:</p>
 <ul>
   <li>a pause toggle that reads <code>Steward: &#10003; Active</code> or <code>Steward: &#10005; Paused</code>. Click it to pause or resume all automation at once.</li>
   <li>a status line, for example how many modules are registered. When a dialog has held the action queue for a while, the line also shows for how many minutes. While autoTSO (<code>user_auto.js</code>) runs in the same client, the line shows <code>autoTSO running: map starts and building held</code> (or <code>autoTSO running (allowed in Settings)</code> when you allowed it). While drunkenMiner is busy, the line shows <code>drunkenMiner busy: mine building and pauses held</code> (or <code>drunkenMiner busy (allowed in Settings)</code>).</li>
-  <li><code>Open Dashboard&hellip;</code>.</li>
+  <li><code>Open Dashboard&hellip;</code> and <code>Open Economy Advisor&hellip;</code>.</li>
   <li>submenus that some modules add, for example <code>Events</code>, <code>Production</code>, <code>Updates</code> and <code>Adventures</code>.</li>
   <li>one quick toggle per module that has an on/off switch. It shows <code>&#10003;</code> (on) or <code>&#10005;</code> (off) before the module's name.</li>
   <li><code>Settings&hellip;</code>.</li>
@@ -15,7 +15,7 @@
 
 <h2>The dashboard</h2>
 <p>Open it with <code>Open Dashboard&hellip;</code>. Its title is <code>Steward</code>. The header shows a badge (Running or Paused) and a one-line summary. Under it is a tab bar, then one panel with the selected tab.</p>
-<p>The tabs are <code>Overview</code>, then <code>Explorers</code>, <code>Geologists</code>, <code>Mining</code>, <code>Collect</code>, <code>Mail</code>, <code>Events</code> and <code>Production</code>. A tab is shown only when a module belongs on it. A tab carries a dot when one of its modules has an on/off switch. The dot is lit while a module is on and steward is not paused. A tab carries a mark while a module there has unsaved changes.</p>
+<p>The tabs are <code>Overview</code>, then <code>Explorers</code>, <code>Geologists</code>, <code>Mining</code>, <code>Collect</code>, <code>Mail</code> and <code>Events</code>. A tab is shown only when a module belongs on it. A tab carries a dot when one of its modules has an on/off switch. The dot is lit while a module is on and steward is not paused. A tab carries a mark while a module there has unsaved changes.</p>
 <p>The <code>Overview</code> tab shows:</p>
 <ul>
   <li><code>Automation</code>, the master switch. It pauses at once: it is the pause, not a setting.</li>
@@ -24,6 +24,7 @@
   <li>one tile per module that has one. The tile switches are ordinary settings and wait for Save.</li>
 </ul>
 <p>On a module tab, the module's settings stand in a column beside its main area. In a small window, that column folds into a one-line strip with a <code>Show settings</code> link. To fold the column again, use <code>Hide settings</code>.</p>
+<p>The Economy Advisor is a second window that works like the dashboard. Open it with <code>Open Economy Advisor&hellip;</code> in the <code>~Steward~</code> menu, or with the <code>Economy Advisor &rsaquo;</code> link in the header of the dashboard. It has its own <code>Overview</code> tab and the <code>Production</code> tab.</p>
 
 <figure class="ug-shot" data-shot="ui-dashboard.png"><div class="ug-shot-box">Screenshot to come: the Steward dashboard with its tab bar</div><figcaption>The Steward dashboard.</figcaption></figure>
 
@@ -31,7 +32,7 @@
 <p>Hold the pointer over a button, link, field or a cut-off table cell for a moment (about half a second). A small bubble then shows its hint or the full text. This works in every steward window. The bubble appears above the item, or below it when there is no room. It goes away when you move off. A field shows no bubble while you type in it. In a table cell, the bubble appears only when the text is cut off. A cell that shows all its text needs none.</p>
 
 <h2>Save and Close</h2>
-<p>Steward keeps the changes you make on the dashboard or the Settings screen in a buffer. Nothing applies until you click <code>Save</code>. <code>Close</code> discards the changes. While the buffer is untouched, the footer says <code>No changes. Settings apply when you press Save.</code> Otherwise, it counts the changes. The removal of a stored setting, such as an explorer override, counts as a change, and Save writes the removal. Only the pause switch on the Overview acts at once.</p>
+<p>Steward keeps the changes you make on the dashboard, in the Economy Advisor or on the Settings screen in a buffer. Nothing applies until you click <code>Save</code>. <code>Close</code> discards the changes. While the buffer is untouched, the footer says <code>No changes. Settings apply when you press Save.</code> Otherwise, it counts the changes. The removal of a stored setting, such as an explorer override, counts as a change, and Save writes the removal. In these windows, only the <code>Automation</code> switch on the Overview acts at once. The switches in the <code>~Steward~</code> menu also act at once.</p>
 
 <h2>The settings screen</h2>
 <p>Open it with <code>Settings&hellip;</code> in the <code>~Steward~</code> menu. Its title is <code>Steward settings</code>. A navigation list on the left shows one group at a time on the right:</p>

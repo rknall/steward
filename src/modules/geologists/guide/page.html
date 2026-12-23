@@ -24,7 +24,7 @@
     <dd><ol>
       <li>In the <strong>DEPOSITS TO SEARCH</strong> table, click the word <strong>default</strong> after the <strong>Search</strong> switch of a deposit.</li>
       <li>In the row that opens, tick the kinds of geologist that may search this deposit. Each chip shows how many geologists you own of that kind.</li>
-      <li>Click <strong>Save</strong>. To undo the override, open the row again. Then click <strong>Back to default</strong>.</li>
+      <li>Click <strong>Save</strong>. To undo the override, open the row again. Then click <strong>Back to default</strong>. Then click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
     <dd>The word reads <strong>override</strong> for that deposit. Only the ticked kinds search it. A kind ticked for any deposit is kept for the deposits that list it and stays idle otherwise. A kind covers every geologist of that kind, now and later.</dd>
@@ -41,7 +41,7 @@
       <li>Click <strong>Show ranking in log</strong> for a per-deposit ranking in the log.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd><strong>Best deposit</strong> shows the deposit a trait favours, with its amount and time factors. <strong>Show ranking in log</strong> runs at once, with no Save. It ranks only the geologists that the module could actually send to each deposit.</dd>
+    <dd><strong>Best deposit</strong> shows the deposit a trait favours, with its amount and time factors. <strong>Show ranking in log</strong> runs at once, with no Save. It ranks only geologists that may search the deposit. Busy geologists are also listed, with the tag <code>[busy]</code>.</dd>
   </dl>
 </div>
 
@@ -91,7 +91,7 @@
 <div class="ug-set">
   <h3><code>dispatchDelay</code></h3>
   <p class="ug-def">Default: 1500 ms</p>
-  <p>The <strong>Delay between sends</strong>: the pause between two geologists sent in one check.</p>
+  <p>The <strong>Delay between sends</strong>: the pause between two geologists sent in one check. Steward also waits this long before it removes a depleted deposit.</p>
   <p><em>Change it when</em> you want a gentler or a faster pace.</p>
 </div>
 
@@ -105,7 +105,7 @@
 <div class="ug-set">
   <h3><code>deposits.enabled</code></h3>
   <p class="ug-def">Default: On for every deposit type</p>
-  <p>The <strong>Search</strong> switch of a deposit row. A deposit with Search off is never searched for.</p>
+  <p>The <strong>Search</strong> switch of a deposit row. Steward does not search for a deposit with Search off. The only exception is a template geologist while <strong>Ignore max for template geologists</strong> is on.</p>
   <p><em>Change it when</em> you do not want a deposit type on the map.</p>
 </div>
 
@@ -133,7 +133,7 @@
 <div class="ug-set">
   <h3><code>mode</code></h3>
   <p class="ug-def">Default: Auto</p>
-  <p>The <strong>Mode</strong> list: <strong>Auto</strong> chooses geologists as before. <strong>Template</strong> sends the geologists listed in the imported template to their deposit. Steward reads any other stored value as Auto.</p>
+  <p>The <strong>Mode</strong> list: <strong>Auto</strong> chooses the best idle geologist for each deposit and does not use the imported template. <strong>Template</strong> sends the geologists listed in the imported template to their deposit. Steward reads any other stored value as Auto.</p>
   <p><em>Change it when</em> the game's own F4 template should decide for the geologists it lists.</p>
 </div>
 
@@ -156,7 +156,7 @@
   <li>The module works only while your home island is on screen and has stayed loaded for about 20 seconds. On an adventure map, or while a map loads, it pauses and drops any action still waiting. It continues by itself after you are back home.</li>
   <li>If a search may have finished while you were away from home, steward does not count it as a failed send.</li>
   <li>While autoTSO (<code>user_auto.js</code>) runs in the same client, the removal of depleted deposits waits. Steward tries it again on a later check. The removal does not wait if <strong>Run alongside autoTSO</strong> is on in Settings, General. See <a href="troubleshooting.html">Troubleshooting</a>.</li>
-  <li>The game's per-deposit default task (F4) is now read per deposit kind, including values such as <code>0,s</code>.</li>
+  <li>Steward does not use the game's own default task for geologists.</li>
   <li>Steward chooses the best geologist for a deposit by search amount first and speed second.</li>
   <li>If steward could not read the list of geologists in full, it sends nothing in that check. The tab then says that the geologists could not be read.</li>
   <li>The Overview tab has a Geologists tile with the busy count and how many deposit types are below their max.</li>
