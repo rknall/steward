@@ -65,8 +65,12 @@
             if (a === null) { parts.push('null'); continue; }
             if (a === undefined) { parts.push('undefined'); continue; }
             if (typeof a === 'object') {
-                try { parts.push(JSON.stringify(a)); }
-                catch (e) { parts.push('[unstringifiable]'); }
+                if ('errorID' in a) {
+                    parts.push(String(a));
+                } else {
+                    try { parts.push(JSON.stringify(a)); }
+                    catch (e) { parts.push('[unstringifiable]'); }
+                }
             } else {
                 parts.push(String(a));
             }
