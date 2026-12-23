@@ -19,6 +19,22 @@
           ]
         }
       ]
+    },
+    {
+      "id": "sleeping_powder",
+      "label": "Sleeping Powder (Sub3)",
+      "trips": [
+        {},
+        {
+          "items": [
+            {
+              "buff": "BattleBuffHurt_BuffAd_WitchSleeper",
+              "grids": [2687],
+              "quest": "BuffAdv_Evil_Queen_Hansel_Gretel_Sub3"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

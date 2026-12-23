@@ -170,6 +170,29 @@ t.test('both Evil Queen files are venture files on their maps, every item bound 
     assert.deepStrictEqual(plain(sc.ventureMaps().sort()), plain([maps[ids[0]], maps[ids[1]]].sort()));
 });
 
+// Saved templates hold these refs, so the ids must not change.
+t.test('hansel and gretel has a block for Sub1 and one for Sub3, each with its own trips in a run', function () {
+    var S = boot();
+    var sc = S.modules.adventures.scenarios;
+    var id = 'evil_queen_hansel_gretel';
+    var table = {};
+    table[id] = fsys.readFileSync(path.join(DIR, id + '.json'), 'utf8');
+    S.modules.adventures.builtinScenarios = table;
+    var refs = [id + '/white_stones', id + '/sleeping_powder'];
+    var views = sc.blocksFor(sc.getVenture(id).adventure);
+    assert.deepStrictEqual(plain(views.map(function (v) { return v.ref; })), refs);
+    assert.deepStrictEqual(plain(views[1].trips), [
+        { items: [] },
+        { items: [{ buff: 'BattleBuffHurt_BuffAd_WitchSleeper', grids: [2687], amount: null,
+            quest: 'BuffAdv_Evil_Queen_Hansel_Gretel_Sub3' }] }
+    ]);
+    var plan = sc.legPlan([{ step: 'venture', block: refs[0] }, 'wave.json', { step: 'venture', block: refs[1] }]);
+    assert.deepStrictEqual(plain(plan.blocks.map(function (b) { return [b.at, b.ref, b.from, b.to]; })),
+        [[0, refs[0], 0, 2], [2, refs[1], 2, 4]]);
+    assert.deepStrictEqual(plain(sc.tripNeeds(plan.trips[3], function () { return true; })),
+        { BattleBuffHurt_BuffAd_WitchSleeper: 1 });
+});
+
 t.test('riches of the mountain splits water splash on the last trip', function () {
     var S = boot();
     var sc = S.modules.adventures.scenarios;
