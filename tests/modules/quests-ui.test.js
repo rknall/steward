@@ -160,6 +160,18 @@ t.test('a hold is named above the card', function () {
     assert.strictEqual(render(b).find('.steward-banner').text(), 'Quests wait: held while another script runs.');
 });
 
+t.test('the whole tab stands in one scrolling area', function () {
+    var b = boot({ on: [WEDDING] });
+    b.hold = 'held while another script runs';
+    b.api.work = { canDo: function () { return false; }, plan: function () {} };
+    var $el = render(b);
+    var $main = $el.find('.steward-main');
+    assert.strictEqual($el.children().length, 1);
+    assert.strictEqual($main.length, 1);
+    assert.strictEqual($main.find('.steward-banner').length, 1);
+    assert.strictEqual($main.find('.steward-card').length, 2);
+});
+
 t.test('switching a quest off stores false', function () {
     var b = boot({ on: [WEDDING] });
     var $input = cells(render(b), 'Wedding Invitation').eq(0).find('input');

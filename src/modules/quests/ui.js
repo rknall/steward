@@ -502,8 +502,12 @@
         if (S.modules.quests.work) $main.append(settingsCard(h));
     }
 
+    // The tab has no settings column, so the dashboard gives it no scrolling area
+    // of its own and a panel of fixed height would cut the cards off.
     // One read pass, so all rows are judged on the same pool.
-    function render($main, h) {
+    function render($panel, h) {
+        var $main = $('<div>', { 'class': 'steward-main' });
+        $panel.append($main);
         S.kernel.hostRead.pass(function () { draw($main, h); });
     }
 

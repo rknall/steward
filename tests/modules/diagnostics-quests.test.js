@@ -123,6 +123,12 @@ t.test('quest items come from the timed definitions that require a quest', funct
     assert.strictEqual(items[0].requiresQuest, 'BuffQuestWedding');
     assert.strictEqual(items[0].buffType, 3);
     assert.strictEqual(items[0].buildings, 1);
+    assert.strictEqual(items[0].type, 5, 'the list it stands in');
+    assert.strictEqual(items[0].queue, null, 'not offered by the game');
+    s.H.Steward.core.production.queueIdFor = function () { return 1; };
+    items = s.D.quests.record().questItems;
+    assert.strictEqual(items[0].queue, 1);
+    assert.strictEqual(items[0].profile.type, 1);
     assert.strictEqual(s.H.queued().length, 0);
 });
 

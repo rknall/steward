@@ -29,12 +29,6 @@
  * Deferred or Unreadable need leaves it for the next own need of that type.
  * Any other result from orderRuns takes the amount path above.
  *
- * Full queues: an own need whose queue has no free entry reads QueueFull and is
- * neither priced nor reserved. With opts.priceFull it is priced like an order,
- * on top of the needs before it: it then reads Unreadable or Short when it is
- * that, else QueueFull with its runs set and their cost reserved. For an owner
- * that keeps a queue free only while it could pay for its order.
- *
  * Pure over its read argument: every host fact comes through opts.read,
  * whose defaults bind at call time to S.core.production. Nothing is sent,
  * nothing is stored. A read that the need depends on and that comes back
@@ -127,7 +121,6 @@
         var actFor = opts.actFor;
         var isHeld = typeof opts.isHeld === 'function' ? opts.isHeld : defaultHeld(actFor);
         var orderRuns = typeof opts.orderRuns === 'function' ? opts.orderRuns : null;
-        var priceFull = opts.priceFull === true;
         var maxOrders = typeof opts.maxOrders === 'number' ? opts.maxOrders : Infinity;
 
         var rows = [];
@@ -165,17 +158,6 @@
             orders.push({ owner: need.owner, key: need.key, type: need.type, item: need.item, runs: own.count });
             taken.push(own);
             return true;
-        }
-
-        // Prices an own need that waits for a free queue entry, and reserves its
-        // runs when they could be paid.
-        function waitFull(r, own) {
-            r.runs = own.count;
-            var s = price(r, own);
-            if (s === null) { r.status = Status.Unreadable; return; }
-            if (s.length > 0) { r.status = Status.Short; return; }
-            r.status = Status.QueueFull;
-            taken.push(own);
         }
 
         // An own need with an orderRuns count: it orders only into an idle
@@ -257,21 +239,16 @@
 
             if (isHeld(p.kind, need.item, need.type)) { r.status = Status.Held; continue; }
 
+            if (p.maxEntries !== null && p.maxEntries !== undefined) {
+                var count = read.entryCount(need.type);
+                if (!isCount(count)) { r.status = Status.Unreadable; continue; }
+                if (count >= p.maxEntries) { r.status = Status.QueueFull; continue; }
+            }
+
             // One order carries at most what the profile's shape allows; the
             // rest follows on a later pass.
             if (typeof p.perOrderMax === 'number' && runs > p.perOrderMax) runs = p.perOrderMax;
             own.count = runs;
-
-            if (p.maxEntries !== null && p.maxEntries !== undefined) {
-                var count = read.entryCount(need.type);
-                if (!isCount(count)) { r.status = Status.Unreadable; continue; }
-                if (count >= p.maxEntries) {
-                    if (priceFull) waitFull(r, own);
-                    else r.status = Status.QueueFull;
-                    continue;
-                }
-            }
-
             r.runs = runs;
             commit(need, r, own);
         }

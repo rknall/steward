@@ -10,13 +10,13 @@
  *          leave that step open with an empty star menu and cost a second item.
  *   pay    everything one quest asks for in one payment, once every other step
  *          of that quest is closed. Resources, Coins included, and free units.
- *   order  a missing quest item, in the queue that makes it.
+ *   order  a missing quest item. The core picks its queue, as for every buff.
  *   run    one adventure for a step that asks to finish one, only with a template
  *          the user picked for that step. runs.js decides and starts it.
  *
  * What is never done: gems are never paid, neither to a quest nor as the price
  * of an item to make, and nothing is bought. Only an item
- * the game itself ties to the running quest (S.core.production.questType) is
+ * the game itself ties to the running quest (S.core.production.isQuestItem) is
  * made or used. A normal buff a quest asks for is waited for, or left to the
  * player to use, so "Make quest items" never orders ordinary buffs. Units are
  * not trained and resources not produced: such steps are waited for. A running
@@ -113,7 +113,7 @@
     var applied = {};
     // Uid key -> quest id of the list.
     var paid = {};
-    // Item -> { type, count, queued, stock, way, since, last }: count items
+    // Item -> { count, queued, stock, way, since, last }: count items
     // ordered while queued were in the queue and stock in the star menu, way how
     // many are in neither place now, null when unreadable. since and last are the
     // first and the latest look of the run that found items in neither place and
@@ -123,7 +123,7 @@
     // held type -> true.
     var placed = {};
     var holding = {};
-    // [{ entry, item, type, runs }], what the planner said to order in the latest
+    // [{ entry, item, runs }], what the planner said to order in the latest
     // sync(), most urgent first. Only needs that sync() read in full are in it,
     // never one it left in the ledger from an earlier pass.
     var due = [];
@@ -202,10 +202,10 @@
     }
 
     function canItem(step, s, entry) {
-        var type = S.core.production.questType(step.item, entry.quest);
-        if (type === null) return REASON.ItemUnreadable;
+        var own = S.core.production.isQuestItem(step.item, entry.quest);
+        if (own === null) return REASON.ItemUnreadable;
         // A normal buff: made or had by the player, never used by steward.
-        if (type === false) return step.kind === S.QuestStep.BuffApplied ? S.modules.quests.REASON.NotSupported : true;
+        if (own === false) return step.kind === S.QuestStep.BuffApplied ? S.modules.quests.REASON.NotSupported : true;
         var settings = S.modules.quests.readSettings();
         if (step.kind === S.QuestStep.BuffApplied) return canApply(step, s, settings);
         if (settings.produce === true) return true;
@@ -274,7 +274,7 @@
         for (var item in orders) {
             if (!has(orders, item)) continue;
             var o = orders[item];
-            var queued = S.core.production.queuedItemsIn(o.type, item);
+            var queued = S.core.production.queuedItems(item);
             var star = starStock(item);
             o.way = S.core.production.onTheWay(o, queued, star);
             if (o.way === null) continue;
@@ -293,15 +293,19 @@
     }
 
     // Whether steward may order the item: true or false, null when unreadable. An
-    // item that costs gems counts as one the game does not offer.
-    function canOrder(type, item) {
+    // item that costs gems counts as one the game does not offer. The game lists a
+    // quest item as produceable only while its quest runs, and without that it has
+    // no queue.
+    function canOrder(item) {
         var P = S.core.production;
-        var can = P.isProducible(type, item);
-        if (can === false) return false;
-        var info = can === true ? P.itemInfo(type, item) : null;
-        if (!info || !info.costs) return null;
-        for (var i = 0; i < info.costs.length; i++) {
-            if (info.costs[i].name === S.core.resources.GEMS) return false;
+        var listed = P.isProduceable(item);
+        if (listed !== true) return listed;
+        var can = P.isProducible(P.queueIdFor(item), item);
+        if (can !== true) return can;
+        var costs = P.costs(item);
+        if (costs === null) return null;
+        for (var i = 0; i < costs.length; i++) {
+            if (costs[i].name === S.core.resources.GEMS) return false;
         }
         return true;
     }
@@ -314,7 +318,7 @@
     // priced by priceNeeds. Answers the steps' note when nothing was declared,
     // null when that is because something was unreadable; what stands in the
     // ledger is then kept through next.
-    function want(look, item, type, items, star, next) {
+    function want(look, item, items, star, next) {
         var P = S.core.production;
         var key = look.entry.id + '|' + item;
         var n = needs(needRows(items, item), star, onWay(item));
@@ -322,15 +326,16 @@
             next.keep[key] = true;
             return null;
         }
-        var queued = P.queuedItemsIn(type, item);
+        var queued = P.queuedItems(item);
         if (n === 0) return work(queued > 0 || onWay(item) > 0 ? S.QuestWork.Ordered : S.QuestWork.Waiting);
-        var can = canOrder(type, item);
+        var can = canOrder(item);
         if (can === null) {
             next.keep[key] = true;
             return null;
         }
         if (can === false) return work(queued > 0 ? S.QuestWork.Ordered : S.QuestWork.NotOrderable);
 
+        var type = P.queueIdFor(item);
         var label = 'Quest: ' + S.modules.quests.nameOf(look.entry);
         P.demand.put(OWNER, key, {
             label: label, type: type, item: item, items: n,
@@ -346,7 +351,7 @@
     // is neither held nor kept in next is released.
     function judge(ask, r, next) {
         var D = S.DemandStatus;
-        if (r.status === D.Order || r.status === D.QueueFull || r.status === D.Covered) {
+        if (r.status === D.Order || r.status === D.Covered) {
             next.holds[ask.type] = ask.label;
             return work(r.status === D.Covered ? S.QuestWork.Ordered : S.QuestWork.WaitQueue);
         }
@@ -366,7 +371,7 @@
         if (!any) return;
         // Not limited to one order, so that an order that waits after a refusal
         // does not stand in front of the others. Only one is started.
-        var got = P.plan(P.demand.list(), { actFor: OWNER, priceFull: true });
+        var got = P.plan(P.demand.list(), { actFor: OWNER });
         for (i = 0; i < got.rows.length; i++) {
             var r = got.rows[i];
             if (r.owner !== OWNER || !has(next.asked, r.key)) continue;
@@ -376,7 +381,7 @@
         for (i = 0; i < got.orders.length; i++) {
             var o = got.orders[i];
             if (!has(next.asked, o.key)) continue;
-            due.push({ entry: next.asked[o.key].entry, item: o.item, type: o.type, runs: o.runs });
+            due.push({ entry: next.asked[o.key].entry, item: o.item, runs: o.runs });
         }
     }
 
@@ -431,17 +436,17 @@
     // The steps of one chain that ask for the same item. A need declared here gets
     // its final note from priceNeeds.
     function syncItem(look, item, items, produce, next) {
-        var type = S.core.production.questType(item, look.entry.quest);
+        var own = S.core.production.isQuestItem(item, look.entry.quest);
         var star = null;
         var make = null;
-        if (type === null) {
+        if (own === null) {
             next.keep[look.entry.id + '|' + item] = true;
             return;
         }
-        if (type === false || !produce) make = work(S.QuestWork.Waiting);
-        if (type !== false) {
+        if (own === false || !produce) make = work(S.QuestWork.Waiting);
+        if (own !== false) {
             star = starStock(item);
-            if (produce) make = want(look, item, type, items, star, next);
+            if (produce) make = want(look, item, items, star, next);
         }
         noteItems(items, star, make);
     }
@@ -658,24 +663,24 @@
         if (main.present === false) return S.core.quests.NOT_FOUND;
         if (main.finished === null) return S.core.quests.UNREADABLE;
         if (main.finished === true) return 'quest finished';
-        var can = canOrder(need.type, need.item);
+        var can = canOrder(need.item);
         if (can === true) return null;
         return can === false ? 'item not orderable' : ITEM_UNREADABLE;
     }
 
-    function orderDef(need, runs) {
+    function orderDef(need) {
         var P = S.core.production;
         var rec = null;
-        var def = guard(P.orderIn(need.type, need.item, runs), function () {
+        var def = guard(P.order(need.item, need.runs), function () {
             var why = orderRefusal(need);
             if (why !== null) return why;
-            var per = P.yieldIn(need.type, need.item);
-            var queued = P.queuedItemsIn(need.type, need.item);
+            var per = P.yieldOf(need.item);
+            var queued = P.queuedItems(need.item);
             var star = starStock(need.item);
             var way = onWay(need.item);
             // Without these numbers the order could not be told from a missing one.
             if (!finite(per) || !finite(queued) || star === null || way === null) return ITEM_UNREADABLE;
-            rec = { type: need.type, count: way + runs * per, queued: queued, stock: star, way: null, since: null, last: null };
+            rec = { count: way + need.runs * per, queued: queued, stock: star, way: null, since: null, last: null };
             return null;
         });
         // An item unseen in queue and star menu may still be made.
@@ -695,8 +700,7 @@
         for (var i = 0; i < due.length; i++) {
             var need = due[i];
             if (tools.parked(need.entry, ORDER, need.item)) continue;
-            var runs = Math.min(need.runs, S.core.production.orderMax(need.type));
-            if (tools.run(need.entry, ORDER, need.item, orderDef(need, runs))) return true;
+            if (tools.run(need.entry, ORDER, need.item, orderDef(need))) return true;
         }
         return false;
     }

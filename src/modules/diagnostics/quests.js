@@ -194,18 +194,24 @@
         return n;
     }
 
+    // type is the timed list the definition stands in. queue is where the item is
+    // made, null while the game does not list it as produceable; the reads after
+    // it are of that queue.
     function questItem(type, name, requiresQuest, counts) {
         var P = S.core.production;
         var B = S.core.buffs;
+        var queue = guard(function () { return P.queueIdFor(name); });
         return {
             type:          type,
             name:          name,
             requiresQuest: requiresQuest,
-            isProducible:  guard(function () { return P.isProducible(type, name); }),
             itemInfo:      guard(function () { return P.itemInfo(type, name); }),
-            profile:       guard(function () { return P.profile(type); }),
-            entries:       guard(function () { return P.entries(type); }),
-            stockOf:       guard(function () { return P.stockOf(type, name); }),
+            produceable:   guard(function () { return P.isProduceable(name); }),
+            queue:         queue,
+            isProducible:  guard(function () { return P.isProducible(queue, name); }),
+            profile:       guard(function () { return P.profile(queue); }),
+            entries:       guard(function () { return P.entries(queue); }),
+            stockOf:       guard(function () { return P.stockOf(queue, name); }),
             buffStock:     guard(function () { return B.stock(name, ''); }),
             buffType:      guard(function () { return B.buffTypeOf(name); }),
             targets:       guard(function () { return B.targetsOf(name); }),

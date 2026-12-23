@@ -21,9 +21,11 @@ var PANDA_QUEST = 'BuffQuestTheLittlePanda';
 var CAKE = 'EffectBuffWeddingCake';
 var CAGE = 'EffectBuffPandaCage';
 
-var TYPE = 5;
-// Where boot({ split: true }) makes the cage instead.
-var CAGE_TYPE = 9;
+// The Provision House, and the Rarity Provision House whose list holds the items.
+var TYPE = 1;
+var RARE = 5;
+// Where boot({ split: true }) makes the cage instead, by its buff group.
+var CAGE_TYPE = 6;
 var MAYOR = 300;
 var ORDER = 91;
 var TRIGGER = 100;
@@ -47,15 +49,22 @@ function questOf(key, name, steps) {
 }
 
 // opts: on, quests, star ({ item: n }), stock ({ resource: n }), free (units),
-// queue (entries of the item queue), split (the cage has a queue of its own),
+// queue (entries of the item queue), split (the cage has a queue of its own).
+// The Rarity Provision House always works on an order. Also
 // settings (extra keys).
 function boot(opts) {
     opts = opts || {};
     var clock = { t: 1000000 };
-    var cage = { name: CAGE, yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: PANDA_QUEST };
+    var cage = {
+        name: CAGE, group: opts.split ? '5' : '14', yield: 1,
+        costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: PANDA_QUEST
+    };
+    var cake = {
+        name: CAKE, group: '14', yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: WEDDING_QUEST
+    };
     var w = PS.world({
-        enumNames: { 0: 'MilitaryUnit', 5: 'RareBuff', 9: 'OtherBuff' },
-        queues: { 5: opts.queue || [], 9: [] },
+        enumNames: { 0: 'MilitaryUnit', 1: 'StandardBuff', 5: 'RareBuff', 6: 'CombatThreeWeapons' },
+        queues: { 1: opts.queue || [], 5: [{ type: 'Manuscript', amount: 5, produced: 0 }], 6: [] },
         star: Object.keys(opts.star || {}).map(function (k) { return { type: k, amount: opts.star[k] }; }),
         stock: opts.stock || { Titanium: 1000, Bread: 10000, Water: 10000, Coin: 1000 },
         buffMap: {
@@ -64,12 +73,11 @@ function boot(opts) {
             Basket: { target: 'Farm', group: '', type: 0 }
         },
         timed: { 5: [
-            { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' },
-            { name: CAKE, yield: 1, costs: [{ name_string: 'Titanium', amount: 10 }], requiresQuest: WEDDING_QUEST }
-        ].concat(opts.split ? [] : [cage]), 9: opts.split ? [cage] : [] },
+            { name: 'Manuscript', yield: 1, costs: [], requiresQuest: '' }, cake, cage
+        ] },
         buildings: [
-            { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, { name: 'Farm', grid: 20 },
-            { name: 'OtherHouse', grid: 13, type: 9 }
+            { name: 'ProvisionHouse', grid: 11, type: 1 }, { name: 'ProvisionHouse2', grid: 12, type: 5 }, { name: 'Mayorhouse', grid: MAYOR }, { name: 'Farm', grid: 20 },
+            { name: 'WeaponSmith', grid: 13, type: 6 }
         ]
     });
     var H = harness.boot({ now: function () { return clock.t; }, host: { swmmo: w.swmmo } });
@@ -82,11 +90,18 @@ function boot(opts) {
     };
     var b = {
         H: H, S: H.Steward, mod: H.module('quests'), api: H.Steward.modules.quests, w: w, sent: sent, clock: clock,
-        quests: opts.quests || [], mute: {}, results: []
+        quests: opts.quests || [], mute: {}, results: [], cage: cage
     };
     // A quest item can be made while its main quest is unread or running.
     Object.defineProperty(w, 'quests', { get: function () {
         return b.quests.filter(function (q) { return q.mode === 2 || q.mode === 3; }).map(function (q) { return q.name; });
+    } });
+    // The game lists a quest's item as produceable only while that quest runs,
+    // unless a test sets listAll.
+    Object.defineProperty(w, 'buffs', { get: function () {
+        return [{ name: 'Basket', group: '3', yield: 1, costs: [] }].concat([cake, cage].filter(function (d) {
+            return b.listAll === true || w.quests.indexOf(d.requiresQuest) >= 0;
+        }));
     } });
     H.host.game.quests = {
         GetQuestPool: function () { return { GetQuest_vector: function () { return b.quests.map(QC.live); } }; }
@@ -199,7 +214,7 @@ function serve(b) {
     msgs.SendMessagetoServer = function (id, zone, data) {
         send.apply(this, arguments);
         if (id === ORDER && !b.mute.order) {
-            b.w.queues[data.type_string === CAGE && b.w.timed[CAGE_TYPE].length ? CAGE_TYPE : TYPE].push({ type: data.type_string, amount: data.amount, produced: 0 });
+            b.w.queues[data.productionType].push({ type: data.type_string, amount: data.amount, produced: 0 });
         }
         if (id !== TRIGGER) return;
         var key = data.data.toKeyString();
@@ -363,14 +378,15 @@ t.test('nothing is paid in an unread or a finished part, or with a coin too few'
 
 // ---- making an item ------------------------------------------------------------------
 
-t.test('a missing cage waits for the running order, is ordered once and used once', function () {
-    var b = panda({ queue: [{ type: 'Manuscript', amount: 5, produced: 0 }] });
+t.test('a missing cage goes behind the running order of the Provision House, once, and is used once', function () {
+    var b = panda({ queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
     plan(b);
-    assert.strictEqual(JSON.stringify(ledger(b)), JSON.stringify({ needs: PANDA + '|' + CAGE + ' 1', holds: '5' }));
+    assert.strictEqual(JSON.stringify(ledger(b)), JSON.stringify({ needs: PANDA + '|' + CAGE + ' 1', holds: '1' }));
     assert.strictEqual(notes(b, PANDA), 'BuffOwned: WaitQueue; BuffApplied: WaitQueue; Paid: ToPay');
-    assert.strictEqual(sends(b), 0);
-    b.w.queues[TYPE] = [];
+    var vo = b.sent.messages[0].data;
+    assert.strictEqual(vo.productionType + ' ' + vo.buildingGrid, TYPE + ' ' + (1000 + TYPE));
     plans(b, 3, 60000);
+    assert.strictEqual(b.w.queues[TYPE].map(function (e) { return e.type; }).join(','), 'Basket,' + CAGE);
     assert.strictEqual(orders(b), CAGE + ' 1');
     assert.strictEqual(notes(b, PANDA), 'BuffOwned: Ordered; BuffApplied: Ordered; Paid: ToPay');
     // The entry has left the queue and the star menu does not show it yet.
@@ -388,6 +404,27 @@ t.test('a missing cage waits for the running order, is ordered once and used onc
     assert.strictEqual(applies(b).length, 1);
     assert.strictEqual(orders(b), CAGE + ' 1');
     assert.strictEqual(triggers(b, 1), 'cage,panda');
+});
+
+t.test('the Rarity Provision House is neither held nor used', function () {
+    var b = panda();
+    var P = b.S.core.production;
+    function isHeld(kind, item, type) { return P.demand.isHeld(kind, item, 'production', type) !== null; }
+    plans(b, 3, 60000);
+    assert.strictEqual(orders(b), CAGE + ' 1');
+    assert.strictEqual(b.w.queues[RARE].length, 1);
+    assert.strictEqual(isHeld(b.S.ProductionKind.Timed, 'Manuscript', RARE), false);
+    assert.strictEqual(isHeld(b.S.ProductionKind.Buffs, 'Basket', TYPE), true);
+
+    // An item the game does not list as produceable has no queue: the list of the
+    // Rarity Provision House that names it is no way around that.
+    b = panda();
+    b.S.core.production.isProduceable = function () { return false; };
+    b.w.queues[RARE] = [];
+    plans(b, 3, 60000);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
+    assert.strictEqual(notes(b, PANDA).split(';')[0], 'BuffOwned: NotOrderable');
 });
 
 t.test('no item is ordered, used or paid for in the wait after a claim, and one goes out after it', function () {
@@ -415,14 +452,20 @@ t.test('no item is ordered, used or paid for in the wait after a claim, and one 
     });
 });
 
+// One pass whose action is planned and then cancelled, so nothing is sent.
+function planOnly(b) {
+    b.mod.plan();
+    b.H.clearQueued();
+}
+
 t.test('need and hold go in the pass the main quest finishes, also when a claim is due', function () {
-    var b = panda({ queue: [{ type: 'Manuscript', amount: 5, produced: 0 }] });
+    var b = panda({ queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
     plan(b);
-    assert.strictEqual(ledger(b).holds, '5');
+    assert.strictEqual(ledger(b).holds, '1');
     quest(b, 'panda').mode = 5;
     quest(b, 'panda').finished = true;
     // Whatever the item itself still reads.
-    b.S.core.production.isProducible = function () { return true; };
+    b.listAll = true;
     b.mod.plan();
     assert.strictEqual(ledger(b).needs + ledger(b).holds, '');
     assert.strictEqual(b.H.queued().length, 1, 'the claim');
@@ -430,9 +473,9 @@ t.test('need and hold go in the pass the main quest finishes, also when a claim 
 
 t.test('need and hold go with the switches', function () {
     [PANDA, 'produce', 'enabled'].forEach(function (key) {
-        var b = panda({ queue: [{ type: 'Manuscript', amount: 5, produced: 0 }] });
+        var b = panda({ queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
         plan(b);
-        assert.strictEqual(ledger(b).holds, '5');
+        assert.strictEqual(ledger(b).holds, '1');
         change(b, key, false);
         b.mod.plan();
         assert.strictEqual(ledger(b).needs + ledger(b).holds, '', key);
@@ -446,10 +489,9 @@ t.test('while a resource is short nothing is ordered and the queue is not held',
     assert.strictEqual(ledger(b).holds, '');
     assert.strictEqual(ledger(b).needs, PANDA + '|' + CAGE + ' 1');
     assert.strictEqual(notes(b, PANDA).split(';')[0], 'BuffOwned: Short Titanium');
-    b.w.queues[TYPE] = [{ type: 'Manuscript', amount: 5, produced: 0 }];
     b.w.stock.Titanium = 10;
-    plan(b);
-    assert.strictEqual(ledger(b).holds, '5');
+    planOnly(b);
+    assert.strictEqual(ledger(b).holds, '1');
     b.w.stock.Titanium = 9;
     plan(b);
     assert.strictEqual(ledger(b).holds, '');
@@ -459,15 +501,14 @@ t.test('one failed read keeps the hold and orders nothing', function () {
     [function (b) { b.w.stock.Titanium = undefined; },
      function (b) { b.S.core.buffs.stock = function () { return null; }; },
      function (b) { b.S.core.production.isProducible = function () { return null; }; },
-     function (b) { b.S.core.production.questType = function () { return null; }; },
+     function (b) { b.S.core.production.isQuestItem = function () { return null; }; },
      function (b) { quest(b, 'cage').statuses.forEach(function (s) { s.status = 'junk'; }); }].forEach(function (spoil, i) {
-        var b = panda({ queue: [{ type: 'Manuscript', amount: 5, produced: 0 }] });
-        plan(b);
-        b.w.queues[TYPE] = [];
+        var b = panda({ queue: [{ type: 'Basket', amount: 5, produced: 0 }] });
+        planOnly(b);
         spoil(b);
         plan(b);
         assert.strictEqual(orders(b), '', 'case ' + i);
-        assert.strictEqual(ledger(b).holds, '5', 'case ' + i);
+        assert.strictEqual(ledger(b).holds, '1', 'case ' + i);
         assert.strictEqual(ledger(b).needs, PANDA + '|' + CAGE + ' 1', 'case ' + i);
         b.clock.t += b.S.core.production.demand.TTL_MS;
         plan(b);
@@ -505,7 +546,7 @@ t.test('two quests share a resource that covers one item: one hold and order, th
     plan(b);
     assert.strictEqual(b.calls, 1);
     assert.strictEqual(orders(b), CAGE + ' 1');
-    assert.strictEqual(ledger(b).holds, '9');
+    assert.strictEqual(ledger(b).holds, '6');
     assert.strictEqual(notes(b, PANDA), 'BuffProduced: WaitQueue');
     assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
     b.w.stock.Titanium = 0;
@@ -514,59 +555,42 @@ t.test('two quests share a resource that covers one item: one hold and order, th
     assert.strictEqual(orders(b), CAGE + ' 1');
     assert.strictEqual(notes(b, PANDA), 'BuffProduced: Ordered');
     assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
-    assert.strictEqual(ledger(b).holds, '9');
+    assert.strictEqual(ledger(b).holds, '6');
 
     b = two(20);
     plan(b);
-    assert.strictEqual(ledger(b).holds, '5,9');
+    assert.strictEqual(ledger(b).holds, '1,6');
     plan(b);
     assert.strictEqual(orders(b), CAGE + ' 1,' + CAKE + ' 1', 'one order per pass');
 });
 
-t.test('a full queue reserves for its item too', function () {
-    var b = two(10);
-    b.w.queues[CAGE_TYPE] = [{ type: 'Manuscript', amount: 5, produced: 0 }];
-    plan(b);
-    assert.strictEqual(sends(b), 0);
-    assert.strictEqual(ledger(b).holds, '9');
-    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
-});
-
 t.test('a need left from an earlier pass reserves, but is not ordered', function () {
     var b = two(20);
-    b.w.queues[TYPE] = [{ type: 'Manuscript', amount: 5, produced: 0 }];
-    b.w.queues[CAGE_TYPE] = [{ type: 'Manuscript', amount: 5, produced: 0 }];
-    plan(b);
-    assert.strictEqual(ledger(b).holds, '5,9');
-    b.w.queues[TYPE] = [];
-    b.w.queues[CAGE_TYPE] = [];
+    planOnly(b);
+    assert.strictEqual(ledger(b).holds, '1,6');
     b.w.stock.Titanium = 10;
     var can = b.S.core.production.isProducible;
     b.S.core.production.isProducible = function (type, item) { return item === CAGE ? null : can(type, item); };
     plan(b);
     assert.strictEqual(sends(b), 0);
-    assert.strictEqual(ledger(b).holds, '9', 'the unread one keeps its hold');
+    assert.strictEqual(ledger(b).holds, '6', 'the unread one keeps its hold');
     assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Short Titanium');
     assert.strictEqual(notes(b, PANDA), 'BuffProduced: -');
 });
 
-t.test('an item needed more often than one order carries is ordered in parts', function () {
-    var b = plain([['buffproduced', CAKE, 3]], { stock: { Titanium: 10 } });
-    var profile = b.S.core.production.profile;
-    b.S.core.production.profile = function (type) {
-        var p = profile(type);
-        if (type === TYPE) p.perOrderMax = 1;
-        return p;
-    };
-    plans(b, 2);
-    assert.strictEqual(orders(b), CAKE + ' 1');
-    assert.strictEqual(ledger(b).holds, '5');
-    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: WaitQueue');
-    b.w.queues[TYPE] = [];
-    put(b, CAKE, 1);
-    b.quests[0].statuses[0].deltaStart = 1;
+t.test('an item needed more often goes out in one order, for what the resources and the queue leave', function () {
+    var b = plain([['buffproduced', CAKE, 3]], { stock: { Titanium: 29 } });
     plan(b);
-    assert.strictEqual(orders(b), CAKE + ' 1,' + CAKE + ' 1');
+    assert.strictEqual(orders(b), '');
+    assert.strictEqual(ledger(b).holds, '');
+    b.w.stock.Titanium = 30;
+    plans(b, 3);
+    assert.strictEqual(orders(b), CAKE + ' 3');
+    assert.strictEqual(notes(b, WEDDING), 'BuffProduced: Ordered');
+
+    b = plain([['buffproduced', CAKE, 3]], { queue: [{ type: CAKE, amount: 1, produced: 0 }] });
+    plans(b, 3);
+    assert.strictEqual(orders(b), CAKE + ' 2');
 });
 
 t.test('a type another owner holds is waited for, a type that takes no orders is not', function () {
@@ -574,7 +598,7 @@ t.test('a type another owner holds is waited for, a type that takes no orders is
     b.S.core.production.demand.hold('other', 'x', { type: TYPE, label: 'x' });
     plan(b);
     assert.strictEqual(sends(b), 0);
-    assert.strictEqual(ledger(b).holds, '5', 'only the other one');
+    assert.strictEqual(ledger(b).holds, '1', 'only the other one');
     assert.strictEqual(notes(b, WEDDING), 'BuffProduced: WaitQueue');
 
     b = plain([['buffproduced', CAKE]]);
@@ -594,7 +618,7 @@ t.test('an order costs nothing when the quest or the item ends before the send',
     [function (b) {
         quest(b, 'panda').mode = 5;
         quest(b, 'panda').finished = true;
-        b.S.core.production.isProducible = function () { return true; };
+        b.listAll = true;
     }, function (b) { b.quests = []; },
      function (b) { b.S.core.production.isProducible = function () { return false; }; },
      function (b) { b.H.settings.write('quests', { enabled: true, quests: { TheLittlePanda: true }, produce: false }); }
@@ -646,14 +670,15 @@ t.test('an order never seen is not repeated while it may still be made, an order
     assert.strictEqual(orders(b), CAGE + ' 1,' + CAGE + ' 1', 'given up after ten minutes');
 
     b = panda();
-    var orderIn = b.S.core.production.orderIn;
-    b.S.core.production.orderIn = function () {
-        var def = orderIn.apply(null, arguments);
+    var order = b.S.core.production.order;
+    b.S.core.production.order = function () {
+        var def = order.apply(null, arguments);
         def.send = function () { return b.S.core.actions.NOT_SENT; };
         return def;
     };
     plan(b);
-    b.S.core.production.orderIn = orderIn;
+    assert.strictEqual(sends(b), 0);
+    b.S.core.production.order = order;
     b.clock.t += b.api.RETRY_MS;
     plan(b);
     assert.strictEqual(orders(b), CAGE + ' 1');
@@ -727,8 +752,7 @@ t.test('the time until an order is given up starts over after a pause and then r
 
 t.test('an item that costs gems is never ordered', function () {
     function price(b, name) {
-        b.w.timed[TYPE].filter(function (d) { return d.name === CAGE; })[0]
-            .costs.push({ name_string: name, amount: 1 });
+        b.cage.costs.push({ name_string: name, amount: 1 });
     }
     var stock = { Titanium: 1000, Coin: 100, HardCurrency: 1000 };
     var b = panda({ stock: stock });
@@ -837,7 +861,7 @@ t.test('a use never seen is not repeated until the quest is switched off and on'
 
 t.test('a use costs nothing when the step ended before the send, and a refused one is tried again', function () {
     [function (b) { close(b.quests[0], 0); }, function (b) { b.quests = []; },
-     function (b) { b.w.buildings.splice(1, 1); }].forEach(function (end, i) {
+     function (b) { b.w.buildings = b.w.buildings.filter(function (x) { return x.name !== 'Mayorhouse'; }); }].forEach(function (end, i) {
         var b = plain([['buffapplied', CAKE], ['resourceproduced', 'Water']], { star: { EffectBuffWeddingCake: 5 } });
         var all = b.w.buildings.slice();
         b.mod.plan();

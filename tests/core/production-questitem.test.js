@@ -1,7 +1,7 @@
 'use strict';
 
-// production.questType: which queue makes the item a quest owns, and when the
-// answer is "no such item" (false) rather than "could not be read" (null).
+// production.isQuestItem: whether an item is a quest's own, and when the answer
+// is "no" (false) rather than "could not be read" (null).
 
 var t = require('../runner');
 var harness = require('../harness');
@@ -31,7 +31,10 @@ function setup(opts) {
     opts = opts || {};
     var w = PS.world({
         enumNames: ENUMS,
-        buffs: [{ name: 'BB_Fish', group: '3', yield: 1, costs: [] }],
+        buffs: [
+            { name: 'BB_Fish', group: '3', yield: 1, costs: [] },
+            { name: CAKE, group: '14', yield: 1, costs: [] }
+        ],
         timed: opts.timed || timed(),
         home: opts.home,
         buildings: [
@@ -52,78 +55,78 @@ function throwing(o, key) {
     Object.defineProperty(o, key, { configurable: true, get: function () { throw new Error('bridge'); } });
 }
 
-t.test('a quest item gives the type whose list holds it', function () {
+t.test('an item whose def names the quest is its own', function () {
     var b = setup();
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), 5);
-    assert.strictEqual(b.P.questType('PandaCage', PANDA), 5);
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), true);
+    assert.strictEqual(b.P.isQuestItem('PandaCage', PANDA), true);
 });
 
 t.test('every quest of a comma-separated list owns the item, compared whole', function () {
     var b = setup();
-    assert.strictEqual(b.P.questType('SweetTreat', 'Easter_Sub6_Lvl16'), 5);
-    assert.strictEqual(b.P.questType('SweetTreat', 'Easter_Sub7_Lvl16'), 5, 'a space after the comma');
-    assert.strictEqual(b.P.questType('SweetTreat', 'Easter_Sub6_Lvl26'), 5);
-    assert.strictEqual(b.P.questType('SweetTreat', 'Easter_Sub6'), false, 'a part of a name');
-    assert.strictEqual(b.P.questType('SweetTreat', 'Easter_Sub6_Lvl16, Easter_Sub7_Lvl16,Easter_Sub6_Lvl26'), false);
+    assert.strictEqual(b.P.isQuestItem('SweetTreat', 'Easter_Sub6_Lvl16'), true);
+    assert.strictEqual(b.P.isQuestItem('SweetTreat', 'Easter_Sub7_Lvl16'), true, 'a space after the comma');
+    assert.strictEqual(b.P.isQuestItem('SweetTreat', 'Easter_Sub6_Lvl26'), true);
+    assert.strictEqual(b.P.isQuestItem('SweetTreat', 'Easter_Sub6'), false, 'a part of a name');
+    assert.strictEqual(b.P.isQuestItem('SweetTreat', 'Easter_Sub6_Lvl16, Easter_Sub7_Lvl16,Easter_Sub6_Lvl26'), false);
 });
 
 t.test('what the quest does not own is false', function () {
     var b = setup();
-    assert.strictEqual(b.P.questType(CAKE, PANDA), false, 'the item of another quest');
-    assert.strictEqual(b.P.questType('PlainRareBuff', WEDDING), false, 'an item without a quest');
-    assert.strictEqual(b.P.questType('BB_Fish', WEDDING), false, 'a normal buff');
-    assert.strictEqual(b.P.questType('Recruit', WEDDING), false, 'a unit');
-    assert.strictEqual(b.P.questType('NoSuchItem', WEDDING), false, 'an unknown item');
-    assert.strictEqual(b.P.questType('Show', WEDDING), false, 'a cooldown building takes no order');
+    assert.strictEqual(b.P.isQuestItem(CAKE, PANDA), false, 'the item of another quest');
+    assert.strictEqual(b.P.isQuestItem('PlainRareBuff', WEDDING), false, 'an item without a quest');
+    assert.strictEqual(b.P.isQuestItem('BB_Fish', WEDDING), false, 'a normal buff');
+    assert.strictEqual(b.P.isQuestItem('Recruit', WEDDING), false, 'a unit');
+    assert.strictEqual(b.P.isQuestItem('NoSuchItem', WEDDING), false, 'an unknown item');
+    assert.strictEqual(b.P.isQuestItem('Show', WEDDING), false, 'a cooldown building takes no order');
 });
 
 t.test('an empty list is read, not unreadable', function () {
     var lists = timed();
     lists[18] = [];
     var b = setup({ timed: lists });
-    assert.strictEqual(b.P.questType('NoSuchItem', WEDDING), false);
+    assert.strictEqual(b.P.isQuestItem('NoSuchItem', WEDDING), false);
 });
 
 t.test('an unreadable list is null, unless another list holds the item', function () {
     var b = setup();
     delete b.lists[18];
-    assert.strictEqual(b.P.questType('NoSuchItem', WEDDING), null);
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), 5);
+    assert.strictEqual(b.P.isQuestItem('NoSuchItem', WEDDING), null);
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), true);
     throwing(b.lists, 5);
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), null);
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), null);
 });
 
 t.test('an unreadable requiresQuest is null for its own item only', function () {
     var b = setup();
     b.lists[5][1].requiresQuest = undefined;
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), null, 'the member is missing');
-    assert.strictEqual(b.P.questType('PandaCage', PANDA), 5);
-    assert.strictEqual(b.P.questType('PlainRareBuff', WEDDING), false);
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), null, 'the member is missing');
+    assert.strictEqual(b.P.isQuestItem('PandaCage', PANDA), true);
+    assert.strictEqual(b.P.isQuestItem('PlainRareBuff', WEDDING), false);
     throwing(b.lists[5][1], 'requiresQuest');
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), null, 'the member throws');
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), null, 'the member throws');
 });
 
 t.test('a def without a readable name could be the item', function () {
     var b = setup();
     throwing(b.lists[5][0], 'name_string');
-    assert.strictEqual(b.P.questType('NoSuchItem', WEDDING), null);
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), 5);
+    assert.strictEqual(b.P.isQuestItem('NoSuchItem', WEDDING), null);
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), true);
     b.lists[5][0] = null;
-    assert.strictEqual(b.P.questType('NoSuchItem', WEDDING), null);
+    assert.strictEqual(b.P.isQuestItem('NoSuchItem', WEDDING), null);
 });
 
 t.test('off the home zone or with an unreadable building list it is null', function () {
-    assert.strictEqual(setup({ home: false }).P.questType(CAKE, WEDDING), null);
+    assert.strictEqual(setup({ home: false }).P.isQuestItem(CAKE, WEDDING), null);
     var b = setup();
     b.S.core.buildings.listRead = function () { return b.S.kernel.read.unreadable('test'); };
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), null);
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), null);
 });
 
 t.test('an argument that is no text is null', function () {
     var b = setup();
     [undefined, null, '', 5].forEach(function (bad) {
-        assert.strictEqual(b.P.questType(bad, WEDDING), null);
-        assert.strictEqual(b.P.questType(CAKE, bad), null);
+        assert.strictEqual(b.P.isQuestItem(bad, WEDDING), null);
+        assert.strictEqual(b.P.isQuestItem(CAKE, bad), null);
     });
 });
 
@@ -133,11 +136,19 @@ t.test('one read pass scans once per item and quest, outside a pass it reads liv
     var list = b.lists[5];
     Object.defineProperty(b.lists, 5, { configurable: true, get: function () { reads++; return list; } });
     b.S.kernel.hostRead.pass(function () {
-        assert.strictEqual(b.P.questType(CAKE, WEDDING), 5);
-        assert.strictEqual(b.P.questType(CAKE, WEDDING), 5);
+        assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), true);
+        assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), true);
         assert.strictEqual(reads, 1);
-        assert.strictEqual(b.P.questType(CAKE, PANDA), false, 'another quest has its own answer');
+        assert.strictEqual(b.P.isQuestItem(CAKE, PANDA), false, 'another quest has its own answer');
     });
     list[1].requiresQuest = PANDA;
-    assert.strictEqual(b.P.questType(CAKE, WEDDING), false);
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), false);
+});
+
+t.test('the list an item stands in does not say where it is made', function () {
+    var b = setup();
+    assert.strictEqual(b.P.isQuestItem(CAKE, WEDDING), true);
+    assert.strictEqual(b.P.queueIdFor(CAKE), 1);
+    assert.strictEqual(b.P.isQuestItem('PandaCage', PANDA), true);
+    assert.strictEqual(b.P.queueIdFor('PandaCage'), null, 'not offered now, so it has no queue');
 });

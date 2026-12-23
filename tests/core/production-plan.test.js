@@ -233,42 +233,6 @@ t.test('plan: a queue at its entry limit is QueueFull, an unreadable count is Un
     assert.equal(res.rows[0].status, T.D.Order);
 });
 
-t.test('plan: priceFull prices and reserves an own need at a full queue', function () {
-    var T = setup();
-    T.world.entries[20] = 1;
-    T.world.entries[2] = 1;
-    T.world.pool.Gold = 100;
-    var needs = [need('quests', 'oil', 20, 'Oil', 10, K_Q, 2), need('quests', 'r', 0, 'Rifleman', 10, K_Q, 3)];
-    var opts = { actFor: 'quests', priceFull: true };
-
-    var res = T.plan(needs, { actFor: 'quests' });
-    assert.equal(res.rows[0].status, T.D.QueueFull);
-    assert.equal(res.rows[0].runs, 0);
-    assert.equal(res.rows[0].shortfall, null);
-    assert.equal(res.rows[1].status, T.D.Order, 'nothing is reserved without the option');
-
-    res = T.plan(needs, opts);
-    assert.equal(res.rows[0].status, T.D.QueueFull);
-    assert.equal(res.rows[0].runs, 2);
-    assert.equal(res.rows[1].status, T.D.Short);
-    assert.equal(res.rows[1].reserved, true);
-    assert.equal(res.orders.length, 0);
-
-    T.world.pool.Gold = 7;
-    res = T.plan([needs[0]], opts);
-    assert.equal(res.rows[0].status, T.D.Short);
-    assert.deepEqual(plain(res.rows[0].shortfall), { name: 'Gold', need: 8, have: 7 });
-
-    delete T.world.costs.Oil;
-    assert.equal(T.plan([needs[0]], opts).rows[0].status, T.D.Unreadable);
-
-    // Priced for the runs one order carries, not for the whole amount.
-    T.world.pool.Gold = 100;
-    res = T.plan([need('quests', 'book', 2, 'Manuscript', 3, K_Q)], opts);
-    assert.equal(res.rows[0].status, T.D.QueueFull);
-    assert.equal(res.rows[0].runs, 1);
-});
-
 t.test('plan: books are capped at one run, other kinds order the whole amount', function () {
     var T = setup();
     T.world.pool.Gold = 100000;
