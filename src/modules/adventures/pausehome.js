@@ -91,7 +91,9 @@
         try {
             var p = r.pauseHome;
             var name = st().nameOf(S.RunPause, p.reason);
-            if (aw().homeLoaded()) {
+            // The loaded level of the one home rule: the trip ends once home
+            // is up, the settle is the home modules' own wait.
+            if (S.core.zone.homeRefusal({ settled: false }) === null) {
                 log('pause: home loaded; home modules resume, the run stays paused (' + name + ')');
                 end(r);
                 return;

@@ -10,6 +10,7 @@ var harness = require('../harness');
 var A = require('../stubs/army');
 var airfs = require('../stubs/airfs');
 var AC = require('../stubs/actions');
+var ZG = require('../stubs/zonegen');
 var hostStubs = require('../stubs/host');
 var QC = require('../stubs/quest-chain');
 
@@ -50,6 +51,8 @@ function boot(opts) {
     A.install(H, { buffs: buffs });
     H.host.game.createResponder = function (ok, fault) { return { ok: ok, fault: fault }; };
     var sent = AC.wire(H);
+    // Home is ready at once; the settle window is the zone's own test.
+    ZG.ready(H.Steward);
     var b = {
         H: H, S: H.Steward, mod: H.module('quests'), api: H.Steward.modules.quests, sent: sent, clock: clock,
         quests: opts.quests || [], buffs: buffs, broken: false, cancelled: [], onStart: null

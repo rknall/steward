@@ -442,23 +442,28 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
 
 ### Rebuilding a depleted well or field
 
-None of this was seen live; the first real rebuild's final log line records the facts below.
+None of this was seen live. The final log line of the first real rebuild records the
+facts below.
 
 - An exhausted well or field becomes the shell `MineDepletedDepositWater` (well) or
   `MineDepletedDepositCorn` (field). Not seen live.
 - `mStreetDataMap.IsADepletedDeposit(building)` reads whether a shell is depleted. Not seen
-  live. An absent method lets the shell name stand as the fact.
-- The rebuild is server action 50 on the shell's grid with the building number from the
-  module's list: `sendAction(50, <building id>, <grid>, 0, null)`. Not seen live. The id is
-  the list's number; `buildingGroup.GetNrFromName` is only logged as a check.
-- `mStreetDataMap.SetPrePlaceBuildingGridPos` exists but is not called: the rebuild is sent
-  without a pre-place, and the log records whether the grid changed anyway. Not seen live.
-- A well or field's deposit is read with `getDeposits_vectorByType('Water')` or `('Corn')` on
-  the building's own grid. Not seen live. `GO::cDeposit` has `GetAmount()` and `GetMaxAmount()`,
-  seen live on an event field with amount 56 of maximum 45: the amount can exceed the maximum.
-- Verified when the grid's occupant has another name, is under construction, or the shell
-  reads not depleted. An emptied grid does not count and the build queue is not a signal,
-  because the construction site's name is not known. Not seen live.
+  live. If the method is absent, the shell name is the fact.
+- The rebuild is server action 50 on the grid of the shell, with the building number from
+  the list of the module: `sendAction(50, <building id>, <grid>, 0, null)`. Not seen live.
+  The id is the number from the list. Steward logs `buildingGroup.GetNrFromName` only as a
+  check.
+- `mStreetDataMap.SetPrePlaceBuildingGridPos` exists, but steward does not call it. Steward
+  sends the rebuild without a pre-place, and the log records whether the grid changed
+  anyway. Not seen live.
+- Steward reads the deposit of a well or field with `getDeposits_vectorByType('Water')` or
+  `('Corn')` on the grid of the building. Not seen live. `GO::cDeposit` has `GetAmount()`
+  and `GetMaxAmount()`. Both were seen live on an event field with amount 56 of maximum 45,
+  so the amount can be more than the maximum.
+- A rebuild is verified when the occupant of the grid has another name or is under
+  construction, or when the shell reads not depleted. An empty grid does not count. The
+  build queue is not a signal, because the name of the construction site is not known. Not
+  seen live.
 
 ## Timed production
 

@@ -125,7 +125,7 @@ The numeric prefixes inside `src/kernel/` matter: `00_namespace.js` runs before 
 
 `18_semver.js` and `19_sha256.js` follow `17_files.js` and need only the namespace. The updater module calls them at run time.
 
-`core/filestore.js` loads after `core/events.js` and `core/events/` and before `core/ledger.js`, which builds its file layer from it at run time; mining's `holds.json` uses the same store.
+`core/filestore.js` loads after `core/events.js` and `core/events/` and before `core/ledger.js`. At run time, the ledger builds its file layer from it. Mining's `holds.json` uses the same store.
 
 `17_files.js` follows the same rule and sits before `20_logger.js`, because the logger resolves its own log file through the file API.
 
