@@ -78,11 +78,11 @@
         return true;
     }
 
-    // Count busy geologists currently searching the given depositIndex
+    // The busy geologists currently searching the given depositIndex
     // (their task sub type matches). autoTSO counts the same way.
-    function busyOnDeposit(geos, depositIndex) {
+    function searchersOf(geos, depositIndex) {
         var c = S.core.specialists;
-        var count = 0;
+        var out = [];
         for (var i = 0; i < geos.length; i++) {
             var g = geos[i];
             if (!g) continue;
@@ -92,9 +92,13 @@
             // An Unknown geologist's task could not be read, so it is not
             // known to be searching this deposit and is not counted here.
             if (st === S.SpecialistStatus.Idle || st === S.SpecialistStatus.Unknown) continue;
-            if (c.searchingIndex(g) === depositIndex) count++;
+            if (c.searchingIndex(g) === depositIndex) out.push(g);
         }
-        return count;
+        return out;
+    }
+
+    function busyOnDeposit(geos, depositIndex) {
+        return searchersOf(geos, depositIndex).length;
     }
 
     // How many geologists are out for the deposit type: busy on it, or sent and
@@ -124,12 +128,18 @@
 
     // Deposit type -> how many more searches open quest steps need, {} when none
     // or when the quests cannot tell. A fault there must not stop the normal
-    // searches.
+    // searches. The quests module gets the searching geologists by uid, not by
+    // number: a send since its last look would make up for one that came back.
     function questNeeds(geos, pendingTags) {
         var work = S.modules.quests && S.modules.quests.work;
         if (!work || typeof work.openSearches !== 'function') return {};
         try {
-            return work.openSearches(function (depositName) { return onTaskFor(geos, depositName, pendingTags); });
+            return work.openSearches(function (depositName) {
+                return {
+                    searching: searchersOf(geos, S.core.deposits.indexOf(depositName)).map(S.core.specialists.uniqueIdKey),
+                    sent:      countTag(pendingTags, depositName)
+                };
+            });
         } catch (e) {
             S.kernel.warn('geologists', 'quest searches not readable:', e);
             return {};

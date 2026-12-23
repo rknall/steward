@@ -1685,9 +1685,11 @@ function geo(b, uid, busy) {
     return b.H.specs.geologist({ name: uid, uid: uid, task: busy ? b.H.specs.task(1, 0, 1000) : null });
 }
 
-// What is asked for with busy geologists out for every type.
-function wanted(b, busy) {
-    return JSON.stringify(b.api.work.openSearches(function () { return busy || 0; }));
+// What is asked for with these geologists out for every type, given by uid or as
+// a number, and with this many sends not confirmed yet.
+function wanted(b, busy, sent) {
+    var uids = Array.isArray(busy) ? busy : ['g1', 'g2', 'g3', 'g4', 'g5'].slice(0, busy || 0);
+    return JSON.stringify(b.api.work.openSearches(function () { return { searching: uids, sent: sent || 0 }; }));
 }
 
 t.test('the searches of open steps are summed per deposit, less those that are out', function () {
@@ -1761,6 +1763,66 @@ t.test('a search that ended is not repeated until the game counted it, or ten mi
     assert.strictEqual(wanted(b, 1), '{}');
     b.clock.t += 1;
     assert.strictEqual(wanted(b, 1), '{"Stone":1}');
+});
+
+t.test('each search that ended has its own ten minutes, and a count takes the oldest', function () {
+    var b = searches([['FindDepositStone', 3]]);
+    var SEEN = b.api.work.ORDER_SEEN_MS;
+    wanted(b, ['g1', 'g2', 'g3']);
+    assert.strictEqual(wanted(b, ['g2', 'g3']), '{}');
+    b.clock.t += SEEN / 2;
+    assert.strictEqual(wanted(b, ['g3']), '{}');
+    b.clock.t += SEEN / 2;
+    assert.strictEqual(wanted(b, ['g3']), '{"Stone":1}');
+
+    // One ended before a long pause and is counted in it, while another one ends.
+    b = searches([['FindDepositStone', 3]]);
+    wanted(b, ['g1', 'g2', 'g3']);
+    wanted(b, ['g2', 'g3']);
+    b.clock.t += 12 * SEEN;
+    b.quests[0].statuses[0].deltaStart = 1;
+    assert.strictEqual(wanted(b, ['g3']), '{}');
+    b.clock.t += SEEN - 1;
+    assert.strictEqual(wanted(b, ['g3']), '{}');
+    b.clock.t += 1;
+    assert.strictEqual(wanted(b, ['g3']), '{"Stone":1}');
+});
+
+t.test('a send that is confirmed is no ended search, one that is gone is', function () {
+    var b = searches([['FindDepositStone', 3]]);
+    assert.strictEqual(wanted(b, ['g1'], 1), '{"Stone":1}');
+    assert.strictEqual(wanted(b, ['g1', 'g2'], 0), '{"Stone":1}');
+    assert.strictEqual(wanted(b, ['g1', 'g2'], 1), '{}');
+    // g1 came back while the last send was confirmed.
+    assert.strictEqual(wanted(b, ['g2', 'g3'], 0), '{}');
+
+    b = searches([['FindDepositStone', 3]]);
+    wanted(b, ['g1'], 2);
+    assert.strictEqual(wanted(b, ['g1'], 1), '{}');
+});
+
+t.test('a search that ends while another geologist is sent brings no search too many', function () {
+    var b = searches([['FindDepositStone', 3]], []);
+    var geologists = b.H.module('geologists');
+    b.geos = [geo(b, 'g1', true), geo(b, 'g2', true)];
+    // Plans, lets the queued sends go out and answers who was sent.
+    function look() {
+        b.H.clearQueued();
+        geologists.plan();
+        var sent = b.H.queued().map(function (q) { return q.params[0]; });
+        sent.forEach(function (u) { b.S.core.specialists.sendGuard.note('geologists', u, u, 'Stone'); });
+        b.H.clearQueued();
+        b.clock.t += 60000;
+        return sent.join(',');
+    }
+    assert.strictEqual(look(), '');
+    b.geos = [geo(b, 'g1'), geo(b, 'g2', true)];
+    assert.strictEqual(look(), 'g1');
+    b.geos = [geo(b, 'g1', true), geo(b, 'g2')];
+    assert.strictEqual(look(), '');
+    assert.strictEqual(look(), '');
+    b.quests[0].statuses[0].deltaStart = 2;
+    assert.strictEqual(look(), '');
 });
 
 t.test('the row says why no geologist goes, or that one searches', function () {

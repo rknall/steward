@@ -382,7 +382,7 @@ A refusal is `{ ok: false, wait, noMap, message }`, and nothing is stored. Renam
 
 The sixth runs both ways between geologists and quests, at call time and read-only:
 
-- `S.modules.quests.work.openSearches(busyOn)` answers how many more geologists the open quest steps need for each deposit type. `busyOn(name)` gives the number that is out for a type. The geologists module calls it one time in each `plan()` and does all sends. Absence, a throw or `{}` means no quest search.
+- `S.modules.quests.work.openSearches(busyOn)` answers how many more geologists the open quest steps need for each deposit type. `busyOn(name)` gives who is out for a type as `{ searching, sent }`: the unique IDs of the geologists that search, and the number of sends that are not confirmed yet. The geologists module calls it one time in each `plan()` and does all sends. Absence, a throw or `{}` means no quest search.
 - `S.modules.geologists.searchState(name)` answers `{ enabled, searched, searching }` for the quest rows.
 
 If you rename one of them or change its result, update the other module.

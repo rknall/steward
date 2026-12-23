@@ -662,7 +662,7 @@ function questPlan(H, list, rows, need, opts) {
     H.settings.write('geologists', s);
     H.Steward.modules.quests.work.openSearches = typeof need === 'function' ? need : function (busyOn) {
         var out = {};
-        Object.keys(need).forEach(function (k) { out[k] = need[k] - busyOn(k); });
+        Object.keys(need).forEach(function (k) { out[k] = need[k] - busyOn(k).searching.length - busyOn(k).sent; });
         return out;
     };
     H.clearQueued();
@@ -740,8 +740,8 @@ t.test('quest: a fault in the quests module or an unreadable list adds no search
 t.test('quest: the needs are asked for also while nobody is idle', function () {
     var H = harness.boot();
     var iron = H.Steward.core.deposits.indexOf('IronOre');
-    var busy = -1;
+    var busy = null;
     questPlan(H, [H.specs.geologist({ name: 'b', uid: 'b', task: H.specs.task(1, iron, 1000) })],
         { IronOre: { enabled: true, max: 0 } }, function (busyOn) { busy = busyOn('IronOre'); return {}; });
-    t.assert.strictEqual(busy, 1);
+    t.assert.strictEqual(JSON.stringify(busy), '{"searching":["b"],"sent":0}');
 });

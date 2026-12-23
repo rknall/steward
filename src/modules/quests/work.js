@@ -170,8 +170,9 @@
     // queued or on its way and is not counted since, at the start of the time after
     // which it is given up, last the latest look.
     var unseen = {};
-    // Deposit type -> { left, busy, late, since }: searches left and geologists out
-    // at the last look, late how many came back uncounted, since when.
+    // Deposit type -> { left, searching, sent, late }: searches left and who was out
+    // at the last look (see openSearches), late the times at which uncounted ones
+    // were seen to have ended, oldest first.
     var searched = {};
     // What this file has in the demand ledger: need key -> { id, type }, and
     // held type -> true.
@@ -782,24 +783,47 @@
         return out;
     }
 
+    // How many entries of list are not in other.
+    function countMissing(list, other) {
+        var n = 0;
+        for (var i = 0; i < list.length; i++) {
+            if (other.indexOf(list[i]) < 0) n++;
+        }
+        return n;
+    }
+
+    // How many searches ended between two looks. A geologist that searched and no
+    // longer does has ended, whoever was sent meanwhile. An unconfirmed send has
+    // no uid here: one that is gone ended too, unless a geologist began to search.
+    function endedSearches(was, out) {
+        var begun = countMissing(out.searching, was.searching);
+        return countMissing(was.searching, out.searching) + Math.max(0, was.sent - out.sent - begun);
+    }
+
     // How many searches of a deposit type ended that the game has not counted yet.
-    // Given up after ORDER_SEEN_MS without a further one, as a search the game
-    // never counts must be made again.
-    function lateSearches(deposit, left, busy) {
+    // Each is given up ORDER_SEEN_MS after its end was seen, as a search the game
+    // never counts must be made again. The times are kept one by one, so a count
+    // takes the oldest away and a search that just ended keeps its full wait.
+    function lateSearches(deposit, left, out) {
         var now = S.kernel.now();
         var was = has(searched, deposit) ? searched[deposit] : null;
         // More left than before is a new round, or one more quest.
         if (was !== null && left > was.left) was = null;
-        var late = was === null ? 0 : Math.max(0, was.late + Math.max(0, was.busy - busy) - (was.left - left));
-        var since = was === null || late > was.late ? now : was.since;
-        if (now - since >= ORDER_SEEN_MS) late = 0;
-        searched[deposit] = { left: left, busy: busy, late: late, since: since };
-        return late;
+        var late = [];
+        if (was !== null) {
+            late = was.late.slice();
+            for (var n = endedSearches(was, out); n > 0; n--) late.push(now);
+            late.splice(0, was.left - left);
+            while (late.length && now - late[0] >= ORDER_SEEN_MS) late.shift();
+        }
+        searched[deposit] = { left: left, searching: out.searching, sent: out.sent, late: late };
+        return late.length;
     }
 
     // Deposit type -> how many more geologists the open quest steps need. busyOn
-    // answers how many are out for a type, a send that is not confirmed included.
-    // {} while the module may not act.
+    // answers who is out for a type: { searching, sent }, the uids of the geologists
+    // that search and the number of sends not confirmed yet. {} while the module may
+    // not act.
     function openSearches(busyOn) {
         if (S.modules.quests.status().hold || !S.core.zone.isHome()) return {};
         var asked = searchesLeft();
@@ -814,7 +838,7 @@
             var left = asked.left[deposit];
             if (left === null) continue;
             var busy = busyOn(deposit);
-            var n = left - busy - lateSearches(deposit, left, busy);
+            var n = left - busy.searching.length - busy.sent - lateSearches(deposit, left, busy);
             if (n > 0) out[deposit] = n;
         }
         return out;
