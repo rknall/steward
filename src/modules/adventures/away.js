@@ -130,7 +130,10 @@
     // seen and calls onLoaded. The marker's sentAt is the time of the last
     // visit; sentOnce means "visited again" and is written only by the retry,
     // so a resumed jump (sentAt cleared, sentOnce kept) visits at once and
-    // then keeps the long interval.
+    // then keeps the long interval. A seen marker belongs to a finished jump
+    // under the same name: its old sentAt and sentOnce would hold back or
+    // miscount the visits of this one, so it is dropped. An unseen marker is
+    // this jump, also after a restart.
     function jump(r, targetId, loaded, name, onLoaded) {
         if (loaded()) {
             ld().markSeen(r, name);
@@ -142,6 +145,10 @@
             return;
         }
         var rec = ld().marked(r, name);
+        if (rec && rec.seen) {
+            ld().dropMark(r, name);
+            rec = null;
+        }
         if (!rec || typeof rec.sentAt !== 'number') {
             rec = ld().mark(r, name);
             rec.sentAt = now();
