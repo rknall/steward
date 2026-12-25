@@ -3,6 +3,7 @@
 // Event routing: while a treasure event drops items and Treasure during events
 // is on, an explorer is sent on an event treasure search only, whatever the
 // host's per-type default, the steward default or a skill search would say.
+// It also covers the choice with that option off.
 
 var t = require('../runner');
 var harness = require('../harness');
@@ -29,6 +30,12 @@ var SUBTASKS = [
 var PROLONGED_BEST = SUBTASKS.map(function (s) {
     return s.subTaskID === 6
         ? { subTaskID: 6, duration: 2 * HOUR, taskType_string: 'Prolonged' } : s;
+});
+
+// Long (subTaskID 2) is by far the best search per hour.
+var LONG_BEST = SUBTASKS.map(function (s) {
+    return s.subTaskID === 2
+        ? { subTaskID: 2, duration: 1 * HOUR, taskType_string: 'Long' } : s;
 });
 
 // Arrays built inside the harness context have another prototype, so compare
@@ -80,6 +87,18 @@ function vanilla(H, kind, extra) {
     var o = extra || {};
     o.kind = kind;
     return H.specs.explorer(o);
+}
+
+// A FindTreasure search-time skill gives the treasure family.
+function trait(H, kind) {
+    return H.specs.explorer({
+        kind: kind,
+        skills: [{
+            id: 500,
+            level: 1,
+            levelVector: [[{ modifier_string: 'searchtime', multiplier: 0.5, type_string: 'FindTreasure' }]]
+        }]
+    });
 }
 
 function grantErudite(S, spec) {
@@ -353,4 +372,48 @@ t.test('without opts.pick the estimate uses chooseTask', function () {
     var est = c.estimateEventItems();
     t.assert.strictEqual(est.elsewhere, 1);
     t.assert.strictEqual(est.counted, 0);
+});
+
+t.test('with the option off a treasure-trait explorer gets only a search the level allows', function () {
+    var cases = [[8, 'Short'], [31, 'Medium'], [32, 'Long'], [60, 'Long']];
+    for (var i = 0; i < cases.length; i++) {
+        var H = boot({ level: cases[i][0], subtasks: LONG_BEST });
+        H.settings.write('explorers', { forceTreasureOnEvents: false });
+        var spec = trait(H, KIND);
+        var task = pickOf(H, spec);
+        t.assert.strictEqual(task, H.Steward.ExplorerTask[cases[i][1]], 'level ' + cases[i][0]);
+        t.assert.ok(inList(H.Steward.core.specialists.availableTasks(spec), task),
+            'runnable at level ' + cases[i][0]);
+    }
+});
+
+t.test('with the option off and level 0 every event search is rated', function () {
+    var H = boot({ level: 0, subtasks: LONG_BEST });
+    H.settings.write('explorers', { forceTreasureOnEvents: false });
+    var spec = trait(H, KIND);
+    var task = pickOf(H, spec);
+    t.assert.strictEqual(task, H.Steward.ExplorerTask.Long);
+    t.assert.strictEqual(task, H.Steward.core.specialists.bestTaskForEvent(spec, CODE));
+});
+
+t.test('with the option on the treasure-trait pick follows the level', function () {
+    var cases = [[0, 'Long'], [8, 'Short'], [31, 'Medium'], [32, 'Long'], [60, 'Long']];
+    for (var i = 0; i < cases.length; i++) {
+        var H = boot({ level: cases[i][0], subtasks: LONG_BEST });
+        t.assert.strictEqual(pickOf(H, trait(H, KIND)), H.Steward.ExplorerTask[cases[i][1]],
+            'level ' + cases[i][0]);
+    }
+});
+
+t.test('with the option off the estimate rates the level-gated pick', function () {
+    var H = boot({ level: 31, subtasks: LONG_BEST });
+    H.settings.write('explorers', { forceTreasureOnEvents: false });
+    var spec = trait(H, KIND);
+    setExplorers(H, [spec]);
+    var task = pickOf(H, spec);
+    var est = H.Steward.core.specialists.estimateEventItems();
+    t.assert.strictEqual(est.counted, 1);
+    t.assert.ok(Math.abs(est.perHour - perHourOf(H, spec, task)) <= 1e-6,
+        'estimate ' + est.perHour + ' equals the picked search ' + perHourOf(H, spec, task));
+    t.assert.strictEqual(task, H.Steward.ExplorerTask.Medium);
 });

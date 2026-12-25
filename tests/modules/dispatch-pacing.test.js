@@ -90,7 +90,7 @@ t.test('geologists: a removal and the sends after it are all one delay apart', f
     var R = rig();
     var H = R.H;
     var z = H.zone.zone();
-    z.building(H.zone.building({ name: 'DepletedIronOre', grid: 7 }));
+    z.building(H.zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 }));
     z.deposits('IronOre', []);
     H.installZone(z.specialists(geologists(H, 2)));
     H.host.game.gi.isOnHomzone = function () { return true; };

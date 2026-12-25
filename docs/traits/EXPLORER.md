@@ -395,6 +395,9 @@ family, the choice of a specific subtask follows two different rules:
   rolls can win if its rate is within 10% of the best. For the explorers
   that this applies to, see
   [Event dispatch and extra rolls](#event-dispatch-and-extra-rolls).
+  Steward rates only the variants that the player level allows. If the level
+  allows none, for example when it is unreadable (0), steward rates all of
+  them.
 
 Worked example for Easter (`treasureValues: [2.6, 3.9, 5.9, 8.8, 11.7]`)
 with a 1.0× time bonus and no skill speedups:

@@ -945,8 +945,9 @@
 
     // The event treasure searches `spec` can run now, in the core task
     // order (longest last): those among runnableTasks, so an unreadable
-    // level lists every one of them. The pick (eventTreasurePick) and the
-    // estimate (estimateEventItems) both rate this list, so they agree.
+    // level lists every one of them. The pick (eventTreasurePick, pickTask's
+    // treasure-trait branch) and the estimate (estimateEventItems) rate this
+    // list, so they agree.
     function eventTreasureAllowed(spec) {
         var tasks = runnableTasks(spec);
         var out = [];
@@ -1007,7 +1008,8 @@
         //          player's level allows, else the baseline of step 3
         //        - treasure family + treasure-event live → bestTaskForEvent
         //          (best items/hour, or a task within EVENT_BONUS_BAND of
-        //          it with more trait bonus rolls)
+        //          it with more trait bonus rolls, among the searches the
+        //          level allows)
         //        - treasure family off-event → Erudite/BeanACollada
         //          when learned, else explorers.defaultTask when it is a
         //          treasure search the explorer can run, else the baseline
@@ -1072,10 +1074,12 @@
             // On-event: best items/hour, or a task within
             // EVENT_BONUS_BAND of it with more trait bonus rolls. Plain
             // explorers land on Short/Medium most of the time (event
-            // treasure values don't scale linearly with duration).
+            // treasure values don't scale linearly with duration). Only the
+            // searches the player's level allows are rated.
             if (ctx.anyTreasureEvent) {
                 try {
-                    var bestForEvent = bestTaskForEvent(explorer, ctx.treasureEventCode);
+                    var bestForEvent = bestTaskForEvent(explorer, ctx.treasureEventCode,
+                        eventTreasureAllowed(explorer));
                     if (bestForEvent) return bestForEvent;
                 } catch (e) {
                     S.kernel.warn('specialists', 'pickTask event eval threw:', e);
