@@ -97,7 +97,7 @@ t.test('depletedManagedRead is unreadable when the building list is', function (
     var H = harness.boot();
     var D = H.Steward.core.deposits;
     var za = H.zone.zone()
-        .building(H.zone.building({ name: 'DepletedIronOre', grid: 1 }))
+        .building(H.zone.building({ name: 'MineDepletedDepositIronOre', grid: 1 }))
         .building(H.zone.building({ name: 'Farm', grid: 2 }));
     H.installZone(za);
     var r = D.depletedManagedRead();
@@ -109,19 +109,60 @@ t.test('depletedManagedRead is unreadable when the building list is', function (
     t.assert.strictEqual(D.depletedManagedRead().state, 'unreadable');
 });
 
-t.test('depleted and depletedManagedRead agree on the Depleted prefix', function () {
+t.test('depleted takes every MineDepleted shell, depletedManagedRead only the managed types', function () {
     var H = harness.boot();
     var D = H.Steward.core.deposits;
     var za = H.zone.zone()
-        .building(H.zone.building({ name: 'DepletedIronOre', grid: 1 }))
-        .building(H.zone.building({ name: 'DepletedFoo', grid: 2 }))
+        .building(H.zone.building({ name: 'MineDepletedDepositIronOre', grid: 1 }))
+        .building(H.zone.building({ name: 'MineDepletedDepositWater', grid: 2 }))
         .building(H.zone.building({ name: 'IronOreMine', grid: 3 }));
     H.installZone(za);
     t.assert.strictEqual(D.depleted().length, 2);
+    t.assert.strictEqual(D.depletedManaged().length, 1);
     var r = D.depletedManagedRead();
     t.assert.strictEqual(r.state, 'ok');
     t.assert.strictEqual(r.value.length, 1);
-    t.assert.strictEqual(H.Steward.core.buildings.name(r.value[0]), 'DepletedIronOre');
+    t.assert.strictEqual(H.Steward.core.buildings.name(r.value[0]), 'MineDepletedDepositIronOre');
+});
+
+t.test('every managed type\'s shell is managed, by its exact name', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var names = [
+        'MineDepletedDepositStone',
+        'MineDepletedDepositBronzeOre',
+        'MineDepletedDepositMarble',
+        'MineDepletedDepositIronOre',
+        'MineDepletedDepositGoldOre',
+        'MineDepletedDepositCoal',
+        'MineDepletedDepositGranite',
+        'MineDepletedDepositTitaniumOre',
+        'MineDepletedDepositSalpeter'
+    ];
+    t.assert.strictEqual(names.length, D.types().length);
+    names.forEach(function (n) {
+        t.assert.strictEqual(D.isManagedDepleted(H.zone.building({ name: n, grid: 1 })), true, n);
+    });
+});
+
+t.test('no other building name is a managed shell', function () {
+    var H = harness.boot();
+    var D = H.Steward.core.deposits;
+    var names = [
+        'MineDepletedDepositWater', 'MineDepletedDepositValentinesFlower',
+        'MineDepleted', 'MineDepletedDeposit', 'MineDepletedDepositIronOreX',
+        'XMineDepletedDepositIronOre', 'MineDepletedIronOre',
+        'minedepleteddepositironore', 'FlowerFarmDepleted', 'DepletedIronOre',
+        'IronOre', 'EpicIronMine', 'IronMine_Mini', 'GranitePit_Mini', 'StoneDepot'
+    ];
+    D.types().forEach(function (row) {
+        if (row.mineName) names.push(row.mineName);
+        if (row.masonName) names.push(row.masonName);
+    });
+    names.forEach(function (n) {
+        t.assert.strictEqual(D.isManagedDepleted(H.zone.building({ name: n, grid: 1 })), false, n);
+    });
+    t.assert.strictEqual(D.isManagedDepleted(null), false);
 });
 
 t.test('list concatenates byType over types()', function () {
@@ -203,7 +244,7 @@ t.test('byType gives an empty result for a vector that is not array-like', funct
 function removalSetup(home, depOpts) {
     var H = harness.boot({ now: function () { return 5000; } });
     var zb = H.zone.zone();
-    var dep = { name: 'DepletedIronOre', grid: 7 };
+    var dep = { name: 'MineDepletedDepositIronOre', grid: 7 };
     for (var k in depOpts) if (Object.prototype.hasOwnProperty.call(depOpts, k)) dep[k] = depOpts[k];
     zb.building(H.zone.building(dep));
     zb.building(H.zone.building({ name: 'IronMine', grid: 8 }));
@@ -239,6 +280,38 @@ t.test('a refused removeDepleted stamps nothing', function () {
     t.assert.strictEqual(s.H.Steward.core.deposits.removeDepleted(s.zone.GetBuildingFromGridPosition(8)), s.H.Steward.RemoveResult.Refused);
     t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
     s.restore();
+});
+
+// The argument is a separate object, so its reads do not use up the counters
+// of the live building.
+function refusesLive(s, live) {
+    var arg = s.H.zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 });
+    s.zone.GetBuildingFromGridPosition = function () { return live; };
+    var res = s.H.Steward.core.deposits.removeDepleted(arg, { zone: s.zone });
+    t.assert.strictEqual(res, s.H.Steward.RemoveResult.Refused);
+    t.assert.strictEqual(s.zone.sent.length, 0);
+    t.assert.strictEqual(s.H.Steward.core.packets.lastSent(null), null);
+}
+
+t.test('removeDepleted refuses a live building that reads another grid', function () {
+    var s = removalSetup();
+    refusesLive(s, s.H.zone.building({ name: 'MineDepletedDepositIronOre', grid: 9 }));
+    s.restore();
+});
+
+t.test('removeDepleted refuses when the second read before the send differs', function () {
+    [
+        { method: 'GetBuildingName_string', first: 'MineDepletedDepositIronOre', then: 'IronMine' },
+        { method: 'GetGrid', first: 7, then: 9 }
+    ].forEach(function (c) {
+        var s = removalSetup();
+        var live = s.H.zone.building({ name: 'MineDepletedDepositIronOre', grid: 7 });
+        var calls = 0;
+        live[c.method] = function () { calls++; return calls === 1 ? c.first : c.then; };
+        refusesLive(s, live);
+        t.assert.strictEqual(calls, 2, c.method + ' is read twice');
+        s.restore();
+    });
 });
 
 t.test('removeDepleted refuses and sends nothing for a zone without SendDestructBuildingCommand', function () {

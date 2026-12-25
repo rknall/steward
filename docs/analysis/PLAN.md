@@ -260,7 +260,7 @@ Steward.core.specialists.recall(spec, responder)
 Steward.core.deposits.list({ zone })
 Steward.core.deposits.byType(name, { zone })
 Steward.core.deposits.byGrid(grid, { zone })
-Steward.core.deposits.depleted({ zone })           // matches "Depleted*" buildings
+Steward.core.deposits.depleted({ zone })           // matches "MineDepleted*" buildings
 ```
 
 ### `core/packets.js`

@@ -196,9 +196,14 @@
         return null;
     }
 
-    // Depleted deposits surface as buildings whose name starts with "Depleted".
+    // The client names a depleted deposit's shell building
+    // MineDepletedDeposit<Type>, also for the types that have no mine, and
+    // treats every building whose name starts with MineDepleted as a shell.
+    var DEPLETED_PREFIX = 'MineDepleted';
+    var DEPLETED_DEPOSIT_PREFIX = DEPLETED_PREFIX + 'Deposit';
+
     function isDepletedName(bn) {
-        return typeof bn === 'string' && bn.indexOf('Depleted') === 0;
+        return typeof bn === 'string' && bn.indexOf(DEPLETED_PREFIX) === 0;
     }
 
     function depleted(opts) {
@@ -209,15 +214,17 @@
         }, opts);
     }
 
-    // True for a "Depleted*" building whose name carries a managed deposit
-    // type name (for example DepletedIronOre). Anything else is never one.
+    // True for the shell of a managed deposit type (for example
+    // MineDepletedDepositIronOre). The whole name must match, because this
+    // answer lets a building be destroyed: a looser rule would also take
+    // buildings such as FlowerFarmDepleted or the shells of types that steward
+    // does not manage (MineDepletedDepositWater).
     function isManagedDepleted(b) {
         if (!S.core.buildings) return false;
         var bn = S.core.buildings.name(b);
-        if (!isDepletedName(bn)) return false;
         var rows = S.core.deposits.types();
         for (var i = 0; i < rows.length; i++) {
-            if (bn.indexOf(rows[i].name) > 0) return true;
+            if (bn === DEPLETED_DEPOSIT_PREFIX + rows[i].name) return true;
         }
         return false;
     }
@@ -260,19 +267,28 @@
         }
     }
 
+    // Whether b itself reads as a managed shell on grid g. The client takes the
+    // grid of a destruct command from the building object, so an object that
+    // belongs to another grid would destroy the building there.
+    function isManagedShellAt(b, g) {
+        return S.core.buildings.grid(b) === g && isManagedDepleted(b);
+    }
+
     // Sends the destruct command for one depleted deposit on the home zone.
-    // The building is re-read from the zone by grid first and must still be a
-    // managed depleted deposit, so a stale reference never destroys something
-    // else. Returns an S.RemoveResult. A building already being destroyed is
-    // never sent a second destruct, since a script reload forgets which removals
-    // the caller already sent; an unreadable destruction state is refused rather
-    // than risk that, while a host without the method is removed as before. A
-    // host throw from the send propagates. Whether the building went away is for
-    // the caller to verify on a later read. Only a sent command is recorded in
-    // the packet stamps, since it bypasses the packets wrapper. While a script
-    // that removes deposits itself (autoTSO) runs in this client and Settings
-    // does not allow running alongside it, nothing is sent and the result is
-    // Held; it is not an actions def, so it asks the gate for that scope.
+    // The building is re-read from the zone by grid first and must still read as
+    // a managed depleted deposit on that same grid, here and again directly
+    // before the send, so neither a stale nor a misread reference destroys
+    // something else. Returns an S.RemoveResult. A building already being
+    // destroyed is never sent a second destruct, since a script reload forgets
+    // which removals the caller already sent; an unreadable destruction state is
+    // refused rather than risk that, while a host without the method is removed
+    // as before. A host throw from the send propagates.
+    // Whether the building went away is for the caller to verify on a later
+    // read. Only a sent command is recorded in the packet stamps, since it
+    // bypasses the packets wrapper. While a script that removes deposits itself
+    // (autoTSO) runs in this client and Settings does not allow running alongside
+    // it, nothing is sent and the result is Held; it is not an actions def, so it
+    // asks the gate for that scope.
     function removeDepleted(b, opts) {
         opts = opts || {};
         var Res = S.RemoveResult;
@@ -283,13 +299,16 @@
         var g = S.core.buildings.grid(b);
         if (g === null || typeof g === 'undefined') return Res.Refused;
         var live = S.kernel.hostRead.call(zone, 'GetBuildingFromGridPosition', [g]);
-        if (!live || !isManagedDepleted(live)) return Res.Refused;
+        if (!live || !isManagedShellAt(live, g)) return Res.Refused;
         var d = S.core.buildings.inDestruction(live);
         if (d === true) return Res.Destroying;
         if (d === null) return Res.Unreadable;
         if (foreignHeld()) return Res.Held;
         var destruct = S.kernel.hostRead.fn(zone, 'SendDestructBuildingCommand');
         if (!destruct) return Res.Refused;
+        // The bridge can answer one read wrongly and a destroyed building cannot
+        // be restored, so the building must give the same answer twice.
+        if (!isManagedShellAt(live, g)) return Res.Refused;
         if (S.core.packets && typeof S.core.packets.noteSend === 'function') {
             S.core.packets.noteSend({
                 kind: S.SendKind.Destruct, zone: S.core.zone.id(), args: 'grid=' + g
