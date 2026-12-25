@@ -221,7 +221,11 @@ adventures). It uses the scenario file format, with `"kind": "venture"`, a
   any item is sent or any grid is closed.
 - While a scenario run (running or paused) has its island viewed, collect
   clicks only the quest objects and the collectibles that running quests count
-  there, and no pattern collectibles. When something waits only on its quest,
+  there, and no pattern collectibles. It starts up to five pick-ups per check.
+  A batch never takes more collectibles of one name than a running quest still
+  needs. The clicks already started stay counted while the client has not yet
+  counted them. A name whose need is zero or unreadable, and each click-trigger
+  name, gets one click per check. When something waits only on its quest,
   Apply and Trip log once "waiting for quest <name> to be running, mode N". The
   run's unread-quest reader keeps reading unread quests so that they start. Trip and
   Clear count objects that wait only on their quest as left, so the run picks

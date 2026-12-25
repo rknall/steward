@@ -9,9 +9,13 @@
  * its click-trigger objects and the host collectibles its end conditions
  * count, as S.core.pickups.targets() lists them. Pattern collectibles are not
  * clicked, because the scenario's quests count each pick-up and one taken
- * early is lost to them. For the same reason a scenario island gets one
- * click per plan(): its quests carry no remaining counts, so a batch chosen
- * from one read could overshoot a quest.
+ * early is lost to them. For the same reason a batch there never takes more
+ * objects of one name than a running quest still needs
+ * (S.core.quests.pickupNeeds()). The client counts a pick-up only some time
+ * after the object is gone, so the clicks already started for a quest step are
+ * remembered and are not spent twice while its count is still old. A name
+ * whose need is unknown or used up, and each click-trigger object, gets one
+ * click per plan().
  *
  * Each click runs as S.core.pickups.click(target) through
  * S.core.actions.attempt, so it counts only once the object is seen gone
@@ -64,7 +68,11 @@
     var state = {
         lastUnmatchedSig: null,
         // 'zoneId:grid' -> time from which that target may be clicked again.
-        retries: {}
+        retries: {},
+        // For the scenario island zoneId: quest step key -> { left, rest },
+        // the left last read and how many more pickups may still be started
+        // for the step.
+        rests: { zoneId: null, steps: {} }
     };
 
     // The reader lives in ui.js; it is looked up on each call so the module
@@ -195,16 +203,76 @@
         return ready;
     }
 
+    // How many more pickups may be started for the step of one pickupNeeds()
+    // row, or null when its left is unreadable. An unreadable read keeps the
+    // record, so the clicks already started stay remembered.
+    function stepRest(need, steps) {
+        if (need.left === null) return null;
+        var r = S.kernel.is.has(steps, need.key) ? steps[need.key] : null;
+        // More left than before is a new round of the quest.
+        if (r === null || need.left > r.left) r = steps[need.key] = { left: need.left, rest: need.left };
+        r.left = need.left;
+        r.rest = Math.min(r.rest, need.left);
+        return r.rest;
+    }
+
+    // Name -> how many of its pickups one plan may start: the largest rest of
+    // the steps that name it, and at least 1. It is 1 when any of these steps
+    // is unreadable, because the need is then not known.
+    function pickupCaps(needs) {
+        var caps = {};
+        var unknown = {};
+        for (var i = 0; i < needs.length; i++) {
+            var name = needs[i].name;
+            // Read for every row, so each step's record is brought up to date.
+            var rest = stepRest(needs[i], state.rests.steps);
+            if (rest === null) unknown[name] = true;
+            var cap = S.kernel.is.has(caps, name) ? caps[name] : 1;
+            caps[name] = S.kernel.is.has(unknown, name) ? 1 : Math.max(cap, rest);
+        }
+        return caps;
+    }
+
+    // Takes the pickups about to be started off the rest of every step that
+    // counts them. One that then misses is taken off too: that can only make
+    // the next batch smaller, never too large.
+    function noteStarted(dues, needs) {
+        var steps = state.rests.steps;
+        for (var i = 0; i < dues.length; i++) {
+            if (dues[i].t.kind !== 'collectible') continue;
+            for (var j = 0; j < needs.length; j++) {
+                var n = needs[j];
+                if (n.name !== dues[i].t.name || n.key === null || !S.kernel.is.has(steps, n.key)) continue;
+                steps[n.key].rest = Math.max(0, steps[n.key].rest - 1);
+            }
+        }
+    }
+
+    // How many targets named like t one plan may take under caps. A
+    // click-trigger object has no count to go by, so it gets 1.
+    function capOf(t, caps) {
+        return t.kind === 'collectible' && S.kernel.is.has(caps, t.name) ? caps[t.name] : 1;
+    }
+
     // Up to max entries of list whose retry wait has passed, as [{ t, key }]
-    // in list order. An expired wait is dropped from the table.
-    function dueTargets(list, max) {
+    // in list order. An expired wait is dropped from the table. With caps (see
+    // pickupCaps) also no more of one name than its cap; a target that waits
+    // for its retry uses none of it.
+    function dueTargets(list, max, caps) {
         var at = now();
         var out = [];
+        var taken = {};
         for (var i = 0; i < list.length && out.length < max; i++) {
             var k = retryKey(list[i]);
             if (state.retries.hasOwnProperty(k)) {
                 if (state.retries[k] > at) continue;
                 delete state.retries[k];
+            }
+            if (caps) {
+                var name = list[i].name;
+                var count = S.kernel.is.has(taken, name) ? taken[name] : 0;
+                if (count >= capOf(list[i], caps)) continue;
+                taken[name] = count + 1;
             }
             out.push({ t: list[i], key: k });
         }
@@ -230,6 +298,18 @@
     // click closure binds this entry and not a loop variable.
     function startPickup(d) {
         start(d.t, d.key, function () { return S.core.pickups.click(d.t); }, false);
+    }
+
+    // The due pickups of a scenario island, sized to what its quests still
+    // need and noted as started. The records are dropped only on another zone:
+    // a quest that is missing from one read must keep what was sent for it.
+    function scenarioDues(list) {
+        var zoneId = S.core.zone.id();
+        if (state.rests.zoneId !== zoneId) state.rests = { zoneId: zoneId, steps: {} };
+        var needs = S.core.quests.pickupNeeds() || [];
+        var dues = dueTargets(list, CLICK_BATCH_MAX, pickupCaps(needs));
+        noteStarted(dues, needs);
+        return dues;
     }
 
     // Takes at most one ready, switched-on tribute that is not waiting out a
@@ -263,11 +343,11 @@
             if (list === null) return;
 
             // A batch of attempts per plan, so the checks of earlier clicks
-            // run while later selects go out; a scenario island takes one,
-            // since its quests have no counts to size a batch against. A
-            // chosen pickup never hands the turn to a tribute, even when
-            // none of its clicks started.
-            var dues = dueTargets(list, scenario ? 1 : CLICK_BATCH_MAX);
+            // run while later selects go out; on a scenario island it is
+            // sized to what the running quests still need. A chosen pickup
+            // never hands the turn to a tribute, even when none of its clicks
+            // started.
+            var dues = scenario ? scenarioDues(list) : dueTargets(list, CLICK_BATCH_MAX);
             if (dues.length > 0) {
                 for (var i = 0; i < dues.length; i++) startPickup(dues[i]);
                 return;

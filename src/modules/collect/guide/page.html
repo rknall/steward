@@ -101,7 +101,7 @@
 <h2>Notes</h2>
 <ul>
   <li>On the home island, the module clicks pickups only after the home map has stayed loaded for about 20 seconds. This applies, for example, after you return from an adventure. The adventure branch is not delayed.</li>
-  <li>During a scenario run, the module clicks only the objects that a running quest names, one per check.</li>
+  <li>During a scenario run, the module clicks only the objects that a running quest names. It clicks up to five per check. A batch never takes more collectibles of one name than a running quest still needs. If that number is zero or unknown, the module clicks one object of that name per check. It also clicks only one click-trigger object of each name per check.</li>
   <li>The Adventures module reads <code>enabled</code>, <code>adventureZones</code> and <code>namePatterns</code> to decide whether its Pickups step waits for this module.</li>
   <li>The module judges a tribute ready when the game's timer quest for that building is absent. If that cannot be read, the state shows Unknown and nothing is clicked. The production window header shows how many tributes are ready.</li>
   <li>With a gem pit on the home island, the Collect tab also shows its output per 12 hours. Below the zone card it lists the items in the mayor's house.</li>
