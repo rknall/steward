@@ -365,7 +365,7 @@ t.test('isPayStep and isCounted answer for every kind', function () {
     ['FriendBuffed', 16, 0, null, null],
     ['SpecialistTask', 45, 0, 'specialisttaskfinished', 7],
     ['SpecialistTask', 34, 29, null, 7],
-    ['BuildingDestroyed', 45, 0, 'buildingdestroyed', null],
+    ['BuildingDestroyed', 45, 0, 'buildingdestroyed', 7],
     ['SubQuest', 45, 0, 'questcomplete', null],
     ['Unknown', 99, 0, null, null]
 ].forEach(function (row) {

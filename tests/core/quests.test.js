@@ -1420,6 +1420,93 @@ t.test('destroyNames still lists a closed-trigger item', function () {
     t.assert.strictEqual(openList([q], { running: true }), '');
 });
 
+// ---- pickupNeeds ---------------------------------------------------------------
+
+// A running quest that asks to destroy 'BuildingBucket', in the form the game
+// has it: a type-45 trigger and a count in the end condition's min. opts: name,
+// item, key (false: no id), min, mode, statuses (null: no vector), finished,
+// active.
+function needQuest(opts) {
+    opts = opts || {};
+    var end = endCond(opts.item || 'BuildingBucket', 0, 'buildingdestroyed');
+    end.min = opts.min === undefined ? 7 : opts.min;
+    var q = itemQuest({
+        name: opts.name, triggers: type45(1), ends: [end], finished: opts.finished,
+        mode: opts.hasOwnProperty('mode') ? opts.mode : 3,
+        statuses: opts.statuses === undefined ? [{ status: 0, deltaStart: 2 }] : opts.statuses
+    });
+    if (opts.active === false) q.IsQuestActive = function () { return false; };
+    if (opts.key !== false) q.GetUniqueId = function () { return hostStubs.uid(opts.key || 'need'); };
+    return q;
+}
+
+function needs(list) {
+    return bootClick(list).Q.pickupNeeds();
+}
+
+t.test('pickupNeeds gives the name, a step key and what is left', function () {
+    var n = needs([needQuest()]);
+    t.assert.strictEqual(n.length, 1);
+    t.assert.strictEqual(n[0].name, 'BuildingBucket');
+    t.assert.strictEqual(n[0].left, 5);
+    t.assert.strictEqual(typeof n[0].key, 'string');
+});
+
+t.test('pickupNeeds lists a closed step with nothing left', function () {
+    var n = needs([needQuest({ statuses: [{ status: 1, deltaStart: 2 }] })]);
+    t.assert.strictEqual(n.length, 1);
+    t.assert.strictEqual(n[0].left, 0);
+});
+
+t.test('pickupNeeds gives left null for what cannot be read', function () {
+    [
+        { statuses: null },
+        { statuses: [{ status: 'x', deltaStart: 2 }] },
+        { statuses: [{ status: 0 }] },
+        { min: 0 }
+    ].forEach(function (opts) {
+        var n = needs([needQuest(opts)]);
+        t.assert.strictEqual(n.length, 1, JSON.stringify(opts));
+        t.assert.strictEqual(n[0].left, null, JSON.stringify(opts));
+    });
+    var noId = needs([needQuest({ key: false })]);
+    t.assert.strictEqual(noId.length, 1);
+    t.assert.strictEqual(noId[0].key, null);
+    t.assert.strictEqual(noId[0].left, null);
+});
+
+t.test('pickupNeeds lists running sub-quests only', function () {
+    t.assert.strictEqual(needs([
+        needQuest({ name: 'Main quest' }),
+        needQuest({ mode: 2 }),
+        needQuest({ mode: 1 }),
+        needQuest({ mode: undefined }),
+        needQuest({ finished: true }),
+        needQuest({ active: false })
+    ]).length, 0);
+});
+
+t.test('pickupNeeds skips a click trigger', function () {
+    t.assert.strictEqual(needs([clickQuest({ triggers: [trig('BuildingBucket', 0)] })]).length, 0);
+    var q = clickQuest({ triggers: [trig('BuildingBucket', 0)], statuses: [{ status: 0 }] });
+    q.mQuestMode = 3;
+    t.assert.strictEqual(needs([q]).length, 0);
+});
+
+t.test('pickupNeeds keeps one row per quest that asks for the same item', function () {
+    var n = needs([needQuest({ name: 'One', key: 'one' }), needQuest({ name: 'Two', key: 'two' })]);
+    t.assert.strictEqual(n.length, 2);
+    t.assert.strictEqual(n[0].name, n[1].name);
+    t.assert.notStrictEqual(n[0].key, n[1].key);
+});
+
+t.test('pickupNeeds is null for an unreadable pool and empty for an empty one', function () {
+    var b = boot([]);
+    t.assert.strictEqual(b.Q.pickupNeeds().length, 0);
+    b.w.broken = true;
+    t.assert.strictEqual(b.Q.pickupNeeds(), null);
+});
+
 // ---- named ---------------------------------------------------------------------
 
 // Installs game.quests.getQuest on the booted host; answer(name) returns the

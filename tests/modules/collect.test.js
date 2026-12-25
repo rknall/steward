@@ -1,7 +1,8 @@
 'use strict';
 
 // Collect clicks map pickups through S.core.pickups and S.core.actions.attempt,
-// up to CLICK_BATCH_MAX targets per plan() (one on a scenario island). Each test builds a viewed zone of fake map objects and
+// up to CLICK_BATCH_MAX targets per plan() (on a scenario island never more of
+// one name than a running quest still needs). Each test builds a viewed zone of fake map objects and
 // plays the queued attempt entries with AC.drive, changing the zone between
 // polls the way the host would after a click.
 //
@@ -14,6 +15,7 @@
 var t = require('../runner');
 var harness = require('../harness');
 var AC = require('../stubs/actions');
+var hostStubs = require('../stubs/host');
 
 var ZONE = 7;
 var HOME = { zone: { isHome: true, homeReady: true } };
@@ -255,18 +257,28 @@ t.test('a scenario island clicks no collectible and no object of a quest that is
     t.assert.strictEqual(queuedAttempts(w).length, 0);
 });
 
-// A quest whose end conditions count the named objects as destroyed.
-function destroyQuest(names, mode) {
+// A quest whose end conditions count the named objects as destroyed. With
+// need ({ key, min, statuses }) it also has what the count is read from: an id,
+// a type-45 trigger per name, min on each end condition and the status vector.
+function destroyQuest(names, mode, need) {
     var q = quest([]);
     q.GetQuestDefinition = function () {
         return {
-            questTriggers_vector: [],
+            questTriggers_vector: need
+                ? names.map(function (n, i) { return { triggerIdx: i, type: 45 }; })
+                : [],
             endConditions_vector: names.map(function (n, i) {
-                return { action_string: 'buildingdestroyed', item_string: n, triggerIdx: i };
+                var end = { action_string: 'buildingdestroyed', item_string: n, triggerIdx: i };
+                if (need) end.min = [].concat(need.min)[i];
+                return end;
             })
         };
     };
     q.mQuestMode = mode;
+    if (need) {
+        q.GetUniqueId = function () { return hostStubs.uid(need.key || 'q1'); };
+        q.mQuestTriggersFinished_vector = need.statuses;
+    }
     return q;
 }
 
@@ -292,7 +304,7 @@ t.test('a scenario island clicks a collectible a running quest counts and still 
     t.assert.strictEqual(w.selected[0], w.made[1]);
 });
 
-t.test('a scenario island clicks one target per plan', function () {
+t.test('a scenario island clicks one target per plan when the need is unreadable', function () {
     var w = boot({
         adventure: true,
         quests: [destroyQuest(['BuildingBucket'], 3)],
@@ -306,6 +318,173 @@ t.test('a scenario island clicks one target per plan', function () {
     scenarioRun(w);
     w.mod.plan(ADVENTURE);
     t.assert.strictEqual(queuedAttempts(w).length, 1);
+});
+
+// n collectibles of one name, on the grids from first on.
+function pile(name, n, first) {
+    var out = [];
+    for (var i = 0; i < n; i++) {
+        out.push({ name: name, grid: first + i, selectable: false, attackable: false, playerId: ZONE });
+    }
+    return out;
+}
+
+// The status entry of an open step with done counted so far.
+function counted(done) {
+    return { status: 0, deltaStart: done };
+}
+
+// A viewed scenario island with a run on it.
+function needIsland(quests, objects) {
+    var w = boot({
+        adventure: true, quests: quests, objects: objects,
+        collectibles: objects.map(function (o) { return o.selectable ? '' : o.name; })
+    });
+    settings(w, { adventureZones: true });
+    scenarioRun(w);
+    return w;
+}
+
+// Plans once and returns how many clicks it started. The queue is dropped
+// unplayed, so every object stays on the map.
+function clicks(w) {
+    w.H.clearQueued();
+    w.mod.plan(ADVENTURE);
+    var n = queuedAttempts(w).length;
+    w.H.clearQueued();
+    return n;
+}
+
+// Clicks of the next plan by object name.
+function clicksByName(w) {
+    w.selected.length = 0;
+    w.H.clearQueued();
+    w.mod.plan(ADVENTURE);
+    settleAll(w);
+    var out = {};
+    w.selected.forEach(function (b) {
+        var n = w.S.core.buildings.name(b);
+        out[n] = (out[n] || 0) + 1;
+    });
+    return out;
+}
+
+t.test('a scenario batch takes no more than the quest still needs, counted or not', function () {
+    [0, 5].forEach(function (done) {
+        var q = destroyQuest(['Bucket'], 3, { min: 7, statuses: [counted(0)] });
+        var w = needIsland([q], pile('Bucket', 7, 10));
+        t.assert.strictEqual(clicks(w), 5, 'first plan, ' + done);
+        q.mQuestTriggersFinished_vector = [counted(done)];
+        t.assert.strictEqual(clicks(w), 2, 'second plan, ' + done);
+    });
+});
+
+t.test('a scenario batch leaves the surplus objects', function () {
+    var w = needIsland([destroyQuest(['Bucket'], 3, { min: 3, statuses: [counted(2)] })], pile('Bucket', 4, 10));
+    t.assert.strictEqual(clicks(w), 1);
+
+    w = needIsland([destroyQuest(['Bucket'], 3, { min: 3, statuses: [counted(0)] })], pile('Bucket', 5, 10));
+    t.assert.strictEqual(clicks(w), 3);
+    t.assert.strictEqual(clicks(w), 1);
+});
+
+t.test('a target that waits for its retry uses none of the scenario batch', function () {
+    var q = destroyQuest(['Bucket'], 3, { min: 3, statuses: [counted(0)] });
+    var w = needIsland([q], pile('Bucket', 5, 10));
+    w.mod.plan(ADVENTURE);
+    t.assert.strictEqual(queuedAttempts(w).length, 3);
+    AC.drive(w.H, {
+        onStep: function () {
+            for (var i = 1; i < 3; i++) {
+                if (w.selected.indexOf(w.made[i]) > -1 && w.buildings.indexOf(w.made[i]) > -1) remove(w, w.made[i]);
+            }
+        }
+    });
+    t.assert.ok(w.buildings.indexOf(w.made[0]) > -1);
+
+    q.mQuestTriggersFinished_vector = [counted(2)];
+    w.selected.length = 0;
+    w.H.clearQueued();
+    w.mod.plan(ADVENTURE);
+    t.assert.strictEqual(queuedAttempts(w).length, 1);
+    settleAll(w);
+    t.assert.strictEqual(w.selected.length, 1);
+    t.assert.strictEqual(w.selected[0], w.made[3]);
+});
+
+t.test('a scenario island clicks one per plan when a part of the need is unreadable', function () {
+    [
+        { min: 7, statuses: [{ status: 0 }] },
+        { min: 7, statuses: undefined },
+        { min: undefined, statuses: [counted(0)] }
+    ].forEach(function (need, i) {
+        var w = needIsland([destroyQuest(['Bucket'], 3, need)], pile('Bucket', 4, 10));
+        t.assert.strictEqual(clicks(w), 1, 'case ' + i);
+    });
+});
+
+t.test('an unreadable read does not forget the clicks already started', function () {
+    var q = destroyQuest(['Bucket'], 3, { min: 7, statuses: [counted(0)] });
+    var w = needIsland([q], pile('Bucket', 8, 10));
+    t.assert.strictEqual(clicks(w), 5);
+    q.mQuestTriggersFinished_vector = [{ status: 0 }];
+    t.assert.strictEqual(clicks(w), 1);
+    q.mQuestTriggersFinished_vector = [counted(0)];
+    t.assert.strictEqual(clicks(w), 1);
+});
+
+t.test('two running quests that need the same name give the larger need', function () {
+    var w = needIsland([
+        destroyQuest(['Bucket'], 3, { key: 'q1', min: 2, statuses: [counted(0)] }),
+        destroyQuest(['Bucket'], 3, { key: 'q2', min: 3, statuses: [counted(0)] })
+    ], pile('Bucket', 5, 10));
+    t.assert.strictEqual(clicks(w), 3);
+});
+
+t.test('one unreadable quest keeps a name that another quest can count at one', function () {
+    var readable = destroyQuest(['Bucket'], 3, { key: 'q1', min: 3, statuses: [counted(0)] });
+    var unreadable = destroyQuest(['Bucket'], 3, { key: 'q2', min: 3, statuses: [{ status: 0 }] });
+    t.assert.strictEqual(clicks(needIsland([readable, unreadable], pile('Bucket', 5, 10))), 1);
+    t.assert.strictEqual(clicks(needIsland([unreadable, readable], pile('Bucket', 5, 10))), 1);
+});
+
+t.test('two needed names share the batch, each within its own need', function () {
+    var w = needIsland([
+        destroyQuest(['Bucket', 'Pick'], 3, { min: [3, 4], statuses: [counted(0), counted(0)] })
+    ], pile('Bucket', 5, 10).concat(pile('Pick', 5, 20)));
+    var first = clicksByName(w);
+    t.assert.strictEqual(first.Bucket, 3);
+    t.assert.strictEqual(first.Pick, 2);
+});
+
+t.test('a closed step still gives one click per plan', function () {
+    var w = needIsland([
+        destroyQuest(['Bucket'], 3, { min: 3, statuses: [{ status: 1, deltaStart: 0 }] })
+    ], pile('Bucket', 2, 10));
+    t.assert.strictEqual(clicks(w), 1);
+    t.assert.strictEqual(clicks(w), 1);
+});
+
+t.test('a new round of the quest and another zone start the need afresh', function () {
+    var q = destroyQuest(['Bucket'], 3, { min: 3, statuses: [{ status: 1, deltaStart: 3 }] });
+    var w = needIsland([q], pile('Bucket', 5, 10));
+    t.assert.strictEqual(clicks(w), 1);
+    q.mQuestTriggersFinished_vector = [counted(0)];
+    t.assert.strictEqual(clicks(w), 3);
+    t.assert.strictEqual(clicks(w), 1);
+
+    w.H.host.game.gi.mCurrentViewedZoneID = ZONE + 1;
+    scenarioRun(w, { zoneId: ZONE + 1 });
+    t.assert.strictEqual(clicks(w), 3);
+});
+
+t.test('a scenario island clicks one click-trigger object of each name per plan', function () {
+    var barrel = crate(7);
+    barrel.name = 'barrel';
+    var w = needIsland([modeQuest(['crate', 'barrel'], 3)], [crate(5), crate(6), barrel]);
+    var got = clicksByName(w);
+    t.assert.strictEqual(got.crate, 1);
+    t.assert.strictEqual(got.barrel, 1);
 });
 
 t.test('a scenario island does not click a named collectible of an unread quest', function () {

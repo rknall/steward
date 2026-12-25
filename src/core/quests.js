@@ -58,7 +58,8 @@
  * skipped, and the trigger status is not read. The caller must narrow the
  * names to host collectibles, because the same action also names buildings
  * that an item destroys. openDestroyNames() is the same list kept only
- * while the condition's trigger is still open.
+ * while the condition's trigger is still open. pickupNeeds() gives, per such
+ * step of the running quests, how many pick-ups are still to do.
  *
  * itemWant() tells whether a started quest still waits for an item to be
  * applied, placed or destroyed, so a caller never sends an item before its
@@ -89,9 +90,9 @@
  * unreadable quest never passes for one with nothing to do. A trigger that fits
  * no known shape is Unknown; its kind is never guessed from a name. The status
  * entry's deltaStart is passed on raw as delta. It counts up what was done for
- * applied and produced steps, for completed adventures and for specialist tasks,
- * and only there: on other kinds a completed trigger and an untouched one can show
- * the same value.
+ * applied and produced steps, for completed adventures, for specialist tasks and
+ * for buildingdestroyed steps, and only there: on other kinds a completed trigger
+ * and an untouched one can show the same value.
  * step.left turns it into how many are still to do. The host's own counts
  * (total, remaining) are no help: for a trigger that points at an end condition
  * remaining is a filler value, and for a payment it is the amount minus the
@@ -542,6 +543,10 @@
     // would report an item as wanted before any sub-quest is started.
     var MAIN_QUEST_MARK = 'Main';
 
+    function isMainQuest(q) {
+        return nameOf(q).indexOf(MAIN_QUEST_MARK) !== -1;
+    }
+
     // The item_string of each buildingdestroyed end condition of the quest.
     // The main quest is skipped because it repeats its sub-quests' conditions
     // and would list an object before its sub-quest runs. Without openOnly the
@@ -550,7 +555,7 @@
     // the client counts as done is dropped, so a caller can tell a pick-up
     // still awaited from a done one (a missing status counts as open).
     function destroyTargetsOf(q, openOnly) {
-        if (nameOf(q).indexOf(MAIN_QUEST_MARK) !== -1) return [];
+        if (isMainQuest(q)) return [];
         var def = definition(q).def;
         var ends = def ? toList(def.endConditions_vector) : null;
         if (!ends) return [];
@@ -578,6 +583,29 @@
     // null when the pool cannot be read.
     function openDestroyNames(opts) {
         return questNames(opts, function (q) { return destroyTargetsOf(q, true); });
+    }
+
+    // One row { name, key, left } per buildingdestroyed step of a running
+    // quest, a closed step included with left 0. key tells the step apart and
+    // is null, as left is, when the quest's id is unreadable; left is also null
+    // when the step's count is. null when the pool cannot be read. The client
+    // counts a pick-up only some time after the object is gone, so the caller
+    // must subtract what it has already sent.
+    function pickupNeeds() {
+        var out = [];
+        var read = questNames({ running: true }, function (q) {
+            // questNames also passes the quests it holds as not running.
+            if (!isRunning(q) || isMainQuest(q)) return [];
+            var key = keyOf(q);
+            var steps = stepsOf(q).steps;
+            for (var i = 0; i < steps.length; i++) {
+                var s = steps[i];
+                if (s.kind !== S.QuestStep.BuildingDestroyed || s.item === null) continue;
+                out.push({ name: s.item, key: key === null ? null : key + ':' + s.idx, left: key === null ? null : s.left });
+            }
+            return [];
+        });
+        return read === null ? null : out;
     }
 
     function inList(list, value) {
@@ -976,7 +1004,9 @@
         if (step.open === null || step.amount === null) return null;
         if (step.kind === S.QuestStep.UnitOwned) return unitsMissing(q, step);
         if (inList(OWNED, step.kind) || isPayStep(step)) return step.amount;
-        if (!isCounted(step)) return null;
+        // A buildingdestroyed entry counts up too, but the kind is not in COUNTED:
+        // that list also decides what the quests window shows as progress.
+        if (!isCounted(step) && step.kind !== S.QuestStep.BuildingDestroyed) return null;
         // An open step without a status has no entry yet: nothing was counted.
         if (step.status === null) return step.amount;
         if (!S.kernel.is.finite(step.delta)) return null;
@@ -1517,6 +1547,7 @@
     S.core.quests.clickNames = clickNames;
     S.core.quests.destroyNames = destroyNames;
     S.core.quests.openDestroyNames = openDestroyNames;
+    S.core.quests.pickupNeeds = pickupNeeds;
     S.core.quests.itemWant = itemWant;
     S.core.quests.stepsOf  = stepsOf;
     S.core.quests.state    = state;
