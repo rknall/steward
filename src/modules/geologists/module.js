@@ -518,7 +518,7 @@
         var count = Math.min(room, picks.length);
 
         for (var p = 0; p < count; p++) {
-            S.kernel.queue.add('geologists.dispatch', picks[p], p === 0 ? 0 : delay);
+            S.kernel.queue.add('geologists.dispatch', picks[p], delay);
         }
         S.kernel.log('geologists', 'queued dispatch for', count, 'geologist(s)' +
             (forQuests > 0 ? ', ' + Math.min(forQuests, count) + ' for quest steps' : ''));

@@ -274,7 +274,7 @@
             var name = c.learn(spec, uidKey);
             S.kernel.queue.add('explorers.dispatch',
                 [uidKey, name, task],
-                i === 0 ? 0 : delay);
+                delay);
             dispatched++;
         }
 
