@@ -1,5 +1,8 @@
 'use strict';
 
+var fs = require('fs');
+var path = require('path');
+var vm = require('vm');
 var t = require('../runner');
 var harness = require('../harness');
 var hostStubs = require('../stubs/host');
@@ -97,6 +100,19 @@ function toggleItem(rootMenu) {
 
 function snapshot(c) { return { menus: c.menus, items: c.items }; }
 
+// The harness captures queue.add, so the real queue is loaded again over it.
+function loadRealQueue(H) {
+    var file = path.join(__dirname, '..', '..', 'src', 'kernel', '60_queue.js');
+    vm.runInContext(fs.readFileSync(file, 'utf8'), H.ctx, { filename: file });
+    H.Steward.kernel.queue.action('noop', function () {});
+}
+
+function enqueue(S, moduleId) {
+    S.kernel._currentModule = moduleId;
+    S.kernel.queue.add('noop', [], 10);
+    S.kernel._currentModule = null;
+}
+
 t.test('init builds the menu once with the module toggle', function () {
     var s = setup();
     var root = s.rootMenu.getItemByName('StewardRoot');
@@ -134,6 +150,51 @@ t.test('quick-toggle click updates the label without a rebuild', function () {
     t.assert.strictEqual(s.H.settings.read('alpha').enabled, false);
     t.assert.strictEqual(item.label, '✕ Alpha');
     t.assert.deepStrictEqual(snapshot(s.counts), before);
+});
+
+// Queued work of `alpha` and another id, with the hook of `alpha` and every
+// cancel recorded in call order.
+function setupQueued() {
+    var s = setup();
+    var S = s.H.Steward;
+    loadRealQueue(s.H);
+    enqueue(S, 'alpha');
+    enqueue(S, 'other');
+    s.calls = [];
+    var cancel = S.kernel.queue.cancelByModule;
+    S.kernel.queue.cancelByModule = function (id) {
+        s.calls.push('cancel ' + id);
+        return cancel(id);
+    };
+    S.kernel.lifecycle.applySettings.alpha = function () { s.calls.push('hook'); };
+    s.depth = function (id) { return S.kernel.queue.depthByModule(id); };
+    return s;
+}
+
+t.test('quick toggle to off cancels the queued work, then runs the hook', function () {
+    var s = setupQueued();
+    toggleItem(s.rootMenu).onSelect();
+    t.assert.deepStrictEqual(s.calls, ['cancel alpha', 'hook']);
+    t.assert.strictEqual(s.depth('alpha'), 0);
+    t.assert.strictEqual(s.depth('other'), 1);
+});
+
+t.test('quick toggle to on cancels nothing and runs no hook', function () {
+    var s = setupQueued();
+    s.H.settings.write('alpha', { enabled: false });
+    toggleItem(s.rootMenu).onSelect();
+    t.assert.strictEqual(s.H.settings.read('alpha').enabled, true);
+    t.assert.deepStrictEqual(s.calls, []);
+    t.assert.strictEqual(s.depth('alpha'), 1);
+});
+
+t.test('quick toggle to off survives a throwing hook', function () {
+    var s = setupQueued();
+    s.H.Steward.kernel.lifecycle.applySettings.alpha = function () { throw new Error('boom'); };
+    var item = toggleItem(s.rootMenu);
+    item.onSelect();
+    t.assert.strictEqual(s.depth('alpha'), 0);
+    t.assert.strictEqual(item.label, '✕ Alpha');
 });
 
 t.test('pause toggle updates its label in place', function () {

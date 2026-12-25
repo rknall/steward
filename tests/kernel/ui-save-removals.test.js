@@ -4,6 +4,9 @@
 // like the client's: an emptied list, a shortened list and a deleted key must
 // reach the store, and a write made while the window was open must survive.
 
+var fs = require('fs');
+var path = require('path');
+var vm = require('vm');
 var t = require('../runner');
 var harness = require('../harness');
 var hostStubs = require('../stubs/host');
@@ -23,6 +26,19 @@ function setup(stored) {
 }
 
 function saved(s, ns) { return plain(s.hs.settings['steward.' + ns]); }
+
+// The harness captures queue.add, so the real queue is loaded again over it.
+function loadRealQueue(H) {
+    var file = path.join(__dirname, '..', '..', 'src', 'kernel', '60_queue.js');
+    vm.runInContext(fs.readFileSync(file, 'utf8'), H.ctx, { filename: file });
+    H.Steward.kernel.queue.action('noop', function () {});
+}
+
+function enqueue(S, moduleId) {
+    S.kernel._currentModule = moduleId;
+    S.kernel.queue.add('noop', [], 10);
+    S.kernel._currentModule = null;
+}
 
 function savedLines(s) {
     return s.H.logs().filter(function (l) {
@@ -141,4 +157,116 @@ t.test('the apply hook runs once per saved namespace', function () {
     s.ui.bufferedSettings('other');
     s.ui.closeDashboard(true);
     assert.deepStrictEqual(calls, ['ex']);
+});
+
+// Queued work of `ex` and `other`, with the hook of `ex` and every cancel
+// recorded in call order.
+function setupQueued(stored) {
+    var s = setup({ ex: stored });
+    loadRealQueue(s.H);
+    enqueue(s.S, 'ex');
+    enqueue(s.S, 'other');
+    s.calls = [];
+    var cancel = s.S.kernel.queue.cancelByModule;
+    s.S.kernel.queue.cancelByModule = function (id) {
+        s.calls.push('cancel ' + id);
+        return cancel(id);
+    };
+    s.S.kernel.lifecycle.applySettings.ex = function () {
+        s.calls.push('hook enabled=' + s.S.kernel.settings.read('ex').enabled);
+    };
+    return s;
+}
+
+function depth(s, id) { return s.S.kernel.queue.depthByModule(id); }
+
+function linesOf(s, level) {
+    return s.H.logs().filter(function (l) { return l.level === level; });
+}
+
+t.test('Save that turns a module off cancels its queued work, then runs its hook', function () {
+    var s = setupQueued({ enabled: true });
+    s.ui.openDashboard();
+    s.ui.bufferedSettings('ex').enabled = false;
+    s.ui.closeDashboard(true);
+    assert.deepStrictEqual(s.calls, ['cancel ex', 'hook enabled=false']);
+    assert.strictEqual(depth(s, 'ex'), 0);
+    assert.strictEqual(depth(s, 'other'), 1);
+});
+
+t.test('Save that turns off a module without a hook cancels its queued work', function () {
+    var s = setupQueued({ enabled: true });
+    delete s.S.kernel.lifecycle.applySettings.ex;
+    s.ui.openDashboard();
+    s.ui.bufferedSettings('ex').enabled = false;
+    s.ui.closeDashboard(true);
+    assert.strictEqual(depth(s, 'ex'), 0);
+    assert.strictEqual(depth(s, 'other'), 1);
+    assert.deepStrictEqual(linesOf(s, 'error'), []);
+});
+
+[
+    { name: 'another key changed', stored: { enabled: true, a: 1 },
+      edit: function (buf) { buf.a = 2; }, hook: 'hook enabled=true' },
+    { name: 'only a nested enabled turned off',
+      stored: { enabled: true, deposits: { X: { enabled: true } } },
+      edit: function (buf) { buf.deposits.X.enabled = false; }, hook: 'hook enabled=true' },
+    { name: 'the module turned on', stored: { enabled: false },
+      edit: function (buf) { buf.enabled = true; }, hook: 'hook enabled=true' },
+    { name: 'a key changed while the module is off', stored: { enabled: false, a: 1 },
+      edit: function (buf) { buf.a = 2; }, hook: 'hook enabled=false' },
+    { name: 'a namespace without enabled', stored: { a: 1 },
+      edit: function (buf) { buf.a = 2; }, hook: 'hook enabled=undefined' }
+].forEach(function (c) {
+    t.test('Save cancels nothing and runs the hook once: ' + c.name, function () {
+        var s = setupQueued(c.stored);
+        s.ui.openDashboard();
+        c.edit(s.ui.bufferedSettings('ex'));
+        s.ui.closeDashboard(true);
+        assert.deepStrictEqual(s.calls, [c.hook]);
+        assert.strictEqual(depth(s, 'ex'), 1);
+    });
+});
+
+t.test('a module turned on while the window is open is not cancelled by Save', function () {
+    var s = setupQueued({ enabled: false, a: 1 });
+    s.ui.openDashboard();
+    s.ui.bufferedSettings('ex').a = 2;
+    s.H.settings.write('ex', { enabled: true });
+    s.ui.closeDashboard(true);
+    assert.deepStrictEqual(s.calls, ['hook enabled=true']);
+    assert.strictEqual(depth(s, 'ex'), 1);
+});
+
+t.test('a module turned off while the window is open is not cancelled by Save', function () {
+    var s = setupQueued({ enabled: true, a: 1 });
+    s.ui.openDashboard();
+    s.ui.bufferedSettings('ex').a = 2;
+    s.H.settings.write('ex', { enabled: false });
+    s.ui.closeDashboard(true);
+    assert.deepStrictEqual(s.calls, ['hook enabled=false']);
+    assert.strictEqual(depth(s, 'ex'), 1);
+});
+
+t.test('a Save the store refuses cancels nothing and runs no hook', function () {
+    var s = setupQueued({ enabled: true });
+    s.S.kernel.settings.replace = function () { return false; };
+    s.ui.openDashboard();
+    s.ui.bufferedSettings('ex').enabled = false;
+    s.ui.closeDashboard(true);
+    assert.deepStrictEqual(s.calls, []);
+    assert.strictEqual(depth(s, 'ex'), 1);
+});
+
+t.test('a throwing hook leaves the Save done and the queued work cancelled', function () {
+    var s = setupQueued({ enabled: true });
+    s.S.kernel.lifecycle.applySettings.ex = function () { throw new Error('boom'); };
+    s.ui.openDashboard();
+    s.ui.bufferedSettings('ex').enabled = false;
+    s.ui.closeDashboard(true);
+    assert.strictEqual(depth(s, 'ex'), 0);
+    assert.deepStrictEqual(saved(s, 'ex'), { enabled: false });
+    var errors = linesOf(s, 'error');
+    assert.deepStrictEqual(errors.map(function (l) { return l.category; }), ['lifecycle']);
+    assert.deepStrictEqual(savedLines(s), ['ex']);
 });

@@ -181,7 +181,9 @@ The kernel paces action execution. One `plan` call can enqueue dozens of actions
 
 ### Cancelling on disable
 
-When your module exposes an "off" switch, drop pending queued actions immediately. Then users do not see your work continue for tens of seconds after they disable you:
+If your module has a top-level `enabled` setting, the quick toggle and Save need no code from you. When the user turns the module off there, the kernel drops its queued actions. If your own menu item writes `enabled`, call `S.kernel.lifecycle.applyStored(id, wasEnabled)` after the write.
+
+If your module holds other state, such as needs in the demand ledger, release it in the function that you register as `S.kernel.lifecycle.applySettings.<id>`. If a sub-switch of your module has pending actions, drop them in the same function:
 
 ```js
 S.kernel.queue.cancelByModule('your-module-id');
