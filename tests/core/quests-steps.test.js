@@ -57,6 +57,40 @@ function column(r, key) {
 
 // ---- mapping -----------------------------------------------------------------
 
+// The trigger of BuffQuestSaveTheDeers_Sub6, and of a closed step of another quest, as the
+// game gives them: [deposit, amount, status, delta] and the open, left expected.
+[
+    ['Meat', 16000, 0, 0, true, 16000],
+    ['Meat', 16000, 0, 100, true, 15900],
+    ['Meat', 16000, 1, 16000, false, 0],
+    ['Salpeter', 500, 1, 3600, false, 0]
+].forEach(function (row) {
+    t.test('a trigger to refill ' + row[0] + ' at ' + row[3] + ' of ' + row[1] + ' is a step to use refills', function () {
+        var b = boot([]);
+        var s = b.Q.stepsOf(quest({
+            triggers: [{ triggerIdx: 0, type: 32, condition: 14, name_string: row[0], amount: row[1] }], ends: [],
+            statuses: [{ status: row[2], deltaStart: row[3] }]
+        })).steps[0];
+        t.assert.strictEqual(s.kind, b.S.QuestStep.BuffApplied);
+        t.assert.strictEqual(s.item, b.S.core.deposits.refill.TYPE);
+        t.assert.strictEqual(b.Q.refillText(s), row[0]);
+        t.assert.strictEqual(s.amount, row[1]);
+        t.assert.strictEqual(s.open, row[4]);
+        t.assert.strictEqual(s.left, row[5]);
+    });
+});
+
+t.test('the deposit of a step with an end condition is in its type text', function () {
+    var b = boot([]);
+    var s = b.Q.stepsOf(quest({
+        triggers: [{ triggerIdx: 0, type: 45, condition: 0, name_string: '', amount: 0 }],
+        ends: [{ triggerIdx: 0, action_string: 'buffapplied', item_string: 'FillDeposit', min: 200, type_string: 'Fish' }],
+        statuses: [{ status: 0, deltaStart: 0 }]
+    })).steps[0];
+    t.assert.strictEqual(s.item, b.S.core.deposits.refill.TYPE);
+    t.assert.strictEqual(b.Q.refillText(s), 'Fish');
+});
+
 [
     [1, 9, 'ClickObject'],
     [1, 3, 'BuildingOwned'],
@@ -78,6 +112,7 @@ function column(r, key) {
     [16, 3, 'FriendBuffed'],
     [34, 29, 'SpecialistTask'],
     [34, 14, 'Unknown'],
+    [32, 3, 'Unknown'],
     [18, 0, 'Paid'],
     [1, 12, 'Unknown'],
     [2, 99, 'Unknown'],

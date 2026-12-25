@@ -29,8 +29,9 @@
         quests: {},
 
         // Whether what quests ask for is made (quest items, ordinary buffs to make or
-        // to apply, and units), and whether quest items and the ordinary buffs a step
-        // asks to apply are used. Without apply no buff is made just to be used.
+        // to apply, and units), and whether quest items, the ordinary buffs a step
+        // asks to apply and the refills it asks to put on deposits are used. Without
+        // apply no buff is made just to be used.
         produce: true,
         apply: true,
 

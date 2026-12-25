@@ -775,6 +775,20 @@
         catch (e) { return false; }
     }
 
+    // Whether the building works without taking anything from its deposit (an
+    // endless mine: amountRemoved 0), so the game refuses a refill there. False for
+    // a building without a ResourceCreation, which draws on no deposit; null when
+    // the definition cannot be read.
+    function takesNothing(b) {
+        if (noResourceCreation(b)) return false;
+        try {
+            var def = creationDef(name(b));
+            var a = def ? def.amountRemoved : null;
+            if (a === 0) return true;
+            return (S.kernel.is.finite(a) && a > 0) ? false : null;
+        } catch (e) { return null; }
+    }
+
     // Whether a queue building is producing, from the production core's queue
     // reader, looked up at call time because that core loads after this file.
     // True or false; null when the reader is missing, throws or answers
@@ -981,6 +995,7 @@
         MISSING_INPUT_STATE: MISSING_INPUT_STATE,
         productionState:   productionState,
         depositGrid:       depositGrid,
+        takesNothing:      takesNothing,
         isSelectable:      isSelectable,
 
         // state predicates

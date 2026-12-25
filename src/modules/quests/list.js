@@ -130,6 +130,21 @@
         return null;
     }
 
+    // The deposit a step that names the item of every refill is for: false for a step
+    // with another item, null when unreadable, '' when the step takes any deposit or
+    // several.
+    function refillName(step) {
+        if (step.item !== S.core.deposits.refill.TYPE) return false;
+        var text = S.core.quests.refillText(step);
+        if (typeof text !== 'string') return null;
+        return text.indexOf(',') >= 0 || text.indexOf('*') >= 0 ? '' : S.kernel.is.trim(text);
+    }
+
+    // refillName() of a step that asks to use refills, false for every other step.
+    function refillOf(step) {
+        return step.kind === S.QuestStep.BuffApplied ? refillName(step) : false;
+    }
+
     // The entry with this id, or null.
     function byId(id) {
         for (var i = 0; i < LIST.length; i++) {
@@ -144,5 +159,7 @@
     S.modules.quests.isBuffToMake = isBuffToMake;
     S.modules.quests.makePagesText = makePagesText;
     S.modules.quests.depositOf = depositOf;
+    S.modules.quests.refillName = refillName;
+    S.modules.quests.refillOf = refillOf;
 
 }(Steward));

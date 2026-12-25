@@ -2198,3 +2198,46 @@ t.test('reaches: the Workyard token matches only when the caller says workyard',
     assert.strictEqual(s.buffs.reaches('ByWorkyard', 'IronMine'), false);
     assert.strictEqual(s.buffs.reaches('Elsewhere', 'IronMine', true), false);
 });
+
+t.test('stackRead and sendStack: the stack of one resource that holds the amount', function () {
+    var stock = [
+        { type: 'Fill', resource: 'Fish', amount: 900, uid: '1' },
+        { type: 'Fill', resource: 'Meat', amount: 60, uid: '2' },
+        { type: 'Fill', resource: 'Meat', amount: 200, uid: '3' }
+    ];
+    var s = setup({ buffs: stock });
+    AC.wire(s.H);
+    var sent = [];
+    s.S.core.packets.sendAction = function (id, p1, grid, amount, uid) {
+        sent.push([id, p1, grid, amount, s.S.core.packets.uidKey(uid)]);
+        return true;
+    };
+    var r = s.buffs.stackRead('Fill', 'Meat', 100);
+    assert.strictEqual(r.refusal, null);
+    assert.strictEqual(r.stock, 260);
+    assert.strictEqual(r.entry.amount, 200);
+    assert.strictEqual(s.buffs.sendStack(r, 77, 100), true);
+    assert.deepStrictEqual(sent, [[61, 0, 77, 100, s.S.core.packets.uidKey(hostStubs.uid('3'))]]);
+    // No single stack holds it: the sum is still told, and nothing goes out.
+    r = s.buffs.stackRead('Fill', 'Meat', 250);
+    assert.strictEqual(r.stock, 260);
+    assert.strictEqual(r.entry, null);
+    assert.strictEqual(s.buffs.sendStack(r, 77, 250), s.S.core.actions.NOT_SENT);
+    assert.strictEqual(sent.length, 1);
+    assert.strictEqual(s.buffs.itemRead('Fill').stock, 0, 'an entry bound to a resource is no plain item');
+});
+
+t.test('definedResource: the text, also an empty one, null when it cannot be read', function () {
+    var s = setup({ buffDefs: {
+        Meat: { GetResourceName_string: function () { return 'Meat'; } },
+        Any: { GetResourceName_string: function () { return ''; } },
+        Odd: { GetResourceName_string: function () { return undefined; } },
+        Throws: { GetResourceName_string: function () { throw new Error('boom'); } },
+        Bare: {}
+    } });
+    assert.strictEqual(s.buffs.definedResource('Meat'), 'Meat');
+    assert.strictEqual(s.buffs.definedResource('Any'), '');
+    ['Odd', 'Throws', 'Bare', 'Missing'].forEach(function (n) {
+        assert.strictEqual(s.buffs.definedResource(n), null, n);
+    });
+});

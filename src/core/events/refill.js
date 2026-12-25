@@ -5,7 +5,8 @@
  * must be refilled with deposit units before the event's shop phase ends.
  * This file holds the arithmetic and the host reads that feed it; the
  * dashboard section in modules/eventcalc only renders the result. Nothing
- * here sends a server action or queues work.
+ * here sends a server action or queues work. The action that puts refill units
+ * on a deposit is core/deposits/refill.js; the two share only the word.
  *
  * Formula (event wiki calculator, same totals as autoTSO
  * user_auto.js:4494-4522 calculateDeposits): one production cycle costs the

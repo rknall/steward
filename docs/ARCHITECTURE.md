@@ -38,7 +38,7 @@ Steward
 │   ├── zone
 │   ├── buildings
 │   ├── specialists     ← lookup, dispatch, picks, general orders (move, attack, star, send to zone), send guard
-│   ├── deposits
+│   ├── deposits        ← deposit reads, geologist deposit types, refills from the star menu
 │   ├── packets
 │   ├── pickups        ← quest objects and collectibles, click action
 │   ├── tributes       ← bonus-building tributes: state and collect click
@@ -49,7 +49,7 @@ Steward
 │   ├── adventures      ← adventure definitions, own adventures, close action
 │   ├── army            ← troop pool, squads, supply plan, raise and unload actions
 │   ├── battles         ← battle-file loader and validator
-│   ├── breaker         ← run counter and probe cooldown; named instances (send guard, mining buffs, mining builds, production orders and buffs, quest buffs)
+│   ├── breaker         ← run counter and probe cooldown; named instances (send guard, mining buffs, mining builds, production orders and buffs, quest buffs and refills)
 │   ├── buffing         ← shared building-buff engine: verified apply, per-grid hold, breaker; one instance per owner (mining, production, quests)
 │   ├── buffs           ← buff stock and definitions; actions speed, camp, population, map, building
 │   ├── construction    ← building placement and upgrade action defs, verified on the grid

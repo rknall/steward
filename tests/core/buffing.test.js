@@ -168,6 +168,32 @@ t.test('a verified apply logs the host names with their keys', function () {
         ['buffed', 'T:Bakery (Bakery)', 'on grid', 4, 'with', 'T:Fish (Fish)']);
 });
 
+t.test('judge uses the texts of the caller in every line, and the names without them', function () {
+    function said(texts) {
+        var env = setup();
+        env.H.host.loca.GetText = function (c, k) { return 'T:' + k; };
+        [{ status: R(env).Verified, sends: 1 }, unseen(env), { status: R(env).Failed, sends: 0, reason: 'threw' },
+            { status: R(env).Refused, sends: 0, reason: 'blocked' }].forEach(function (r) {
+            env.e.judge(4, 'Meat', 'Fish', texts)(r);
+        });
+        return ['log', 'warn', 'debug'].map(function (level) {
+            return lines(env, level).map(function (l) { return l.args.join(' '); });
+        }).reduce(function (a, b) { return a.concat(b); });
+    }
+    t.assert.deepStrictEqual(said({ target: 'Meat deposit', buff: 'refill of 9 units', done: 'refilled it' }), [
+        'refilled it',
+        'refill of 9 units on Meat deposit grid 4 was not seen to apply — holding the grid',
+        'refill of 9 units on Meat deposit grid 4 failed: threw — holding the grid',
+        'refill of 9 units on Meat deposit grid 4 refused: blocked'
+    ]);
+    t.assert.deepStrictEqual(said(undefined), [
+        'buffed T:Meat (Meat) on grid 4 with T:Fish (Fish)',
+        'T:Fish (Fish) on T:Meat (Meat) grid 4 was not seen to apply — holding the grid',
+        'T:Fish (Fish) on T:Meat (Meat) grid 4 failed: threw — holding the grid',
+        'T:Fish (Fish) on T:Meat (Meat) grid 4 refused: blocked'
+    ]);
+});
+
 // ---- claims between engines -------------------------------------------------
 
 // setup() plus a second engine and one clock for the breakers and the claims.
@@ -331,4 +357,22 @@ t.test('foreignClaims lists the grids of another script, empty on a failed read'
     t.assert.deepStrictEqual(JSON.parse(JSON.stringify(env.S.core.buffing.foreignClaims())), { 7: true, 9: true });
     env.S.kernel.foreign.busyGrids = function () { throw new Error('boom'); };
     t.assert.deepStrictEqual(JSON.parse(JSON.stringify(env.S.core.buffing.foreignClaims())), {});
+});
+
+t.test('eligibleAt asks no building: Ok claims, a hold or foreign claim skips, an open breaker stops', function () {
+    var env = setup();
+    var V = env.S.BuffVerdict;
+    env.S.core.buildings.grid = env.S.core.buildings.buffBlock = function () { throw new Error('asked a building'); };
+    var other = env.S.core.buffing.create({ category: 'other' });
+    t.assert.strictEqual(env.e.eligibleAt(5, {}, null), V.Ok);
+    t.assert.strictEqual(other.eligibleAt(5), V.Skip, 'claimed by the first engine');
+    t.assert.strictEqual(env.e.eligibleAt(null, {}), V.Skip);
+    t.assert.strictEqual(env.e.eligibleAt(6, { 6: true }), V.Skip);
+    t.assert.strictEqual(env.e.eligibleAt(7, {}, function () { return 'why'; }), V.Skip);
+    t.assert.strictEqual(env.e.eligibleAt(7, {}, function () { return null; }), V.Ok);
+    env.e.holds()[8] = env.T + 1;
+    t.assert.strictEqual(env.e.eligibleAt(8, {}), V.Skip);
+    env.e.breaker.admit = function () { return 0; };
+    t.assert.strictEqual(env.e.eligibleAt(9, {}), V.Stop);
+    t.assert.strictEqual(other.eligibleAt(9), V.Ok, 'a stop claims nothing');
 });
