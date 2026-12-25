@@ -75,8 +75,9 @@
         // trait recommending something specific (vanilla Explorer,
         // Experienced Explorer, off-event Fluffy Butte). Stored as an
         // ExplorerTask enum value (see kernel/15_enums.js). Null falls
-        // back to ExplorerTask.Prolonged (the "rule of thumb: longer is
-        // better off-event" baseline). Honours all subtask choices —
+        // back to the longest treasure search the player level allows (the
+        // "rule of thumb: longer is better off-event" baseline). A stored
+        // task above the player level is ignored. Honours all subtask choices —
         // treasure or adventure — so users can route vanilla explorers
         // to adventures if they prefer.
         defaultTask: null,

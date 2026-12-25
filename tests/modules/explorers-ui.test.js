@@ -301,6 +301,18 @@ t.test('the live table tags a restricted explorer and offers the Restricted filt
     t.assert.strictEqual(labels[labels.length - 1], 'Restricted 1');
 });
 
+t.test('the live table shows the search the player level allows', function () {
+    var H = bootKinds(45);
+    var c = H.Steward.core.specialists;
+    var E = H.Steward.ExplorerTask;
+    // bootKinds mounts "Anna" alone, so the only row is hers.
+    var $rows = render(H).find('tbody tr');
+    var row = $rows.eq(0).text();
+    t.assert.strictEqual($rows.length, 1);
+    t.assert.ok(row.indexOf(c.taskLabel(E.EvenLonger)) >= 0, 'EvenLonger in: ' + row);
+    t.assert.ok(row.indexOf(c.taskLabel(E.Prolonged)) < 0, 'no Prolonged in: ' + row);
+});
+
 t.test('an explorer whose allowed set cannot be sent shows the idle text', function () {
     var H = bootKinds(1);
     var E = H.Steward.ExplorerTask;

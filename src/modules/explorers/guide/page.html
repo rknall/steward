@@ -48,11 +48,11 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>On the <strong>Explorers</strong> tab, open the <strong>Default task</strong> list.</li>
-      <li>Select a search. To go back to the longest treasure search, select <strong>Auto (Prolonged baseline)</strong>.</li>
+      <li>Select a search. To go back to the longest treasure search that your player level allows, select <strong>Auto (Prolonged baseline)</strong>.</li>
       <li>Click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Explorers without a trait recommendation, and treasure explorers outside an event, use your choice. The list names the game's own searches, treasure and adventure.</dd>
+    <dd>Explorers without a trait recommendation, and treasure explorers outside an event, use your choice. If your player level does not allow that search, steward ignores your choice. The list names the game's own searches, treasure and adventure.</dd>
   </dl>
 </div>
 
@@ -128,9 +128,11 @@
   <li>In mode <strong>Template</strong>, the task the imported template gives that explorer (see <code>template</code> below). During a treasure event it pauses, and then the rules below apply.</li>
   <li>The allowed searches you set for that explorer's kind (see <code>kinds</code> below). Steward chooses one of them. If none can be sent, the explorer stays idle and steward does not try the later rules.</li>
   <li>The default the game itself holds for that explorer type, if you set one in the game and the explorer can run it. While a treasure event drops items and <strong>Treasure during events</strong> and <strong>Event searches over game defaults</strong> are on, steward skips this rule and applies the event rule below instead.</li>
-  <li>The explorer's trait. An explorer that leans toward adventures gets the longest adventure search. During a treasure event, one that leans toward treasure gets the search with the best items per hour. Otherwise, it gets a skill search it has learned. If it has learned none, it gets your <strong>Default task</strong> if that is a treasure search, otherwise the longest treasure search.</li>
-  <li>An explorer without a trait gets your <strong>Default task</strong>, then the game's global default (ignored when unset or not runnable by that explorer), then the longest treasure search.</li>
+  <li>The explorer's trait. An explorer that leans toward adventures gets the longest adventure search that your player level allows. If your level allows no adventure search (levels 8 to 25), it gets the longest treasure search that your level allows. During a treasure event, one that leans toward treasure gets the search with the best items per hour. Otherwise, it gets a skill search it has learned. If it has learned none, it gets your <strong>Default task</strong> if that is a treasure search that your level allows. Otherwise, it gets the longest treasure search that your level allows.</li>
+  <li>An explorer without a trait gets your <strong>Default task</strong>, then the game's global default (ignored when unset or not runnable by that explorer), then the longest treasure search that your level allows. Steward ignores a <strong>Default task</strong> that your level does not allow.</li>
 </ol>
+
+<p>If steward cannot read your player level, or your level allows no search, rules 5 and 6 apply no level limit.</p>
 
 <p>During a treasure event that drops items, with <strong>Treasure during events</strong> on, only these count as your own setting and keep winning: a fixed task by name, and the allowed searches of a kind you stored yourself with <strong>Also during event season</strong> on. A suggested kind set also applies, but only with its event treasure searches. The game's per-type default counts only when <strong>Event searches over game defaults</strong> is off. The explorer's trait, your <strong>Default task</strong> and the game's global default never count as overrides during such an event. If no fixed task, kind set or per-type default applies to an explorer, steward sends it on the best event treasure search it can run. Template mode pauses during the event.</p>
 
@@ -167,9 +169,9 @@
 
 <div class="ug-set">
   <h3><code>defaultTask</code></h3>
-  <p class="ug-def">Default: Auto (the longest treasure search)</p>
-  <p>The <strong>Default task</strong> list: the search for explorers with no trait recommendation. You may choose a treasure or an adventure search. Searches that need a learned skill are not in the list, because steward uses them for the explorers that have the skill.</p>
-  <p><em>Change it when</em> your plain explorers should do something other than the longest treasure search.</p>
+  <p class="ug-def">Default: Auto (the longest treasure search that your level allows)</p>
+  <p>The <strong>Default task</strong> list: the search for explorers with no trait recommendation. You may choose a treasure or an adventure search. Searches that need a learned skill are not in the list, because steward uses them for the explorers that have the skill. If your player level does not allow your choice, steward ignores it.</p>
+  <p><em>Change it when</em> your plain explorers should do something other than the longest treasure search that your level allows.</p>
 </div>
 
 <div class="ug-set">

@@ -227,3 +227,39 @@ t.test('#208: during the event an unmarked adventure-only row sends an event tre
     t.assert.strictEqual(sends[0], q);
     t.assert.strictEqual(skipLines(H).length, 0);
 });
+
+// Plans one explorer with no kind set, then fires the queued action. Returns
+// the queued task, the module's pick and what the action sent.
+function planAndSend(level) {
+    var H = boot(level);
+    var c = H.Steward.core.specialists;
+    var sends = [];
+    c.send = function (spec, task) { sends.push(task); return true; };
+    var spec = explorer(H, { name: 'one', uid: 'e1' });
+    mount(H, [spec]);
+    writeSettings(H, {});
+    var fire = dispatchAction(H);
+
+    H.module('explorers').plan({ zone: { isHome: true } });
+    t.assert.strictEqual(H.queued().length, 1);
+    var params = H.queued()[0].params;
+    var picked = H.Steward.modules.explorers.pick(spec).task;
+    fire(params);
+
+    return { T: H.Steward.ExplorerTask, queued: params[2], picked: picked, sends: sends };
+}
+
+t.test('plan and send use the longest search the player level allows', function () {
+    var r = planAndSend(45);
+    t.assert.strictEqual(r.queued, r.T.EvenLonger);
+    t.assert.strictEqual(r.picked, r.queued);
+    t.assert.strictEqual(r.sends.length, 1);
+    t.assert.strictEqual(r.sends[0], r.queued);
+});
+
+t.test('an unreadable level still plans and sends the longest search', function () {
+    var r = planAndSend(0);
+    t.assert.strictEqual(r.queued, r.T.Prolonged);
+    t.assert.strictEqual(r.sends.length, 1);
+    t.assert.strictEqual(r.sends[0], r.T.Prolonged);
+});

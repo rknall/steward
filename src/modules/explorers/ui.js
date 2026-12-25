@@ -381,7 +381,8 @@
 
     // Build dropdown options for the "Default task" picker. Values are
     // ExplorerTask enum strings (matching `core/specialists.taskLabel`).
-    // Empty value = "use Steward's longest-available baseline (Prolonged)".
+    // Empty value = "use Steward's baseline": the longest treasure search
+    // the player level allows.
     // Skill-locked variants (Erudite/BeanACollada) are intentionally
     // omitted — they only apply to explorers who learned the skill, and
     // pickTask routes those automatically. The list is core's unskilled

@@ -23,6 +23,8 @@
  *   - familyFromBias / pickAdventureSubtask / bestTaskForEvent /
  *     activeEventContext / forceTreasureOnEventsEnabled /
  *     eventBeatsHostDefaultEnabled / userDefaultTask
+ *   - runnableTasks / longestIn — the searches the player's level and the
+ *     explorer's skills allow, and the longest of them in a family
  *   - isEventTreasureTask / eventTreasureAllowed / eventRoutingOn /
  *     eventTreasurePick — the event routing: while a treasure event drops
  *     items, an explorer without a user override is sent only on an event
@@ -875,14 +877,25 @@
         return null;
     }
 
-    // Pick the best subtask within the adventure family. VeryLong is
-    // the longest available variant — "rule of thumb: longer is better"
-    // off-event (every adventure trait we've audited boosts every
-    // FindAdventureZone* variant equally). Per-explorer refinements
+    // The last entry of `tasks` that passes `test`, else null. The core task
+    // order has the longest search last within a family, so on such a list
+    // this is the longest search that passes.
+    function longestIn(tasks, test) {
+        for (var i = tasks.length - 1; i >= 0; i--) {
+            if (test(tasks[i])) return tasks[i];
+        }
+        return null;
+    }
+
+    // Pick the best subtask within the adventure family: the longest
+    // adventure search in `runnable` (runnableTasks) — "rule of thumb:
+    // longer is better" off-event (every adventure trait we've audited
+    // boosts every FindAdventureZone* variant equally). Null when the
+    // player's level allows no adventure search. Per-explorer refinements
     // (e.g. Nora's `+1` on Long/VeryLong specifically) plug in here
     // when worth the complexity.
-    function pickAdventureSubtask(/* explorer */) {
-        return S.ExplorerTask.AdventureZoneVeryLong;
+    function pickAdventureSubtask(runnable) {
+        return longestIn(runnable, function (t) { return taskFamilyOf(t) === 'adventure'; });
     }
 
     // Map an ExplorerTask enum value to its family ('treasure' /
@@ -908,27 +921,37 @@
         return indexOfValue(c.unskilledTasks(), task) !== -1;
     }
 
-    // The event treasure searches `spec` can run now, in the core task
-    // order (longest last). The player's level gates them (availableTasks);
-    // when that leaves none, as when the level is unreadable and reads 0,
-    // every event treasure search is listed and the host refuses a gated
-    // one, as it does without this list. The pick (eventTreasurePick) and
-    // the estimate (estimateEventItems) both rate this list, so they agree.
-    function eventTreasureAllowed(spec) {
+    // The searches a pick for `spec` may choose, in the core task order
+    // (longest last within a family). The player's level gates them
+    // (availableTasks). When that leaves no search that needs no skill, as
+    // when the level is unreadable and reads 0, every search is listed and
+    // the host refuses a gated one, so an unreadable level never stops the
+    // sends. The test is on the unskilled searches, not on an empty list: a
+    // learned skill search has no level gate and is listed at level 0 too.
+    function runnableTasks(spec) {
         var c = S.core.specialists;
-        var out = [];
         var avail = [];
+        var unskilled = [];
         try { avail = c.availableTasks(spec) || []; }
         catch (e) { avail = []; }
+        try { unskilled = c.unskilledTasks() || []; }
+        catch (e) { unskilled = []; }
         for (var i = 0; i < avail.length; i++) {
-            if (isEventTreasureTask(avail[i])) out.push(avail[i]);
+            if (indexOfValue(unskilled, avail[i]) !== -1) return avail;
         }
-        if (out.length) return out;
-        var all = [];
-        try { all = c.unskilledTasks() || []; }
-        catch (e) { all = []; }
-        for (var j = 0; j < all.length; j++) {
-            if (isEventTreasureTask(all[j])) out.push(all[j]);
+        try { return c.explorerTasks() || []; }
+        catch (e) { return []; }
+    }
+
+    // The event treasure searches `spec` can run now, in the core task
+    // order (longest last): those among runnableTasks, so an unreadable
+    // level lists every one of them. The pick (eventTreasurePick) and the
+    // estimate (estimateEventItems) both rate this list, so they agree.
+    function eventTreasureAllowed(spec) {
+        var tasks = runnableTasks(spec);
+        var out = [];
+        for (var i = 0; i < tasks.length; i++) {
+            if (isEventTreasureTask(tasks[i])) out.push(tasks[i]);
         }
         return out;
     }
@@ -980,25 +1003,32 @@
         //      override (user explicitly chose, respected whenever the
         //      explorer can run it; a task it cannot run is skipped).
         //   2. Trait-aware family selection via biasFromTrait:
-        //        - adventure family → AdventureZoneVeryLong (longest)
+        //        - adventure family → the longest adventure search the
+        //          player's level allows, else the baseline of step 3
         //        - treasure family + treasure-event live → bestTaskForEvent
         //          (best items/hour, or a task within EVENT_BONUS_BAND of
         //          it with more trait bonus rolls)
         //        - treasure family off-event → Erudite/BeanACollada
-        //          when learned, else Prolonged (longest treasure)
+        //          when learned, else explorers.defaultTask when it is a
+        //          treasure search the explorer can run, else the baseline
         //   3. Vanilla / null-family fallback chain:
-        //        - explorers.defaultTask — steward's own default
+        //        - explorers.defaultTask — steward's own default, when
+        //          the explorer can run it
         //        - mainSettings.explDefTask — host's global default, when
         //          the explorer can run it
-        //        - ExplorerTask.Prolonged — longest-available baseline
+        //        - baseline — the longest unskilled treasure search the
+        //          player's level allows
+        //
+        // "Can run" in the explorers.defaultTask lines and "allows" mean
+        // runnableTasks, which lists every search when the level is
+        // unreadable.
         //
         // Cooldown ("_Shop only, no _Content") is treated as no event
         // by activeEventContext — anyTreasureEvent stays false, the
         // event routing stays off, and bestTaskForEvent never runs.
         // Adventure-biased traits stay on adventures.
         var c = S.core.specialists;
-        var baseline = S.ExplorerTask.Prolonged;
-        if (!explorer) return baseline;
+        if (!explorer) return S.ExplorerTask.Prolonged;
         if (!ctx) ctx = activeEventContext();
         var eventRouting = eventRoutingOn(ctx);
 
@@ -1019,6 +1049,11 @@
         // 0. Event routing: an event treasure search only.
         if (eventRouting) return eventTreasurePick(explorer, ctx);
 
+        // Steps 2 and 3 choose from the searches the explorer can run.
+        // Prolonged stands in only when the core task list is unavailable.
+        var runnable = runnableTasks(explorer);
+        var baseline = longestIn(runnable, isEventTreasureTask) || S.ExplorerTask.Prolonged;
+
         // 2. Trait-aware selection. The live events go to biasFromTrait
         //    (event-gated effects) and to bestTaskForEvent (the items/hour
         //    pick). No treasure boost: with the event routing on, step 0
@@ -1028,7 +1063,9 @@
         });
 
         if (family === 'adventure') {
-            return pickAdventureSubtask(explorer);
+            // The adventure searches start at a higher level than the
+            // treasure ones; below it a treasure search still earns loot.
+            return pickAdventureSubtask(runnable) || baseline;
         }
 
         if (family === 'treasure') {
@@ -1057,24 +1094,27 @@
             } catch (e) { /* ignore */ }
             // Treasure-family fallback when no event is live. Honour
             // the user's configured default task if they've chosen one
-            // (explorers.defaultTask), otherwise return the
-            // longest treasure variant per the "rule of thumb: longer
-            // is better off-event" decision in docs/traits/EXPLORER.md. The
+            // (explorers.defaultTask) and the explorer can run it,
+            // otherwise return the longest treasure variant the player's
+            // level allows, per the "rule of thumb: longer is better
+            // off-event" decision in docs/traits/EXPLORER.md. The
             // host global default is intentionally NOT consulted here:
             // a trait explorer's pick comes from the algorithm, and the
             // global applies only to explorers with no trait family.
             var userTreasure = userDefaultTask();
-            if (userTreasure && taskFamilyOf(userTreasure) === 'treasure') {
+            if (userTreasure && taskFamilyOf(userTreasure) === 'treasure' &&
+                indexOfValue(runnable, userTreasure) !== -1) {
                 return userTreasure;
             }
-            return S.ExplorerTask.Prolonged;
+            return baseline;
         }
 
         // 3. Vanilla / null-family fallback. No trait → no algorithmic
         //    preference; honour the user's default first, then host
-        //    global, then the longest-available baseline.
+        //    global (each only when the explorer can run it), then the
+        //    longest treasure search the player's level allows.
         var userDefault = userDefaultTask();
-        if (userDefault) return userDefault;
+        if (userDefault && indexOfValue(runnable, userDefault) !== -1) return userDefault;
         if (S.kernel.host) {
             var globalPair = S.kernel.host.explDefTaskGlobal();
             var fromHostGlobal = globalPair ? c.rawToExplorerTask(globalPair[0], globalPair[1]) : null;
