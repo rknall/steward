@@ -3,8 +3,9 @@
  *
  * Read-only dump of what the tribute feature decides on, for the home island:
  * per tribute building (Christmas Tree, Balloon Market, Flying House, Ghost
- * Ship) the placed count, the collectible flag, each instance's grid,
- * selectable flag, owner and level, and for the first instance the members
+ * Ship, Smokehouse Mini) the placed count, the collectible flag, each
+ * instance's grid, selectable flag, owner and level, and for the first
+ * instance the members
  * that could carry a readiness flag; every pool quest that looks like a
  * tribute timer with its mode, state and end conditions; both timer-quest
  * lookups per kind; the state the tribute list derives; and the star-menu

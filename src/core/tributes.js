@@ -3,7 +3,8 @@
  * tribute every few days, their state, and the click that takes one.
  *
  * kinds() is the one list of tribute buildings, built from the S.Building
- * enum: Christmas Tree, Balloon Market, Flying House and Ghost Ship. Each
+ * enum: Christmas Tree, Balloon Market, Flying House, Ghost Ship and
+ * Smokehouse Mini. Each
  * building's cooldown is a quest named BuiBonus_<key>_Timer_Loop or
  * BuiBonus_<key>_Timer, where <key> is the building name except for the few
  * buildings whose timer key differs (TIMER_KEYS). A placed building with
@@ -49,7 +50,7 @@
     // [{ building, timer }] in display order, read from the enum at call time.
     function kinds() {
         var names = [S.Building.GiftChristmasTree, S.Building.BalloonMarket_mini,
-            S.Building.FlyingHouse, S.Building.GiftGhostShip];
+            S.Building.FlyingHouse, S.Building.GiftGhostShip, S.Building.Smokehouse_Mini];
         var out = [];
         for (var i = 0; i < names.length; i++) {
             var name = names[i];

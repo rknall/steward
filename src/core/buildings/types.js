@@ -51,6 +51,9 @@
     add('GiftChristmasTree',    'GiftChristmasTree');
     add('GiftGhostShip',        'GiftGhostShip');
     add('BalloonMarket_mini',   'BalloonMarket_mini');
+    // Name taken from the timer quest key (BuiBonus_Smokehouse_Mini_Timer_Loop),
+    // as for BalloonMarket_mini; not yet confirmed by a buildings dump.
+    add('Smokehouse_Mini',      'Smokehouse_Mini');
 
     // Gem producers (collect section's gem pit table)
     add('GemPit',           'GemPit');
