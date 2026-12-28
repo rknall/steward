@@ -23,7 +23,7 @@
 | `Steward.core.actions`     | Runs write actions: send, verify by observation, retry once. |
 | `Steward.core.quests`      | Quest pool reads, `named()` (does a quest of one of these names exist, null when unreadable), click-trigger and pick-up names, quest steps and chains, and the read, claim and payment actions. |
 | `Steward.core.pickups`     | Clickable quest objects and collectibles of the viewed zone, and the click action. |
-| `Steward.core.tributes`    | Tribute buildings of the home island (Christmas Tree, Balloon Market, Flying House, Ghost Ship), their ready / cooling / unknown state and the click that takes one. |
+| `Steward.core.tributes`    | Tribute buildings of the home island (Christmas Tree, Balloon Market, Flying House, Ghost Ship, Smokehouse Mini), their ready / cooling / unknown state and the click that takes one. |
 | `Steward.core.production`  | Queue profiles and entries per production type, item info, generic order and complete actions, the on/off action, the planner and the demand ledger. |
 | `Steward.core.buffing`     | Shared building-buff engine: verified apply, per-grid hold after an unseen apply, claims between owners, one breaker per owner. |
 | `Steward.core.construction` | Place and upgrade action defs for one grid, verified by observation, never retried, and `capacity()`, the Result of build-queue slots and building licences. |

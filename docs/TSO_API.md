@@ -252,13 +252,16 @@ When the preselected quest is in mode 2, `cQuestBook.Show()` sends the read for 
 ### Tribute buildings
 
 Christmas Tree (`GiftChristmasTree`), Balloon Market (`BalloonMarket_mini`), Flying House
-(`FlyingHouse`) and Ghost Ship (`GiftGhostShip`) hand out a tribute on the home island.
+(`FlyingHouse`), Ghost Ship (`GiftGhostShip`) and Smokehouse Mini (`Smokehouse_Mini`) hand out
+a tribute on the home island.
 To collect the tribute, select the placed building with `game.gi.SelectBuilding(building)`.
 This is the same click as a pickup. The cooldown is a pool quest named `BuiBonus_<key>_Timer_Loop`
 or `BuiBonus_<key>_Timer`. `<key>` is the building name, except that it is `GhostLantern` for
 the Ghost Ship. A placed building with neither quest has a tribute waiting, and the timer quest
-appears after the server answers the click. These quest names come from the autoTSO rule and are
-not yet confirmed in steward logs. The diagnostics "Dump tributes" probe logs the real pool
+appears after the server answers the click. Quest dumps show the `_Timer_Loop` name for all five
+buildings. The `_Timer` name comes from the autoTSO rule and is not yet confirmed. The pool also
+holds start and first-reward quests, for example `BuiBonus_Smokehouse_MiniStart` and
+`BuiBonus_Smokehouse_Mini_FirstReward`. These are not timers. The diagnostics "Dump tributes" probe logs the real pool
 entries (category `diag:tribute`). `game.quests.getQuest(name)` is the lookup, and it is read
 through `Steward.core.quests.named()`. Steward reads `Steward.core.tributes.list()` and takes a
 tribute with `tributes.click`.
