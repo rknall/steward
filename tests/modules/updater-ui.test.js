@@ -688,6 +688,59 @@ t.test('the rendered status card keeps its running, failed-install and automatic
     assert.ok($m.text().indexOf('Install of v0.12.0 failed') >= 0);
 });
 
+// ---- where the "runs now" mark sits and how wide its fields are -------------
+
+// The field whose control column holds the button `text`.
+function ctlOf($m, text) {
+    var $ctls = $m.find('.steward-field-ctl');
+    for (var i = 0; i < $ctls.length; i++) {
+        if (button($ctls.eq(i), text)) return $ctls.eq(i);
+    }
+    return null;
+}
+
+function versionsTable($m) {
+    var $tables = $m.find('table');
+    for (var i = 0; i < $tables.length; i++) {
+        if ($tables.eq(i).text().indexOf('Settings backup restored') >= 0) return $tables.eq(i);
+    }
+    return null;
+}
+
+t.test('the Check now and Install fields size their control to its content', function () {
+    var s = setup('0.11.0');
+    check(s, [gh('v0.12.0'), gh('v0.11.0')]);
+    var $m = render(s);
+    ['Check now', 'Install v0.12.0'].forEach(function (text) {
+        var $ctl = ctlOf($m, text);
+        assert.ok($ctl, text);
+        assert.ok($ctl.hasClass('steward-auto'), text);
+        assert.ok(!$ctl.hasClass('steward-wide'), text);
+    });
+});
+
+t.test('the Versions table carries one mark, in the head of the Install column', function () {
+    var s = setup('0.12.0');
+    s.S.kernel.settings.write('updater', { showOldReleases: true });
+    check(s, [gh('v0.13.0'), gh('v0.12.0'), gh('v0.11.0')]);
+    var $table = versionsTable(render(s));
+    assert.ok($table);
+    assert.ok(button($table.find('tbody'), 'Install'), 'a row has an Install button');
+    assert.strictEqual($table.find('.steward-now').length, 1);
+    var $heads = $table.find('th');
+    assert.strictEqual($heads.eq($heads.length - 1).find('.steward-now').length, 1);
+    assert.strictEqual($table.find('tbody .steward-now').length, 0);
+});
+
+t.test('the Versions table has no mark when no row can be installed', function () {
+    var s = setup('0.12.0');
+    check(s, [gh('v0.12.0')]);
+    var $table = versionsTable(render(s));
+    assert.ok($table);
+    assert.strictEqual($table.find('tbody tr').length, 1);
+    assert.strictEqual($table.find('.steward-now').length, 0);
+});
+
 // ---- the card names the version being installed -------------------------------
 
 t.test('a manual install shows the download step and the target version', function () {

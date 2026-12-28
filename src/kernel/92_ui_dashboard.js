@@ -410,7 +410,7 @@
             }
         }));
         $v.append($('<span>').text(running ? ' Running ' : ' Paused '));
-        $v.append($('<span>', { 'class': 'steward-muted' }).text(running
+        $v.append($('<span>', { 'class': 'steward-muted steward-stat-hint' }).text(running
             ? 'switch off to pause everything'
             : 'nothing is sent until you switch it on'));
         return $v;

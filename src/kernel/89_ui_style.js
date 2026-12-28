@@ -282,6 +282,8 @@
                 'font-weight:400;color:' + t.bandText + ';}',
             '.steward-card-h .steward-link{float:right;margin-left:10px;line-height:' + px(t.headH) + ';' +
                 'color:' + t.bandText + ';font-size:' + px(t.fontSm) + ';font-weight:600;}',
+            '.steward-card-h .steward-now{float:right;margin-left:10px;line-height:' + px(t.headH) + ';' +
+                'color:' + t.bandText + ';}',
             '.steward-card-h .btn,.steward-card-h .switch{float:right;margin:3px 0 0 10px;}',
             '.steward-card-badge{margin-left:10px;}',
             '.steward-inline{padding:9px 12px;}',
@@ -300,6 +302,7 @@
             '.steward-field-ctl{float:right;width:' + px(l.fieldCtl) + ';margin-left:12px;' +
                 'text-align:right;white-space:nowrap;}',
             '.steward-field-ctl.steward-wide{width:' + px(l.fieldCtlWide) + ';}',
+            '.steward-field-ctl.steward-auto{width:auto;}',
             '.steward-field-lbl{display:block;overflow:hidden;}',
             '.steward-field-name{display:block;font-weight:400;color:' + t.text + ';}',
             '.steward-field-help{display:block;margin-top:1px;color:' + t.muted + ';' +
@@ -370,6 +373,8 @@
                 'padding:4px 10px;font-weight:600;}',
             '.steward-now{display:inline-block;font-size:' + px(t.fontXs) + ';font-weight:600;' +
                 'color:' + t.busy + ';white-space:nowrap;vertical-align:middle;}',
+            // The gap depends on the neighbour, so a label that starts a line is not indented.
+            '.btn + .steward-now,.steward-now + .btn{margin-left:6px;}',
             '.steward-iconbtn{width:26px;height:24px;padding:0;margin-left:4px;' +
                 'border:1px solid ' + t.bandIcon + ';border-radius:' + px(t.radiusSm) + ';' +
                 'background:' + t.shadeIcon + ';color:' + t.text + ';font-size:' + px(t.fontBase) + ';' +
@@ -442,6 +447,7 @@
             '.steward-stat-v{display:block;margin-top:2px;font-size:' + px(t.fontLg) + ';' +
                 'font-weight:600;color:' + t.white + ';}',
             '.steward-stat-v small,.steward-stat-v .steward-muted{font-size:' + px(t.fontSm) + ';font-weight:400;color:' + t.muted + ';}',
+            '.steward-stat-hint{display:block;}',
 
             // ---- grid of floated cells; a row's first cell clears so an
             // uneven tile height cannot snag the next row ----
@@ -482,11 +488,11 @@
                 'text-decoration:underline;white-space:nowrap;cursor:pointer;}',
             '.steward-strip-link:hover{color:' + t.bandText + ';}',
 
-            // ---- tool rows: the text cell takes the width, the button
-            // gets an anonymous table cell beside it ----
+            // ---- tool rows: the button comes first, in an anonymous table
+            // cell; the text cell beside it takes the rest of the width ----
             '.steward-tool{display:table;width:100%;padding:7px 12px;border-top:' + line + ';}',
             '.steward-card-h + .steward-tool,.steward-subhead + .steward-tool{border-top:0;}',
-            '.steward-tool > span{display:table-cell;width:100%;padding-right:10px;' +
+            '.steward-tool > span{display:table-cell;width:100%;padding-left:10px;' +
                 'vertical-align:middle;}',
             '.steward-tool small{display:block;color:' + t.muted + ';font-size:' + px(t.fontSm) + ';}',
 

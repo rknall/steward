@@ -296,7 +296,7 @@
         for (var i = 0; i < types.length; i++) {
             var info = types[i];
             var count = activeCount(info);
-            var label = { text: S.core.locale.res(info.name), title: info.name };
+            var label = { text: S.core.locale.res(info.name) };
             var cfg = depCfg[info.name] || {};
             buffed += buffedCount(info);
             if (!info.mineName) {
@@ -355,7 +355,7 @@
         function flag(field) {
             return h.toggle({
                 ns: 'mining', path: path + field, checked: !!cfg[field],
-                label: field + ' ' + name,
+                label: field + ' ' + label.text,
                 write: function (next) {
                     var partial = {};
                     partial[field] = next;
@@ -366,7 +366,7 @@
         var level = h.number({
             ns: 'mining', path: path + 'targetLevel',
             value: typeof cfg.targetLevel === 'number' ? cfg.targetLevel : 3,
-            parse: parseLevel, width: '50px', label: 'Up to level ' + name,
+            parse: parseLevel, width: '50px', label: 'Up to level ' + label.text,
             write: function (next) { updateDeposit(h, name, { targetLevel: next }); }
         });
         return [label, flag('build'), flag('upgrade'), level, flag('pause'),

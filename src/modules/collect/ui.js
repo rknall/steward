@@ -323,7 +323,7 @@
 
         $card.append(h.field('List the collectibles on this zone',
             'Writes each one and the patterns it matches to the log. Runs at once, no Save needed.',
-            $('<span>').append(h.now()).append(h.button('Discover', { size: 'sm', onClick: discover })),
+            $('<span>').append(h.now()).append(' ').append(h.button('Discover', { size: 'sm', onClick: discover })),
             { wide: true }));
         $main.append($card);
         $main.append(tributeCard(h));

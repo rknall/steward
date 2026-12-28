@@ -514,6 +514,16 @@ t.test('card, field and badge emit the contract classes', function () {
     assert.strictEqual($b.text(), 'Busy');
 });
 
+t.test('field marks the control column auto only when asked to', function () {
+    var s = setup();
+    var $auto = s.h.field('L', null, s.$('<i>'), { auto: true }).find('.steward-field-ctl');
+    assert.ok($auto.hasClass('steward-auto'));
+    assert.ok(!$auto.hasClass('steward-wide'));
+    var $plain = s.h.field('L', null, s.$('<i>')).find('.steward-field-ctl');
+    assert.strictEqual($plain.length, 1);
+    assert.ok(!$plain.hasClass('steward-auto'));
+});
+
 t.test('stats size each item by the item count', function () {
     var s = setup();
     var $s = s.h.stats([{ k: 'A', v: 1 }, { k: 'B', v: 2, small: 'x' }, { k: 'C', v: 3 }]);

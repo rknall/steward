@@ -929,6 +929,14 @@ t.test('render with no collectibles shows the empty state and still offers Disco
     t.assert.strictEqual($zone.find('button').length, 1);
 });
 
+t.test('the Discover control has a space between the label and the button', function () {
+    var r = uiRig([]);
+    var $main = r.$('<div>');
+    r.mod.render($main, r.h);
+    var $ctl = $main.find('.steward-card').eq(0).find('.steward-field-ctl');
+    t.assert.strictEqual($ctl.text(), r.h.now().text() + ' Discover');
+});
+
 t.test('tiles describe the zone and the adventure setting from the buffer', function () {
     var r = uiRig([{ name: 'Bush', count: 3 }]);
     var one = r.mod.tiles(r.h);

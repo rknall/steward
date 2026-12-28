@@ -1043,7 +1043,8 @@ function build(H, part) {
     return $el;
 }
 
-// The table row whose first cell carries the raw `name` as its tooltip.
+// The table row whose first cell has `name` as its tooltip (without host
+// texts the game name is the raw id).
 function rowFor($el, name) {
     var $rows = $el.find('tbody tr');
     for (var i = 0; i < $rows.length; i++) {
@@ -1286,12 +1287,21 @@ t.test('tiles add the breaker line only while open', function () {
     t.assert.strictEqual(H.Steward.modules.mining.tiles(h)[0].lines.length, 2);
 });
 
-t.test('deposit names go through the locale and keep the raw name as the tooltip', function () {
+t.test('deposit names go through the locale, in the cell and in its tooltip', function () {
     var H = harness.boot();
     mountQueue(H, 0, 4);
     H.Steward.core.locale.res = function (name) { return 'Res ' + name; };
-    var $first = build(H, 'render').find('tbody tr').eq(0).find('td').eq(0);
-    t.assert.strictEqual($first.text(), 'Res ' + $first.attr('title'));
+    var types = H.Steward.core.deposits.types();
+    var mine = types.filter(function (info) { return !!info.mineName; })[0];
+    var mason = types.filter(function (info) { return !info.mineName; })[0];
+    var $main = build(H, 'render');
+    [mine, mason].forEach(function (info) {
+        var $r = rowFor($main, 'Res ' + info.name);
+        t.assert.ok($r, info.name);
+        t.assert.strictEqual($r.find('td').eq(0).text(), 'Res ' + info.name);
+    });
+    var $switch = rowFor($main, 'Res ' + mine.name).find('label').eq(0);
+    t.assert.strictEqual($switch.attr('title'), 'build Res ' + mine.name);
 });
 
 t.test('the level box takes any whole level from 1 and rejects the rest', function () {

@@ -11,7 +11,8 @@
  *     backup a step-down would restore;
  *   - backups: this profile's settings backup files.
  *
- * Buttons act at once, so they carry the "runs now" mark. Every status,
+ * Buttons act at once, so they carry the "runs now" mark; the Versions table
+ * carries it once, in the head of the Install column. Every status,
  * step and failure line comes from S.modules.updater.text, the only home of
  * the updater's wording. Layout strings (card titles, field labels, help
  * texts) stay here. Release names, tags, bodies and file names
@@ -122,7 +123,7 @@
         } else {
             help = U().text.state(status);
         }
-        var $field = h.field(name, help, $ctl, { wide: true });
+        var $field = h.field(name, help, $ctl, { auto: true });
         if (installFail && !busy) $field.children('.steward-field-lbl').children('.steward-field-help').addClass('steward-bad');
         $card.append($field);
 
@@ -187,7 +188,7 @@
             onClick: function () { startInstall(rel); }
         });
         $card.append(h.field(rel.name, rel.asset.digest ? '' : 'GitHub lists no checksum for this file.',
-            $('<span>').append($install).append(' ').append(h.now()), { wide: true }));
+            $('<span>').append($install).append(' ').append(h.now()), { auto: true }));
 
         var body = rel.body || '';
         var open = notesOpen === null ? body.length <= NOTES_INLINE_MAX : notesOpen;
@@ -291,12 +292,12 @@
         if (cmp === 0) {
             $action = h.badge('off', 'Running');
         } else {
-            $action = $('<span>').append(h.button('Install', {
+            $action = h.button('Install', {
                 size: 'sm',
                 primary: cmp > 0 ? status.latest === rel : true,
                 disabled: busy,
                 onClick: function () { startInstall(rel); }
-            })).append(' ').append(h.now());
+            });
         }
 
         // pick() re-reads every backup file, so it runs once per row at most:
@@ -374,7 +375,9 @@
                 { label: 'Date', width: '90px' },
                 { label: 'Kind', width: '80px' },
                 { label: 'Settings backup restored' },
-                { label: '', width: '130px' }
+                // One mark for the column: the other columns have no width to spare
+                // for one beside every Install button.
+                { label: (upgrade || stepDown) ? h.now() : '', width: '130px' }
             ],
             rows: rows
         }));

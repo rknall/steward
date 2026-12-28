@@ -382,7 +382,7 @@
             rows.push([
                 row.name ? { text: row.name, title: row.name + ' (' + row.key + ')' }
                          : { text: row.key, cls: 'steward-muted' },
-                row.skip === null ? { text: row.label, title: row.deposit }
+                row.skip === null ? { text: row.label }
                                   : { text: '—', cls: 'steward-muted' },
                 row.skip === null ? { text: 'kept' }
                                   : { text: t.skipText(row.skip), cls: 'steward-muted' }
@@ -412,7 +412,7 @@
             else state = unknownCell(h, 'The geologists could not be read');
             rows.push([
                 { text: name, title: name + (e.key ? ' (' + e.key + ')' : '') },
-                typeof e.deposit === 'string' ? { text: S.core.locale.res(e.deposit), title: e.deposit }
+                typeof e.deposit === 'string' ? { text: S.core.locale.res(e.deposit) }
                                               : { text: '—', cls: 'steward-muted' },
                 state
             ]);
@@ -623,7 +623,7 @@
             .append(overrideWord(h, depositName, row, index, redraw));
 
         return [
-            { text: label, title: depositName },
+            { text: label },
             $searchCell,
             { $: $onMap },
             $max
@@ -805,7 +805,7 @@
                 g.state === 'unknown' ? unknownCell(h, 'The status could not be read')
                     : h.statusBadge(g.state === 'idle', g.state === 'idle' ? null : S.core.specialists.orders.remaining(g.spec)),
                 bestCell(h, g),
-                g.task ? { text: S.core.locale.res(g.task), title: g.task } : { text: '—', cls: 'steward-muted' }
+                g.task ? { text: S.core.locale.res(g.task) } : { text: '—', cls: 'steward-muted' }
             ]);
         }
         $card.append(h.table({

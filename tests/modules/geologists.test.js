@@ -326,7 +326,8 @@ function build(H, part) {
 
 function rowsOf($el) { return $el.find('tbody tr'); }
 
-// The table row whose first cell carries the raw `name` as its tooltip.
+// The table row whose first cell has `name` as its tooltip (without host
+// texts the game name is the raw id).
 function rowFor($el, name) {
     var $rows = rowsOf($el);
     for (var i = 0; i < $rows.length; i++) {
@@ -388,13 +389,18 @@ t.test('a busy geologist with remaining 0 or null shows a plain Busy, a positive
     });
 });
 
-t.test('deposit names go through the locale and keep the raw name as the tooltip', function () {
+t.test('deposit names go through the locale, in the cell and in its tooltip', function () {
     var H = harness.boot();
     H.Steward.core.locale.res = function (name) { return 'Res ' + name; };
     var $first = rowsOf(build(H, 'side')).eq(0).find('td').eq(0);
-    var raw = $first.attr('title');
-    t.assert.ok(raw && raw.length > 0);
-    t.assert.strictEqual($first.text(), 'Res ' + raw);
+    t.assert.strictEqual($first.attr('title'), $first.text());
+    t.assert.ok($first.text().indexOf('Res ') === 0, $first.text());
+
+    var iron = H.Steward.core.deposits.indexOf('IronOre');
+    mountList(H, [H.specs.geologist({ name: 'b', uid: 'b', task: H.specs.task(1, iron, 1000) })]);
+    var $task = rowsOf(build(H, 'render')).eq(0).find('td').eq(3);
+    t.assert.strictEqual($task.text(), 'Res IronOre');
+    t.assert.strictEqual($task.attr('title'), 'Res IronOre');
 });
 
 t.test('switching a deposit on keeps its stored max, and a missing row starts from the defaults', function () {

@@ -173,6 +173,34 @@ t.test('Import puts the template in the buffer and previews kept and skipped row
         'the skipped row is listed with its reason');
 });
 
+t.test('the deposit cells of the template rows and of the import preview show the game name', function () {
+    var H = bootTpl();
+    H.Steward.core.locale.res = function (name) { return 'Res ' + name; };
+    function assertDepositCell($el, what) {
+        var $cells = $el.find('td');
+        var hits = [];
+        for (var i = 0; i < $cells.length; i++) {
+            // The deposits table names the type too; only the template
+            // tables put the geologist in the row's first cell.
+            var $first = $cells.eq(i).parent().find('td').eq(0);
+            if ($cells.eq(i).text() === 'Res IronOre' && $first.text() === 'irongut') hits.push($cells.eq(i));
+        }
+        t.assert.strictEqual(hits.length, 1, what);
+        t.assert.strictEqual(hits[0].attr('title'), 'Res IronOre', what);
+    }
+
+    stored(H, H.Steward.SpecialistMode.Template);
+    assertDepositCell(drawSide(H), 'stored template row');
+
+    H = bootTpl();
+    H.Steward.core.locale.res = function (name) { return 'Res ' + name; };
+    var $el = drawSide(H);
+    H.fs.disk['C:/docs/g.txt'] = '{"1402_0":"0,3"}';
+    buttonByText(H, $el, 'Import…').click();
+    H.fs.fire(H.fs.browses[0].file, 'select', { target: H.fs.file('C:/docs/g.txt') });
+    assertDepositCell($el, 'import preview row');
+});
+
 t.test('a failed Import tells why and leaves the buffer alone', function () {
     var H = bootTpl();
     var $el = drawSide(H);

@@ -90,7 +90,7 @@ var CLASSES = [
     'steward-card', 'steward-card-h', 'steward-card-meta', 'steward-icon',
     'steward-subhead', 'steward-subhead-meta',
     'steward-field', 'steward-field-lbl', 'steward-field-name', 'steward-field-help',
-    'steward-field-ctl', 'steward-sub', 'steward-dis', 'steward-wrap',
+    'steward-field-ctl', 'steward-auto', 'steward-stat-hint', 'steward-sub', 'steward-dis', 'steward-wrap',
     'switch', 'slider', 'steward-input', 'steward-dropdown', 'steward-dirty',
     'steward-invalid', 'steward-unit', 'steward-disabled',
     'btn', 'steward-btn', 'steward-btn-sm', 'steward-primary', 'steward-link',
@@ -255,4 +255,34 @@ t.test('the modal footer stretches the host frame image over its full width', fu
         return r.indexOf('.modal-footer{') === 0;
     })[0];
     t.assert.ok(rule && /background-size:100% 100%,contain;/.test(rule), String(rule));
+});
+
+// The body of the one rule with exactly this selector list.
+function ruleBody(selector) {
+    var rules = ui().STYLE_RULES.filter(function (r) {
+        return r.indexOf(selector + '{') === 0;
+    });
+    t.assert.strictEqual(rules.length, 1, selector);
+    return rules[0].slice(selector.length);
+}
+
+t.test('the "runs now" gap to a button covers both orders and is not on the label itself', function () {
+    t.assert.ok(/margin-left:6px/.test(ruleBody('.btn + .steward-now,.steward-now + .btn')));
+    t.assert.ok(!/margin/.test(ruleBody('.steward-now')));
+});
+
+t.test('the "runs now" label on a card head floats right in the band text colour', function () {
+    var body = ruleBody('.steward-card-h .steward-now');
+    t.assert.ok(/float:right/.test(body), body);
+    t.assert.ok(body.indexOf(';color:' + ui().tokens.bandText + ';') >= 0, body);
+});
+
+t.test('the text cell of a tool row is padded on the side of its button', function () {
+    var body = ruleBody('.steward-tool > span');
+    t.assert.ok(/padding-left:10px/.test(body), body);
+    t.assert.ok(!/padding-right/.test(body), body);
+});
+
+t.test('an auto field control takes the width of its content', function () {
+    t.assert.ok(/width:auto/.test(ruleBody('.steward-field-ctl.steward-auto')));
 });

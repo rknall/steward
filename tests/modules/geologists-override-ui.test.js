@@ -61,7 +61,8 @@ function build(H) {
 
 function rowsOf($el) { return $el.find('tbody tr'); }
 
-// The table row whose first cell carries the raw `name` as its tooltip.
+// The table row whose first cell has `name` as its tooltip (without host
+// texts the game name is the raw id).
 function rowFor($el, name) {
     var $rows = rowsOf($el);
     for (var i = 0; i < $rows.length; i++) {
@@ -133,7 +134,7 @@ t.test('a listed type shows override with the kind labels in the tooltip', funct
     mountMixed(H);
     H.Steward.core.locale.res = function (name) { return 'Res ' + name; };
     H.settings.write('geologists', settingsWith({ BronzeOre: { enabled: true, max: 2, kinds: [80, 76] } }));
-    var $w = wordOf(build(H), 'BronzeOre');
+    var $w = wordOf(build(H), 'Res BronzeOre');
     t.assert.strictEqual($w.text(), 'override');
     t.assert.ok(!$w.hasClass('steward-muted'));
     t.assert.strictEqual($w.attr('title'),

@@ -212,6 +212,22 @@ t.test('the Automation switch pauses at once and buffers nothing', function () {
     assert.strictEqual(s.ui.isPaused(), false);
 });
 
+t.test('the Automation hint is its own line and follows the pause', function () {
+    var s = setup();
+    var $body = open(s);
+    var $stat = $body.find('.steward-stat').first();
+    var $hint = $stat.find('.steward-stat-hint');
+    assert.strictEqual($hint.length, 1);
+    var running = $hint.text();
+    var $sw = $stat.find('input');
+    $sw.prop('checked', false);
+    $sw.trigger('change');
+    $hint = body(s).find('.steward-stat').first().find('.steward-stat-hint');
+    assert.strictEqual($hint.length, 1);
+    assert.ok(running && $hint.text());
+    assert.notStrictEqual($hint.text(), running);
+});
+
 t.test('a tiles function that throws is skipped and logged', function () {
     var s = setup();
     mod(s, 'bad', 'specialists', { tiles: function () { throw new Error('nope'); } });

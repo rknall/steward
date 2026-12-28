@@ -260,7 +260,8 @@
     }
 
     // The control column floats right, so it goes first unless `wrap` puts
-    // it under the label.
+    // it under the label. `auto` makes the control column as wide as its
+    // content, for controls whose text varies.
     function field(label, help, $ctl, opts) {
         opts = opts || {};
         var $f = $('<div>', { 'class': 'steward-field' });
@@ -276,6 +277,7 @@
         if ($ctl !== null && typeof $ctl !== 'undefined') {
             $c = put($('<span>', { 'class': 'steward-field-ctl' }), $ctl);
             if (opts.wide) $c.addClass('steward-wide');
+            if (opts.auto) $c.addClass('steward-auto');
         }
         if ($c && !opts.wrap) $f.append($c);
         $f.append($lbl);
