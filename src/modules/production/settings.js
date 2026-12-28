@@ -27,13 +27,14 @@
  * settings, because the host queue runs at the highest-level building of
  * a name. A missing name means nothing is configured for it.
  *
- *   item     the item to order into an idle queue; '' is off.
+ *   item     the item to order into an idle queue; '' orders nothing.
  *   items    how many runs go into one order message. The module clamps it
  *            to what the queue type allows, so a stored value is never
  *            trusted as is.
  *   buff     the production buff sent with each automatic-queue order of
  *            the row, and reapplied while the building produces the row's
- *            own item (the queue's current entry), in both cases only with
+ *            own item (the queue's current entry), or whatever the building
+ *            produces when `item` is ''. In all cases it is applied only with
  *            no production buff of any kind running; '' is off. A zone buff
  *            (Siege Workshop) waits only for itself and its exclusivity
  *            group. The reapply needs `standing` on as well as `buffs`.

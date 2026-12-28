@@ -213,7 +213,7 @@ t.test('isReady: false when disabled or off home, true when enabled at home', fu
     assert.strictEqual(env.reg.isReady({ zone: { isHome: true } }), false);
 });
 
-t.test('phases run in order: complete, then automatic queues; the buff rides on the order', function () {
+t.test('phases run in order: complete, automatic queues, reapply; the buff rides on the order', function () {
     var env = setup({
         types: [{ type: 0, buildings: BARRACKS },
                 { type: 2, buildings: BOOKBINDER },
@@ -227,10 +227,11 @@ t.test('phases run in order: complete, then automatic queues; the buff rides on 
     });
     var q = env.plan();
     assert.deepStrictEqual(q.map(function (e) { return e.name; }),
-        ['production.complete', 'production.order']);
+        ['production.complete', 'production.order', 'production.rebuff']);
     assert.deepStrictEqual(plain(q[0].params), [2]);
     assert.deepStrictEqual(plain(q[1].params), [0, 'Rifleman', 5, 5, 'Barracks', 'BarBuff']);
-    assert.deepStrictEqual(q.map(function (e) { return e.delay; }), [0, 100]);
+    assert.deepStrictEqual(plain(q[2].params), [30, 'Workshop', 'WorkBuff']);
+    assert.deepStrictEqual(q.map(function (e) { return e.delay; }), [0, 100, 100]);
 });
 
 // --- migration ---------------------------------------------------------
@@ -522,15 +523,7 @@ t.test('ordersPerPass and buffsPerPass cap one pass', function () {
     assert.strictEqual(deferred.length, 1);
 });
 
-t.test('a buff-only row is never buffed; an item row gets the rider, then the reapply', function () {
-    // A buff and no item: never buffed, even while its queue holds entries.
-    var env = setup({
-        types: [{ type: 30, buildings: [{ name: 'Workshop', grid: 30, level: 1 }] }],
-        entries: { 30: [{ item: 'Sword', finished: false }] },
-        buildings: { Workshop: row('', 1, 'WorkBuff') }
-    });
-    assert.strictEqual(env.plan().length, 0);
-
+t.test('an item row gets the rider, then the reapply', function () {
     // Item and buff into an idle queue: the order carries the buff.
     var env2 = setup({
         types: [{ type: 30, buildings: [{ name: 'Workshop', grid: 30, level: 1 }] }],
@@ -810,10 +803,9 @@ t.test('rebuffAction: one attempt, re-checks, and no second eligible', function 
     assert.strictEqual(env.world.attempts.length, 1);
     assert.strictEqual(debugs(env, 'producer of Workshop changed').length, 1);
 
-    // Row buff changed, item emptied, row off, switches off.
+    // Row buff changed, row off, switches off.
     var cases = [
         function (s) { s.buildings.Workshop.buff = 'Other'; },
-        function (s) { s.buildings.Workshop.item = ''; },
         function (s) { s.buildings.Workshop.enabled = false; },
         function (s) { s.buffs = false; },
         function (s) { s.standing = false; }
@@ -825,6 +817,13 @@ t.test('rebuffAction: one attempt, re-checks, and no second eligible', function 
         e.handlers['production.rebuff']([30, 'Workshop', 'WorkBuff']);
         assert.strictEqual(e.world.attempts.length, 0);
     });
+
+    // An emptied item keeps the buff, so the queued action still applies it.
+    var bare = reapplyWorld();
+    edit(bare, function (s) { s.buildings.Workshop.item = ''; });
+    bare.mod.buffEngine.eligible = function () { throw new Error('eligible must not run'); };
+    bare.handlers['production.rebuff']([30, 'Workshop', 'WorkBuff']);
+    assert.strictEqual(bare.world.attempts.length, 1);
 });
 
 t.test('reapply: only for the row own item at the queue head', function () {
@@ -851,12 +850,69 @@ t.test('reapply: only for the row own item at the queue head', function () {
     assert.strictEqual(debugs(env4, 'producing item of Workshop unreadable — buff not reapplied').length, 1);
 });
 
+// A Workshop row with a buff and no item, on the same producing queue.
+function bareWorld(o) {
+    var cfg = { buildings: { Workshop: row('', 1, 'WorkBuff') } };
+    for (var k in (o || {})) cfg[k] = o[k];
+    return reapplyWorld(cfg);
+}
+
+t.test('reapply: a row without an item buffs whatever is producing', function () {
+    var env = bareWorld();
+    var q;
+    ['Sword', 'Axe', null].forEach(function (item) {
+        env.world.entries[30] = [{ item: item, finished: false }];
+        q = env.plan();
+        assert.deepStrictEqual(q.map(function (e) { return e.name; }), ['production.rebuff']);
+        assert.deepStrictEqual(plain(q[0].params), [30, 'Workshop', 'WorkBuff']);
+        assert.strictEqual(env.mod.lastPass().rows.length, 0);
+    });
+    env.handlers['production.rebuff'](q[0].params);
+    assert.strictEqual(env.world.attempts.length, 1);
+    finish(env, 'Verified');
+    env.world.buffed[30] = true;
+    assert.strictEqual(env.plan().length, 0);
+});
+
+t.test('reapply: a row without an item sends nothing when it must not', function () {
+    [
+        { entries: { 30: [] } },
+        { entries: { 30: [{ item: 'Sword', finished: true }] } },
+        { entries: { 30: null } },
+        { buffed: { 30: true } },
+        { buffed: { 30: null } },
+        { buffStock: { WorkBuff: 0 } },
+        { buffStock: { WorkBuff: null } },
+        { buildings: { Workshop: row('', 1, '') } },
+        { buildings: { Workshop: row('', 1, 'WorkBuff', false) } },
+        { extra: { buffs: false } },
+        { extra: { standing: false } }
+    ].forEach(function (o) {
+        assert.strictEqual(bareWorld(o).plan().length, 0, JSON.stringify(o));
+    });
+
+    var env = bareWorld();
+    env.mod.model.hiddenByName = function (n) { return n === 'Workshop'; };
+    assert.strictEqual(env.plan().length, 0);
+});
+
 t.test('reapply: a mining-owned name is never rebuffed', function () {
     var env = setup({
         types: [{ type: 50, buildings: [{ name: 'IronMine', grid: 7, level: 1 }] }],
         entries: { 50: [{ item: 'Iron', finished: false }] },
         costs: { Iron: [] },
         buildings: { IronMine: row('Iron', 5, 'MineBuff') }
+    });
+    assert.strictEqual(env.mod.ownedByMining('IronMine'), true);
+    assert.strictEqual(rebuffs(env).length, 0);
+});
+
+t.test('reapply: a mining-owned row without an item is not buffed', function () {
+    var env = setup({
+        types: [{ type: 50, buildings: [{ name: 'IronMine', grid: 7, level: 1 }] }],
+        entries: { 50: [{ item: 'Iron', finished: false }] },
+        costs: { Iron: [] },
+        buildings: { IronMine: row('', 1, 'MineBuff') }
     });
     assert.strictEqual(env.mod.ownedByMining('IronMine'), true);
     assert.strictEqual(rebuffs(env).length, 0);

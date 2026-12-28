@@ -20,6 +20,7 @@
  *             most buffsPerPass per pass. A buff is spent only on a
  *             building that works on the row's item, either just given
  *             work by this module or found producing it (reapply below),
+ *             or, for a row without an item, on any unfinished production,
  *             never on one that already has a buff. A running buff of
  *             another kind is left alone too: it is never replaced or
  *             topped up. The order's buff is queued only after the order
@@ -28,20 +29,23 @@
  *             pass would run before the order is sent, against an idle
  *             building. The shared S.core.buffing engine re-checks the
  *             building then, so each apply is verified on it. A row with a
- *             buff but no item is never buffed.
+ *             buff but no item orders nothing, and the reapply buffs
+ *             whatever its building produces.
  *             The Engineering Manual of the Siege Workshop is a zone buff:
  *             it goes to the zone under the same rules, but what counts is
  *             whether it runs in the zone, not the building's own buff.
  *   reapply   (tryReapply) gives the buff back to a building whose buff ran
  *             out while it still works: the order rider reaches only idle
  *             queues. It runs only while both buffs and standing are on,
- *             for an enabled row with an item and a buff whose producer is
- *             producing the row's own item (the queue's current entry,
- *             unfinished) and shows no production buff of any kind. Each is
- *             one verified apply through the buff engine, sharing
- *             buffsPerPass, the stock count and the grid claims with the
- *             order riders, which go first. An unreadable buff state, queue
- *             head item or stock waits; it is never read as "expired".
+ *             for an enabled row with a buff whose producer is producing the
+ *             row's own item, or anything when the row has no item (the
+ *             queue's current entry, unfinished), and shows no production
+ *             buff of any kind. Each is one verified apply through the
+ *             buff engine, sharing buffsPerPass, the stock count and the
+ *             grid claims with the order riders, which go first. An
+ *             unreadable buff state, queue or stock waits, and so does an
+ *             unreadable head item when the row has an item; none is ever
+ *             read as "expired".
  *
  * A row acts only while its own switch (enabled) is on. An item the host
  * would not let the player order now (S.core.production.isProducible gives
@@ -395,7 +399,9 @@
         if (!(ctx.buffs < buffCap(s))) return null;
         var cfg = (s.buildings || {})[name];
         if (!rowOn(cfg)) return null;
-        if (hiddenName(name)) return null;   // refreshNeeds already said so
+        // refreshNeeds reports a hidden row that has an item; a hidden row
+        // without one is skipped silently.
+        if (hiddenName(name)) return null;
         var buff = cfg.buff;
         if (typeof buff !== 'string' || !buff) return null;
         if (ownedByMining(name)) {
@@ -584,13 +590,15 @@
     }
 
     // True when the entry producing now (the queue head) is unfinished and
-    // is the row's own item. A buff acts on current production, so one
-    // spent while the building works on another item (manual work) would
-    // go to that item; such a queue waits until the row's item is the head.
-    // An empty queue is the order path's case and a finished head waits for
-    // completion, so both are skipped silently. An unreadable queue or head
-    // item waits and is said once.
-    function headIsOwn(type, name, item) {
+    // is the row's own item, or the row has no item. A buff acts on current
+    // production, so one spent while the building works on another item
+    // (manual work) would go to that item; such a queue waits until the
+    // row's item is the head. An empty queue is the order path's case
+    // and a finished head waits for completion, so both are skipped
+    // silently. An unreadable queue or head item waits and is said once. A
+    // row without an item has no item to wait for, so any unfinished head
+    // takes its buff, also one whose item name cannot be read.
+    function headTakesBuff(type, name, item) {
         var list = S.core.production.entries(type);
         if (!S.kernel.is.array(list)) {
             debugOnce('entries|' + name, 'queue of', name, 'unreadable — buff not reapplied');
@@ -598,6 +606,7 @@
         }
         delete said['entries|' + name];
         if (!list.length || list[0].finished) return false;
+        if (typeof item !== 'string' || !item) return true;
         var head = list[0];
         if (typeof head.item !== 'string' || !head.item) {
             debugOnce('headitem|' + name, 'producing item of', name, 'unreadable — buff not reapplied');
@@ -608,7 +617,9 @@
     }
 
     // Reapplies a row's buff that ran out while its queue still holds work:
-    // the order rider only reaches idle queues. Runs after the standing
+    // the order rider only reaches idle queues. For a row without an item
+    // this is the only buff path, since no order of its own carries the
+    // buff, so it also gives the first buff. Runs after the standing
     // phase, so the riders take their cap slots first, and shares their
     // cap, stock count and grid claims. The engine's eligible is the only
     // check that admits through the breaker, so it is asked once per
@@ -620,8 +631,7 @@
         for (var i = 0; i < keys.length; i++) {
             var name = keys[i];
             var cfg = cfgs[name];
-            // A row with a buff but no item is never buffed.
-            if (!rowOn(cfg) || typeof cfg.item !== 'string' || !cfg.item) continue;
+            if (!rowOn(cfg)) continue;
             if (!(ctx.buffs < buffCap(s))) return;
             var r = buffRow(s, ctx, names, name);
             if (!r) continue;
@@ -629,7 +639,7 @@
             if (!b) continue;
             // The head is read before the buff state, so idle buildings and
             // other-item heads log no buff-state lines.
-            if (!headIsOwn(names[name], name, cfg.item)) continue;
+            if (!headTakesBuff(names[name], name, cfg.item)) continue;
             if (!unbuffed(b, name, r.buff, 're', 'buff not reapplied')) continue;
             var grid = S.core.buildings.grid(b);
             var verdict = verdictOf(b, r.buff, ctx.assigned);
@@ -830,7 +840,7 @@
             return;
         }
         var cfg = (readSettings().buildings || {})[name];
-        if (!rowOn(cfg) || typeof cfg.item !== 'string' || !cfg.item || cfg.buff !== buff) {
+        if (!rowOn(cfg) || cfg.buff !== buff) {
             S.kernel.debug('production', 'row of', name, 'is off — skipping reapply');
             return;
         }
