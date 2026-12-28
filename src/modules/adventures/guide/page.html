@@ -25,7 +25,7 @@
     <dd><ol>
       <li>Open the <strong>Settings</strong> screen, then the <strong>Adventures</strong> group. Click <strong>Run templates&hellip;</strong>. The <strong>~Steward~</strong> &rsaquo; <strong>Adventures</strong> menu has the same <strong>Run templates&hellip;</strong> entry.</li>
       <li>In the window <strong>Steward adventures</strong>, click <strong>New template</strong>.</li>
-      <li>Fill the <strong>Template</strong> card: a <strong>Label</strong> (the name shown in the menu), the <strong>Adventure</strong>, and the <strong>Loadout</strong> battle file (<strong>Choose&hellip;</strong>).</li>
+      <li>Fill the <strong>Template</strong> card: a <strong>Label</strong> (the name shown in the menu), the <strong>Adventure</strong>, and the <strong>Loadout</strong> battle file (<strong>Choose&hellip;</strong>). You make battle files in the client's <strong>Mundane Warfare</strong> window and save them there. See the <a href="https://github.com/fedorovvl/tso_client/wiki/Main-info#mundane-warfare">client wiki</a> and the <a href="https://www.youtube.com/watch?v=7JDEcaH1LmA">basic video guide</a>.</li>
       <li>In <strong>Speed</strong>, if you want a horseshoe, turn on <strong>Use a horseshoe</strong>. Then select it in <strong>Horseshoe</strong>. In <strong>On arrival</strong>, <strong>Send to the star on arrival</strong> is set to <strong>Every general</strong> by default.</li>
       <li>In <strong>Waves and steps</strong>, click <strong>Add waves&hellip;</strong>. Then select the battle files in the order they run. To reorder them, drag a row or use the arrows.</li>
       <li>Optionally, turn on <strong>Optional</strong> for a wave row (the switch is before the arrows). On an optional wave, an attack or buff line whose target camp is already gone is skipped instead of holding the run. See Wave runs.</li>
@@ -35,6 +35,7 @@
     <dt>Result</dt>
     <dd>The template is a file in the steward folder, so you can share it, and it survives a profile switch. The run musters the loadout generals, starts the map, sends the waves and closes the map. It then moves the generals back to the grids they stood on when the run left home. After that, it retrains if you turned that on (see Settings).</dd>
   </dl>
+  <figure class="ug-shot" data-shot="adventures-templates.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>The list of run templates in the Steward adventures window.</figcaption></figure>
   <figure class="ug-shot" data-shot="adventures-template-window.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>The Steward adventures window with a template open.</figcaption></figure>
 </div>
 
@@ -66,6 +67,7 @@
     <dt>Result</dt>
     <dd>The step runs between those two waves, never inside a battle file. There is only one way to change a step: remove it and add a new one.</dd>
   </dl>
+  <figure class="ug-shot" data-shot="adventures-add-step.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>The Add a step card with the list of steps open.</figcaption></figure>
 </div>
 
 <div class="ug-story">
@@ -74,7 +76,7 @@
     <dt>Steps</dt>
     <dd><ol>
       <li>Open your template in <strong>Run templates</strong>.</li>
-      <li>In the <strong>Adventure</strong> field, choose the venture map, for example <code>BuffAdventures_Evil_Queen_Fisherman</code>. The picker lists a venture map only when steward has a venture file with a usable block for it.</li>
+      <li>In the <strong>Adventure</strong> field, choose the venture map, for example <strong>Hansel and Gretel</strong> or the Fisherman map. The picker lists a venture map only when steward has a venture file with a usable block for it.</li>
       <li>Add your waves as usual.</li>
       <li>In the <strong>Waves and steps</strong> card, choose <strong>Add step&hellip;</strong>. Pick <strong>Venture block</strong> and choose the block, for example <strong>Fish curse lifter (Sub3)</strong>. Before you have chosen the adventure, the block list says <strong>Choose the adventure first</strong>.</li>
       <li>Use the row arrows to move the new row from the end to its place. Put the Fisherman block after the wave that opens Sub3. Put the <strong>White stone detectors (Sub1)</strong> block of Hansel and Gretel before the first wave.</li>
@@ -85,6 +87,8 @@
     <dt>Result</dt>
     <dd>The run plays your waves. At the block row, it first waits until every earlier wave is finished. Each general is then idle, recovers after a lost battle or has left the island, and no own battle runs. The run menu shows which general is still busy. Next, the run waits on the island for the quests and pick-ups of the block. Then it goes home and produces the items that the star menu does not hold. It returns to the map and applies the items to their grids while the quests ask for them. It picks up what they leave and continues with the next wave. The generals stay on the island during this time. If the star menu already holds every item, the run applies the items at once and does not go home. The run menu shows the block as <strong>Produce</strong>, <strong>Apply</strong> and <strong>Trip</strong> steps.</dd>
   </dl>
+  <figure class="ug-shot" data-shot="adventures-venture-block.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>The Add a step card with the venture blocks of Hansel and Gretel.</figcaption></figure>
+  <figure class="ug-shot" data-shot="adventures-venture-row.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>A venture block row between two waves.</figcaption></figure>
 </div>
 
 <div class="ug-story">
@@ -210,6 +214,8 @@
 <h2>Settings</h2>
 
 <p>These settings are in the <strong>Adventures</strong> group of the <strong>Settings</strong> screen. The screen's own save button saves them. Run templates and queues are not settings. Each one is its own file.</p>
+
+<figure class="ug-shot" data-shot="adventures-settings.png"><div class="ug-shot-box">Screenshot to come</div><figcaption>The Adventures group of the Settings screen.</figcaption></figure>
 
 <div class="ug-set">
   <h3><code>lastDir</code></h3>

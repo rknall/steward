@@ -114,6 +114,7 @@ a.ug-gh { color: var(--headfg); }
 .ug-set h3 code { font-size: 15px; }
 .ug-set p { margin: 4px 0; }
 .ug-def { font: 12.5px system-ui, sans-serif; color: var(--mut); }
+.ug-support { margin: 14px 0; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--mut); font: 13.5px/1.5 system-ui, sans-serif; }
 
 .ug-shot { margin: 18px 0; }
 .ug-shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
