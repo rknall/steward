@@ -605,9 +605,11 @@
                        disabled: forceOff,
                        label: 'Event searches over game defaults' }),
             { sub: true, disabled: forceOff }));
-        // Applies to vanilla explorers and to inactive-trait cases; pickTask
-        // consults it before the host's own default task.
-        $card.append(h.field('Default task', 'For explorers without a trait recommendation',
+        // Applies to vanilla explorers and to inactive-trait cases. A treasure
+        // search also applies to treasure-trait explorers without a learned
+        // skill search, outside events. pickTask consults it before the host's
+        // global default task.
+        $card.append(h.field('Default task', 'For explorers without a trait recommendation. Outside events, a treasure search also applies to treasure explorers with no skill search.',
             h.dropdown(defaultTaskOptions(), {
                 ns: 'explorers', path: 'defaultTask',
                 selected: s.defaultTask || '',

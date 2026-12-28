@@ -73,7 +73,9 @@
         eventBeatsHostDefault: true,
         // Default dispatch task for explorers that don't have a per-type
         // trait recommending something specific (vanilla Explorer,
-        // Experienced Explorer, off-event Fluffy Butte). Stored as an
+        // Experienced Explorer, off-event Fluffy Butte). Outside events, a
+        // treasure search here also applies to treasure-trait explorers that
+        // have learned no skill search. Stored as an
         // ExplorerTask enum value (see kernel/15_enums.js). Null falls
         // back to the longest treasure search the player level allows (the
         // "rule of thumb: longer is better off-event" baseline). A stored
