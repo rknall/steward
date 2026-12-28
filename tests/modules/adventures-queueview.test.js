@@ -262,11 +262,13 @@ t.test('the list shows broken files and deletes in two steps', function () {
     assert.ok(w.$body.text().indexOf('bad.json') > -1);
     var del = null;
     w.$body.find('a').each(function () { if (!del && w.$(this).text() === 'Delete') del = w.$(this); });
+    assert.strictEqual(del.css('vertical-align'), 'middle');
     del.trigger('click');
     assert.strictEqual(w.q.get(r.id) !== null, true);
     var sure = null;
     w.$body.find('a').each(function () { if (w.$(this).text() === 'Delete for good') sure = w.$(this); });
     assert.ok(sure, 'confirmation shown');
+    assert.strictEqual(sure.css('vertical-align'), 'middle');
     sure.trigger('click');
     assert.strictEqual(w.synced, 1);
 });

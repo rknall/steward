@@ -534,6 +534,22 @@ t.test('a wave row has the Optional switch and a step row does not', function ()
     assert.strictEqual(optionalSwitchAt(s, 1), null);
     assert.ok(optionalSwitchAt(s, 2), 'wave row 2');
     assert.strictEqual(optionalSwitchAt(s, 0).find('input').prop('checked'), false);
+    assert.strictEqual(String(optionalSwitchAt(s, 0).css('top')), '0');
+});
+
+t.test('Delete lines up with Edit in both states', function () {
+    var s = setup();
+    editSaved(s, ['C:/b/w1.txt']);
+    click(footer(s), s.$, 'Back to list');
+    function link(label) {
+        var hit = null;
+        body(s).find('a').each(function () { if (!hit && s.$(this).text() === label) hit = s.$(this); });
+        assert.ok(hit, 'link "' + label + '" exists');
+        return hit;
+    }
+    assert.strictEqual(link('Delete').css('vertical-align'), 'middle');
+    link('Delete').trigger('click');
+    assert.strictEqual(link('Delete for good').css('vertical-align'), 'middle');
 });
 
 t.test('the Optional switch flips the entry, marks the draft dirty and Save writes it', function () {
@@ -736,7 +752,36 @@ t.test('the block dropdown lists only this map, grouped by file, with refs as va
         if (s.$(this).attr('disabled')) heads.push(s.$(this).text());
     });
     assert.deepStrictEqual(plain(heads), ['Queen one', 'Queen two']);
-    assert.ok(body(s).text().indexOf('Block a') > -1);
+    var labels = [];
+    $sel.find('option').each(function () {
+        if (s.$(this).attr('value') && !s.$(this).attr('disabled')) labels.push(s.$(this).text());
+    });
+    assert.deepStrictEqual(plain(labels), ['Block a', 'Block b', 'Block c']);
+});
+
+// The help texts of the open card only: a wave row prints the same summary.
+function fieldHelp(s) {
+    var out = '';
+    body(s).find('.steward-field-help').each(function () { out += s.$(this).text() + '\n'; });
+    return out;
+}
+
+t.test('the block help shows the summary of the chosen block and follows the choice', function () {
+    var file = JSON.parse(ventureFile('Queen', VMAP, ['a', 'b']));
+    file.blocks[1].trips[0].items[0].grids = [1030, 1031];
+    var s = ventureSetup({ q: JSON.stringify(file) });
+    openVenture(s, VMAP);
+    openAddStep(s);
+    choose(s, 'pause', 'venture');
+    assert.ok(fieldHelp(s).indexOf('apply to 1 grid') > -1, fieldHelp(s));
+    assert.strictEqual(fieldHelp(s).indexOf('apply to 2 grids'), -1);
+    choose(s, 'q/a', 'q/b');
+    assert.ok(fieldHelp(s).indexOf('apply to 2 grids') > -1, fieldHelp(s));
+    assert.strictEqual(fieldHelp(s).indexOf('apply to 1 grid'), -1);
+    assert.strictEqual(blockSelect(s).val(), 'q/b');
+    click(body(s), s.$, 'Add step');
+    var row = body(s).find('.steward-waves li').eq(0).text();
+    assert.ok(row.indexOf('Block b') > -1, row);
 });
 
 t.test('a broken venture file of the map shows its muted line', function () {

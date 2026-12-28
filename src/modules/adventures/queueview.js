@@ -162,9 +162,11 @@
             }
             ctx.render();
         });
-        return confirming
+        var $link = confirming
             ? h.link('Delete for good', onClick, { danger: true, confirm: true })
             : h.link('Delete', onClick, { danger: true });
+        // The Edit button beside it is middle-aligned; a link sits on the baseline.
+        return $link.css('vertical-align', 'middle');
     }
 
     function actionsCell(ctx, rec, name, editable) {

@@ -599,9 +599,11 @@
             }
             render();
         };
-        return confirming
+        var $link = confirming
             ? h.link('Delete for good', onClick, { danger: true, confirm: true })
             : h.link('Delete', onClick, { danger: true });
+        // The Edit button beside it is middle-aligned; a link sits on the baseline.
+        return $link.css('vertical-align', 'middle');
     }
 
     function actionsCell(rec, name, editable) {
@@ -861,6 +863,8 @@
                 } catch (err) { S.kernel.error('adventures', 'optional switch threw:', err); }
             }
         });
+        // The host's .switch rule shifts every switch 2px down, off its label.
+        $sw.css('top', 0);
         return $('<span>', { 'class': 'steward-opt' })
             .append(textEl('span', 'steward-muted', 'Optional'))
             .append(' ').append($sw).append(' ');
@@ -1223,12 +1227,12 @@
                 }
                 var views = sc.blocksFor(draft.adventure);
                 // A file can vanish under an open card: then no block is kept.
-                var found = false;
+                var chosen = views.length ? views[0] : null;
                 for (var v = 0; v < views.length; v++) {
-                    if (views[v].ref === a.block) found = true;
+                    if (views[v].ref === a.block) chosen = views[v];
                 }
-                if (!found) a.block = views.length ? views[0].ref : '';
-                if (!views.length) return;
+                a.block = chosen ? chosen.ref : '';
+                if (!chosen) return;
                 var opts = [];
                 var group = null;
                 for (var i = 0; i < views.length; i++) {
@@ -1236,14 +1240,16 @@
                         group = views[i].venture;
                         opts.push({ header: true, label: views[i].ventureLabel });
                     }
-                    opts.push({ label: views[i].label + ' · ' + sc.blockSummary(views[i]), value: views[i].ref });
+                    opts.push({ label: views[i].label, value: views[i].ref });
                 }
-                $card.append(H().field('Block', 'Predefined for this map: what to produce at home and where to apply it',
+                var help = 'Predefined for this map: what to produce at home and where to apply it. This block: ' +
+                    sc.blockSummary(chosen);
+                $card.append(H().field('Block', help,
                     H().dropdown(opts, {
                         selected: a.block,
                         onChange: function (val) {
                             a.block = val;
-                            updateAdding();
+                            render();
                         }
                     }), { wide: true }));
             }
