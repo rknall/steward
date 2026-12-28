@@ -166,6 +166,21 @@ t.test('clicking the word opens one editor row under that deposit, a second clic
     t.assert.strictEqual(editors(build(H)).length, 0);
 });
 
+t.test('the deposits table has no scroll area of its own, with or without an open editor', function () {
+    var H = boot();
+    mountMixed(H);
+    H.settings.write('geologists', settingsWith({}));
+    var $el = build(H);
+    t.assert.strictEqual($el.find('.steward-fill').length, 0, 'the settings column scrolls, not the table');
+    for (var i = 0; i < NAMES.length; i++) {
+        t.assert.ok(rowFor($el, NAMES[i]), 'every deposit row is shown: ' + NAMES[i]);
+    }
+
+    wordOf($el, 'Salpeter').trigger('click');
+    t.assert.strictEqual(editors($el).length, 1);
+    t.assert.strictEqual($el.find('.steward-fill').length, 0, 'an open editor does not add a scroll area');
+});
+
 t.test('chips list owned kinds with counts and a listed unowned kind with ×0', function () {
     var H = boot();
     mountMixed(H);

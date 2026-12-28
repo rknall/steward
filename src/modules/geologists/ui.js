@@ -332,25 +332,20 @@
         pendingImport = null;
         var $tplHolder = $('<div>');
         $side.append($tplHolder);
-        var tplDrawn = false;
         function redrawTemplate() {
             $tplHolder.empty().append(templateCard(h, redrawTemplate));
-            if (tplDrawn) h.fit();
-            tplDrawn = true;
         }
         redrawTemplate();
 
         // An editor pick redraws only the deposits card, inside its own
-        // holder so the first card stays. The dashboard sizes the fill
-        // after the first draw, h.fit() after each later one.
+        // holder so the first card stays. The table is not a fill: the
+        // settings column itself scrolls, so every deposit and an open
+        // editor stay reachable in one scroll.
         editing = null;
         var $holder = $('<div>');
         $side.append($holder);
-        var drawn = false;
         function redraw() {
             $holder.empty().append(depositsCard(h, redraw));
-            if (drawn) h.fit();
-            drawn = true;
         }
         redraw();
     }
@@ -482,7 +477,6 @@
                 { label: 'Max',     width: '20%', cls: 'steward-num' }
             ],
             rows:      depositRows(h, index, redraw),
-            fill:      true,
             emptyText: 'Deposit types are not available yet.'
         }));
         return $deps;
