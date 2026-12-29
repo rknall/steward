@@ -886,7 +886,8 @@ t.test('reapply: a row without an item sends nothing when it must not', function
         { buildings: { Workshop: row('', 1, '') } },
         { buildings: { Workshop: row('', 1, 'WorkBuff', false) } },
         { extra: { buffs: false } },
-        { extra: { standing: false } }
+        { extra: { standing: false } },
+        { extra: { buffsWithoutItem: false } }
     ].forEach(function (o) {
         assert.strictEqual(bareWorld(o).plan().length, 0, JSON.stringify(o));
     });
@@ -894,6 +895,44 @@ t.test('reapply: a row without an item sends nothing when it must not', function
     var env = bareWorld();
     env.mod.model.hiddenByName = function (n) { return n === 'Workshop'; };
     assert.strictEqual(env.plan().length, 0);
+});
+
+t.test('buffsWithoutItem off: a row with an item is still rebuffed', function () {
+    var env = reapplyWorld({ extra: { buffsWithoutItem: false } });
+    var q = rebuffs(env);
+    assert.strictEqual(q.length, 1);
+    assert.deepStrictEqual(plain(q[0].params), [30, 'Workshop', 'WorkBuff']);
+    env.handlers['production.rebuff'](q[0].params);
+    assert.strictEqual(env.world.attempts.length, 1);
+
+    // The order rider does not read the switch.
+    var idle = reapplyWorld({ entries: { 30: [] }, extra: { buffsWithoutItem: false } });
+    assert.deepStrictEqual(orderBuffs(idle.plan()), { Workshop: 'WorkBuff' });
+});
+
+t.test('buffsWithoutItem off: a queued reapply of a row without an item is not sent', function () {
+    var env = bareWorld();
+    var q = rebuffs(env);
+    assert.strictEqual(q.length, 1);
+    edit(env, function (s) { s.buffsWithoutItem = false; });
+    env.handlers['production.rebuff'](q[0].params);
+    assert.strictEqual(env.world.attempts.length, 0);
+    assert.strictEqual(debugs(env, 'buffs of rows without an item are off').length, 1);
+    edit(env, function (s) { s.buffsWithoutItem = true; });
+    env.handlers['production.rebuff'](q[0].params);
+    assert.strictEqual(env.world.attempts.length, 1);
+});
+
+t.test('buffsWithoutItem: a stored object without the key reads as on; a stored off survives boot', function () {
+    var env = bareWorld();
+    assert.strictEqual(env.mod.readSettings().buffsWithoutItem, true);
+    assert.strictEqual(env.H.settings.read('production').settingsVersion, 2);
+
+    var off = bareWorld({ extra: { buffsWithoutItem: false } });
+    assert.strictEqual(off.mod.readSettings().buffsWithoutItem, false);
+
+    var old = setup({ raw: oldShape({}) });
+    assert.strictEqual(old.mod.readSettings().buffsWithoutItem, true);
 });
 
 t.test('reapply: a mining-owned name is never rebuffed', function () {

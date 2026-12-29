@@ -29,8 +29,8 @@
  *             pass would run before the order is sent, against an idle
  *             building. The shared S.core.buffing engine re-checks the
  *             building then, so each apply is verified on it. A row with a
- *             buff but no item orders nothing, and the reapply buffs
- *             whatever its building produces.
+ *             buff but no item orders nothing, and while buffsWithoutItem
+ *             is on the reapply buffs whatever its building produces.
  *             The Engineering Manual of the Siege Workshop is a zone buff:
  *             it goes to the zone under the same rules, but what counts is
  *             whether it runs in the zone, not the building's own buff.
@@ -40,7 +40,8 @@
  *             for an enabled row with a buff whose producer is producing the
  *             row's own item, or anything when the row has no item (the
  *             queue's current entry, unfinished), and shows no production
- *             buff of any kind. Each is one verified apply through the
+ *             buff of any kind. A row without an item also needs
+ *             buffsWithoutItem on. Each is one verified apply through the
  *             buff engine, sharing buffsPerPass, the stock count and the
  *             grid claims with the order riders, which go first. An
  *             unreadable buff state, queue or stock waits, and so does an
@@ -229,6 +230,16 @@
 
     function rowOn(cfg) {
         return !!(cfg && cfg.enabled === true);
+    }
+
+    function hasItem(item) {
+        return typeof item === 'string' && !!item;
+    }
+
+    // Whether the reapply serves this row. A row with an item always
+    // qualifies; one without needs its own switch on.
+    function reapplies(s, cfg) {
+        return hasItem(cfg.item) || !!s.buffsWithoutItem;
     }
 
     function orderHeld(key) {
@@ -513,7 +524,7 @@
         for (var i = 0; i < keys.length; i++) {
             var name = keys[i];
             var cfg = cfgs[name];
-            if (!rowOn(cfg) || typeof cfg.item !== 'string' || !cfg.item) continue;
+            if (!rowOn(cfg) || !hasItem(cfg.item)) continue;
             if (hiddenName(name)) {
                 debugOnce('hidden|' + name, name, 'is hidden by name — not ordered or buffed');
                 continue;
@@ -558,7 +569,7 @@
         for (var key in cfgs) {
             if (!has(cfgs, key) || !orderHeld(key)) continue;
             var item = cfgs[key] && cfgs[key].item;
-            if (typeof item === 'string' && item) heldItems[item] = true;
+            if (hasItem(item)) heldItems[item] = true;
         }
         return {
             actFor:    OWNER,
@@ -606,7 +617,7 @@
         }
         delete said['entries|' + name];
         if (!list.length || list[0].finished) return false;
-        if (typeof item !== 'string' || !item) return true;
+        if (!hasItem(item)) return true;
         var head = list[0];
         if (typeof head.item !== 'string' || !head.item) {
             debugOnce('headitem|' + name, 'producing item of', name, 'unreadable — buff not reapplied');
@@ -619,11 +630,12 @@
     // Reapplies a row's buff that ran out while its queue still holds work:
     // the order rider only reaches idle queues. For a row without an item
     // this is the only buff path, since no order of its own carries the
-    // buff, so it also gives the first buff. Runs after the standing
-    // phase, so the riders take their cap slots first, and shares their
-    // cap, stock count and grid claims. The engine's eligible is the only
-    // check that admits through the breaker, so it is asked once per
-    // reapply, here, and never again by the action.
+    // buff, so it also gives the first buff; such a row is served only while
+    // buffsWithoutItem is on. Runs after the standing phase, so the riders
+    // take their cap slots first, and shares their cap, stock count and
+    // grid claims. The engine's eligible is the only check that admits
+    // through the breaker, so it is asked once per reapply, here, and never
+    // again by the action.
     function tryReapply(s, ctx, names) {
         if (!s.buffs || !s.standing) return;
         var cfgs = s.buildings || {};
@@ -632,6 +644,7 @@
             var name = keys[i];
             var cfg = cfgs[name];
             if (!rowOn(cfg)) continue;
+            if (!reapplies(s, cfg)) continue;
             if (!(ctx.buffs < buffCap(s))) return;
             var r = buffRow(s, ctx, names, name);
             if (!r) continue;
@@ -839,9 +852,14 @@
             S.kernel.debug('production', 'buffs or automatic queues are off — skipping reapply of', name);
             return;
         }
-        var cfg = (readSettings().buildings || {})[name];
+        var s = readSettings();
+        var cfg = (s.buildings || {})[name];
         if (!rowOn(cfg) || cfg.buff !== buff) {
             S.kernel.debug('production', 'row of', name, 'is off — skipping reapply');
+            return;
+        }
+        if (!reapplies(s, cfg)) {
+            S.kernel.debug('production', 'buffs of rows without an item are off — skipping reapply of', name);
             return;
         }
         var b = highest(name);
