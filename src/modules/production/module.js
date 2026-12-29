@@ -232,14 +232,10 @@
         return !!(cfg && cfg.enabled === true);
     }
 
-    function hasItem(item) {
-        return typeof item === 'string' && !!item;
-    }
-
     // Whether the reapply serves this row. A row with an item always
     // qualifies; one without needs its own switch on.
     function reapplies(s, cfg) {
-        return hasItem(cfg.item) || !!s.buffsWithoutItem;
+        return !!S.kernel.is.str(cfg.item) || !!s.buffsWithoutItem;
     }
 
     function orderHeld(key) {
@@ -524,7 +520,7 @@
         for (var i = 0; i < keys.length; i++) {
             var name = keys[i];
             var cfg = cfgs[name];
-            if (!rowOn(cfg) || !hasItem(cfg.item)) continue;
+            if (!rowOn(cfg) || !S.kernel.is.str(cfg.item)) continue;
             if (hiddenName(name)) {
                 debugOnce('hidden|' + name, name, 'is hidden by name — not ordered or buffed');
                 continue;
@@ -569,7 +565,7 @@
         for (var key in cfgs) {
             if (!has(cfgs, key) || !orderHeld(key)) continue;
             var item = cfgs[key] && cfgs[key].item;
-            if (hasItem(item)) heldItems[item] = true;
+            if (S.kernel.is.str(item)) heldItems[item] = true;
         }
         return {
             actFor:    OWNER,
@@ -617,7 +613,7 @@
         }
         delete said['entries|' + name];
         if (!list.length || list[0].finished) return false;
-        if (!hasItem(item)) return true;
+        if (!S.kernel.is.str(item)) return true;
         var head = list[0];
         if (typeof head.item !== 'string' || !head.item) {
             debugOnce('headitem|' + name, 'producing item of', name, 'unreadable — buff not reapplied');
