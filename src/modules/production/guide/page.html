@@ -28,7 +28,7 @@
       <li>Keep <strong>Building buffs</strong> on in the <strong>Production</strong> submenu.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Steward buffs a building only when it has no production buff running, whichever buff that is. It never replaces or tops up a running one. Both <strong>Building buffs</strong> and <strong>Automatic queues</strong> must be on. A row with the item <strong>(none)</strong> orders nothing, but its buff is still used. Mines and masons stay with the Mining module. For a row with an item, what happens depends on the queue:<ul><li>Queue empty and no buff running: the order is placed with the buff.</li><li>Queue empty and a buff running (the same or another): the order is placed without a buff.</li><li>The row's item is being produced (it is first in the queue and not finished) and no buff runs, for example because the buff ran out: steward applies the buff to the running queue. At most <strong>Buffs per pass</strong> buffs go out per pass. The order buffs share this limit. Each of these buffs takes one buff from your stock.</li><li>Other items are being produced and no buff runs: no buff. If your item is queued behind them, the buff comes once your item is first in the queue.</li><li>If steward cannot read the buff, the queue or the item being produced, it waits and does not buff.</li></ul>This applies to every building with a production queue, for example the Rarity Provision House and the Bookbinder. The buff that comes with an order goes out on all of them. When steward holds back a buff, it writes one line to the log, such as <code>cannot take &lt;buff&gt; now: queue not producing</code> or <code>queue state unreadable</code>. It writes this once per building until the building can take a buff again.<br>The Siege Workshop also offers the Engineering Manual. This buff works on the whole zone. Steward applies it only while the Siege Workshop is producing and no manual is running. A row with an item also waits until its own item is being produced. It applies the manual again after it ends. A production buff on the building itself does not stop the manual. If applying the manual would end another zone buff, steward waits.</dd>
+    <dd>Steward buffs a building only when it has no production buff running, whichever buff that is. It never replaces or tops up a running one. Both <strong>Building buffs</strong> and <strong>Automatic queues</strong> must be on. A row with the item <strong>(none)</strong> orders nothing. Its buff is used only while <strong>Buff rows set to (none)</strong> is on. Mines and masons stay with the Mining module. For a row with an item, what happens depends on the queue:<ul><li>Queue empty and no buff running: the order is placed with the buff.</li><li>Queue empty and a buff running (the same or another): the order is placed without a buff.</li><li>The row's item is being produced (it is first in the queue and not finished) and no buff runs, for example because the buff ran out: steward applies the buff to the running queue. At most <strong>Buffs per pass</strong> buffs go out per pass. The order buffs share this limit. Each of these buffs takes one buff from your stock.</li><li>Other items are being produced and no buff runs: no buff. If your item is queued behind them, the buff comes once your item is first in the queue.</li><li>If steward cannot read the buff, the queue or the item being produced, it waits and does not buff.</li></ul>This applies to every building with a production queue, for example the Rarity Provision House and the Bookbinder. The buff that comes with an order goes out on all of them. When steward holds back a buff, it writes one line to the log, such as <code>cannot take &lt;buff&gt; now: queue not producing</code> or <code>queue state unreadable</code>. It writes this once per building until the building can take a buff again.<br>The Siege Workshop also offers the Engineering Manual. This buff works on the whole zone. Steward applies it only while the Siege Workshop is producing and no manual is running. A row with an item also waits until its own item is being produced. Steward applies the manual again after it ends. A production buff on the building itself does not stop the manual. If applying the manual would end another zone buff, steward waits.</dd>
   </dl>
 </div>
 
@@ -41,9 +41,10 @@
       <li>Pick a buff in the <strong>Buff</strong> column.</li>
       <li>Turn on <strong>Enable</strong> for the row. Then click <strong>Save</strong>.</li>
       <li>In the <strong>Production</strong> submenu, make sure that <strong>Auto-production</strong>, <strong>Automatic queues</strong> and <strong>Building buffs</strong> are on.</li>
+      <li>On the <strong>Settings</strong> tab of the window, make sure that <strong>Buff rows set to (none)</strong> is on.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Steward orders nothing for this row. While the building produces something and has no production buff running, steward gives it the buff. This includes work that you started by hand. Each buff takes one from your stock. If the work continues after the buff ends, steward uses one more. The <strong>Buffs per pass</strong> limit applies. If the queue is empty or the first entry is finished, steward does not use a buff. It also waits if it cannot read the queue or the buff.</dd>
+    <dd>Steward orders nothing for this row. While the building produces something and has no production buff running, steward gives it the buff. This includes work that you started by hand. Each buff takes one from your stock. If the work continues after the buff ends, steward uses one more. The <strong>Buffs per pass</strong> limit applies. If the queue is empty or the first entry is finished, steward does not use a buff. It also waits if it cannot read the queue or the buff. If you do not want these buffs, turn <strong>Buff rows set to (none)</strong> off. The switch applies at once. A buff that already runs stays.</dd>
   </dl>
 </div>
 
@@ -132,8 +133,15 @@
 <div class="ug-set">
   <h3><code>buffs</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The <strong>Building buffs</strong> switch. It controls the buff sent with the orders and the buff given back to a building that is producing the row's item. For a row with the item <strong>(none)</strong>, it controls the buff for any production of that building. Mines and masons stay with the Mining module.</p>
+  <p>The <strong>Building buffs</strong> switch. It controls the buff sent with the orders and the buff given back to a building that is producing the row's item. For a row with the item <strong>(none)</strong>, it controls the buff for any production of that building, together with <strong>Buff rows set to (none)</strong>. Mines and masons stay with the Mining module.</p>
   <p><em>Change it when</em> you want orders without buffs.</p>
+</div>
+
+<div class="ug-set">
+  <h3><code>buffsWithoutItem</code></h3>
+  <p class="ug-def">Default: On</p>
+  <p>The <strong>Buff rows set to (none)</strong> switch on the <strong>Settings</strong> tab of the window. It controls the buff for rows with the item <strong>(none)</strong>. Such a row also needs <strong>Building buffs</strong> and <strong>Automatic queues</strong> on. Rows with an item do not use this switch.</p>
+  <p><em>Change it when</em> you do not want buffs on work that steward does not order.</p>
 </div>
 
 <div class="ug-set">
@@ -153,7 +161,7 @@
 <div class="ug-set">
   <h3><code>buildings.item</code></h3>
   <p class="ug-def">Default: none (off)</p>
-  <p>The item in <strong>Item · cost</strong> that is ordered into an idle queue. An item that the game would not let you order now is not ordered. With <strong>(none)</strong>, the row orders nothing, but its buff still applies to what the building produces.</p>
+  <p>The item in <strong>Item · cost</strong> that is ordered into an idle queue. An item that the game would not let you order now is not ordered. With <strong>(none)</strong>, the row orders nothing. If <strong>Buff rows set to (none)</strong> is on, its buff applies to what the building produces.</p>
   <p><em>Change it when</em> you want the building to make something else.</p>
 </div>
 
@@ -167,7 +175,7 @@
 <div class="ug-set">
   <h3><code>buildings.buff</code></h3>
   <p class="ug-def">Default: none (off)</p>
-  <p>The <strong>Buff</strong> column: steward sends this buff with an automatic order. It also gives the buff again to a building that is producing the row's item. If the item is <strong>(none)</strong>, steward gives the buff to the building while it produces anything. Steward does this only while the building has no production buff running. For the Engineering Manual of the Siege Workshop, it does this only while no manual is running in the zone. <strong>Automatic queues</strong> must be on.</p>
+  <p>The <strong>Buff</strong> column: steward sends this buff with an automatic order. It also gives the buff again to a building that is producing the row's item. If the item is <strong>(none)</strong> and <strong>Buff rows set to (none)</strong> is on, steward gives the buff to the building while it produces anything. Steward does this only while the building has no production buff running. For the Engineering Manual of the Siege Workshop, it does this only while no manual is running in the zone. <strong>Automatic queues</strong> must be on.</p>
   <p><em>Change it when</em> you want that building buffed.</p>
 </div>
 
