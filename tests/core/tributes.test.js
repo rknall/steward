@@ -88,10 +88,10 @@ t.test('kinds lists the five tribute buildings in display order', function () {
     var b = boot();
     var ks = b.T.kinds();
     t.assert.strictEqual(ks.map(function (k) { return k.building; }).join(','),
-        'GiftChristmasTree,BalloonMarket_mini,FlyingHouse,GiftGhostShip,Smokehouse_Mini');
+        'GiftChristmasTree,BalloonMarket_mini,FlyingHouse,GiftGhostShip,SmokeHouse_Mini');
 });
 
-t.test('kinds keys the timer by building name except for the Ghost Ship', function () {
+t.test('kinds keys the timer by building name except for the Ghost Ship and the Smokehouse', function () {
     var b = boot();
     var ks = b.T.kinds();
     t.assert.strictEqual(ks[0].timer, 'GiftChristmasTree');
@@ -99,6 +99,7 @@ t.test('kinds keys the timer by building name except for the Ghost Ship', functi
     t.assert.strictEqual(ks[2].timer, 'FlyingHouse');
     t.assert.strictEqual(ks[3].building, 'GiftGhostShip');
     t.assert.strictEqual(ks[3].timer, 'GhostLantern');
+    t.assert.strictEqual(ks[4].building, 'SmokeHouse_Mini');
     t.assert.strictEqual(ks[4].timer, 'Smokehouse_Mini');
 });
 
@@ -161,22 +162,23 @@ t.test('list marks a kind cooling for the loop quest and for the plain timer que
     t.assert.strictEqual(rowOf(rows, 'FlyingHouse').state, b.S.TributeState.Ready);
 });
 
-// Smokehouse Mini: the loop quest is the timer. The start and reward quests
-// share the prefix but are not timers, so they must not read as Cooling.
+// Smokehouse Mini: the building is spelled SmokeHouse, its quests Smokehouse.
+// The loop quest is the timer. The start and reward quests share the prefix but
+// are not timers, so they must not read as Cooling.
 t.test('list marks the Smokehouse Mini cooling for its timer loop quest', function () {
     var b = boot({
-        buildings: ['Smokehouse_Mini'],
+        buildings: ['SmokeHouse_Mini'],
         quests: [quest('BuiBonus_Smokehouse_Mini_Timer_Loop')]
     });
-    t.assert.strictEqual(rowOf(b.T.list(), 'Smokehouse_Mini').state, b.S.TributeState.Cooling);
+    t.assert.strictEqual(rowOf(b.T.list(), 'SmokeHouse_Mini').state, b.S.TributeState.Cooling);
 });
 
 t.test('list marks the Smokehouse Mini ready when only its start and reward quests exist', function () {
     var b = boot({
-        buildings: ['Smokehouse_Mini'],
+        buildings: ['SmokeHouse_Mini'],
         quests: [quest('BuiBonus_Smokehouse_MiniStart'), quest('BuiBonus_Smokehouse_Mini_FirstReward')]
     });
-    t.assert.strictEqual(rowOf(b.T.list(), 'Smokehouse_Mini').state, b.S.TributeState.Ready);
+    t.assert.strictEqual(rowOf(b.T.list(), 'SmokeHouse_Mini').state, b.S.TributeState.Ready);
 });
 
 t.test('list marks a placed kind unknown when the quest pool is partial without a hit', function () {

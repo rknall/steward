@@ -37,7 +37,7 @@
 
     // Timer quest key per building name. Only names whose timer key differs
     // from the building name are listed; every other building uses its name.
-    var TIMER_KEYS = { GiftGhostShip: 'GhostLantern' };
+    var TIMER_KEYS = { GiftGhostShip: 'GhostLantern', SmokeHouse_Mini: 'Smokehouse_Mini' };
 
     // The timer quest is created by the server after the click, so the few
     // polls a pickup waits are too short.
@@ -50,7 +50,7 @@
     // [{ building, timer }] in display order, read from the enum at call time.
     function kinds() {
         var names = [S.Building.GiftChristmasTree, S.Building.BalloonMarket_mini,
-            S.Building.FlyingHouse, S.Building.GiftGhostShip, S.Building.Smokehouse_Mini];
+            S.Building.FlyingHouse, S.Building.GiftGhostShip, S.Building.SmokeHouse_Mini];
         var out = [];
         for (var i = 0; i < names.length; i++) {
             var name = names[i];

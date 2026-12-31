@@ -252,12 +252,13 @@ When the preselected quest is in mode 2, `cQuestBook.Show()` sends the read for 
 ### Tribute buildings
 
 Christmas Tree (`GiftChristmasTree`), Balloon Market (`BalloonMarket_mini`), Flying House
-(`FlyingHouse`), Ghost Ship (`GiftGhostShip`) and Smokehouse Mini (`Smokehouse_Mini`) hand out
+(`FlyingHouse`), Ghost Ship (`GiftGhostShip`) and Smokehouse Mini (`SmokeHouse_Mini`) hand out
 a tribute on the home island.
 To collect the tribute, select the placed building with `game.gi.SelectBuilding(building)`.
 This is the same click as a pickup. The cooldown is a pool quest named `BuiBonus_<key>_Timer_Loop`
 or `BuiBonus_<key>_Timer`. `<key>` is the building name, except that it is `GhostLantern` for
-the Ghost Ship. A placed building with neither quest has a tribute waiting, and the timer quest
+the Ghost Ship and `Smokehouse_Mini` (small `h`) for the Smokehouse Mini.
+A placed building with neither quest has a tribute waiting, and the timer quest
 appears after the server answers the click. Quest dumps show the `_Timer_Loop` name for all five
 buildings. The `_Timer` name comes from the autoTSO rule and is not yet confirmed. The pool also
 holds start and first-reward quests, for example `BuiBonus_Smokehouse_MiniStart` and
