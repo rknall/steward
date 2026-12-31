@@ -1163,3 +1163,26 @@ t.test('takesNothing: endless mine true, ordinary false, unreadable null, no Res
     bad.GetResourceCreation = function () { throw new Error('boom'); };
     t.assert.strictEqual(B.takesNothing(bad), null);
 });
+
+t.test('takesWorkyardBuff: the host flags, a missing method, a throwing one and the star extractors', function () {
+    var B = harness.boot().Steward.core.buildings;
+    function boom() { throw new Error('boom'); }
+    function yes() { return true; }
+    function no() { return false; }
+    function ask(name, buffable, levelTooLow) {
+        var b = { GetBuildingName_string: function () { return name; } };
+        if (buffable) b.IsBuffable = buffable;
+        if (levelTooLow) b.IsProductionLevelTooLow = levelTooLow;
+        return B.takesWorkyardBuff(b);
+    }
+    t.assert.strictEqual(ask('Farm'), true);
+    t.assert.strictEqual(ask('Farm', yes, no), true);
+    t.assert.strictEqual(ask('Farm', no, no), false);
+    t.assert.strictEqual(ask('Farm', yes, yes), false);
+    t.assert.strictEqual(ask('Farm', boom, no), null);
+    t.assert.strictEqual(ask('Farm', yes, boom), null);
+    t.assert.strictEqual(ask('Farm', boom), null);
+    t.assert.strictEqual(ask('Farm', no, boom), false, 'the other flag refuses');
+    t.assert.strictEqual(ask('Farm', boom, yes), false, 'the other flag refuses');
+    for (var i = 1; i <= 4; i++) t.assert.strictEqual(ask('StarfallStarExtractor' + i, yes, no), false);
+});

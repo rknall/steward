@@ -1282,8 +1282,9 @@ function lostStart(store) {
     return b;
 }
 
-function reboot(store, quests) {
-    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 9 }, store: store, quests: quests });
+function reboot(store, quests, amount) {
+    var stock = { WeddingInvitation: amount === undefined ? 9 : amount };
+    var b = boot({ on: [WEDDING], stock: stock, store: store, quests: quests });
     b.mod.boot();
     b.H.clearLogs();
     return b;
@@ -1309,7 +1310,9 @@ t.test('a start never seen is not repeated after a script reload', function () {
     assert.strictEqual(row(b, WEDDING).reason, 'Start sent, quest not seen');
     var warns = lines(b, 'warn');
     assert.strictEqual(warns.length, 1);
-    assert.ok(warns[0].indexOf('not known after a script reload') >= 0, warns[0]);
+    assert.ok(warns[0].indexOf('from before the last script reload') >= 0, warns[0]);
+    assert.ok(warns[0].indexOf('nothing was sent since') >= 0, warns[0]);
+    assert.ok(warns[0].indexOf('start sent, but') < 0, warns[0]);
     set(b, WEDDING, false);
     assert.strictEqual(record(b), false);
     set(b, WEDDING, true);
@@ -1404,6 +1407,127 @@ t.test('the warning names the home quests that are new since the start', functio
         assert.strictEqual(starts(b).length, 1);
         assert.strictEqual(triggers(b, READ_TYPE).length, 0);
     });
+});
+
+// The lines that tell of a start note that ended with no start item left.
+function ended(b) {
+    return lines(b, 'log').filter(function (l) { return l.indexOf('no start item is left') >= 0; });
+}
+
+// A reload after a start never seen, with no start item left, past the wait.
+function spentReload(store) {
+    lostStart(store);
+    var b = reboot(store, undefined, 0);
+    planGone(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Starting);
+    b.clock.t += b.api.START_SEEN_MS;
+    plan(b);
+    return b;
+}
+
+t.test('a stored start note ends once no start item is left, without a warning', function () {
+    var store = sharedStore();
+    var b = spentReload(store);
+    plan(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NoStartItem);
+    assert.strictEqual(row(b, WEDDING).reason, null);
+    assert.strictEqual(sends(b), 0);
+    assert.strictEqual(lines(b, 'warn').length, 0);
+    assert.strictEqual(lines(b, 'log').length, 1);
+    assert.strictEqual(ended(b).length, 1);
+    assert.ok(ended(b)[0].indexOf('from before the last script reload') >= 0, ended(b)[0]);
+    assert.strictEqual(record(b), false);
+    b = reboot(store, undefined, 0);
+    plan(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NoStartItem);
+    planGone(b);
+    assert.strictEqual(lines(b, 'log').length, 0);
+    assert.strictEqual(lines(b, 'warn').length, 0);
+    assert.strictEqual(sends(b), 0);
+});
+
+t.test('an item that arrives after the note ended starts the quest once', function () {
+    var b = spentReload(sharedStore());
+    startsWell(b, null);
+    b.buffs[0].amount = 1;
+    planGone(b);
+    assert.strictEqual(starts(b).join(','), itemOf(WEDDING));
+    plan(b);
+    assert.strictEqual(starts(b).length, 1);
+    assert.strictEqual(record(b), true);
+});
+
+t.test('an unreadable star menu does not end a stored start note', function () {
+    var store = sharedStore();
+    lostStart(store);
+    var b = reboot(store, undefined, 0);
+    planGone(b);
+    var player = b.H.host.game.gi.mCurrentPlayer;
+    var buffs = player.getAvailableBuffs_vector;
+    player.getAvailableBuffs_vector = function () { throw new Error('boom'); };
+    b.clock.t += b.api.START_SEEN_MS;
+    plan(b);
+    assert.strictEqual(row(b, WEDDING).startStock, null);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+    assert.strictEqual(row(b, WEDDING).reason, b.api.REASON.StartNotSeen);
+    assert.strictEqual(record(b), true);
+    assert.strictEqual(sends(b), 0);
+    player.getAvailableBuffs_vector = buffs;
+    plan(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NoStartItem);
+    assert.strictEqual(record(b), false);
+    assert.strictEqual(ended(b).length, 1);
+});
+
+t.test('a start that used the last item ends its note after the wait, with no warning', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 1 }, store: sharedStore() });
+    startsWell(b, null);
+    planGone(b);
+    assert.strictEqual(starts(b).length, 1);
+    b.clock.t += b.api.START_SEEN_MS / 2;
+    plan(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Starting);
+    assert.strictEqual(record(b), true);
+    b.clock.t += b.api.START_SEEN_MS / 2;
+    plan(b);
+    plan(b);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.NoStartItem);
+    assert.strictEqual(record(b), false);
+    assert.strictEqual(ended(b).length, 1);
+    assert.ok(ended(b)[0].indexOf('new in the quest book') >= 0, ended(b)[0]);
+    assert.strictEqual(lines(b, 'warn').length, 0);
+    assert.strictEqual(starts(b).length, 1);
+});
+
+t.test('the row reader shows a spent note as ended before and after the plan ends it', function () {
+    var store = sharedStore();
+    lostStart(store);
+    var b = reboot(store, undefined, 0);
+    planGone(b);
+    b.clock.t += b.api.START_SEEN_MS;
+    var r = read(b, WEDDING);
+    assert.strictEqual(r.state, b.S.QuestState.NoStartItem);
+    assert.strictEqual(r.reason, null);
+    assert.strictEqual(record(b), true);
+    assert.strictEqual(ended(b).length, 0);
+    b.mod.plan();
+    agrees(b, b.S.QuestState.NoStartItem, null);
+    assert.strictEqual(record(b), false);
+});
+
+t.test('a quest that was seen and left unfinished is not reset by an empty star menu', function () {
+    var b = boot({ on: [WEDDING], stock: { WeddingInvitation: 1 } });
+    startsWell(b, { key: 'y1', name: WEDDING_QUEST });
+    planGone(b);
+    plan(b);
+    remove(b, 'y1');
+    planGone(b);
+    b.clock.t += b.api.START_SEEN_MS;
+    planGone(b);
+    assert.strictEqual(row(b, WEDDING).startStock, 0);
+    assert.strictEqual(row(b, WEDDING).state, b.S.QuestState.Blocked);
+    assert.strictEqual(row(b, WEDDING).reason, b.api.REASON.EndNotSeen);
+    assert.strictEqual(ended(b).length, 0);
 });
 
 // ---- work hooks ----------------------------------------------------------------------------------

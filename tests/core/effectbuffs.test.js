@@ -371,3 +371,53 @@ t.test('targets: the kind is asked only of buildings the item reaches', function
     s.E.targets(FISH);
     assert.deepStrictEqual(asked, []);
 });
+
+// A workyard whose buff flags are these methods; an undefined one is absent.
+function flagged(name, grid, buffable, levelTooLow) {
+    var b = yard(name, grid, 'workyard');
+    if (buffable) b.IsBuffable = buffable;
+    if (levelTooLow) b.IsProductionLevelTooLow = levelTooLow;
+    return b;
+}
+
+function yes() { return true; }
+function no() { return false; }
+
+t.test('targets: a workyard that takes no general buff is left out, building by building', function () {
+    var s = setup(1);
+    s.defs[FISH] = def(0, 'Workyard');
+    s.env.list = [flagged('Farm', 30, yes, no), flagged('WoodcutterHut', 40, no, no),
+        flagged('IronMine', 50, yes, yes), flagged('IronMine', 60, yes, no)];
+    assert.deepStrictEqual(plain(s.E.targets(FISH, { workyards: true })),
+        [{ name: 'Farm', grid: 30 }, { name: 'IronMine', grid: 60 }]);
+    s.env.list = [flagged('WoodcutterHut', 40, no, no), flagged('StarfallStarExtractor1', 41)];
+    assert.deepStrictEqual(plain(s.E.targets(FISH, { workyards: true })), []);
+});
+
+t.test('targets: a buff that names the building does not ask whether it takes general buffs', function () {
+    var s = setup(1);
+    s.defs[FISH] = def(0, 'Workyard, WoodcutterHut, StarfallStarExtractor4');
+    s.env.list = [flagged('WoodcutterHut', 40, no, yes), flagged('StarfallStarExtractor4', 50, no, no),
+        flagged('StarfallStarExtractor1', 60, yes, no)];
+    assert.deepStrictEqual(plain(s.E.targets(FISH, { workyards: true })),
+        [{ name: 'WoodcutterHut', grid: 40 }, { name: 'StarfallStarExtractor4', grid: 50 }]);
+});
+
+t.test('targets: a throwing flag leaves the building out, and alone gives null', function () {
+    var s = setup(1);
+    s.defs[FISH] = def(0, 'Workyard');
+    s.env.list = [flagged('Farm', 30, boom), flagged('Farm', 40, yes, no)];
+    assert.deepStrictEqual(plain(s.E.targets(FISH, { workyards: true })), [{ name: 'Farm', grid: 40 }]);
+    s.env.list = [flagged('Farm', 30, yes, boom)];
+    assert.strictEqual(s.E.targets(FISH, { workyards: true }), null);
+});
+
+t.test('targets: without workyards the flags are never asked', function () {
+    var s = setup(1);
+    var asked = 0;
+    function count() { asked++; return true; }
+    s.defs[FISH] = def(0, 'Workyard, Farm');
+    s.env.list = [flagged('Farm', 30, count, count)];
+    assert.deepStrictEqual(plain(s.E.targets(FISH)), [{ name: 'Farm', grid: 30 }]);
+    assert.strictEqual(asked, 0);
+});

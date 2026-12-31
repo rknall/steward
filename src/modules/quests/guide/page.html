@@ -77,7 +77,7 @@
     <dd>Steward starts the quest again while you have start items.</dd>
   </dl>
   <p>The row shows "Quest gone, end not seen". This means that steward started the quest, and someone claimed it before steward saw it finish. For example, you or autoTSO claimed it. Steward cannot tell a claimed quest from a failed read of the quest book. Thus it does not use another start item without you. The Quests tile does not clear this message. Only the switch of the quest or a script reload clears it.</p>
-  <p>The same applies to a row that shows "Start sent, quest not seen". A script reload does not clear that message. Only the switch of the quest clears it.</p>
+  <p>A row can also show "Start sent, quest not seen". If no start item is left, this message ends by itself and the row shows "No start item". Steward then starts the quest when you get a new item. In all other cases, only the switch of the quest clears the message. A script reload does not clear it.</p>
 </div>
 <div class="ug-story">
   <p class="ug-want">You want to pause all quests for some time.</p>
@@ -181,6 +181,7 @@
   <li>A step can ask you to apply a buff on your buildings, for example 25 baskets. Steward applies the buffs from your Star, one at a time.</li>
   <li><strong>Each buff is used up.</strong> The Mining module can apply the same buffs, and both use the same stock in your Star. The game also counts the buffs that you apply yourself.</li>
   <li>Steward applies a buff to mines and masons first, then to farms, then to other workyards. It uses only buildings that the buff can go on. If the step names buildings, steward uses only those.</li>
+  <li>Some buffs work on every workyard. Steward does not put such a buff on a building that the game marks as not buffable. It also skips a building whose production level is too low, and the S.C.R.A.P.P.E.R. A buff that names a building still goes on it.</li>
   <li>Steward never replaces a running buff. It waits until a building is free. The step shows "Waiting".</li>
   <li>If you have no building for the step, it shows "No building to use it on". Steward then makes no buffs for it.</li>
   <li>If your Star does not hold enough, steward first makes the buffs. It uses the Provision House if the Provision House offers the buff. If not, it uses the Rarity Provision House.</li>
@@ -279,6 +280,7 @@
     </ul></li>
   <li>Steward works quests on the home island only. When you are away, the card shows "Away from home" and keeps your switches.</li>
   <li>If the quest does not show within two minutes after a start, the row shows "User interaction required" with "Start sent, quest not seen". Steward does not start that quest again until you switch it off and on. A script reload does not change this.</li>
+  <li>If you have no start item left after those two minutes, the row shows "No start item" instead. A new item then starts the quest, and you do not have to use the switch. If the quest does not show again, that item can be lost. If steward cannot read the Star, the message stays.</li>
   <li>After a script reload, steward still knows about a start whose quest it has not seen. It forgets other starts. If such a quest is not in the quest book after the reload, steward starts it again. This uses one more start item.</li>
   <li>Quests wait while autoTSO runs in the same client. To change this, turn on <code>Run alongside autoTSO</code> in the <code>Other scripts</code> card (<code>Settings&hellip;</code>, <code>General</code>).</li>
   <li>If the game refuses a claim or a read, steward tries again later, after 10 minutes at the longest. The same applies to a start that was never sent. Steward does not repeat a start that the game possibly received.</li>

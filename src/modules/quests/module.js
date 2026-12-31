@@ -69,10 +69,16 @@
  * and never reports back. Only a send that says it made no host call takes the
  * note back: a host call that failed or threw may still have spent the item.
  *
+ * The note of a quest that was never seen also ends once START_SEEN_MS is over and
+ * no start item is left, as there is then nothing left to guard: the row says so,
+ * and the next item starts the quest. A star menu that cannot be read never ends
+ * it. If the quest stays unseen, this costs at most one item of each new supply.
+ *
  * A start whose quest was not seen yet is also stored, under STATE_NS in the
  * settings: { starts: { <quest id>: true } }. It is written before the packet
  * goes out, and set to false once the quest was seen in the pool, when nothing
- * was sent, or when the quest's own switch is off. Without it every script
+ * was sent, when the wait is over and no start item is left, or when the quest's
+ * own switch is off. Without it every script
  * reload would allow one more start of a quest whose name in the pool is not the
  * expected one. boot() turns a stored true back into an awaited start. As that
  * is runtime state and no setting, the settings backups leave it out and a
@@ -283,7 +289,6 @@
     // When a start is never seen, the quest may be there under another name than
     // the list expects. That name is only logged, never taken over.
     function newInBook(wait) {
-        if (wait.restored) return 'not known after a script reload';
         var now = poolNames();
         if (!now || !wait.names) return 'not readable';
         var out = [];
@@ -575,6 +580,30 @@
             '; not started again until it is switched off and on');
     }
 
+    // What is known of a start whose quest was never seen. A start from before a
+    // script reload must not read like a new send.
+    function lostText(wait) {
+        if (wait.restored) {
+            return 'a start from before the last script reload was never seen in the quest book, ' +
+                'and nothing was sent since';
+        }
+        return 'start sent, but the quest was not seen in ' + (START_SEEN_MS / 1000) +
+            ' s (new in the quest book: ' + newInBook(wait) + ')';
+    }
+
+    // Ends the start note of an absent quest when it is spent. For plan() only: the
+    // row reader shows the same state, but must change nothing.
+    function endSpent(look) {
+        var id = look.entry.id;
+        if (look.s.present !== false || !has(state.awaiting, id)) return;
+        var wait = state.awaiting[id];
+        if (!isSpent(wait, look.row.startStock)) return;
+        var what = lostText(wait);
+        dropStart(id);
+        S.kernel.log('quests', 'quest ' + nameOf(look.entry) + ': ' + what +
+            '; no start item is left, so the next one starts it');
+    }
+
     // Warns when the row of a plan shows that a start was lost. Kept out of the
     // row reader, so that drawing the card never uses up the one warning.
     function reportBlocked(entry, row) {
@@ -584,9 +613,15 @@
         if (row.reason === REASON.EndNotSeen) {
             warnBlocked(entry, wait, 'left the quest pool, but was not seen finished');
         } else if (row.reason === REASON.StartNotSeen) {
-            warnBlocked(entry, wait, 'start sent, but the quest was not seen in ' + (START_SEEN_MS / 1000) +
-                ' s (new in the quest book: ' + newInBook(wait) + ')');
+            warnBlocked(entry, wait, lostText(wait));
         }
+    }
+
+    // True when a start note has nothing left to guard: its quest was never seen and
+    // no start item is left. Only a stock read as 0 counts, as null is unreadable,
+    // and only after the wait, as a stock read right after a send can be late.
+    function isSpent(wait, stock) {
+        return !wait.seen && stock === 0 && S.kernel.now() - wait.at >= START_SEEN_MS;
     }
 
     // State and reason of an awaited quest that reads as absent.
@@ -605,9 +640,10 @@
         }
     }
 
-    // State and reason of a quest that is not in the pool.
+    // State and reason of a quest that is not in the pool. A spent start note counts
+    // as none, so the row is the same before and after a plan ends it.
     function absentState(entry, row) {
-        if (has(state.awaiting, entry.id)) {
+        if (has(state.awaiting, entry.id) && !isSpent(state.awaiting[entry.id], row.startStock)) {
             awaitedState(state.awaiting[entry.id], row);
             return;
         }
@@ -764,6 +800,7 @@
             track(on[i], chain.main);
             var look = lookAt(on[i], chain);
             look.gone = isGone(on[i]);
+            endSpent(look);
             reportBlocked(on[i], look.row);
             rows.push(look.row);
             looks.push(look);

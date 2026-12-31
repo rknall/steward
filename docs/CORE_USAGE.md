@@ -18,7 +18,7 @@
 | `Steward.core.battles`     | Battle-file loader and validator against the army.    |
 | `Steward.core.buffs`       | Star-menu buff stock (including adventure maps), buff definitions, building production buffs and the start of a quest from its start item. |
 | `Steward.core.deposits.refill` | Deposit refills: which items fill which resource, the units in the star menu, the deposits that take a refill, and the apply action. |
-| `Steward.core.effectbuffs` | Items that act at once on a building: which buildings an item can go to, and the apply action. With `opts.workyards`, `targets()` also lists the workyards that an ordinary production buff can go to. |
+| `Steward.core.effectbuffs` | Items that act at once on a building: which buildings an item can go to, and the apply action. With `opts.workyards`, `targets()` also lists the workyards that an ordinary production buff can go to. A workyard that the buff reaches only through `Workyard` must also pass `S.core.buildings.takesWorkyardBuff`. |
 | `Steward.core.breaker`     | Run counter and probe cooldown; named instances for the send guard and mining buffs. |
 | `Steward.core.actions`     | Runs write actions: send, verify by observation, retry once. |
 | `Steward.core.quests`      | Quest pool reads, `named()` (does a quest of one of these names exist, null when unreadable), click-trigger and pick-up names, quest steps and chains, and the read, claim and payment actions. |

@@ -11,8 +11,10 @@
  * reported as null, never as "no building", and nothing is sent on it.
  *
  * targets() also serves the ordinary production buffs a quest step names: with
- * opts.workyards it lists the workyards such a buff may go to. They are applied
- * with S.core.buffs.building, not with apply here.
+ * opts.workyards it lists the workyards such a buff may go to; a building the
+ * buff reaches only through its Workyard target must also take such buffs
+ * (S.core.buildings.takesWorkyardBuff). They are applied with
+ * S.core.buffs.building, not with apply here.
  *
  * apply gives an action def for S.core.actions.attempt. It spends the item, so
  * it is never sent twice.
@@ -31,7 +33,8 @@
     // not known either, since an island still loading reads as empty. One pass,
     // so the definition is read once however many buildings stand.
     // opts.workyards: only workyards count, and the item's Workyard target
-    // matches them as well.
+    // matches them as well. A workyard reached only through that target must
+    // also take such buffs; one the item names is not asked.
     function targets(item, opts) {
         var workyards = !!opts && opts.workyards === true;
         return S.kernel.hostRead.pass(function () { return targetsNow(item, workyards); });
@@ -42,6 +45,7 @@
         var lr = buildings.nonEmptyListRead();
         if (!S.kernel.read.isOk(lr)) return null;
         var judged = {};
+        var byToken = {};
         var yards = {};
         var out = [];
         var unknown = false;
@@ -49,7 +53,17 @@
             var name = buildings.name(lr.value[i]);
             // Prefixed, so no building name can meet an inherited key.
             var key = 'n:' + name;
-            if (judged[key] === undefined) judged[key] = S.core.buffs.reaches(item, name, workyards);
+            if (judged[key] === undefined) {
+                var hit = S.core.buffs.reaches(item, name, false);
+                byToken[key] = false;
+                if (hit !== true && workyards) {
+                    // An unreadable group leaves a token match as by token
+                    // only, so the stricter rule applies.
+                    hit = S.core.buffs.reaches(item, name, true);
+                    byToken[key] = hit === true;
+                }
+                judged[key] = hit;
+            }
             if (judged[key] === null) unknown = true;
             if (judged[key] !== true) continue;
             if (workyards) {
@@ -58,6 +72,12 @@
                 if (typeof yards[key] !== 'boolean') yards[key] = buildings.isWorkyard(lr.value[i]);
                 if (yards[key] === null) unknown = true;
                 if (yards[key] !== true) continue;
+            }
+            if (byToken[key]) {
+                // Asked per building: the production level differs within a name.
+                var takes = buildings.takesWorkyardBuff(lr.value[i]);
+                if (takes === null) unknown = true;
+                if (takes !== true) continue;
             }
             var grid = buildings.grid(lr.value[i]);
             if (S.kernel.is.num(grid) && grid > 0) out.push({ name: name, grid: grid });

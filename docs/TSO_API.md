@@ -413,10 +413,17 @@ Checked live on 2026-11-09 with the steward "Dump mine buffs" diagnostic
   offered, and so does type 9 (the permanent default skin). Type 1 (military) is excluded by
   the same rule and was not seen live.
 - Targets come from `GetTargetDescription_string()`: a comma list of building names, or the
-  token `Workyard` (every workyard, industrial mines included). Confirmed live: `Workyard` reaches all nine
+  token `Workyard` (workyards in general, industrial mines included; see the next item for the exceptions). Confirmed live: `Workyard` reaches all nine
   deposit types, and named targets match by name. `GetTargetGroup_string()` is empty for these
   buffs. When it is not empty, `BuffSystem.cBuffDefinition` `targetGroups.groupContains`
   decides. Target groups: not seen live.
+- For the token `Workyard`, the client method `cBuff.IsApplyable` needs three conditions:
+  `isWorkyard()`, `IsBuffable()` and not `IsProductionLevelTooLow()`. Read from the client code,
+  not yet confirmed live. `IsBuffable()` returns the `buffable` attribute of the building
+  definition (default true). `IsProductionLevelTooLow()` compares the upgrade level with
+  `minProductionLevel`. A buff that names the building does not use this rule.
+  `S.core.buildings.takesWorkyardBuff` applies the last two conditions. It also rules out
+  `StarfallStarExtractor` (the S.C.R.A.P.P.E.R.), because the game refused general buffs on it.
 - Eligibility of a building: `GetResourceCreation().GetProductionState()` is 0 when it is
   working. Confirmed live: all working mines and masons read 0. Paused (5) and the other
   values come from an older client and were not seen live.

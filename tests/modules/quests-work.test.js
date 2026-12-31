@@ -1695,6 +1695,28 @@ t.test('a buff goes on free workyards: mines and masons, then farms, then the ot
     assert.strictEqual(at(b, 21).buff, SANDWICH);
 });
 
+t.test('a buff for every workyard never goes on a star extractor', function () {
+    [{}, { buffable: true, levelTooLow: false }].forEach(function (flags) {
+        var extractors = [1, 2, 3, 4].map(function (n) { return yard('StarfallStarExtractor' + n, 30 + n, flags); });
+        var b = using(STEAK, 6, 9, extractors.concat([yard('WoodcutterHut', 100)]));
+        plans(b, 8);
+        assert.strictEqual(grids(b), '20,100');
+    });
+});
+
+t.test('a step whose only building takes no general buff says so and sends nothing', function () {
+    [[yard('StarfallStarExtractor1', 30), 'StarfallStarExtractor1'],
+        [yard('WoodcutterHut', 30, { buffable: false }), 'WoodcutterHut'],
+        [yard('WoodcutterHut', 30, { levelTooLow: true }), 'WoodcutterHut']].forEach(function (c) {
+        [9, 0].forEach(function (star) {
+            var b = using(STEAK, 5, star, [c[0]], c[1]);
+            plans(b, 2);
+            assert.strictEqual(sends(b), 0);
+            assert.strictEqual(notes(b, WEDDING), 'BuffApplied: No building to use it on');
+        });
+    });
+});
+
 t.test('a building that refuses the buff is passed over, and the step goes on', function () {
     [['already buffed', { buff: SANDWICH }, { buff: null }], ['building changed', { name: 'Hunter' }, { name: 'Mason' }],
         ['not producing', { state: 2 }, { state: 0 }]].forEach(function (c) {

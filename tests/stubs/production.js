@@ -28,9 +28,11 @@
  *               IsRefillable() answers, true unless given. Without the list the
  *               deposits cannot be read
  *   buildings   [{ name, grid, level, type, buff, state, rcThrows, ui,
- *               upgrading }]; ui is the kind its GetGOContainer() names (no
- *               container unless given), upgrading what IsUpgradeInProgress()
- *               answers (no such method unless given); type is
+ *               upgrading, buffable, levelTooLow }]; ui is the kind its
+ *               GetGOContainer() names (no container unless given), upgrading
+ *               what IsUpgradeInProgress() answers, buffable what IsBuffable()
+ *               answers and levelTooLow what IsProductionLevelTooLow() answers
+ *               (no such method unless given); type is
  *               the queue type (omit for continuous producers), buff a running
  *               buff name, state a GetProductionState number. A building with
  *               a type and no state has the live queue-building shape:
@@ -192,6 +194,8 @@ function buildingFake(spec, index) {
     };
     if (has(spec, 'ui')) b.GetGOContainer = function () { return { ui: spec.ui }; };
     if (has(spec, 'upgrading')) b.IsUpgradeInProgress = function () { return spec.upgrading; };
+    if (has(spec, 'buffable')) b.IsBuffable = function () { return spec.buffable; };
+    if (has(spec, 'levelTooLow')) b.IsProductionLevelTooLow = function () { return spec.levelTooLow; };
     if (typeof spec.type === 'number') b.productionQueue = { mProductionType: spec.type };
     if (spec.buff) {
         b.productionBuff = {

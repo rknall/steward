@@ -72,6 +72,11 @@
     // Off: production state 0 already excludes a building under construction.
     var MISSING_BLOCKER_BLOCKS = false;
 
+    // Building name without its level digit. The S.C.R.A.P.P.E.R. takes only
+    // the buffs that name it, and the game refused every other one, so it is
+    // ruled out even if its flags read otherwise.
+    var STAR_EXTRACTOR = 'StarfallStarExtractor';
+
     function currentZone(zoneOverride) {
         if (zoneOverride) return zoneOverride;
         return S.core.zone.current();
@@ -813,6 +818,29 @@
         return { method: m, present: f !== null, value: value };
     }
 
+    // The host flags that decide whether a workyard takes a general buff.
+    function workyardBuffFlags(b) {
+        return {
+            buffable:    flagRead(b, 'IsBuffable'),
+            levelTooLow: flagRead(b, 'IsProductionLevelTooLow')
+        };
+    }
+
+    // Whether a workyard takes a buff that reaches it only as "every workyard":
+    // true, false, or null when a flag threw and no other one refuses. The
+    // client applies such a buff only to a building that is buffable and whose
+    // production level is not too low. A method the build does not have does
+    // not count. A buff that names the building (or its group) skips this rule
+    // in the client, so it must not be asked here.
+    function takesWorkyardBuff(b) {
+        if (String(name(b)).indexOf(STAR_EXTRACTOR) === 0) return false;
+        var f = workyardBuffFlags(b);
+        if (f.buffable.value === false || f.levelTooLow.value === true) return false;
+        if (f.buffable.present && f.buffable.value === null) return null;
+        if (f.levelTooLow.present && f.levelTooLow.value === null) return null;
+        return true;
+    }
+
     // Every raw read that decides whether a production buff may be applied.
     // Unknown facts are null; presence flags tell a missing optional method
     // from one that threw. queueBuilding is a shape fact only: no production
@@ -1016,6 +1044,8 @@
         isMine:       isMine,
         isEnemy:      isEnemy,
         isWorkyard:   isWorkyard,
+        workyardBuffFlags: workyardBuffFlags,
+        takesWorkyardBuff: takesWorkyardBuff,
         isAttackable: isAttackable,
         hasArmy:      hasArmy,
         isUpgradable: isUpgradable,

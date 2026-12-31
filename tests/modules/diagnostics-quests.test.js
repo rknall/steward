@@ -87,7 +87,7 @@ t.test('dump writes pool, definitions, start items and quest items', function ()
     s.D.quests.dump();
     var doc = written(s);
     assert.deepStrictEqual(Object.keys(doc),
-        ['zoneId', 'home', 'pool', 'definitions', 'startItems', 'questItems']);
+        ['zoneId', 'home', 'pool', 'definitions', 'startItems', 'questItems', 'workyards']);
     var q = doc.pool[0];
     assert.strictEqual(q.name, 'BuffQuestWedding');
     assert.strictEqual(q.mode, 3);
@@ -152,5 +152,31 @@ t.test('the log quest dump also writes the JSON document', function () {
     var s = setup({ quests: [quest('BuffQuestWedding')] });
     s.D.army.dumpQuests();
     assert.strictEqual(written(s).pool.length, 1);
+    assert.strictEqual(s.H.queued().length, 0);
+});
+
+t.test('workyards gives the raw flags and the verdict, and null away from home', function () {
+    var s = setup({});
+    function workyard(name, grid, flags) {
+        var b = s.H.zone.building({ name: name, grid: grid });
+        b.GetGOContainer = function () { return { ui: 'workyard' }; };
+        for (var k in flags) b[k] = flags[k];
+        return b;
+    }
+    s.H.installZone(s.H.zone.zone()
+        .building(workyard('Farm', 5, { IsBuffable: function () { return false; } }))
+        .building(workyard('Mason', 6, { IsProductionLevelTooLow: thrower }))
+        .building(s.H.zone.building({ name: 'Bakery', grid: 4 })));
+    var list = s.D.quests.record().workyards;
+    assert.strictEqual(list.map(function (w) { return w.name; }).join(), 'Farm,Mason');
+    assert.strictEqual(list[0].grid, 5);
+    assert.strictEqual(list[0].flags.buffable.present, true);
+    assert.strictEqual(list[0].flags.buffable.value, false);
+    assert.strictEqual(list[0].takesWorkyardBuff, false);
+    assert.strictEqual(list[1].flags.levelTooLow.present, true);
+    assert.strictEqual(list[1].flags.levelTooLow.value, null);
+    assert.strictEqual(list[1].takesWorkyardBuff, null);
+    s.H.Steward.core.zone.isHome = function () { return false; };
+    assert.strictEqual(s.D.quests.record().workyards, null);
     assert.strictEqual(s.H.queued().length, 0);
 });

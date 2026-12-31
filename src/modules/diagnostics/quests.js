@@ -7,7 +7,9 @@
  * counts); the client's quest definitions, so quests that are not started
  * can be read; every defined quest start item with its stock and targets;
  * and every timed production item that a quest unlocks, with what the
- * production core says about it. Written as JSON under steward/dumps/ as
+ * production core says about it; and every workyard of the home island with
+ * the raw flags and the verdict on general buffs. Written as JSON under
+ * steward/dumps/ as
  * quests-<zone>-<epoch ms>.json.
  *
  * Calls no method of the client's quest manager: the definition map is a
@@ -169,19 +171,48 @@
         };
     }
 
-    // { building name: how many stand }, or null when the list cannot be read
-    // or the viewed zone is not the home island.
-    function homeBuildings() {
+    // The home island's buildings, or null when the list cannot be read or the
+    // viewed zone is not the home island.
+    function homeList() {
         if (S.core.zone.isHome() !== true) return null;
         var r = S.core.buildings.listRead();
-        if (!S.kernel.read.isOk(r)) return null;
+        return S.kernel.read.isOk(r) ? r.value : null;
+    }
+
+    // { building name: how many stand }, or null as homeList.
+    function homeBuildings() {
+        var all = homeList();
+        if (!all) return null;
         var counts = {};
-        for (var i = 0; i < r.value.length; i++) {
-            var name = S.core.buildings.name(r.value[i]);
+        for (var i = 0; i < all.length; i++) {
+            var name = S.core.buildings.name(all[i]);
             if (!name) continue;
             counts[name] = (counts[name] || 0) + 1;
         }
         return counts;
+    }
+
+    // Every workyard of the home island and what decides whether it takes a
+    // general buff; null as homeList.
+    function workyards() {
+        var all = homeList();
+        if (!all) return null;
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            if (S.core.buildings.isWorkyard(all[i]) === true) out.push(workyardRecord(all[i]));
+        }
+        return out;
+    }
+
+    function workyardRecord(b) {
+        var B = S.core.buildings;
+        return {
+            name:  B.name(b),
+            grid:  B.grid(b),
+            level: B.levelOf(b),
+            flags: guard(function () { return B.workyardBuffFlags(b); }),
+            takesWorkyardBuff: guard(function () { return B.takesWorkyardBuff(b); })
+        };
     }
 
     function matchingBuildings(item, counts) {
@@ -260,7 +291,8 @@
                 pool:        guard(poolRecords),
                 definitions: guard(definitionRecords),
                 startItems:  guard(startItems),
-                questItems:  guard(questItems)
+                questItems:  guard(questItems),
+                workyards:   guard(workyards)
             };
         });
     }
