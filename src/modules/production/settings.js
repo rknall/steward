@@ -34,8 +34,9 @@
  *   buff     the production buff sent with each automatic-queue order of
  *            the row, and reapplied while the building produces the row's
  *            own item (the queue's current entry), in both cases only with
- *            no production buff of any kind running; '' is off. The reapply
- *            needs `standing` on as well as `buffs`.
+ *            no production buff of any kind running; '' is off. A zone buff
+ *            (Siege Workshop) waits only for itself and its exclusivity
+ *            group. The reapply needs `standing` on as well as `buffs`.
  *   enabled  the row's switch. It gates the order, the buff and, for the
  *            Bookbinder row, the collection. A new row starts off.
  *

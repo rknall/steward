@@ -2241,3 +2241,139 @@ t.test('definedResource: the text, also an empty one, null when it cannot be rea
         assert.strictEqual(s.buffs.definedResource(n), null, n);
     });
 });
+
+// ---- the zone buff of a production row -----------------------------------------
+
+var MANUAL = 'ProvisionerBuffArtificerStudy1';
+
+// A definition of a zone buff with its exclusivity group.
+function zdef(targets, group) {
+    var d = bdef(8, targets);
+    d.GetExclusivityGroup = function () { return group || ''; };
+    return d;
+}
+
+// A producing Siege Workshop on grid 40 with the manual in stock.
+// env.running is the manual, env.group the running buffs of its group.
+function siegeActing(group) {
+    var defs = {
+        ByName:    bdef(0, 'SiegeWorkshop'),
+        OtherZone: zdef('SiegeWorkshop')
+    };
+    defs[MANUAL] = zdef('SiegeWorkshop', group);
+    var entry = { type: MANUAL, amount: 3, uid: 'manual' };
+    var s = acting({ buffs: [entry], buffDefs: defs });
+    s.stockEntry = entry;
+    s.env.running = false;
+    s.env.group = [];
+    s.H.host.game.gi.mZoneBuffManager.getBuffInExclusivityGroup_vector = function () { return s.env.group; };
+    s.house = Z.building({ name: 'SiegeWorkshop', grid: 40, productionState: 0 });
+    s.env.buildings[40] = s.house;
+    s.def = function () { return s.buffs.queueBuff(MANUAL, 40, 'SiegeWorkshop'); };
+    return s;
+}
+
+t.test('queue buffs: only the manual is offered as a zone buff, and only for its own building', function () {
+    var s = siegeActing();
+    function offered(list) {
+        return names(list.filter(function (e) { return e.offered; }));
+    }
+    assert.deepStrictEqual(offered(s.buffs.queueBuffCandidates('SiegeWorkshop')), ['ByName', MANUAL]);
+    assert.deepStrictEqual(offered(s.buffs.queueBuffCandidates('Barracks')), []);
+    assert.strictEqual(s.buffs.queueBuffMatch(MANUAL, 'SiegeWorkshop'), true);
+    assert.strictEqual(s.buffs.queueBuffMatch(MANUAL, 'Barracks'), false);
+    assert.strictEqual(s.buffs.queueBuffMatch('OtherZone', 'SiegeWorkshop'), false);
+    assert.strictEqual(s.buffs.queueBuffMatch('ByName', 'SiegeWorkshop'), true);
+    // The readers of the other owners still refuse it.
+    assert.deepStrictEqual(names(s.buffs.buildingBuffs('SiegeWorkshop', false)), ['ByName']);
+    assert.strictEqual(s.buffs.buildingBuffMatch(MANUAL, 'SiegeWorkshop', false), false);
+});
+
+t.test('queue buffs: the manual shows only the first sentence of its text, other buffs all of it', function () {
+    var s = siegeActing();
+    var text = '';
+    s.H.host.loca.GetText = function (cat, key) { return cat === 'DES' ? text : key; };
+    function effects() {
+        var out = {};
+        s.buffs.queueBuffCandidates('SiegeWorkshop').forEach(function (e) { out[e.name] = e.effect; });
+        return out;
+    }
+    var first = 'Improves the production speed of Siege Workshops by 100%.';
+    ['\n', '\r\n', ' ', '<br>'].forEach(function (gap) {
+        text = first + gap + 'Zone buff. Affects only Siege Workshops.' + gap + 'Duration: 24 hours.';
+        assert.strictEqual(effects()[MANUAL], first, JSON.stringify(gap));
+        assert.strictEqual(effects().ByName, text);
+    });
+    text = 'Speed x1.5 for workshops. Zone buff.';
+    assert.strictEqual(effects()[MANUAL], 'Speed x1.5 for workshops.');
+    text = 'No sentence end';
+    assert.strictEqual(effects()[MANUAL], text);
+});
+
+t.test('queueBuff sends the manual to the zone once and verifies on the running buff', function () {
+    var s = siegeActing('manuals');
+    s.env.onSend = function () { s.env.running = true; };
+    var def = s.def();
+    assert.strictEqual(def.label, 'zone buff ' + MANUAL + ' -> SiegeWorkshop 40');
+    assert.strictEqual(def.retries, 0);
+    assert.strictEqual(run(s, def).status, s.S.ActionResult.Verified);
+    assert.strictEqual(s.sent.actions.length, 1);
+    assert.strictEqual(s.sent.actions[0].id, 61);
+    assert.strictEqual(s.sent.actions[0].p2, 0);
+    assert.strictEqual(s.sent.actions[0].data.toKeyString(), 'manual');
+});
+
+t.test('queueBuff: a stock drop alone does not verify the manual and nothing is sent again', function () {
+    var s = siegeActing();
+    s.env.onSend = function () { s.stockEntry.amount -= 1; };
+    var res = run(s, s.def());
+    assert.strictEqual(res.status, s.S.ActionResult.Failed);
+    assert.strictEqual(res.unseen, true);
+    assert.strictEqual(s.sent.actions.length, 1);
+});
+
+t.test('queueBuff refuses the manual while it runs, is unreadable or would end another zone buff', function () {
+    var s = siegeActing('manuals');
+    function reason() { return run(s, s.def()).reason; }
+    s.env.running = true;
+    assert.strictEqual(reason(), 'zone buff already running');
+    s.env.running = false;
+    s.env.group = [{}];
+    assert.strictEqual(reason(), 'another zone buff of its group is running');
+    s.env.group = null;
+    assert.strictEqual(reason(), 'zone buff state unreadable');
+    delete s.H.host.game.gi.mZoneBuffManager;
+    assert.strictEqual(reason(), 'zone buff state unreadable');
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('queueBuff refuses the manual off home, without stock and on a building that does not work', function () {
+    var s = siegeActing();
+    function reason() { return run(s, s.def()).reason; }
+    s.env.home = false;
+    assert.strictEqual(reason(), 'not on the home island');
+    s.env.home = true;
+    s.env.buildings[40] = Z.building({ name: 'SiegeWorkshop', grid: 40, productionState: 2 });
+    assert.strictEqual(reason(), 'not producing (state 2)');
+    s.env.buildings[40] = Z.building({ name: 'SiegeWorkshop', grid: 40, productionState: 0, upgrading: true });
+    assert.strictEqual(reason(), 'upgrading');
+    s.env.buildings[40] = Z.building({ name: 'Barracks', grid: 40, productionState: 0 });
+    assert.strictEqual(reason(), 'building changed');
+    s.stockEntry.amount = 0;
+    assert.strictEqual(reason(), 'no buff in stock');
+    assert.strictEqual(s.sent.actions.length, 0);
+});
+
+t.test('queueBuffBlock: the building own buff stops an ordinary buff, not the manual', function () {
+    var s = siegeActing();
+    s.house.productionBuff = {};
+    assert.strictEqual(s.buffs.queueBuffBlock('ByName', s.house), 'already buffed');
+    assert.strictEqual(s.buffs.queueBuffBlock(MANUAL, s.house), null);
+    assert.strictEqual(s.buffs.queueBuffBlock(MANUAL, null), 'no building');
+});
+
+t.test('queueBuff gives an ordinary buff the building def', function () {
+    var s = siegeActing();
+    assert.strictEqual(s.buffs.queueBuff('ByName', 40, 'SiegeWorkshop').label,
+        s.buffs.building('ByName', 40, 'SiegeWorkshop', false).label);
+});

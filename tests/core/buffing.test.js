@@ -376,3 +376,12 @@ t.test('eligibleAt asks no building: Ok claims, a hold or foreign claim skips, a
     t.assert.strictEqual(env.e.eligibleAt(9, {}), V.Stop);
     t.assert.strictEqual(other.eligibleAt(9), V.Ok, 'a stop claims nothing');
 });
+
+t.test('apply sends the def of the owner when it passes one', function () {
+    var env = setup();
+    var own = { label: 'own def' };
+    t.assert.strictEqual(env.e.apply(3, 'Bakery', 'Fish', false, null, own), true);
+    t.assert.strictEqual(env.attempts[0].def, own);
+    env.attempts[0].onDone(unseen(env));
+    t.assert.ok(env.e.holds()[3] > env.T, 'judged like every apply');
+});

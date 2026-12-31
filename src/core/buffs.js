@@ -80,6 +80,15 @@
     // target but are not production buffs, so only this type is offered.
     var PRODUCTION_BUFF_TYPE = 0;
 
+    // GetBuffType() of a timed buff on the whole zone. It names the building
+    // it helps as its target, but the game keeps it on the zone.
+    var ZONE_BUFF_TYPE = 8;
+
+    // The zone buffs a production row may use. Which building offers one comes
+    // from the target in its definition: the Engineering Manual names
+    // SiegeWorkshop. Every other zone buff stays not offered.
+    var QUEUE_ZONE_BUFFS = ['ProvisionerBuffArtificerStudy1'];
+
     // GetBuffType() of an item that acts at once and is then gone: it never
     // stays on the building, so the building needs no free buff slot and shows
     // no running buff afterwards.
@@ -838,6 +847,67 @@
             buffTypeOf(name) === PRODUCTION_BUFF_TYPE;
     }
 
+    // Whether this is a zone buff that a production row may use.
+    function isQueueZoneBuff(name) {
+        return QUEUE_ZONE_BUFFS.indexOf(name) !== -1 && buffTypeOf(name) === ZONE_BUFF_TYPE;
+    }
+
+    // The text up to its first sentence end, or all of it when there is none. A
+    // point inside a number ends no sentence: a space, a line break, markup or
+    // the end of the text has to follow.
+    function firstSentence(text) {
+        var end = text.search(/[.!?](\s|<|$)/);
+        return end === -1 ? text : text.substring(0, end + 1);
+    }
+
+    // The candidates of a queue building for its production row: those of
+    // buildingBuffCandidates, with the zone buffs of QUEUE_ZONE_BUFFS offered.
+    // Their effect is only the first sentence of the game's text: the rest
+    // (kind, target, duration) is too long for the drop-down of a row.
+    function queueBuffCandidates(buildingName) {
+        var all = candidatesOnce(buildingName, false);
+        for (var i = 0; i < all.length; i++) {
+            if (!isQueueZoneBuff(all[i].name)) continue;
+            all[i].offered = true;
+            all[i].reason = '';
+            all[i].effect = firstSentence(all[i].effect);
+        }
+        return all;
+    }
+
+    // Whether this buff is offered on the production row of this building: the
+    // same answer as queueBuffCandidates for one name, read live.
+    function queueBuffMatch(name, buildingName) {
+        if (!isQueueZoneBuff(name)) return buildingBuffMatch(name, buildingName, false);
+        return viaOf(targetsOf(name), groupOf(name), buildingName, false) !== null;
+    }
+
+    // Null when this zone buff may start now, else the reason it may not. The
+    // game ends a running zone buff of the same exclusivity group when another
+    // one starts (it asks the player first), so that blocks as well. A state
+    // that cannot be read blocks: it is never taken for "not running".
+    function zoneBuffBlock(name) {
+        var on = isRunning(name);
+        if (on === true) return 'zone buff already running';
+        if (on === null) return 'zone buff state unreadable';
+        try {
+            var H = S.kernel.hostRead;
+            var group = H.call(defOf(name), 'GetExclusivityGroup', null, null);
+            if (group === '') return null;
+            var same = typeof group !== 'string' ? null :
+                H.list(H.call(game.gi.mZoneBuffManager, 'getBuffInExclusivityGroup_vector', [group], null));
+            if (!same) return 'zone buff state unreadable';
+            return same.length ? 'another zone buff of its group is running' : null;
+        } catch (e) { return 'zone buff state unreadable'; }
+    }
+
+    // Null when the building may take this buff of its production row now, else
+    // the reason. A zone buff does not look at the building's own buff.
+    function queueBuffBlock(name, b) {
+        if (!isQueueZoneBuff(name)) return S.core.buildings.buffBlock(b);
+        return zoneBuffBlock(name) || S.core.buildings.workBlock(b);
+    }
+
     // Applies of one buff name that are in flight (open) and how many have
     // started (seq). Applies of the same buff interleave their steps, so a
     // baseline read after another apply's send and a describe read after its
@@ -863,8 +933,37 @@
     // building. No retry, since a second send could spend a second buff when
     // the first one applied without being seen.
     function building(name, grid, buildingName, workyard) {
+        return buildingDef(name, grid, buildingName, {
+            kind:  'building buff',
+            grid:  grid,
+            match: function () { return buildingBuffMatch(name, buildingName, workyard); },
+            block: function (b) { return S.core.buildings.buffBlock(b); },
+            seen:  function () {
+                return S.core.buildings.hasProductionBuff(S.core.buildings.byGrid(grid)) === true;
+            }
+        });
+    }
+
+    // The buff of a production row. An ordinary one is building(). A zone buff
+    // has the same checks on its building, but goes to the zone and is verified
+    // only by the game reporting it as running: a stock drop alone would count
+    // as done while the next pass still sees no running buff and spends another.
+    function queueBuff(name, grid, buildingName) {
+        if (!isQueueZoneBuff(name)) return building(name, grid, buildingName, false);
+        return buildingDef(name, grid, buildingName, {
+            kind:  'zone buff',
+            grid:  ZONE_GRID,
+            match: function () { return queueBuffMatch(name, buildingName); },
+            block: function (b) { return queueBuffBlock(name, b); },
+            seen:  function () { return isRunning(name) === true; }
+        });
+    }
+
+    // The def both share. way: { kind (label text), grid (where the buff is
+    // sent), match(), block(building), seen() }; grid is the building's own.
+    function buildingDef(name, grid, buildingName, way) {
         return {
-            label:     'building buff ' + S.core.locale.resNamed(name) + ' -> ' +
+            label:     way.kind + ' ' + S.core.locale.resNamed(name) + ' -> ' +
                        S.core.locale.buiNamed(buildingName) + ' ' + grid,
             category:  'buffs',
             timeoutMs: BUFF_TIMEOUT_MS,
@@ -873,14 +972,14 @@
                 var off = S.core.zone.homeRefusal();
                 if (off) return off;
                 if (!isNum(grid) || !(grid > 0)) return 'no target grid';
-                if (!buildingBuffMatch(name, buildingName, workyard)) return 'buff does not target ' + buildingName;
+                if (!way.match()) return 'buff does not target ' + buildingName;
                 var n = stock(name, '');
                 if (!isNum(n)) return STOCK_UNREADABLE;
                 if (!(n > 0)) return 'no buff in stock';
                 S.core.buildings.invalidate();
                 var b = S.core.buildings.byGrid(grid);
                 if (S.core.buildings.name(b) !== buildingName) return 'building changed';
-                return S.core.buildings.buffBlock(b);
+                return way.block(b);
             },
             baseline: function () {
                 var r = runsOf(name);
@@ -888,10 +987,8 @@
                 r.open++;
                 return base;
             },
-            send: function () { return send(name, '', grid, 0); },
-            check: function () {
-                return S.core.buildings.hasProductionBuff(S.core.buildings.byGrid(grid)) === true;
-            },
+            send: function () { return send(name, '', way.grid, 0); },
+            check: way.seen,
             describe: function (base) {
                 if (!base || typeof base.seq !== 'number') return '';
                 var r = runsOf(name);
@@ -1332,7 +1429,13 @@
         buildingBuffCandidates: candidatesOnce,
         buildingBuffs: buildingBuffs,
         buildingBuffMatch: buildingBuffMatch,
+        isQueueZoneBuff: isQueueZoneBuff,
+        queueBuffCandidates: queueBuffCandidates,
+        queueBuffMatch: queueBuffMatch,
+        queueBuffBlock: queueBuffBlock,
+        zoneBuffBlock: zoneBuffBlock,
         building:      building,
+        queueBuff:     queueBuff,
         PRODUCTION_BUFF_TYPE: PRODUCTION_BUFF_TYPE,
         INSTANT_BUFF_TYPE: INSTANT_BUFF_TYPE,
         WORKYARD_TARGET: WORKYARD_TARGET,

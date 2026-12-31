@@ -29,6 +29,9 @@
  *             building. The shared S.core.buffing engine re-checks the
  *             building then, so each apply is verified on it. A row with a
  *             buff but no item is never buffed.
+ *             The Engineering Manual of the Siege Workshop is a zone buff:
+ *             it goes to the zone under the same rules, but what counts is
+ *             whether it runs in the zone, not the building's own buff.
  *   reapply   (tryReapply) gives the buff back to a building whose buff ran
  *             out while it still works: the order rider reaches only idle
  *             queues. It runs only while both buffs and standing are on,
@@ -403,7 +406,7 @@
             debugOnce('scope|' + name, name, 'has no production queue — its buff is not managed here');
             return null;
         }
-        if (!S.core.buffs.buildingBuffMatch(buff, name, false)) {
+        if (!S.core.buffs.queueBuffMatch(buff, name)) {
             debugOnce('match|' + name + '|' + buff, 'buff', buff, 'does not target', name, '— skipping buff');
             return null;
         }
@@ -424,8 +427,18 @@
     // kind. A running buff is never replaced or topped up, whatever its
     // name, so only its presence is read. A running or unreadable state is
     // said once under the caller's key prefix, and again only after a
-    // readable unbuffed read in between.
-    function unbuffed(b, name, key, tail) {
+    // readable unbuffed read in between. A zone buff (the Engineering Manual)
+    // runs on the zone, so for it the zone is asked instead of the building.
+    function unbuffed(b, name, buff, key, tail) {
+        if (S.core.buffs.isQueueZoneBuff(buff)) {
+            var why = S.core.buffs.zoneBuffBlock(buff);
+            if (why === null) {
+                delete said[key + 'zone|' + name];
+                return true;
+            }
+            debugOnce(key + 'zone|' + name, buff, 'for', name + ':', why, '— ' + tail);
+            return false;
+        }
         var on = S.core.buildings.hasProductionBuff(b);
         if (on === true) {
             debugOnce(key + 'buffed|' + name, name, 'already has a production buff — ' + tail);
@@ -438,6 +451,18 @@
         delete said[key + 'buffed|' + name];
         delete said[key + 'buffread|' + name];
         return true;
+    }
+
+    // The engine's verdict for a row's buff on its building.
+    function verdictOf(b, buff, assigned) {
+        if (!S.core.buffs.isQueueZoneBuff(buff)) return buffEngine.eligible(b, assigned);
+        return buffEngine.eligibleAt(S.core.buildings.grid(b), assigned, function () {
+            return S.core.buffs.queueBuffBlock(buff, b);
+        });
+    }
+
+    function applyBuff(grid, name, buff) {
+        buffEngine.apply(grid, name, buff, false, null, S.core.buffs.queueBuff(buff, grid, name));
     }
 
     // The buff to send with the order this pass places for a name, or ''.
@@ -454,7 +479,7 @@
             if (!r) return '';
             var b = highest(name);
             if (!b) return '';
-            if (!unbuffed(b, name, '', 'no buff with this order')) return '';
+            if (!unbuffed(b, name, r.buff, '', 'no buff with this order')) return '';
             var grid = S.core.buildings.grid(b);
             if (ctx.assigned[grid]) return '';
             ctx.assigned[grid] = true;
@@ -605,15 +630,15 @@
             // The head is read before the buff state, so idle buildings and
             // other-item heads log no buff-state lines.
             if (!headIsOwn(names[name], name, cfg.item)) continue;
-            if (!unbuffed(b, name, 're', 'buff not reapplied')) continue;
+            if (!unbuffed(b, name, r.buff, 're', 'buff not reapplied')) continue;
             var grid = S.core.buildings.grid(b);
-            var verdict = buffEngine.eligible(b, ctx.assigned);
+            var verdict = verdictOf(b, r.buff, ctx.assigned);
             if (verdict === S.BuffVerdict.Stop) return;   // open and no probe due
             if (verdict !== S.BuffVerdict.Ok) {
                 // Said once per refusal so a building that never gets its
                 // buff back is not skipped without a trace.
                 debugOnce('reblock|' + name, name, 'grid', grid,
-                    'cannot take', r.buff, 'now:', S.core.buildings.buffBlock(b) || verdict);
+                    'cannot take', r.buff, 'now:', S.core.buffs.queueBuffBlock(r.buff, b) || verdict);
                 continue;
             }
             delete said['reblock|' + name];
@@ -778,13 +803,13 @@
         }
         // The engine holds the building checks (already buffed, not
         // producing, blockers), the grid hold and the breaker.
-        var verdict = buffEngine.eligible(b, null);
+        var verdict = verdictOf(b, buff, null);
         if (verdict !== S.BuffVerdict.Ok) {
             S.kernel.debug('production', name, 'grid', grid, 'cannot take', buff, 'now:',
-                           S.core.buildings.buffBlock(b) || verdict);
+                           S.core.buffs.queueBuffBlock(buff, b) || verdict);
             return;
         }
-        buffEngine.apply(grid, name, buff, false);
+        applyBuff(grid, name, buff);
     }
 
     // The reapply queued by tryReapply. Eligibility (and the breaker admit)
@@ -814,7 +839,7 @@
             S.kernel.debug('production', 'producer of', name, 'changed — skipping reapply on grid', grid);
             return;
         }
-        buffEngine.apply(grid, name, buff, false);
+        applyBuff(grid, name, buff);
     }
 
     // Completes the head entry of a type's queue. A failure holds the

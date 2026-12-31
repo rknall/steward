@@ -293,7 +293,7 @@
                 }
                 return parts.join(', ') + ' per order';
             },
-            buffs:   safe(function () { return S.core.buffs.buildingBuffCandidates(name, false); }, [])
+            buffs:   safe(function () { return S.core.buffs.queueBuffCandidates(name); }, [])
         };
     }
 

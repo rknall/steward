@@ -3,8 +3,9 @@
  *
  * A building buff is sent through S.core.actions with the def from
  * S.core.buffs.building(), so every apply is verified on the building
- * itself. An apply the client accepts but never shows still reports a
- * send, so the engine judges each outcome:
+ * itself. An owner may pass another def (production: S.core.buffs.queueBuff).
+ * An apply the client accepts but never shows still reports a send, so the
+ * engine judges each outcome:
  *
  *   verified  clears the grid's hold and closes the breaker;
  *   unseen    holds the grid and counts a miss on the breaker, because
@@ -181,8 +182,9 @@
         // the engine has judged it. False when the attempt could not start, or
         // when another engine claimed the grid while this apply waited in the
         // queue: then nothing is held or counted, onResult is not called, and
-        // the owner's next pass plans the building again.
-        function apply(grid, bName, buffName, workyard, onResult) {
+        // the owner's next pass plans the building again. def is the action to
+        // send when it is not the ordinary building buff.
+        function apply(grid, bName, buffName, workyard, onResult, def) {
             var bShown = S.core.locale.buiNamed(bName);
             var fShown = S.core.locale.resNamed(buffName);
             if (!claim(grid)) {
@@ -197,7 +199,7 @@
             }
 
             if (!S.core.actions.attempt(
-                    S.core.buffs.building(buffName, grid, bName, workyard), onDone)) {
+                    def || S.core.buffs.building(buffName, grid, bName, workyard), onDone)) {
                 releaseClaim(grid, engine);
                 S.kernel.error(category, 'could not start buff', fShown, 'on', bShown,
                                'grid', grid);

@@ -124,7 +124,7 @@ function setup(o) {
         return Object.prototype.hasOwnProperty.call(world.state, b.grid) ? world.state[b.grid] : 0;
     };
     B.PRODUCING_STATE = 0;
-    S.core.buffs.buildingBuffMatch = function (buff) { return !world.noMatch[buff]; };
+    S.core.buffs.queueBuffMatch = function (buff) { return !world.noMatch[buff]; };
     S.core.buffs.stock = function (buff) {
         return Object.prototype.hasOwnProperty.call(world.buffStock, buff) ? world.buffStock[buff] : 5;
     };
@@ -1204,7 +1204,7 @@ function countingSetup() {
     PS.install(H, w);
     var S = H.Steward;
     // Buff targeting and stock are not what this counts; both say yes.
-    S.core.buffs.buildingBuffMatch = function () { return true; };
+    S.core.buffs.queueBuffMatch = function () { return true; };
     S.core.buffs.stock = function () { return 5; };
     H.settings.write('production', {
         enabled: true, actionDelay: 100, ordersPerPass: 2, buffsPerPass: 2,
@@ -1259,7 +1259,7 @@ function liveHouse(queue, opts) {
     var H = harness.boot({ host: { swmmo: w.swmmo } });
     PS.install(H, w);
     var S = H.Steward;
-    S.core.buffs.buildingBuffMatch = function () { return true; };
+    S.core.buffs.queueBuffMatch = function () { return true; };
     S.core.buffs.stock = function () { return 5; };
     H.settings.write('production', {
         enabled: true, actionDelay: 100, ordersPerPass: 2, buffsPerPass: 2,
@@ -1511,4 +1511,62 @@ t.test('an order queued before a hold of its kind or item is skipped too', funct
         env.handlers['production.order'](order.params);
         assert.strictEqual(env.world.orders.length, 0);
     });
+});
+
+// --- the Engineering Manual, a zone buff of the Siege Workshop ----------------
+
+var MANUAL = 'ProvisionerBuffArtificerStudy1';
+
+// The reapply world with the manual on the row; world.zone is what the zone
+// buff check answers (null: free).
+function manualWorld(o) {
+    var cfg = { buildings: { Workshop: row('Sword', 1, MANUAL) } };
+    for (var k in (o || {})) cfg[k] = o[k];
+    var env = reapplyWorld(cfg);
+    var F = env.S.core.buffs;
+    env.world.zone = null;
+    F.isQueueZoneBuff = function (name) { return name === MANUAL; };
+    F.zoneBuffBlock = function () { return env.world.zone; };
+    F.queueBuff = function (name, grid, bName) { return { label: 'queue buff', args: [name, grid, bName] }; };
+    F.queueBuffBlock = function (name, b) { return env.world.zone || env.world.block[b.grid] || null; };
+    return env;
+}
+
+t.test('manual: reapplied through queueBuff, whatever buff the building has', function () {
+    var env = manualWorld({ buffed: { 30: true } });
+    var q = rebuffs(env);
+    assert.deepStrictEqual(plain(q.map(function (e) { return e.params; })), [[30, 'Workshop', MANUAL]]);
+    env.handlers['production.rebuff'](q[0].params);
+    assert.strictEqual(env.world.attempts.length, 1);
+    assert.deepStrictEqual(plain(env.world.attempts[0].def.args), [MANUAL, 30, 'Workshop']);
+});
+
+t.test('manual: a running or unreadable zone buff waits, is said once, and goes again after it ends', function () {
+    var env = manualWorld();
+    env.world.zone = 'zone buff already running';
+    assert.strictEqual(rebuffs(env).length, 0);
+    assert.strictEqual(rebuffs(env).length, 0);
+    assert.strictEqual(debugs(env, 'zone buff already running').length, 1);
+    env.world.zone = null;
+    assert.strictEqual(rebuffs(env).length, 1);
+    env.world.zone = 'zone buff state unreadable';
+    assert.strictEqual(rebuffs(env).length, 0);
+    assert.strictEqual(debugs(env, 'zone buff state unreadable').length, 1);
+});
+
+t.test('manual: not sent while the workshop is not producing', function () {
+    assert.strictEqual(rebuffs(manualWorld({ block: { 30: 'queue not producing' } })).length, 0);
+    var env = manualWorld({ block: { 30: 'queue not producing' } });
+    env.handlers['production.buff']([30, 'Workshop', MANUAL, 1]);
+    assert.strictEqual(env.world.attempts.length, 0);
+    env.world.block = {};
+    env.handlers['production.buff']([30, 'Workshop', MANUAL, 1]);
+    assert.strictEqual(env.world.attempts.length, 1);
+});
+
+t.test('manual: rides with an order only while none runs in the zone', function () {
+    var env = manualWorld({ entries: { 30: [] } });
+    assert.strictEqual(named(env.plan(), 'production.order')[0].params[5], MANUAL);
+    env.world.zone = 'zone buff already running';
+    assert.strictEqual(named(env.plan(), 'production.order')[0].params[5], '');
 });

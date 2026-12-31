@@ -623,8 +623,8 @@ t.test('the hidden-set debug line is written once per changed set', function () 
 t.test('buildings() and queues() in one pass build the rows once', function () {
     var b = listWorld({ free: true, queues: { 3: [] }, buildings: [{ name: 'Bakery', type: 3 }] });
     var calls = 0;
-    var real = b.S.core.buffs.buildingBuffCandidates;
-    b.S.core.buffs.buildingBuffCandidates = function () { calls++; return real.apply(this, arguments); };
+    var real = b.S.core.buffs.queueBuffCandidates;
+    b.S.core.buffs.queueBuffCandidates = function () { calls++; return real.apply(this, arguments); };
     b.S.kernel.hostRead.pass(function () {
         b.m.buildings();
         b.m.queues();

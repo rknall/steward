@@ -855,6 +855,19 @@
         if (!st) return 'no building';
         if (st.productionBuff === null) return 'buff state unreadable';
         if (st.productionBuff) return 'already buffed';
+        return workBlockOf(b, st);
+    }
+
+    // buffBlock without the building's own buff: null when the building is
+    // producing and nothing blocks it, else the first reason. For a zone buff,
+    // which the game keeps on the zone and not on the building.
+    function workBlock(b) {
+        var st = buffState(b);
+        return st ? workBlockOf(b, st) : 'no building';
+    }
+
+    // The part of buffBlock that both share, on a state already read.
+    function workBlockOf(b, st) {
         if (st.queueBuilding) {
             // A queue building has no production state; its queue tells
             // whether it is producing. Read only now, after the cheaper checks.
@@ -980,6 +993,7 @@
         buffRemainingMs:   buffRemainingMs,
         buffState:         buffState,
         buffBlock:         buffBlock,
+        workBlock:         workBlock,
         inDestruction:     inDestruction,
         upgrading:         upgrading,
         upgradeBusy:       upgradeBusy,
