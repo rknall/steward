@@ -208,6 +208,7 @@ The mail module and the mail core log under `mail`. `<label>` is the def's actio
 | Level | Text (values in `<>`) | When |
 |---|---|---|
 | log | `headers: <n> mail(s), <ok\|partial>[ (<why>)]` | the header count changed (the same text at debug when unchanged) |
+| warn | `headers: not requested, <why>` | the game's mail panel is missing or not drawn, so no request went out; at most one line per `LOG_REPEAT_MS` |
 | log | `mail dismiss <ids>: ActionVerified after <n> send(s); <detail>` | a verified mail def (any def label) |
 | log | `collected\|deleted mail <id>: <Kind> (type <n>), sender <senderId>` | each mail after a verified dismiss (module) |
 | log | `<label>: not observable, holding the check` | the verify wait |

@@ -20,6 +20,14 @@
  * game's own mail window, and never an empty list for a failed read. Reads
  * are home-island only and are not held by the mail window.
  *
+ * The mail panel. The client handles every header answer in its own mail
+ * window too, whoever asked, and reads the window's panel without a check. The
+ * panel is only built when the window is first opened, so an answer before
+ * that froze the client (seen live). A header request therefore goes out only
+ * once the panel is there: ensureViewIsAvailable(), the first step of the
+ * window's own Show(), builds it hidden, and mailTypeHeader is set once its
+ * list is drawn. Without them nothing is sent.
+ *
  * Subscribing. subscribe(owner, filter) registers interest. When a new
  * snapshot holds a matching mail the owner was not told about, the owner
  * module is woken, and its plan() calls news(owner) to get those headers
@@ -102,6 +110,9 @@
     // Ids per dismiss: autoTSO's batch size, a small packet.
     var DISMISS_MAX = 50;
 
+    // How long a header request waits for the client to draw the mail panel.
+    var PANEL_WAIT_MS = 10000;
+
     var STEP_HEADERS = 'core.mail.headers';
     var STEP_BODY = 'core.mail.body';
 
@@ -116,6 +127,7 @@
     var NOT_HOME = 'not on home island';
     var HELD = 'mail window open';
     var WINDOW_UNREADABLE = R.readRefusal('mail window unreadable');
+    var PANEL_DRAWING = 'mail panel not drawn yet';
     var HEADERS_UNREADABLE = R.readRefusal('mail headers unreadable');
     var BODY_UNREADABLE = R.readRefusal('mail body not read');
     var ALREADY_SENT = 'mail action already sent';
@@ -578,6 +590,25 @@
         return REFRESH.Queued;
     }
 
+    // One line per LOG_REPEAT_MS: without a panel every refresh fails again.
+    var panelNote = S.kernel.log.limited(function () { return S.kernel.TIMEOUTS.LOG_REPEAT_MS; });
+
+    // Builds the game's mail panel, hidden, when it is not there yet. Null when
+    // a header answer can be handled, PANEL_DRAWING while the client still
+    // draws the panel, else why there is none. Asked before every request: the
+    // host call does nothing once the panel exists.
+    function panelRefusal() {
+        try {
+            var w = globalFlash.gui.mMailWindow;
+            var ensure = S.kernel.hostRead.fn(w, 'ensureViewIsAvailable');
+            if (!ensure) return 'mail panel cannot be built';
+            ensure.call(w);
+            return w.mailTypeHeader ? null : PANEL_DRAWING;
+        } catch (e) {
+            return 'mail panel threw: ' + R.message(e);
+        }
+    }
+
     function runHeaders(params) {
         if (!current()) return;
         var token = params && params[0];
@@ -585,6 +616,22 @@
         var view = homeView(LIVE);
         if (!view) {
             inflight = null;
+            return;
+        }
+        var noPanel = panelRefusal();
+        if (noPanel === PANEL_DRAWING && now() - inflight.queuedAt < PANEL_WAIT_MS) {
+            // Waits its turn again; the entry keeps the request's token.
+            if (S.kernel.queue.add(STEP_HEADERS, [token], S.kernel.TIMEOUTS.QUEUE_ACTION_GAP_MS) !== true) {
+                inflight = null;
+            }
+            return;
+        }
+        if (noPanel) {
+            // Nothing went out, but the gap floor also spaces these tries.
+            lastRequestAt = now();
+            lastError = noPanel;
+            inflight = null;
+            panelNote('warn', CATEGORY, 'headers: not requested, ' + noPanel);
             return;
         }
         var vo = intVO(HEADERS_PAGE);
@@ -1177,6 +1224,7 @@
         DISMISS_TIMEOUT_MS:  DISMISS_TIMEOUT_MS,
         ONE_SHOT_TIMEOUT_MS: ONE_SHOT_TIMEOUT_MS,
         DISMISS_MAX:         DISMISS_MAX,
+        PANEL_WAIT_MS:       PANEL_WAIT_MS,
 
         // Queue names and their handlers, so a test can play queued entries
         // as the kernel queue would (as core/actions.js exports step).

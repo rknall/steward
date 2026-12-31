@@ -185,6 +185,59 @@ t.test('the header request goes nowhere when the zone left home before it ran', 
     assert.strictEqual(b.api.refresh(), b.api.REFRESH.Queued);
 });
 
+// --- 2b. the mail panel is there before a request goes out -------------------
+
+t.test('the first request builds the hidden mail panel and waits until it is drawn', function () {
+    var b = boot();
+    b.M.noPanel(2000);
+    b.M.window.Show = function () { throw new Error('the window must not be shown'); };
+    b.api.refresh();
+    b.M.drive({ max: 1 });
+    assert.strictEqual(b.M.builds, 1);
+    assert.strictEqual(b.M.sentOf(HEADERS).length, 0, 'nothing sent while it is drawn');
+    b.M.drive({ inbox: function () { return []; } });
+    assert.strictEqual(b.M.sentOf(HEADERS).length, 1);
+    assert.strictEqual(b.api.headers().state, 'ok');
+    assert.strictEqual(b.M.window.visible, false);
+
+    b.M.advance(b.api.MIN_REFRESH_GAP_MS);
+    b.api.refresh({ force: true });
+    b.M.drive({ max: 1 });
+    assert.strictEqual(b.M.sentOf(HEADERS).length, 2, 'later requests do not wait');
+    assert.strictEqual(b.M.builds, 1);
+});
+
+t.test('without a mail panel no request goes out, the tries are spaced and one warning is logged', function () {
+    var cases = [
+        { why: 'cannot be built', window: null },
+        { why: 'cannot be built', window: { ensureViewIsAvailable: 1 } },
+        { why: 'threw: boom', window: { ensureViewIsAvailable: function () { throw new Error('boom'); } } },
+        { why: 'not drawn yet', window: { ensureViewIsAvailable: function () {} } }
+    ];
+    cases.forEach(function (c, i) {
+        var b = boot();
+        b.M.setWindow(c.window);
+        for (var n = 0; n < 2; n++) {
+            assert.strictEqual(b.api.refresh({ force: true }), b.api.REFRESH.Queued, 'case ' + i);
+            b.M.drive();
+            assert.strictEqual(b.api.refresh({ force: true }), b.api.REFRESH.Gap, 'case ' + i);
+            b.M.advance(b.api.MIN_REFRESH_GAP_MS);
+        }
+        assert.strictEqual(b.M.sentOf(HEADERS).length, 0, 'case ' + i);
+        assert.strictEqual(b.api.headers().state, 'unreadable', 'case ' + i);
+        var warns = b.H.logs().filter(function (l) {
+            return l.level === 'warn' && l.args.join(' ').indexOf('headers: not requested') >= 0;
+        });
+        assert.strictEqual(warns.length, 1, 'case ' + i);
+        assert.ok(warns[0].args.join(' ').indexOf(c.why) >= 0, 'case ' + i);
+
+        b.M.setWindow({ visible: false });
+        b.api.refresh({ force: true });
+        b.M.drive();
+        assert.strictEqual(b.M.sentOf(HEADERS).length, 1, 'case ' + i + ': works once there is a panel');
+    });
+});
+
 // --- 3. passive fallback ----------------------------------------------------
 
 t.test('passive answer: adopted once it changed since the send and PASSIVE_AFTER_MS passed', function () {

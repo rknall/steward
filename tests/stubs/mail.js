@@ -15,6 +15,11 @@
  *   M.prime([M.mail(1, 6)]);                 // one header snapshot
  *   var r = M.run(M.api.dismiss([1]), { inbox: function () { return []; } });
  *
+ * Every window given to setWindow gets a built mail panel, as in a client whose
+ * mail window was opened. M.noPanel() takes it away: the window then builds it
+ * on ensureViewIsAvailable() and draws it M.drawMs later. As in the client, a
+ * header answer without a drawn panel fails; here it throws.
+ *
  * drive() plays every queued entry the way the kernel queue would: the
  * actions attempts and the mail read requests, moving the clock by each
  * entry's delay. opts.inbox(), when given, answers every header request
@@ -96,9 +101,31 @@ function install(H, opts) {
         M.messages.push({ id: id, zone: zone, data: data, responder: responder, at: M.t });
     };
 
+    // Not enumerable, so a window stays the plain shape the test gave it for
+    // every reader that lists members.
+    function addMember(w, name, desc) {
+        desc.configurable = true;
+        Object.defineProperty(w, name, desc);
+    }
+    M.builtAt = -Infinity;
+    M.drawMs = 0;
+    M.builds = 0;
+    M.noPanel = function (drawMs) {
+        M.builtAt = null;
+        M.drawMs = drawMs || 0;
+    };
+    M.panelDrawn = function () { return M.builtAt !== null && M.t >= M.builtAt + M.drawMs; };
     M.window = { visible: false };
     M.setWindow = function (w) {
         M.window = w;
+        if (w && !w.ensureViewIsAvailable) {
+            addMember(w, 'ensureViewIsAvailable', { writable: true, value: function () {
+                if (M.builtAt !== null) return;
+                M.builtAt = M.t;
+                M.builds++;
+            } });
+            addMember(w, 'mailTypeHeader', { get: function () { return M.panelDrawn() ? {} : null; } });
+        }
         H.host.globalFlash.gui.mMailWindow = w;
     };
     M.setWindow(M.window);
@@ -138,6 +165,7 @@ function install(H, opts) {
 
     M.answerHeaders = function (list, msg) {
         msg = msg || M.last(MSG_HEADERS);
+        if (!M.panelDrawn()) throw new Error('mail stub: header answer without a mail panel freezes the client');
         msg.responder.onResult({ type: 'result' }, { data: { headers_collection: coll(list) } });
     };
     M.answerBody = function (data, msg) {
