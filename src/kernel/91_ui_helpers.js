@@ -360,6 +360,7 @@
             value: shown(current),
             width: opts.width,
             title: opts.label,
+            placeholder: opts.placeholder,
             onChange: guarded('number change', function (text) {
                 var next = parse(text);
                 $i.removeClass('steward-invalid');

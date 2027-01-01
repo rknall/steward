@@ -166,6 +166,29 @@ t.test('queues: an empty queue names its automatic queue, or says there is none'
     assert.ok($c.text().indexOf('Queue empty. No automatic queue.') >= 0, $c.text());
 });
 
+t.test('queues: an empty queue says why its limit holds it', function () {
+    var env = setup();
+    function text(limit) {
+        var $c = env.$c();
+        env.views.queues($c, env.h, { queues: [queueRow({ entries: [], producing: false,
+            auto: { name: 'Provision house', item: 'CupidsArrow', label: "Cupid's Arrow", limit: limit } })] });
+        return $c.text();
+    }
+    function info(amount, where, held) {
+        return { limit: 100, possible: true, amount: amount, where: where, held: held };
+    }
+    var head = "Queue empty. Automatic queue Cupid's Arrow";
+    [
+        [info(103, 'in the star', true), ': waits, 103 of 100 in the star.'],
+        [info(null, 'in the star', true), ': waits, amount in the star not readable.'],
+        [info(100, "in the mayor's house", true), ": waits, 100 of 100 in the mayor's house."],
+        [info(98, 'in the star', false), ': orders when the building is idle.']
+    ].forEach(function (c) {
+        var got = text(c[0]);
+        assert.ok(got.indexOf(head + c[1]) >= 0, got);
+    });
+});
+
 t.test('queues: the Source cell shows the row source', function () {
     var env = setup();
     var $c = env.$c();

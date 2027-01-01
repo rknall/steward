@@ -20,7 +20,9 @@
  *               timeMs, collectedMs, bonus, producedItems }
  *   buffs       produceable defs { name, group, yield, costs }
  *   buffMap     { name: { target, group, type } } for map_BuffName_BuffDefinition;
- *               a resource gives the definition GetResourceName_string()
+ *               a resource gives the definition GetResourceName_string(),
+ *               instant what isAllowInstantApplyOnProduce() answers (no such
+ *               method unless given)
  *   groups      { group: [buildingName, ...] } for targetGroups.groupContains
  *   star        [{ type, amount, resource }] star-menu buffs; the unique id of one
  *               with a resource has the key type:resource
@@ -44,7 +46,8 @@
  *               (served by GetGroup()), requiresEvent, requiresQuest,
  *               requiresUpgradeLevelMin, requiresUpgradeLevelMax, typeKey
  *               (served by GetType(), default the name) and prodName
- *               (GetProductionName_string(), default the name)
+ *               (GetProductionName_string(), default the name); effects is
+ *               served as effects_vector (no such member unless given)
  *   events      started event names; Utils::RequirementsHelper's
  *               checkRequirements(gi, event, quest) is true when the event is
  *               empty or started and the quest is empty or in quests
@@ -309,6 +312,7 @@ function install(H, w) {
             GetBuffType:                 function () { return d.type; }
         };
         if (has(d, 'resource')) map[name].GetResourceName_string = function () { return d.resource; };
+        if (has(d, 'instant')) map[name].isAllowInstantApplyOnProduce = function () { return d.instant; };
     });
     sent.registerDef('global', {
         map_BuffName_BuffDefinition: map,
@@ -342,6 +346,7 @@ function timedDefFake(d) {
         GetProductionName_string: function () { return d.prodName || d.name; }
     };
     if (has(d, 'group')) def.GetGroup = function () { return d.group; };
+    if (has(d, 'effects')) def.effects_vector = d.effects;
     ['requiresEvent', 'requiresQuest', 'requiresUpgradeLevelMin', 'requiresUpgradeLevelMax'].forEach(function (k) {
         if (has(d, k)) def[k] = d[k];
     });

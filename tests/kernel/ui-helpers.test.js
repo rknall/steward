@@ -757,3 +757,13 @@ t.test('empty keeps two-argument calls unchanged', function () {
     var $e = s.h.empty('Title', 'Text');
     assert.strictEqual($e.children().eq(0).attr('class'), 'steward-empty-title');
 });
+
+// ---- number placeholder ------------------------------------------------------
+
+t.test('number passes its placeholder to the input, and sets none without one', function () {
+    var s = setup();
+    var $with = s.h.number({ value: 0, placeholder: 'none' }).find('input');
+    assert.strictEqual($with.attr('placeholder'), 'none');
+    var $without = s.h.number({ value: 0 }).find('input');
+    assert.ok(!$without.attr('placeholder'));
+});

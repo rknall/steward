@@ -14,7 +14,7 @@
  *     bookComplete:     true,
  *     settingsVersion:  2,
  *     buildings: {
- *       <BuildingName>: { item, items, buff, enabled }
+ *       <BuildingName>: { item, items, limit, buff, enabled }
  *     }
  *   }
  *
@@ -34,6 +34,11 @@
  *   items    how many runs go into one order message. The module clamps it
  *            to what the queue type allows, so a stored value is never
  *            trusted as is.
+ *   limit    the row orders only while fewer pieces of its item than this
+ *            are in the star (books: in the mayor's house). It counts
+ *            pieces, not runs; 0 is no limit. It gates the orders only, not
+ *            the buff and not the book collection. The key is not `amount`,
+ *            because old rows still hold a value of another meaning there.
  *   buff     the production buff sent with each automatic-queue order of
  *            the row, and reapplied while the building produces the row's
  *            own item (the queue's current entry), or, when `item` is '' and
@@ -78,6 +83,6 @@
     };
 
     // The shape of one buildings entry with everything off.
-    S.modules.production.defaultBuilding = { item: '', items: 1, buff: '', enabled: false };
+    S.modules.production.defaultBuilding = { item: '', items: 1, limit: 0, buff: '', enabled: false };
 
 }(Steward));

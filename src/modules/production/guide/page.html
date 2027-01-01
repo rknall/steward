@@ -14,7 +14,38 @@
       <li>Turn on <strong>Auto-production</strong> in the <strong>Production</strong> submenu. It takes effect at once. The <strong>Production</strong> tab of the Economy Advisor has the same switch. If you use that one, click <strong>Save</strong>.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>The row now appears under the chip <strong>Automatic queues</strong>. Whenever that building's queue holds nothing, steward orders the item with the <strong>Items</strong> value. Then it checks that the order shows up in the queue. A buff can be made so fast that it reaches your star menu before the queue shows it. Such a buff also counts as seen. The cost shown in the row is for one order. The module is off until you turn on <strong>Auto-production</strong>. It only works on your home island.</dd>
+    <dd>The row now appears under the chip <strong>Automatic queues</strong>. Whenever that building's queue holds nothing, steward orders the item with the <strong>Items</strong> value. If the row has a limit, steward orders only while the amount is below the limit. Then it checks that the order shows up in the queue. A buff can be made so fast that it reaches your star menu before the queue shows it. Such a buff also counts as seen. The cost shown in the row is for one order. The module is off until you turn on <strong>Auto-production</strong>. It only works on your home island.</dd>
+  </dl>
+</div>
+
+<div class="ug-story">
+  <p class="ug-want">You want a building to stop ordering when you have enough of its item.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>In the production manager, choose the item on the row of the building.</li>
+      <li>In the <strong>Limit</strong> column, type the amount that you want to keep, in pieces. The empty field shows <code>none</code>.</li>
+      <li>Turn on <strong>Enable</strong> for the row. Then click <strong>Save</strong>.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>Steward orders the item only while the amount in your star menu is below the limit. For books, it counts the amount in the mayor's house. When the amount drops below the limit, steward orders again by itself.
+<p><strong>Items</strong> counts runs, but <strong>Limit</strong> counts pieces. One run can make more than one piece. For a deposit refill or a resource item, the pieces are units of the resource.</p>
+<p>The last order can go over the limit, because steward always orders the full <strong>Items</strong> value:</p>
+<ul>
+<li>One order can make more pieces than are missing.</li>
+<li>Two buildings that fill the same amount can both order.</li>
+<li>Steward can order while the last piece is still on its way to the star menu.</li>
+</ul>
+<p>Only the amount in the star menu or the mayor's house counts. Steward does not count pieces that a queue still makes. The limit stops only orders. Buffs for work in the queue and the collection of books continue. Adventure runs, scenarios and quests do not use the limit.</p>
+<p>The <strong>Limit</strong> cell can show these texts:</p>
+<ul>
+<li><code>&ndash;</code>: the row has no item.</li>
+<li><code>63 in the star</code> or <code>63 in the mayor's house</code>: the amount now. If the row has a limit, the amount is below it.</li>
+<li><code>103 of 100, waiting</code>: the amount is at or above the limit. Steward orders nothing for this row.</li>
+<li><code>amount not readable</code>: steward cannot read the amount. If the row has a limit, the cell also shows <code>not ordering</code>. To order without a limit, clear the field and click <strong>Save</strong>.</li>
+<li><code>no limit possible</code>: steward cannot find one amount to count for the item. This is so for units and for items that go to the storehouse, and also when a read fails. The row orders as it does without a limit. If a limit is already stored for such an item, the field stays and the cell shows <code>amount not readable</code> and <code>not ordering</code>.</li>
+</ul>
+<p>The amount under the field is as old as the last draw of the tab or the last item change in the row. A change of the item keeps the limit.</p></dd>
   </dl>
 </div>
 
@@ -70,7 +101,7 @@
       <li>Use the chips <strong>Producing</strong> and <strong>All</strong> to narrow the list, and <strong>Refresh</strong> to read again.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Each queue is a card of entries with <strong>Item</strong>, <strong>Amount</strong>, <strong>Produced</strong>, <strong>Remaining</strong>, <strong>Done at</strong> and <strong>Source</strong>. It also says which automatic queue it has. The tab is read when it opens and on <strong>Refresh</strong>. It never redraws on its own.</dd>
+    <dd>Each queue is a card of entries with <strong>Item</strong>, <strong>Amount</strong>, <strong>Produced</strong>, <strong>Remaining</strong>, <strong>Done at</strong> and <strong>Source</strong>. It also says which automatic queue it has. If a limit holds the row of an empty queue, the card says why, for example <code>waits, 103 of 100 in the star</code>. If two buildings share one queue, the card can name a row that waits while the other row orders. The tab is read when it opens and on <strong>Refresh</strong>. It never redraws on its own.</dd>
   </dl>
 </div>
 
@@ -86,6 +117,11 @@
     <dd>While that row is on, steward collects the finished books of the Bookbinder queue, one per pass. The switch on the <strong>Settings</strong> tab applies at once.</dd>
   </dl>
 </div>
+
+<figure class="ug-shot" data-shot="production-limit.png">
+  <div class="ug-shot-box">Screenshot to come</div>
+  <figcaption>The Limit column, with one row below its limit and one row that waits.</figcaption>
+</figure>
 
 <figure class="ug-shot" data-shot="production-manager.png">
   <div class="ug-shot-box">Screenshot to come</div>
@@ -173,6 +209,13 @@
 </div>
 
 <div class="ug-set">
+  <h3><code>buildings.limit</code></h3>
+  <p class="ug-def">Default: none (no limit)</p>
+  <p>The <strong>Limit</strong> column: steward orders the item of the row only while fewer pieces than this are in the star menu. For books, it counts the mayor's house. It counts pieces, not runs. An empty field or 0 means no limit. The last order can go over the limit. The limit does not stop buffs or the collection of books.</p>
+  <p><em>Change it when</em> you want to keep only a certain amount of an item.</p>
+</div>
+
+<div class="ug-set">
   <h3><code>buildings.buff</code></h3>
   <p class="ug-def">Default: none (off)</p>
   <p>The <strong>Buff</strong> column: steward sends this buff with an automatic order. It also gives the buff again to a building that is producing the row's item. If the item is <strong>(none)</strong> and <strong>Buff rows set to (none)</strong> is on, steward gives the buff to the building while it produces anything. Steward does this only while the building has no production buff running. For the Engineering Manual of the Siege Workshop, it does this only while no manual is running in the zone. <strong>Automatic queues</strong> must be on.</p>
@@ -203,5 +246,5 @@
   <li>An adventure run keeps the resources it needs, so an automatic queue waits when a run holds them.</li>
   <li>While a quest needs an item from the Provision House, the automatic row of that building waits, unless a resource is short. See <a href="quests.html">Quests</a>.</li>
   <li>The status line at the top of the window ends with the number of tributes ready ("2 tributes ready" or "No tribute ready"). It does so while the Collect module's tribute switch is on and you are on your home island with a tribute building placed. The count comes from the Collect module. The submenu does not show it.</li>
-  <li>The Overview tab of the Economy Advisor has a Production tile with a <strong>Manager</strong> link.</li>
+  <li>The Overview tab of the Economy Advisor has a Production tile with a <strong>Manager</strong> link. The tile also says how many queues are at their limit.</li>
 </ul>

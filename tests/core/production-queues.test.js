@@ -892,3 +892,199 @@ t.test('orderIn with behind goes behind other items, never behind its own', func
     assert.strictEqual(run(b, b.P.orderIn(30, 'SteelSword', 1, { behind: true })).results[0].reason, 'queue full');
     assert.strictEqual(b.sent.messages.length, 1);
 });
+
+// ---- where the runs of an item arrive ---------------------------------------------
+
+function effect(item, name, type) {
+    return { type_string: type === undefined ? 'buff' : type, item_string: item, name_string: name, amount: 1 };
+}
+
+// One timed def per [name, effects] pair, in the Rarity Provision House.
+function arrivalSetup(pairs, opts) {
+    opts = opts || {};
+    opts.timed = opts.timed || {};
+    opts.timed[5] = pairs.map(function (p) { return timedDef(p[0], { effects: p[1] }); });
+    return availSetup(opts);
+}
+
+function timedList(b) { return b.H.host.game.def('global').timedProductions_vector; }
+
+function buffDefMap(b) { return b.H.host.game.def('global').map_BuffName_BuffDefinition; }
+
+function star(type, resource) { return { star: true, type: type, resource: resource }; }
+
+function arrives(b, type, item, want) {
+    var got = b.P.arrivalOf(type, item);
+    if (want === null || want === false) assert.strictEqual(got, want, type + ' ' + item);
+    else assert.deepStrictEqual(JSON.parse(JSON.stringify(got)), want, type + ' ' + item);
+}
+
+t.test('arrivalOf names the star entry the effect of a timed def fills', function () {
+    var b = arrivalSetup([
+        ['RaritySteak', [effect('Steak', '')]],
+        ['RarityPlain', [effect('Cake', null)]],
+        ['RarityScript', [effect('AddResource_Manuscript', 'Manuscript')]],
+        ['RarityLong', [effect('AddResource_Manuscript_Big', 'Manuscript')]],
+        ['RarityRefill', [effect('FillDeposit_Hunter3', 'Meat')]],
+        ['RarityPair', [effect('Steak', ''), effect('Steak', null)]]
+    ]);
+    arrives(b, 5, 'RaritySteak', star('Steak', ''));
+    arrives(b, 5, 'RarityPlain', star('Cake', ''));
+    arrives(b, 5, 'RarityScript', star('AddResource', 'Manuscript'));
+    arrives(b, 5, 'RarityLong', star('AddResource', 'Manuscript'));
+    arrives(b, 5, 'RarityRefill', star('FillDeposit', 'Meat'));
+    arrives(b, 5, 'RarityPair', star('Steak', ''));
+});
+
+t.test('arrivalOf is null for what was not read', function () {
+    var bad = effect('Steak', '');
+    Object.defineProperty(bad, 'item_string', { get: function () { throw new Error('bridge'); } });
+    var b = arrivalSetup([
+        ['NoVector', undefined],
+        ['NullVector', null],
+        ['EmptyVector', []],
+        ['NoType', [effect('Steak', '', '')]],
+        ['NoItem', [effect(undefined, '')]],
+        ['EmptyItem', [effect('', '')]],
+        ['NoName', [{ type_string: 'buff', item_string: 'Steak' }]],
+        ['OddName', [effect('Steak', 3)]],
+        ['Throws', [bad]],
+        ['AddNoName', [effect('AddResource_Manuscript', '')]],
+        ['AddNullName', [effect('AddResource_Manuscript', null)]],
+        ['FillNoName', [effect('FillDeposit_Hunter3', null)]],
+        ['SecondBad', [effect('Steak', ''), effect(undefined, '')]]
+    ]);
+    ['NoVector', 'NullVector', 'EmptyVector', 'NoType', 'NoItem', 'EmptyItem', 'NoName', 'OddName', 'Throws',
+        'AddNoName', 'AddNullName', 'FillNoName', 'SecondBad', 'NoSuchDef'].forEach(function (item) {
+        arrives(b, 5, item, null);
+    });
+    arrives(b, 30, 'NoVector', null);
+    assert.strictEqual(b.P.arrivalOf(null, 'Steak'), null);
+    assert.strictEqual(b.P.arrivalOf(5, ''), null);
+    assert.strictEqual(b.P.arrivalOf(5, null), null);
+    timedList(b)[5] = null;
+    arrives(b, 5, 'NoVector', null);
+});
+
+t.test('arrivalOf is false where there is no single amount to count', function () {
+    var b = arrivalSetup([
+        ['Goods', [effect('Gold', 'Gold', 'resource')]],
+        ['TwoItems', [effect('Steak', ''), effect('Cake', '')]],
+        ['TwoNames', [effect('AddResource', 'Wood'), effect('AddResource', 'Iron')]],
+        ['ThenGoods', [effect('Steak', ''), effect('Gold', 'Gold', 'resource')]]
+    ]);
+    ['Goods', 'TwoItems', 'TwoNames', 'ThenGoods'].forEach(function (item) { arrives(b, 5, item, false); });
+    arrives(b, 0, 'Rifleman', false);
+    arrives(b, 7, 'Knight', false);
+    arrives(b, 8, 'Marksman', false);
+    // A type with a cooldown and no enum name is a culture building.
+    b.w.queues[40] = [];
+    b.H.host.game.gi.mCurrentPlayerZone.GetProductionQueue = function () {
+        return { mProductionType: 40, productionBuilding: { getRemainingCooldown: function () { return 1; } } };
+    };
+    arrives(b, 40, 'Play', false);
+});
+
+t.test('arrivalOf of a book is the resource in the house of the mayor', function () {
+    var b = availSetup({});
+    arrives(b, 2, 'Manuscript', { star: false, type: null, resource: 'Manuscript' });
+});
+
+t.test('arrivalOf of a buff queue is the buff of the item name, bound to its resource', function () {
+    var b = availSetup({ buffMap: {
+        AddResource_Wood: { resource: 'Wood', instant: true },
+        AddResource_None: { resource: '' },
+        AddResource_Mute: {},
+        FillDeposit_Hunter3: { resource: 'Meat' },
+        FillDeposit_Odd: { resource: '' }
+    } });
+    var q = b.P.QUEUE_BUFFS;
+    assert.strictEqual(q, 1);
+    arrives(b, q, 'BB_Plank', star('BB_Plank', ''));
+    // The default buff queue never books into the storehouse, so the flag is not asked.
+    arrives(b, q, 'AddResource_Wood', star('AddResource', 'Wood'));
+    arrives(b, q, 'AddResource_None', null);
+    arrives(b, q, 'AddResource_Mute', null);
+    arrives(b, q, 'AddResource_Gone', null);
+    arrives(b, q, 'FillDeposit_Hunter3', star('FillDeposit', 'Meat'));
+    arrives(b, q, 'FillDeposit_Odd', null);
+    arrives(b, q, 'FillDeposit_None', null);
+});
+
+t.test('arrivalOf asks the storehouse flag on every queue but the default one', function () {
+    var map = {};
+    ['Yes', 'No', 'Odd'].forEach(function (k) { map['AddResource_' + k] = { resource: k }; });
+    map.AddResource_Yes.instant = true;
+    map.AddResource_No.instant = false;
+    map.AddResource_Odd.instant = 'yes';
+    map.AddResource_Mute = { resource: 'Mute' };
+    map.Steak = { instant: true };
+    var b = arrivalSetup([
+        ['AddResource_Yes', [effect('AddResource_Yes', 'Yes')]],
+        ['AddResource_No', [effect('AddResource_No', 'No')]],
+        ['AddResource_Odd', [effect('AddResource_Odd', 'Odd')]],
+        ['AddResource_Free', [effect('AddResource_Free', 'Free')]],
+        ['Steak', [effect('Steak', '')]]
+    ], { buffMap: map });
+    [6, 11].forEach(function (q) {
+        arrives(b, q, 'AddResource_Yes', false);
+        arrives(b, q, 'AddResource_No', star('AddResource', 'No'));
+        arrives(b, q, 'AddResource_Mute', null);
+    });
+    arrives(b, 5, 'AddResource_Yes', false);
+    arrives(b, 5, 'AddResource_No', star('AddResource', 'No'));
+    arrives(b, 5, 'AddResource_Odd', null);
+    // No definition has the name, so nothing books it into the storehouse.
+    arrives(b, 5, 'AddResource_Free', star('AddResource', 'Free'));
+    // Only a name with the prefix can be booked there.
+    arrives(b, 5, 'Steak', star('Steak', ''));
+});
+
+t.test('arrivalOf asks a null again and keeps an answer', function () {
+    var b = arrivalSetup([['RaritySteak', [effect('Steak', '')]], ['Goods', [effect('Gold', 'Gold', 'resource')]]]);
+    var list = timedList(b)[5];
+    timedList(b)[5] = null;
+    arrives(b, 5, 'RaritySteak', null);
+    timedList(b)[5] = list;
+    arrives(b, 5, 'RaritySteak', star('Steak', ''));
+    arrives(b, 5, 'Goods', false);
+    timedList(b)[5] = null;
+    arrives(b, 5, 'RaritySteak', star('Steak', ''));
+    arrives(b, 5, 'Goods', false);
+});
+
+t.test('arrivalOf shares a null inside one pass only', function () {
+    var b = arrivalSetup([['RaritySteak', [effect('Steak', '')]]]);
+    var list = timedList(b)[5];
+    b.S.kernel.hostRead.pass(function () {
+        timedList(b)[5] = null;
+        arrives(b, 5, 'RaritySteak', null);
+        timedList(b)[5] = list;
+        arrives(b, 5, 'RaritySteak', null);
+    });
+    arrives(b, 5, 'RaritySteak', star('Steak', ''));
+});
+
+t.test('madeStock with a type counts at the arrival', function () {
+    var b = arrivalSetup([
+        ['RaritySteak', [effect('Steak', '')]],
+        ['RarityCake', [effect('Cake', '')]],
+        ['RarityScript', [effect('AddResource_Manuscript', 'Manuscript')]],
+        ['Goods', [effect('Gold', 'Gold', 'resource')]],
+        ['NoVector', undefined]
+    ], { stock: { Manuscript: 4 }, star: [
+        { type: 'Steak', amount: 7 }, { type: 'Steak', amount: 2 }, { type: 'RaritySteak', amount: 50 },
+        { type: 'AddResource', resource: 'Manuscript', amount: 98 },
+        { type: 'AddResource', resource: 'Wood', amount: 11 }
+    ] });
+    assert.strictEqual(b.P.madeStock('RaritySteak', 5), 9);
+    assert.strictEqual(b.P.madeStock('RarityCake', 5), 0);
+    assert.strictEqual(b.P.madeStock('RarityScript', 5), 98);
+    assert.strictEqual(b.P.madeStock('Goods', 5), null);
+    assert.strictEqual(b.P.madeStock('NoVector', 5), null);
+    // A book is counted in the house of the mayor, not in the star menu.
+    assert.strictEqual(b.P.madeStock('Manuscript', 2), 4);
+    b.w.star = null;
+    assert.strictEqual(b.P.madeStock('RaritySteak', 5), null);
+    assert.strictEqual(b.P.madeStock('Manuscript', 2), 4);
+});

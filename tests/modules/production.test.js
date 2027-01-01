@@ -20,6 +20,11 @@ function plain(v) { return JSON.parse(JSON.stringify(v)); }
 //   world.state:   grid -> production state (absent is 0, producing)
 //   world.unproducible: 'type|item' -> true or null (isProducible's answer;
 //                  absent items are producible)
+//   world.star:    item -> amount where its runs arrive, null (unreadable) or
+//                  'throw'; absent is 0
+//   world.arrival: item -> arrivalOf's answer (false, null) or 'throw'; absent
+//                  is a star entry, for books the mayor's house
+//   world.reads:   every arrivalOf and madeStock call, as [reader, type, item]
 // o.raw writes that settings object as is instead of the current shape, and
 // o.beforeBoot(env) runs just before the module boots.
 function setup(o) {
@@ -37,6 +42,9 @@ function setup(o) {
         block:     o.block || {},
         noMatch:   o.noMatch || {},
         unproducible: o.unproducible || {},
+        star:      o.star || {},
+        arrival:   o.arrival || {},
+        reads:     [],
         buffed:    o.buffed || {},
         buffName:  o.buffName || {},
         state:     o.state || {},
@@ -74,6 +82,21 @@ function setup(o) {
         var k = type + '|' + item;
         if (!Object.prototype.hasOwnProperty.call(world.unproducible, k)) return true;
         return world.unproducible[k] === null ? null : false;
+    };
+    P.arrivalOf = function (type, item) {
+        world.reads.push(['arrivalOf', type, item]);
+        if (Object.prototype.hasOwnProperty.call(world.arrival, item)) {
+            if (world.arrival[item] === 'throw') throw new Error('arrival of ' + item);
+            return world.arrival[item];
+        }
+        if (P.profile(type).kind === S.ProductionKind.Books) return { star: false, type: null, resource: item };
+        return { star: true, type: item, resource: '' };
+    };
+    P.madeStock = function (item, type) {
+        world.reads.push(['madeStock', type, item]);
+        if (!Object.prototype.hasOwnProperty.call(world.star, item)) return 0;
+        if (world.star[item] === 'throw') throw new Error('amount of ' + item);
+        return world.star[item];
     };
     P.jointShortfalls = function (list) {
         var need = {};
@@ -1681,4 +1704,254 @@ t.test('manual: a row without an item sends it for any work, not while one runs 
     env.world.zone = null;
     edit(env, function (s) { s.buffsWithoutItem = false; });
     assert.strictEqual(env.plan().length, 0);
+});
+
+// --- the limit of a row ------------------------------------------------------
+
+function limited(r, limit) {
+    r.limit = limit;
+    return r;
+}
+
+// An idle Barracks ordering 5 Rifleman a time up to 100, and an idle
+// Provision House without a limit that must go on whatever the first one does.
+function limitWorld(o) {
+    var cfg = {
+        types: [{ type: 0, buildings: BARRACKS }, { type: 1, buildings: [{ name: 'ProvisionHouse', grid: 13, level: 1 }] }],
+        costs: { Rifleman: [], Fish: [] },
+        buildings: { Barracks: limited(row('Rifleman', 5), 100), ProvisionHouse: row('Fish', 2) }
+    };
+    for (var k in (o || {})) cfg[k] = o[k];
+    return setup(cfg);
+}
+
+function orderedNames(env) {
+    return named(env.plan(), 'production.order').map(function (e) { return e.params[4]; }).sort();
+}
+
+function needKeys(env) {
+    return plain(ownNeeds(env).map(function (n) { return n.key; })).sort();
+}
+
+t.test('limitOf: whole pieces above 0, anything else is no limit', function () {
+    var limitOf = setup().mod.limitOf;
+    assert.strictEqual(limitOf(100), 100);
+    assert.strictEqual(limitOf(2.7), 2);
+    [0, 0.5, -3, NaN, Infinity, '100', null, undefined].forEach(function (v) {
+        assert.strictEqual(limitOf(v), 0, String(v));
+    });
+});
+
+t.test('limitInfo: the amount where the runs arrive, and whether it holds the row', function () {
+    var env = setup({ star: { Rifleman: 98, Manuscript: 7 }, arrival: { Knight: false, Archer: null } });
+    var info = env.mod.limitInfo;
+    assert.deepStrictEqual(plain(info(0, 'Rifleman', 100)),
+        { limit: 100, possible: true, amount: 98, where: 'in the star', held: false });
+    assert.deepStrictEqual(plain(info(2, 'Manuscript', 7)),
+        { limit: 7, possible: true, amount: 7, where: 'in the mayor\'s house', held: true });
+    // Without a limit nothing is held, whether the amount is known or not.
+    assert.strictEqual(info(0, 'Rifleman', 0).held, false);
+    ['Knight', 'Archer'].forEach(function (item) {
+        assert.deepStrictEqual(plain(info(0, item, 100)),
+            { limit: 100, possible: false, amount: null, where: 'in the star', held: true });
+        assert.strictEqual(info(0, item, 0).held, false);
+    });
+});
+
+t.test('limit: no key and 0 order as before and read no amount', function () {
+    var params = [undefined, 0].map(function (v) {
+        var r = row('Rifleman', 5);
+        if (v !== undefined) r.limit = v;
+        var env = limitWorld({ buildings: { Barracks: r }, star: { Rifleman: 1000 } });
+        var q = named(env.plan(), 'production.order');
+        assert.strictEqual(q.length, 1);
+        env.handlers['production.order'](q[0].params);
+        assert.strictEqual(env.world.attempts.length, 1);
+        assert.deepStrictEqual(env.world.reads, []);
+        assert.deepStrictEqual(plain(env.mod.lastPass().limited), []);
+        return plain(q[0].params);
+    });
+    assert.deepStrictEqual(params[0], [0, 'Rifleman', 5, 5, 'Barracks', '']);
+    assert.deepStrictEqual(params[1], params[0]);
+});
+
+t.test('limit: below it one order of the full Items runs, at or above it none and no need', function () {
+    var env = limitWorld({ star: { Rifleman: 98 } });
+    var q = named(env.plan(), 'production.order').filter(function (e) { return e.params[4] === 'Barracks'; });
+    assert.strictEqual(q.length, 1);
+    assert.deepStrictEqual(plain(q[0].params), [0, 'Rifleman', 5, 5, 'Barracks', '']);
+    env.handlers['production.order'](q[0].params);
+    assert.strictEqual(env.world.orders[0].n, 5);
+    assert.strictEqual(env.world.attempts.length, 1);
+
+    [100, 103].forEach(function (amount) {
+        var full = limitWorld({ star: { Rifleman: amount } });
+        assert.deepStrictEqual(orderedNames(full), ['ProvisionHouse'], String(amount));
+        assert.deepStrictEqual(needKeys(full), ['ProvisionHouse'], String(amount));
+    });
+});
+
+t.test('limit: an amount that cannot be read holds the row, and only that row', function () {
+    [
+        { star: { Rifleman: null } },
+        { arrival: { Rifleman: false } },
+        { arrival: { Rifleman: null } },
+        { star: { Rifleman: 'throw' } },
+        { arrival: { Rifleman: 'throw' } }
+    ].forEach(function (o) {
+        var env = limitWorld(o);
+        assert.deepStrictEqual(orderedNames(env), ['ProvisionHouse'], JSON.stringify(o));
+        assert.deepStrictEqual(needKeys(env), ['ProvisionHouse'], JSON.stringify(o));
+        assert.strictEqual(env.mod.lastPass().limited[0].amount, null, JSON.stringify(o));
+    });
+});
+
+t.test('limit: a held row takes no ordersPerPass slot', function () {
+    var env = limitWorld({ star: { Rifleman: 100 }, extra: { ordersPerPass: 1 } });
+    assert.deepStrictEqual(orderedNames(env), ['ProvisionHouse']);
+    // Below the limit the same row does take the one slot.
+    env.world.star.Rifleman = 99;
+    assert.deepStrictEqual(orderedNames(env), ['Barracks']);
+});
+
+t.test('limit: orders go on by themselves once the amount is below it again', function () {
+    var env = limitWorld({ star: { Rifleman: 100 } });
+    assert.deepStrictEqual(orderedNames(env), ['ProvisionHouse']);
+    env.world.star.Rifleman = 99;
+    assert.deepStrictEqual(orderedNames(env), ['Barracks', 'ProvisionHouse']);
+    assert.deepStrictEqual(plain(env.mod.lastPass().limited), []);
+});
+
+t.test('limit: a queued order is not sent when its row is held by then', function () {
+    var noLimit = { Barracks: row('Rifleman', 5) };
+    [
+        { change: function (env) { env.world.star.Rifleman = 100; }, says: 'waits: 100 of 100 in the star' },
+        { change: function (env) { env.world.star.Rifleman = null; }, says: 'waits: amount in the star not readable' },
+        { change: function (env) { edit(env, function (s) { s.buildings.Barracks.limit = 50; }); },
+          says: 'waits: 98 of 50 in the star', buildings: noLimit }
+    ].forEach(function (c) {
+        var o = { star: { Rifleman: 98 } };
+        if (c.buildings) o.buildings = c.buildings;
+        var env = limitWorld(o);
+        var q = named(env.plan(), 'production.order').filter(function (e) { return e.params[4] === 'Barracks'; });
+        assert.strictEqual(q.length, 1, c.says);
+        c.change(env);
+        env.handlers['production.order'](q[0].params);
+        assert.strictEqual(env.world.orders.length, 0, c.says);
+        assert.strictEqual(env.world.attempts.length, 0, c.says);
+        assert.strictEqual(hasHold(env, 'Barracks'), false, c.says);
+        assert.strictEqual(env.mod.orderBreaker.snapshot().run, 0, c.says);
+        assert.strictEqual(logsOf(env, 'log', c.says).length, 1, c.says);
+    });
+});
+
+t.test('limit: lastPass lists the held rows, none with automatic queues off', function () {
+    var env = limitWorld({ star: { Rifleman: 103 } });
+    env.plan();
+    assert.deepStrictEqual(plain(env.mod.lastPass().limited),
+        [{ name: 'Barracks', type: 0, item: 'Rifleman', limit: 100, amount: 103 }]);
+    assert.deepStrictEqual(plain(env.mod.lastPass().rows.map(function (r) { return r.key; })), ['ProvisionHouse']);
+    edit(env, function (s) { s.standing = false; });
+    env.plan();
+    assert.deepStrictEqual(plain(env.mod.lastPass().limited), []);
+});
+
+t.test('limit: the reapply of a buff does not follow it', function () {
+    var worlds = [{ make: reapplyWorld, buff: 'WorkBuff' }, { make: manualWorld, buff: MANUAL }];
+    worlds.forEach(function (w) {
+        [true, false].forEach(function (withoutItem) {
+            [0, 100].forEach(function (limit) {
+                var text = w.buff + ' ' + withoutItem + ' ' + limit;
+                var o = { star: { Sword: 100 }, extra: { buffsWithoutItem: withoutItem },
+                          buildings: { Workshop: limited(row('Sword', 1, w.buff), limit) } };
+                var env = w.make(o);
+                var q = env.plan();
+                assert.deepStrictEqual(q.map(function (e) { return e.name; }), ['production.rebuff'], text);
+                assert.deepStrictEqual(plain(q[0].params), [30, 'Workshop', w.buff], text);
+                assert.strictEqual(env.mod.lastPass().limited.length, limit ? 1 : 0, text);
+                env.handlers['production.rebuff'](q[0].params);
+                assert.strictEqual(env.world.attempts.length, 1, text);
+
+                // Another item at the head takes no buff, held or not.
+                o.entries = { 30: [{ item: 'Axe', finished: false }] };
+                assert.strictEqual(w.make(o).plan().length, 0, text);
+            });
+        });
+    });
+});
+
+t.test('limit: an idle held row sends neither its order nor the buff that rides on it', function () {
+    var env = reapplyWorld({ entries: { 30: [] }, star: { Sword: 100 },
+                             buildings: { Workshop: limited(row('Sword', 1, 'WorkBuff'), 100) } });
+    assert.strictEqual(env.plan().length, 0);
+});
+
+t.test('limit: the Bookbinder at its limit orders nothing but still completes its book', function () {
+    var o = bookbinder(true, true);
+    o.buildings.Bookbinder.limit = 10;
+    o.star = { Manuscript: 10 };
+    var env = setup(o);
+    assert.deepStrictEqual(env.plan().map(function (e) { return e.name; }), ['production.complete']);
+    env.handlers['production.complete']([2]);
+    assert.strictEqual(env.world.attempts.length, 1);
+    // The queue is empty after the completion, so only the limit keeps it idle.
+    env.world.entries[2] = [];
+    assert.strictEqual(env.plan().length, 0);
+    assert.strictEqual(debugs(env, 'waits: 10 of 10 in the mayor\'s house').length, 1);
+    env.world.star.Manuscript = 9;
+    assert.deepStrictEqual(orderedNames(env), ['Bookbinder']);
+});
+
+t.test('limit: a need of another owner for the same item stays as it was', function () {
+    var env = limitWorld({ star: { Rifleman: 100 } });
+    var S = env.S;
+    S.core.production.demand.put('quests', 'q', {
+        label: 'Quest', type: 0, item: 'Rifleman', items: 8, basis: S.DemandBasis.Queue, priority: S.ProductionPriority.RunNow
+    });
+    function theirs() {
+        return plain(S.core.production.demand.list().filter(function (n) { return n.owner === 'quests'; }));
+    }
+    var before = theirs();
+    assert.strictEqual(before.length, 1);
+    assert.deepStrictEqual(orderedNames(env), ['ProvisionHouse']);
+    assert.deepStrictEqual(theirs(), before);
+    assert.deepStrictEqual(needKeys(env), ['ProvisionHouse']);
+});
+
+t.test('limit: a held row is said once, and again only after its state changed', function () {
+    var env = limitWorld({ star: { Rifleman: 100 } });
+    var line = 'Barracks automatic queue Rifleman waits: ';
+    env.plan();
+    env.plan();
+    // Another amount at the limit is the same state.
+    env.world.star.Rifleman = 103;
+    env.plan();
+    assert.strictEqual(debugs(env, line).length, 1);
+    assert.strictEqual(debugs(env, line + '100 of 100 in the star').length, 1);
+
+    env.world.star.Rifleman = null;
+    env.plan();
+    env.plan();
+    assert.strictEqual(debugs(env, line).length, 2);
+    assert.strictEqual(debugs(env, line + 'amount in the star not readable').length, 1);
+
+    env.world.star.Rifleman = 99;
+    env.plan();
+    assert.strictEqual(debugs(env, line).length, 2);
+    env.world.star.Rifleman = 100;
+    env.plan();
+    assert.strictEqual(debugs(env, line).length, 3);
+});
+
+t.test('limit: a row without an item ignores a stored one; its buff follows buffsWithoutItem alone', function () {
+    [true, false].forEach(function (on) {
+        // Amounts at the limit, so a limit that did count would show.
+        var env = bareWorld({ buildings: { Workshop: limited(row('', 1, 'WorkBuff'), 100) },
+                              star: { Sword: 100, '': 100 }, extra: { buffsWithoutItem: on } });
+        assert.deepStrictEqual(env.plan().map(function (e) { return e.name; }), on ? ['production.rebuff'] : []);
+        env.world.entries[30] = [];
+        assert.strictEqual(env.plan().length, 0);
+        assert.deepStrictEqual(env.world.reads, []);
+        assert.deepStrictEqual(plain(env.mod.lastPass().limited), []);
+    });
 });

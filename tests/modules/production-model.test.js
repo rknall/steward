@@ -318,6 +318,28 @@ t.test('standingCovered and standingHeld count only own rows', function () {
     });
 });
 
+t.test('standing counts the rows their limit holds, unreadable ones as held', function () {
+    var b = countedWorld();
+    var D = b.S.DemandStatus;
+    var pass = {
+        at: 1,
+        rows: [{ owner: 'production', status: D.Covered }],
+        limited: [{ name: 'A', amount: 100 }, { name: 'B', amount: 103 }, { name: 'C', amount: null }]
+    };
+    b.S.modules.production.lastPass = function () { return pass; };
+    var s = b.m.status();
+    assert.equal(s.standing, 4);
+    assert.equal(s.standingCovered, 1);
+    assert.equal(s.standingLimited, 2);
+    assert.equal(s.standingHeld, 1);
+    delete pass.limited;
+    s = b.m.status();
+    assert.equal(s.standing, 1);
+    assert.equal(s.standingLimited, 0);
+    assert.equal(s.standingHeld, 0);
+    assert.equal(b.m.emptyStatus().standingLimited, 0);
+});
+
 t.test('readAt is when the host part was read', function () {
     var b = countedWorld();
     var clock = { at: 1000000 };
@@ -595,6 +617,27 @@ t.test('auto names the first enabled row with an item; producing follows the ent
     assert.equal(b.m.queues()[0].producing, false);
     saved(b, {});
     assert.equal(b.m.queues()[0].auto, null);
+});
+
+t.test('auto carries the limit info only for a row with a limit', function () {
+    var b = listWorld({ free: true, queues: { 3: [] }, buildings: [{ name: 'Bakery', type: 3 }] });
+    var asked = [];
+    var info = { limit: 5, possible: true, amount: 9, where: 'in the star', held: true };
+    b.S.modules.production.limitInfo = function (type, item, value) {
+        asked.push([type, item, value]);
+        return info;
+    };
+    var row = { item: 'Cake', items: 1, buff: '', enabled: true };
+    [undefined, 0].forEach(function (limit) {
+        row.limit = limit;
+        saved(b, { Bakery: row });
+        assert.strictEqual(b.m.queues()[0].auto.limit, null, String(limit));
+    });
+    assert.equal(asked.length, 0);
+    row.limit = 5;
+    saved(b, { Bakery: row });
+    assert.strictEqual(b.m.queues()[0].auto.limit, info);
+    assert.deepStrictEqual(asked, [[3, 'Cake', 5]]);
 });
 
 t.test('costText multiplies the costs by the items of one order', function () {

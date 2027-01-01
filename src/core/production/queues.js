@@ -80,10 +80,24 @@
  * the game shows ties the two together, as no rule on the names holds for all of
  * them. madeAs(type, item) reads this pair.
  *
- * What a run makes shows in the star menu under the item's name, except a deposit
- * refill: the game stores every FillDeposit_* as type FillDeposit, bound to the
- * resource its definition names, with the units as amount. madeStock(item) reads
- * the stock of an item where its runs arrive.
+ * Where the runs of an item arrive, arrivalOf(type, item) answers, and only it:
+ *   - a timed def carries its delivery in effects_vector. Of an effect with
+ *     type_string 'buff', item_string is the star type and name_string the
+ *     resource (null for none). Any other type_string delivers no plain star
+ *     stack. GetProductionAmount() counts the first effect only
+ *   - a buff queue delivers the buff of the item's own name, bound to the
+ *     resource its definition names
+ *   - the star menu collapses names: a type that starts with AddResource is stored
+ *     as AddResource and one that starts with FillDeposit as FillDeposit, each
+ *     bound to its resource, with the units as amount
+ *   - an order whose name holds AddResource_ goes to the storehouse when the buff
+ *     definition of that name has isAllowInstantApplyOnProduce() true; only the
+ *     default buff queue never asks for it
+ *   - a book is a resource in the mayor's house, not a star entry
+ *
+ * madeStock(item, type) reads the stock at that place. madeStock(item), without a
+ * type, takes the name the star menu gives the item and reads that stack, for a
+ * deposit refill the one of its resource.
  *
  * Unconfirmed profiles (confirmed false) order with retries 0 and at most one
  * entry in the queue, so a wrong assumption costs one order, not a loop.
@@ -113,6 +127,8 @@
     var CULTURE_ENUM        = 'culturebuilding';
     var ADVENTURE_BUFFS     = 'BuffSystem::BuffAdventureController';
     var REQUIREMENTS_HELPER = 'Utils::RequirementsHelper';
+    // The type_string of a timed effect that puts a buff into the star menu.
+    var EFFECT_BUFF         = 'buff';
 
     function P() { return S.core.production; }
 
@@ -956,6 +972,110 @@
         });
     }
 
+    // Production type and item -> what arrivalOf read. The definitions behind it do
+    // not change in a session, so an answer stays; a failed read is never kept.
+    var arrivals = {};
+
+    // The type the star menu stores a buff under, for a name with a resource in it
+    // the shared type of its family.
+    function starType(name) {
+        var add = S.core.buffs.ADD_RESOURCE_TYPE;
+        var fill = S.core.deposits.refill.TYPE;
+        if (name.indexOf(add) === 0) return add;
+        if (name.indexOf(fill) === 0) return fill;
+        return name;
+    }
+
+    // A star entry as arrivalOf answers it. A family type without its resource names
+    // no stack, and its stock would read as 0, so that is null.
+    function starArrival(name, resource) {
+        var type = starType(name);
+        var shared = type === S.core.buffs.ADD_RESOURCE_TYPE || type === S.core.deposits.refill.TYPE;
+        if (shared && !S.kernel.is.str(resource)) return null;
+        return { star: true, type: type, resource: resource };
+    }
+
+    function buffArrival(item) {
+        var type = starType(item);
+        if (type === S.core.buffs.ADD_RESOURCE_TYPE) return starArrival(item, S.core.buffs.definedResource(item));
+        if (type === S.core.deposits.refill.TYPE) return starArrival(item, S.core.deposits.refill.resourceOf(item));
+        return starArrival(item, '');
+    }
+
+    // One effect of a timed def: its star entry, false when it delivers something
+    // else, null when a member cannot be read. The client takes a null name as none;
+    // an undefined one is a member the bridge did not give.
+    function effectArrival(effect) {
+        var kind = effect.type_string;
+        if (!S.kernel.is.str(kind)) return null;
+        if (kind !== EFFECT_BUFF) return false;
+        var item = effect.item_string;
+        var name = effect.name_string;
+        if (!S.kernel.is.str(item)) return null;
+        if (name !== null && typeof name !== 'string') return null;
+        return starArrival(item, name === null ? '' : name);
+    }
+
+    // The one star entry all effects of a timed def fill, false when they do not
+    // share one: the yield counts the first effect only.
+    function timedArrival(type, item) {
+        var vec = timedDefs(type);
+        if (vec === null) return null;
+        var def = null;
+        for (var i = 0; i < vec.length && def === null; i++) {
+            if (defIs(vec[i], item) === true) def = vec[i];
+        }
+        if (def === null) return null;
+        var effects = toArray(def.effects_vector);
+        if (effects === null || !effects.length) return null;
+        var first = null;
+        for (var k = 0; k < effects.length; k++) {
+            var a = effectArrival(effects[k]);
+            if (!a) return a;
+            if (first === null) first = a;
+            else if (a.type !== first.type || a.resource !== first.resource) return false;
+        }
+        return first;
+    }
+
+    function readArrival(type, item) {
+        var pr = profile(type);
+        if (!pr) return null;
+        var K = S.ProductionKind;
+        if (pr.kind === K.Units || pr.kind === K.Cooldown) return false;
+        if (pr.kind === K.Books) return { star: false, type: null, resource: item };
+        var got = pr.kind === K.Buffs ? buffArrival(item) : timedArrival(type, item);
+        if (!got) return got;
+        if (type !== P().QUEUE_BUFFS && item.indexOf(S.core.buffs.ADD_RESOURCE_TYPE + '_') !== -1) {
+            var instant = S.core.buffs.instantOnProduce(item);
+            if (instant !== false) return instant === true ? false : null;
+        }
+        return got;
+    }
+
+    // Where the runs of an item in a type's queue arrive. This is the one place that
+    // maps a production item to the star amount its runs fill; nothing else derives a
+    // star name from it. { star: true, type, resource } is a star entry, { star: false,
+    // type: null, resource } a resource in the mayor's house. false when there is no
+    // single amount to count: units, a cooldown, the storehouse, an effect that is no
+    // buff, or mixed effects. null when that cannot be read, never a guess: the stock
+    // of a wrong name reads as 0. The answer is shared, so it is read-only.
+    function arrivalOf(type, item) {
+        if (typeof type !== 'number' || !S.kernel.is.str(item)) return null;
+        var key = type + '|' + item;
+        if (S.kernel.is.has(arrivals, key)) return arrivals[key];
+        return S.kernel.hostRead.cached('production.arrival|' + key, function () {
+            var got;
+            try { got = readArrival(type, item); }
+            catch (e) {
+                S.kernel.warn('production', 'arrivalOf(' + key + ') threw:', e);
+                return null;
+            }
+            if (got !== null) arrivals[key] = got;
+            return got;
+        });
+    }
+
     // The price of the next book: the highest level whose amountProduced the
     // player's producedAmount has reached. level is the index into
     // levels_vector. null when unreadable or when no level is reached.
@@ -1038,10 +1158,17 @@
         return S.core.resources.amount(item);
     }
 
-    // How many of an item the star menu holds under the name its runs arrive with:
-    // units for a deposit refill, shared by every refill of that resource. null when
-    // unreadable, also when the definition of a refill names no resource.
-    function madeStock(item) {
+    // How many of an item there are where its runs arrive. With a production type,
+    // item is the name of the order and the amount is the one arrivalOf names, null
+    // when it names none. Without one, item is the star menu's own name: units for a
+    // deposit refill, shared by every refill of that resource, null also when the
+    // definition of a refill names no resource. null when unreadable.
+    function madeStock(item, type) {
+        if (type !== undefined) {
+            var a = arrivalOf(type, item);
+            if (!a) return null;
+            return a.star ? S.core.buffs.stock(a.type, a.resource) : S.core.resources.amount(a.resource);
+        }
         var refill = S.core.deposits.refill;
         var res = refill.resourceOf(item);
         if (res === false) return S.core.buffs.stock(item, '');
@@ -1134,6 +1261,7 @@
     P0.bookInfo    = bookInfo;
     P0.stockOf     = stockOf;
     P0.madeAs      = madeAs;
+    P0.arrivalOf   = arrivalOf;
     P0.madeStock   = madeStock;
     P0.capacity    = capacity;
     P0.complete    = complete;

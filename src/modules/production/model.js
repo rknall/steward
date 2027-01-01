@@ -24,8 +24,8 @@
  *                   breaker snapshots. The host part is reused when it is at
  *                   most maxAge ms old; without maxAge it is read fresh.
  *                   readAt is when that part was read. standing,
- *                   standingCovered and standingHeld count only this
- *                   module's rows.
+ *                   standingCovered, standingHeld and standingLimited
+ *                   count only this module's rows.
  *   snapshot()      status(SNAPSHOT_MAX_AGE_MS), for the passive surfaces
  *                   (menu label, dashboard tab, tile). One status object per
  *                   read pass, so a dashboard draw shows one set of numbers.
@@ -74,6 +74,10 @@
  *                   other continuous producers included), N those of them
  *                   with a running production buff. The settings do not
  *                   enter it.
+ *   standing        the module's rows of the last pass, the ones its limit
+ *                   holds included. standingLimited counts those at their
+ *                   limit. A row that waits because its amount does not read
+ *                   is not at its limit: standingHeld counts it.
  *
  * Bundle slot: module, loads before module.js and settings.js (name
  * order); every S.modules.production.* reference happens at call time.
@@ -326,7 +330,11 @@
         for (var n in names) {
             if (!has(names, n) || String(names[n]) !== String(type)) continue;
             var cfg = cfgOf(n);
-            if (cfg.enabled === true && cfg.item) return { name: n, item: cfg.item, label: S.core.locale.res(cfg.item) };
+            if (cfg.enabled !== true || !cfg.item) continue;
+            var limit = safe(function () {
+                return M().limitOf(cfg.limit) > 0 ? M().limitInfo(type, cfg.item, cfg.limit) : null;
+            }, null);
+            return { name: n, item: cfg.item, label: S.core.locale.res(cfg.item), limit: limit };
         }
         return null;
     }
@@ -488,7 +496,7 @@
     }
 
     function zeroCounts() {
-        return { standing: 0, standingCovered: 0, standingHeld: 0 };
+        return { standing: 0, standingCovered: 0, standingHeld: 0, standingLimited: 0 };
     }
 
     // The one builder of the status object, so status() and emptyStatus()
@@ -507,6 +515,7 @@
             standing:       counts.standing,
             standingCovered: counts.standingCovered,
             standingHeld:    counts.standingHeld,
+            standingLimited: counts.standingLimited,
             orderBreaker:    orderBreaker,
             buffBreaker:     buffBreaker,
             buffed:          part.buffed,
@@ -549,6 +558,13 @@
             counts.standing++;
             if (rows[r].status === D.Covered) counts.standingCovered++;
             else if (rows[r].status === D.Held) counts.standingHeld++;
+        }
+        // Rows held by their limit put no need, so they are not among rows.
+        var limited = last && last.limited ? last.limited : [];
+        for (var l = 0; l < limited.length; l++) {
+            counts.standing++;
+            if (limited[l].amount === null) counts.standingHeld++;
+            else counts.standingLimited++;
         }
 
         return shape(part, counts, !!s.enabled,

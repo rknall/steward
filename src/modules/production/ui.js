@@ -197,16 +197,20 @@
             return [tile];
         }
 
-        if (st.standing > 0 && st.standingCovered + st.standingHeld >= st.standing) {
+        var limited = st.standingLimited || 0;
+        var atLimit = limited > 0
+            ? ' · ' + S.kernel.text.plural(limited, 'at its limit', 'at their limit') : '';
+
+        if (st.standing > 0 && st.standingCovered + st.standingHeld + limited >= st.standing) {
             tile.badge = { kind: 'ok', text: 'Idle' };
-            tile.lines = [st.standing + ' automatic queues covered',
+            tile.lines = [st.standing + ' automatic queues covered' + atLimit,
                           'Next done ' + nextDone(h, st) + nextItem(st)];
             return [tile];
         }
 
         tile.badge = { kind: 'busy', text: 'Running' };
         tile.lines = [st.standing + ' automatic queues · next done ' + nextDone(h, st),
-                      st.queues + ' queues'];
+                      st.queues + ' queues' + atLimit];
         return [tile];
     }
 

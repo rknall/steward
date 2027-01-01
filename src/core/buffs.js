@@ -721,6 +721,23 @@
         } catch (e) { return null; }
     }
 
+    // Whether the client books a produced item of this name into the storehouse
+    // and not into the star menu; null when that cannot be read. An item without
+    // a definition is never booked that way. The bridge can drop a member for one
+    // read, so a definition counts as absent only when the names of the map can be
+    // listed and this one is not among them.
+    function instantOnProduce(name) {
+        try {
+            var def = defOf(name);
+            if (def) {
+                var v = S.kernel.hostRead.call(def, 'isAllowInstantApplyOnProduce', null, null);
+                return typeof v === 'boolean' ? v : null;
+            }
+            var names = definedNames('');
+            return names.length && names.indexOf(name) === -1 ? false : null;
+        } catch (e) { return null; }
+    }
+
     // Every defined buff and every inventory type with a definition, each as
     // { name, targets, group }. Inventory types without a definition are left
     // out, since their targets cannot be checked. Reading the target
@@ -1448,6 +1465,7 @@
         mapCounts:     mapCounts,
         definedNames:  definedNames,
         definedResource: definedResource,
+        instantOnProduce: instantOnProduce,
         isSpeedBuff:   isSpeedBuff,
         isStartBuff:   isStartBuff,
         isRunning:     isRunning,
