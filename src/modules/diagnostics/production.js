@@ -8,14 +8,20 @@
  * the host offers for that type, each with its effects and the flag that
  * books the product into the storehouse (instantOnProduce). Once per
  * document: the unit catalogue by tier and by elite flag, the book list, the
- * produceable buffs and their star stock. Written as JSON under
- * steward/dumps/ as production-<zone>-<epoch ms>.json.
+ * produceable buffs and their star stock, and the collections of the
+ * Mayor's House with their level, event, recipe, costs (with stock and the
+ * collectible flag) and output. Cost lines are read as the fields name_string
+ * and amount. Written as JSON under steward/dumps/ as
+ * production-<zone>-<epoch ms>.json.
  *
  * Reads the host directly and not the production core readers, so the dump
- * stays valid when those readers rest on a wrong assumption. The one
- * exception is the `steward` entry of each type, the core's own availability
+ * stays valid when those readers rest on a wrong assumption. The exceptions
+ * are the `steward` entries. The one of a type is the core's own availability
  * verdict, kept beside the raw host items and their requirement fields so a
- * run settles the hiding rule for every building.
+ * run settles the hiding rule for every building. The one of a collection is
+ * the core's costs, arrival and star stock, so a run shows whether the core
+ * accepts what the host gives. Collection getters that only the open game
+ * panel fills, and hard currency members, are never called.
  *
  * Never enqueues queue work. Never sends a packet.
  *
@@ -125,16 +131,22 @@
         };
     }
 
-    function costLines(item) {
+    // The lines of the cost vector read() answers; where it sits differs by
+    // holder: a getter on items and buffs, a field on book levels. null for no
+    // vector keeps it apart from an empty one. more adds readings to a line.
+    function costLines(read, more) {
         return guard(function () {
-            var vec = toArray(item.GetCosts_vector());
+            var vec = S.kernel.hostRead.list(read());
+            if (vec === null) return null;
             var out = [];
             for (var i = 0; i < vec.length; i++) {
                 var line = vec[i];
-                out.push({
-                    name:   guard(function () { return line.GetName_string(); }),
-                    amount: guard(function () { return line.GetAmount(); })
-                });
+                var rec = {
+                    name:   guard(function () { return line.name_string; }),
+                    amount: guard(function () { return line.amount; })
+                };
+                if (more) more(rec);
+                out.push(rec);
             }
             return out;
         });
@@ -178,7 +190,7 @@
                 var it = vec[i];
                 out.push({
                     name:  guard(function () { return it.name_string; }),
-                    costs: costLines(it),
+                    costs: costLines(function () { return it.GetCosts_vector(); }),
                     yield: guard(function () { return it.GetProductionAmount(); }),
                     group:                   guard(function () { return it.GetGroup(); }),
                     requiresEvent:           guard(function () { return it.requiresEvent; }),
@@ -309,7 +321,7 @@
                     var l = lv[k];
                     levels.push({
                         amountProduced: guard(function () { return l.amountProduced; }),
-                        costs:          costLines(l)
+                        costs:          costLines(function () { return l.costs; })
                     });
                 }
                 return {
@@ -337,11 +349,80 @@
                     group: guard(function () { return d.GetGroup_string(); }),
                     yield: guard(function () { return d.GetProductionAmount(); }),
                     stock: guard(function () { return S.core.buffs.stock(name, ''); }),
-                    costs: costLines(d)
+                    costs: costLines(function () { return d.GetCosts_vector(); })
                 };
             }));
         }
         return out;
+    }
+
+    function collectionManager() {
+        var cls = game.def('Collections::CollectionsManager');
+        if (!cls) throw new Error('no CollectionsManager definition');
+        return cls.getInstance();
+    }
+
+    // null when the item has no lock, else the host's answer for it.
+    function recipeOf(key) {
+        var lock = game.gi.mRequirements.timedProductionRequirements_vector[key];
+        return lock ? lock.isFulfilledForSkillList(game.gi.mCurrentPlayer.getSkills()) : null;
+    }
+
+    // The buff a collection puts into the star, with what its definition names.
+    function outputRecord(vo) {
+        var name = vo.getOutputBuffName();
+        function def() { return hostGlobal().map_BuffName_BuffDefinition[name]; }
+        return {
+            name:     name,
+            resource: guard(function () { return def().GetResourceName_string(); }),
+            amount:   guard(function () { return def().GetAmount(); })
+        };
+    }
+
+    function collectionRecord(vo, manager) {
+        var P = S.core.production;
+        var name = guard(function () { return vo.getName(); });
+        var typeKey = guard(function () { return vo.GetType(); });
+        return {
+            name:          name,
+            text:          guard(function () { return loca.GetText('COL', name); }),
+            active:        guard(function () { return vo.getIsActive(game.gi); }),
+            requiresEvent: guard(function () { return vo.getRequiresEvent(); }),
+            requiredLevel: guard(function () { return vo.getRequiredPlayerLevel(); }),
+            durationMs:    guard(function () { return vo.GetProductionTime(); }),
+            yield:         guard(function () { return vo.GetProductionAmount(); }),
+            typeKey:       typeKey,
+            recipe:        guard(function () { return recipeOf(typeKey); }),
+            costs:         costLines(function () { return vo.GetCosts_vector(); }, function (line) {
+                line.text = guard(function () { return loca.GetText('RES', line.name); });
+                line.stock = guard(function () { return game.getResources().GetResourceAmount(line.name); });
+                line.collectible = guard(function () { return manager.isCollectibleResource(line.name); });
+            }),
+            output:        guard(function () { return outputRecord(vo); }),
+            steward: {
+                info:      guard(function () { return P.itemInfo(P.QUEUE_COLLECTIONS, name); }),
+                arrival:   guard(function () { return P.arrivalOf(P.QUEUE_COLLECTIONS, name); }),
+                starStock: guard(function () { return P.madeStock(name, P.QUEUE_COLLECTIONS); })
+            }
+        };
+    }
+
+    // Every collection, active or not, so one can be checked outside its event.
+    // Read from the manager, so no building and no setting is needed.
+    function collectionsRecord() {
+        return {
+            playerLevel: guard(function () { return game.gi.mCurrentPlayer.GetPlayerLevel(); }),
+            items:       guard(function () {
+                var manager = collectionManager();
+                var vec = toArray(manager.getAllCollections());
+                var out = [];
+                for (var i = 0; i < vec.length; i++) {
+                    var vo = vec[i];
+                    out.push(guard(function () { return collectionRecord(vo, manager); }));
+                }
+                return out;
+            })
+        };
     }
 
     // The whole document. The building snapshot is dropped first because the
@@ -355,7 +436,8 @@
             unitsByTier:      guard(unitsByTier),
             unitDescriptions: guard(unitDescriptions),
             skillPoints:      guard(skillPoints),
-            produceableBuffs: guard(produceableBuffs)
+            produceableBuffs: guard(produceableBuffs),
+            collections:      guard(collectionsRecord)
         };
     }
 
@@ -363,7 +445,7 @@
     // that has no file to go to.
     function partsOf(doc) {
         var parts = [];
-        var keys = ['zoneId', 'home', 'unitsByTier', 'unitDescriptions', 'skillPoints', 'produceableBuffs'];
+        var keys = ['zoneId', 'home', 'unitsByTier', 'unitDescriptions', 'skillPoints', 'produceableBuffs', 'collections'];
         for (var k = 0; k < keys.length; k++) parts.push([keys[k], doc[keys[k]]]);
         var types = (doc.types && typeof doc.types.length === 'number') ? doc.types : [doc.types];
         for (var i = 0; i < types.length; i++) {

@@ -209,8 +209,12 @@
         if (f === 'enabled') return v === true ? 'on' : 'off';
         if (f === 'item' || f === 'buff') {
             if (!v) return 'none';
-            var map = has(state.labels, name) ? state.labels[name][f] : null;
-            return map && has(map, v) ? map[v] : S.core.locale.res(v);
+            var known = has(state.labels, name) ? state.labels[name] : null;
+            var map = known ? known[f] : null;
+            if (map && has(map, v)) return map[v];
+            // An item's text depends on its queue type.
+            if (f === 'item' && known) return S.core.production.itemLabel(known.type, v);
+            return S.core.locale.res(v);
         }
         if (f === 'limit' && !v) return 'none';
         return String(v);
@@ -443,6 +447,7 @@
     function recordLabels(row) {
         if (!has(state.labels, row.name)) state.labels[row.name] = { item: {}, buff: {} };
         var map = state.labels[row.name];
+        map.type = row.type;
         var items = row.items || [];
         var buffs = row.buffs || [];
         var i;

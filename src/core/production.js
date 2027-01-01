@@ -11,7 +11,9 @@
  *   - queue 0 is the barracks, queue 8 the elite barracks; the unit definition
  *     (GetIsElite) picks which one a unit is trained in
  *   - queue 2 is the Bookbinder: one book per order, no stack setting
- *   - queue 4 holds the Mayor's House collections; it is only picked up, never ordered into
+ *   - queue 4 holds the Mayor's House collections, ordered one at a time and picked
+ *     up. An order there starts only when the collection, its costs and the stock
+ *     of every cost are known to be right
  *   - queue 5 is the Rarity Provision House, a timed workshop
  *   - queue 7 trains tier-3 units, one message per order
  *   - a produceable buff (BuffSystem::cBuff GetProduceableBuffDefinitions) is
@@ -488,7 +490,7 @@
     // (maxProductionAmount() by default), grid the producing building (the queue's own
     // building by default). behind: true lets the order go behind the entries of
     // other items, past the entry limit of the type, but never behind one of its own
-    // item. Verified once the item's queued total has grown
+    // item; a strict type (see profile) ignores it. Verified once the item's queued total has grown
     // by n over the total read just before the first send, or, for a buff
     // ordered into a queue with none of it queued, once that growth plus the
     // star-menu stock rise (in runs) reaches n: a fast order can reach the
@@ -500,7 +502,7 @@
     // orders more than n, and a send that cannot read the queue orders nothing.
     function orderIn(type, item, n, opts) {
         opts = opts || {};
-        var label = 'order ' + n + ' ' + S.core.locale.resNamed(item) + ' (queue ' + type + ')';
+        var label = 'order ' + n + ' ' + S.core.production.itemNamed(type, item) + ' (queue ' + type + ')';
         var pr = S.core.production.profile(type);
         var isBuff = !!pr && pr.kind === S.ProductionKind.Buffs;
         // True once this attempt has issued an order: the next send is a retry.
@@ -596,12 +598,14 @@
                 if (typeof n !== 'number' || !(n > 0) || n !== Math.floor(n)) return 'invalid amount';
                 if (!pr || !pr.orderable) return 'not orderable';
                 if (typeof pr.perOrderMax === 'number' && n > pr.perOrderMax) return 'one run per order';
+                // Read again at the send: what was available at the plan can have ended.
+                if (pr.strict && S.core.production.isProducible(type, item) !== true) return 'not confirmed as available';
                 var q = S.core.production.queueOf(type);
                 if (!q) return 'production queue missing';
                 if (gridOf(q) === null) return 'production building missing';
                 var own = queuedIn(type, item);
                 if (typeof own !== 'number') return QUEUE_UNREADABLE;
-                if (pr.maxEntries !== null && !(opts.behind === true && own === 0)) {
+                if (pr.maxEntries !== null && !(opts.behind === true && !pr.strict && own === 0)) {
                     var count = entryCount(q);
                     if (count === null) return QUEUE_UNREADABLE;
                     if (count >= pr.maxEntries) return 'queue full';

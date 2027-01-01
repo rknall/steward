@@ -35,15 +35,15 @@
  *
  * The listing rule, stated once (buildings() and queues() share one row set
  * per read pass):
- *   building row    listed when its profile is pick-up only (needsComplete
- *                   and not orderable: it has no items by design, and the row
- *                   carries the switch for the pick-up). Else listed when its
+ *   building row    listed when its profile has a pick-up (needsComplete:
+ *                   the row carries the switch for it, so the row stays even
+ *                   when there is nothing to order). Else listed when its
  *                   profile is orderable and either its item list does not
  *                   read, or some item is producible (not false), or its
  *                   saved row is managed (a saved choice stays even when
  *                   nothing is producible now).
  *   queue type      listed when one of its names' rows is listed, or when
- *                   its profile is orderable or pick-up only and its entries
+ *                   its profile is orderable or has a pick-up and its entries
  *                   read non-empty, so a busy building with nothing to order
  *                   still shows what it produces. A cooldown type is neither.
  *                   An unreadable entry list does not list a type that way.
@@ -184,15 +184,16 @@
         return !!(cfg && (cfg.item || cfg.buff));
     }
 
-    function pickupOnly(pr) {
-        return !!pr && !!pr.needsComplete && pr.orderable === false;
+    // The row carries the switch of a pick-up.
+    function hasPickup(pr) {
+        return !!pr && !!pr.needsComplete;
     }
 
     // One predicate for both listing rules: a type that takes neither an
     // order nor a pick-up (a cooldown building, an unreadable profile) is
     // never listed.
     function listable(pr) {
-        return !!pr && (pr.orderable !== false || pickupOnly(pr));
+        return !!pr && (pr.orderable !== false || hasPickup(pr));
     }
 
     // Buildings hidden by name: buff buildings the listing rule below does
@@ -220,7 +221,7 @@
     function listedBuilding(r) {
         if (hiddenByName(r.name)) return false;
         if (!listable(r.profile)) return false;
-        if (pickupOnly(r.profile) || r.items === null) return true;
+        if (hasPickup(r.profile) || r.items === null) return true;
         for (var i = 0; i < r.items.length; i++) {
             if (r.items[i] && r.items[i].producible !== false) return true;
         }
@@ -281,6 +282,7 @@
         var b = safe(function () { return M().highest(name); }, null);
         var type = t.type;
         var cfg = cfgOf(name);
+        var profile = safe(function () { return P().profile(type); }, null);
         return {
             name:    name,
             label:   S.core.locale.bui(name),
@@ -289,7 +291,7 @@
             grid:    grid(b),
             type:    type,
             kind:    t.kind,
-            profile: safe(function () { return P().profile(type); }, null),
+            profile: profile,
             items:   safe(function () { return P().itemsOf(type); }, null),
             cfg:     cfg,
             managed: isManaged(cfg),
@@ -305,7 +307,8 @@
                 }
                 return parts.join(', ') + ' per order';
             },
-            buffs:   safe(function () { return S.core.buffs.queueBuffCandidates(name); }, [])
+            buffs:   profile && profile.takesBuff === false ? [] :
+                safe(function () { return S.core.buffs.queueBuffCandidates(name); }, [])
         };
     }
 
@@ -342,7 +345,7 @@
             var limit = safe(function () {
                 return M().limitOf(cfg.limit) > 0 ? M().limitInfo(type, cfg.item, cfg.limit) : null;
             }, null);
-            return { name: n, item: cfg.item, label: S.core.locale.res(cfg.item), limit: limit };
+            return { name: n, item: cfg.item, label: P().itemLabel(type, cfg.item), limit: limit };
         }
         return null;
     }

@@ -513,15 +513,55 @@ t.test('a queued pick-up skips when the Mayor\'s House row was disabled after qu
     assert.strictEqual(debugs(env, 'is not enabled').length, 1);
 });
 
-t.test('an enabled Mayor\'s House row with an item never orders into its empty queue', function () {
-    var env = setup({
-        types: [{ type: 4, buildings: MAYORHOUSE }],
-        costs: { MasterToolkit: [] },
-        buildings: { Mayorhouse: row('MasterToolkit') },
-        extra: { bookComplete: true }
-    });
+// A Mayor's House with an empty queue and its row on.
+function mayorWorld(r, o) {
+    var cfg = { types: [{ type: 4, buildings: MAYORHOUSE }], costs: { MasterToolkit: [] },
+                buildings: { Mayorhouse: r }, extra: { bookComplete: true } };
+    for (var k in (o || {})) cfg[k] = o[k];
+    return setup(cfg);
+}
+
+t.test('an enabled Mayor\'s House row with an item orders exactly one run into its empty queue', function () {
+    var env = mayorWorld(row('MasterToolkit', 5));
+    var q = env.plan();
+    assert.deepStrictEqual(q.map(function (e) { return e.name; }), ['production.order']);
+    assert.deepStrictEqual(plain(q[0].params), [4, 'MasterToolkit', 1, 1, 'Mayorhouse', '']);
+    env.world.entries[4] = [{ item: 'MasterToolkit', finished: false }];
     assert.strictEqual(env.plan().length, 0);
-    assert.strictEqual(env.world.orders.length, 0);
+});
+
+t.test('a strict row whose check is unreadable orders nothing and says so once per change', function () {
+    var env = mayorWorld(row('MasterToolkit'), { unproducible: { '4|MasterToolkit': null } });
+    var unread = 'Mayorhouse automatic queue MasterToolkit is not readable now - not ordering';
+    var not = 'Mayorhouse automatic queue MasterToolkit is not producible now - not ordering';
+    function pass(want) {
+        assert.strictEqual(env.plan().length, want);
+        assert.strictEqual(ownNeeds(env).length, want);
+    }
+    pass(0); pass(0); pass(0);
+    assert.strictEqual(debugs(env, unread).length, 1);
+    env.world.unproducible['4|MasterToolkit'] = true;
+    pass(0); pass(0);
+    assert.strictEqual(debugs(env, not).length, 1);
+    env.world.unproducible['4|MasterToolkit'] = null;
+    pass(0);
+    assert.strictEqual(debugs(env, unread).length, 2);
+    delete env.world.unproducible['4|MasterToolkit'];
+    pass(1);
+    env.world.unproducible['4|MasterToolkit'] = null;
+    pass(0);
+    assert.strictEqual(debugs(env, unread).length, 3);
+});
+
+t.test('a buff stored in a Mayor\'s House row is never sent', function () {
+    var env = mayorWorld(row('MasterToolkit', 1, 'SomeBuff'));
+    assert.strictEqual(named(env.plan(), 'production.order')[0].params[5], '');
+    env.world.entries[4] = [{ item: 'MasterToolkit', finished: false }];
+    assert.strictEqual(env.plan().length, 0);
+    var bare = mayorWorld(row('', 1, 'SomeBuff'), { entries: { 4: [{ item: 'MasterToolkit', finished: false }] },
+                                                   extra: { buffsWithoutItem: true } });
+    assert.strictEqual(bare.plan().length, 0);
+    assert.strictEqual(debugs(env, 'SomeBuff').length + debugs(bare, 'SomeBuff').length, 0);
 });
 
 // --- buffs ----------------------------------------------------------------

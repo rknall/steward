@@ -195,11 +195,12 @@
     // Kinds of production the core readers distinguish. Each names one queue
     // model. Users: core/production.js (readers), modules/production (UI).
     S.ProductionKind = {
-        Units:    'ProductionUnits',
-        Buffs:    'ProductionBuffs',
-        Books:    'ProductionBooks',
-        Timed:    'ProductionTimed',
-        Cooldown: 'ProductionCooldown'
+        Units:       'ProductionUnits',
+        Buffs:       'ProductionBuffs',
+        Books:       'ProductionBooks',
+        Timed:       'ProductionTimed',
+        Collections: 'ProductionCollections',
+        Cooldown:    'ProductionCooldown'
     };
 
     // Outcome of matching one production demand against the live queue.

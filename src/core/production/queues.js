@@ -22,9 +22,11 @@
  *     amountProduced the player's producedAmount of that book has reached;
  *     a finished head entry (VO producedItems 1) waits for message 141 with
  *     the type as data
- *   - collections (queue 4, the Mayor's House): a finished head entry waits for
- *     message 141 like a book. What it makes is a star menu item, so the
- *     entry's name may be no resource
+ *   - collections (queue 4, the Mayor's House): one run per order into an empty
+ *     queue, and a finished head entry waits for message 141 like a book. The
+ *     definitions are not in timedProductions_vector; every read of them goes
+ *     through production/collections.js. What a collection makes is a star menu
+ *     item, so the entry's name may be no resource
  *   - queue buildings have no ResourceCreation (GetResourceCreation() is
  *     null), so whether one is producing is read from its type queue, not
  *     from a production state
@@ -63,6 +65,8 @@
  *     requiresEvent, requiresQuest), and an upgrade-level window
  *     requiresUpgradeLevelMin..Max on the producing building's level; a
  *     bound that is not a number is no bound
+ *   - a collection is offered while its event runs (event), from a player level
+ *     on (level), and can have a recipe lock under its name (recipe)
  *   - pages: a buff's page is its group, titled LAB 'BuffGroup<g>'; a timed
  *     def's page is GetGroup() (else its group slot), titled LAB
  *     '<enum name>Group<g>'; a missing title reads 'Group <g>'
@@ -97,6 +101,9 @@
  *     definition of that name has isAllowInstantApplyOnProduce() true; only the
  *     default buff queue never asks for it
  *   - a book is a resource in the mayor's house, not a star entry
+ *   - a collection puts its output buff straight into the star menu, bound to the
+ *     resource the definition of that buff names. The output's name can differ
+ *     from the collection's
  *
  * madeStock(item, type) reads the stock at that place. madeStock(item), without a
  * type, takes the name the star menu gives the item and reads that stack, for a
@@ -208,11 +215,15 @@
             maxEntries:    typeof o.maxEntries === 'number' ? o.maxEntries : null,
             needsComplete: !!o.needsComplete,
             confirmed:     !!o.confirmed,
-            stackable:     !!o.stackable
+            stackable:     !!o.stackable,
+            strict:        !!o.strict,
+            takesBuff:     o.takesBuff !== false
         };
     }
 
-    // What a production type accepts, or null for a non-number. Built fresh
+    // What a production type accepts, or null for a non-number. strict: an order
+    // starts only when its item is known to be available, so an unreadable check
+    // refuses it. takesBuff false: a production buff has no effect there. Built fresh
     // on every call, so a culture building first seen without its enum name
     // is reclassified once the name reads.
     function profile(type) {
@@ -228,12 +239,14 @@
         if (type === p.QUEUE_BOOKS) {
             return makeProfile(type, K.Books, en, { perOrderMax: 1, maxEntries: 1, needsComplete: true });
         }
-        // Pick-up only: no reader here knows what a collection costs, so an order
-        // could not be priced. Its cooldown member, if any, does not matter. A
-        // collection is one item, so its run count is fixed at 1.
+        // Strict, because a collection uses up items found on the island, which are
+        // slow to replace: a doubt must cost a later start, never the items. No
+        // buff, because the game's time bonus of a collection is always 1, so a
+        // buff would be spent for nothing. Its cooldown member, if any, does not
+        // matter.
         if (type === p.QUEUE_COLLECTIONS) {
-            return makeProfile(type, K.Timed, en,
-                { orderable: false, perOrderMax: 1, maxEntries: 1, needsComplete: true });
+            return makeProfile(type, K.Collections, en,
+                { perOrderMax: 1, maxEntries: 1, needsComplete: true, strict: true, takesBuff: false });
         }
         var culture = en !== null ? String(en).toLowerCase() === CULTURE_ENUM : hasCooldown(type);
         if (culture) return makeProfile(type, K.Cooldown, en, { orderable: false, maxEntries: 0 });
@@ -528,11 +541,28 @@
         return out;
     }
 
-    // An entry of itemsOf. Kinds without checks or pages pass only the name.
-    function itemEntry(name, avail, page, pageLabel) {
+    function isCollections(type) {
+        var pr = profile(type);
+        return !!pr && pr.kind === S.ProductionKind.Collections;
+    }
+
+    // The shown name of an item in a type's queue, and the same with its key as
+    // log lines print it. The one place that knows that a collection has its text
+    // in a group of its own, so an item has one name everywhere.
+    function itemLabel(type, item) {
+        return isCollections(type) ? P().collections.label(item) : S.core.locale.res(item);
+    }
+
+    function itemNamed(type, item) {
+        return isCollections(type) ? P().collections.named(item) : S.core.locale.resNamed(item);
+    }
+
+    // An entry of itemsOf. Kinds without checks or pages pass only the name; the
+    // label is the text of the name unless given.
+    function itemEntry(name, avail, page, pageLabel, label) {
         return {
             name:       name,
-            label:      S.core.locale.res(name),
+            label:      label === undefined ? S.core.locale.res(name) : label,
             producible: avail ? avail.producible : true,
             why:        avail ? avail.why : null,
             page:       typeof page === 'string' ? page : null,
@@ -749,6 +779,35 @@
         return out;
     }
 
+    function collectionAvail(type, name, vo) {
+        var c = P().collections;
+        return availability(type, name, function () {
+            return fold([
+                ['event',  function () { return c.active(vo); }],
+                ['level',  function () { return c.levelOk(vo); }],
+                ['recipe', function () { return requirement(name); }]
+            ]);
+        });
+    }
+
+    function collectionItems(type) {
+        var c = P().collections;
+        var list = c.all();
+        if (list === null) return null;
+        var out = [];
+        for (var i = 0; i < list.length; i++) {
+            var name = c.nameOf(list[i]);
+            if (name === null) continue;
+            out.push(itemEntry(name, collectionAvail(type, name, list[i]), null, null, itemLabel(type, name)));
+        }
+        return out;
+    }
+
+    function collectionProducible(type, item) {
+        var vo = P().collections.byName(item);
+        return vo ? collectionAvail(type, item, vo).producible : vo;
+    }
+
     function bookDefs() {
         var g = hostGlobal();
         return g ? toArray(g.skillPoints_vector) : null;
@@ -786,6 +845,7 @@
             if (pr.kind === K.Units) return unitItems(type);
             if (pr.kind === K.Buffs) return buffItems(type);
             if (pr.kind === K.Books) return namedItems(bookDefs(), 'id_string');
+            if (pr.kind === K.Collections) return collectionItems(type);
             if (pr.kind === K.Cooldown) return [];
             return timedItems(type);
         } catch (e) {
@@ -820,6 +880,7 @@
         try {
             if (pr.kind === K.Units || pr.kind === K.Books) return listed(itemsOf(type), item);
             if (pr.kind === K.Cooldown) return false;
+            if (pr.kind === K.Collections) return collectionProducible(type, item);
             if (pr.kind === K.Buffs) {
                 var t = P().buffTable();
                 if (t === null) return null;
@@ -1048,12 +1109,25 @@
         return first;
     }
 
+    // The output goes straight into the star menu, so the storehouse flag is not
+    // asked. An output whose definition names no resource text is null, not a buff
+    // without one: the stock of that stack would read 0, and a limit never hold.
+    function collectionArrival(item) {
+        var c = P().collections;
+        var vo = c.byName(item);
+        var output = vo ? c.output(vo) : null;
+        if (output === null) return null;
+        var resource = S.core.buffs.definedResource(output);
+        return resource === null ? null : starArrival(output, resource);
+    }
+
     function readArrival(type, item) {
         var pr = profile(type);
         if (!pr) return null;
         var K = S.ProductionKind;
         if (pr.kind === K.Units || pr.kind === K.Cooldown) return false;
         if (pr.kind === K.Books) return { star: false, type: null, resource: item };
+        if (pr.kind === K.Collections) return collectionArrival(item);
         var got = pr.kind === K.Buffs ? buffArrival(item) : timedArrival(type, item);
         if (!got) return got;
         if (type !== P().QUEUE_BUFFS && item.indexOf(S.core.buffs.ADD_RESOURCE_TYPE + '_') !== -1) {
@@ -1128,6 +1202,12 @@
         return null;
     }
 
+    function collectionInfo(item) {
+        var c = P().collections;
+        var vo = c.byName(item);
+        return vo ? { costs: c.costs(vo), yield: c.yieldOf(vo) } : null;
+    }
+
     // { costs, yield } of one item in a type's queue (costs per run), or
     // null when the item is unknown there or unreadable.
     function itemInfo(type, item) {
@@ -1141,6 +1221,7 @@
                 var b = bookInfo(item);
                 return b ? { costs: b.costs, yield: 1 } : null;
             }
+            if (pr.kind === K.Collections) return collectionInfo(item);
             if (pr.kind === K.Timed) return timedInfo(type, item);
             return null;
         } catch (e) {
@@ -1156,15 +1237,16 @@
 
     // Items of this kind in stock: star buffs for a buff, the resource
     // amount for anything else, null for units (not shown). A timed item can
-    // be a def type key that is not a resource name, which makes the host
-    // throw on every read, so that read is quiet.
+    // be a def type key that is not a resource name, and a collection's name
+    // is none either, which makes the host throw on every read, so that read
+    // is quiet.
     function stockOf(type, item) {
         var pr = profile(type);
         if (!pr) return null;
         var K = S.ProductionKind;
         if (pr.kind === K.Units) return null;
         if (pr.kind === K.Buffs) return S.core.buffs.stock(item, '');
-        if (pr.kind === K.Timed) return S.core.resources.amount(item, { quiet: true });
+        if (pr.kind === K.Timed || pr.kind === K.Collections) return S.core.resources.amount(item, { quiet: true });
         return S.core.resources.amount(item);
     }
 
@@ -1262,6 +1344,8 @@
     P0.remainingMs = remainingMs;
     P0.cooldownMs  = cooldownMs;
     P0.itemsOf     = itemsOf;
+    P0.itemLabel   = itemLabel;
+    P0.itemNamed   = itemNamed;
     P0.isProducible = isProducible;
     P0.isQuestItem = isQuestItem;
     P0.isTimedItem = isTimedItem;

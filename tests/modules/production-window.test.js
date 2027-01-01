@@ -12,6 +12,7 @@ var t = require('../runner');
 var harness = require('../harness');
 var jq = require('../stubs/jq');
 var hostStubs = require('../stubs/host');
+var PS = require('../stubs/production');
 
 var assert = t.assert;
 
@@ -45,9 +46,13 @@ function rowOf(S, name, type, kind, extra) {
     return r;
 }
 
-function setup(stored, hostMode) {
+// With a production world the rows come from the real model and core readers.
+function setup(stored, hostMode, world) {
     var alerts = [];
-    var H = harness.boot({ host: { showGameAlert: function (m) { alerts.push(m); } } });
+    var host = { showGameAlert: function (m) { alerts.push(m); } };
+    if (world) host.swmmo = world.swmmo;
+    var H = harness.boot({ host: host });
+    if (world) PS.install(H, world);
     var $ = jq.install(H);
     var rig = hostStubs.installModal(H, hostMode ? { host: true } : undefined);
     var S = H.Steward;
@@ -83,7 +88,7 @@ function setup(stored, hostMode) {
         })
     ];
     var views = { calls: [] };
-    S.modules.production.model.buildings = function () { return rows; };
+    if (!world) S.modules.production.model.buildings = function () { return rows; };
     S.modules.production.model.status = function () {
         return { enabled: true, queues: 2, entries: 3, nextDoneAt: null,
                  orderBreaker: { open: false }, buffBreaker: { open: false } };
@@ -358,39 +363,60 @@ t.test('j: Bookbinder Items is a muted 1; Barracks Items clamps to 25', function
     assert.strictEqual($in.val(), '25');
 });
 
-t.test('j4: a pick-up-only row has the usual controls with a fixed 1 and saves its switch', function () {
-    var s = setup();
-    var C = s.S.core.production.QUEUE_COLLECTIONS;
-    var stubbed = s.S.core.production.orderMax;
-    // The fixed 1 comes from the real profile of the collections queue.
-    s.S.core.production.orderMax = function (type) {
-        return type === C ? s.coreOrderMax(type) : stubbed(type);
-    };
-    s.rows.push(rowOf(s.S, 'Mayorhouse', C, s.S.ProductionKind.Timed, {
-        profile: { kind: s.S.ProductionKind.Timed, orderable: false, needsComplete: true },
-        items: [], buffs: []
-    }));
+t.test('j4: the Mayor\'s House row offers the open collections with a fixed 1 and no buff', function () {
+    var costs = [{ name_string: 'Shell', amount: 2 }];
+    var w = PS.world({
+        queues: { 4: [] },
+        buildings: [{ name: 'Mayorhouse', type: 4 }],
+        collections: [
+            { name: 'OldToys', costs: costs },
+            { name: 'Anchors', costs: costs },
+            { name: 'Closed', costs: costs, active: false },
+            { name: 'TooHigh', costs: costs, level: 60 }
+        ],
+        collectibles: ['Shell'],
+        colLabels: { OldToys: 'Old toys', Anchors: 'Rusty anchors', Closed: 'Closed set', TooHigh: 'High set' }
+    });
+    var s = setup({ Mayorhouse: { item: '', items: 1, buff: 'Fish', enabled: false } }, false, w);
     var writes = capture(s);
     s.win.open();
     s.rig.visible = true;
-    click(body(s), s.$, 'All buildings 5');
-    assert.deepStrictEqual(optionsOf(s, cellOf(s, 'Mayorhouse', 1).find('select')), ['(none)']);
-    var $items = cellOf(s, 'Mayorhouse', 2);
+    click(body(s), s.$, 'All buildings 1');
+    var label = 'Mayorhouse';
+    assert.deepStrictEqual(optionsOf(s, cellOf(s, label, 1).find('select')),
+        ['(none)', 'Old toys', 'Rusty anchors']);
+    var $items = cellOf(s, label, 2);
     assert.strictEqual($items.find('input').length, 0);
     assert.strictEqual($items.find('.steward-muted').length, 1);
     assert.strictEqual($items.text(), '1');
-    assert.strictEqual(rowEl(s, 'Mayorhouse').text().indexOf('book'), -1);
-    assert.strictEqual(cellOf(s, 'Mayorhouse', 5).find('label').eq(0).attr('title'), 'Enable automatic queue');
-    assert.strictEqual(cellOf(s, 'Gingerbread', 2).find('input').length, 1);
-    flip(s, 'Mayorhouse', true);
-    assert.strictEqual(s.win.hasEdits(), true);
+    assert.strictEqual(rowEl(s, label).text().indexOf('book'), -1);
+    assert.strictEqual(cellOf(s, label, 4).find('select').length, 0);
+    assert.strictEqual(cellOf(s, label, 5).find('label').eq(0).attr('title'), 'Enable automatic queue');
+    pick(s, label, 1, 'OldToys');
+    assert.ok(cellOf(s, label, 1).text().indexOf('2 Shell per order') > -1, cellOf(s, label, 1).text());
+    // The item and the cleared buff.
+    assert.ok(footer(s).text().indexOf('2 changes') > -1, footer(s).text());
+    flip(s, label, true);
     click(footer(s), s.$, 'Save');
     assert.deepStrictEqual(writes, [['production',
-        { buildings: { Mayorhouse: { item: '', items: 1, limit: 0, buff: '', enabled: true } } }]]);
-    // An enabled switch alone is no automatic queue.
-    click(body(s), s.$, 'Settings');
-    click(body(s), s.$, 'Production Manager');
-    assert.ok(byText(body(s), s.$, 'button', 'Automatic queues 0'));
+        { buildings: { Mayorhouse: { item: 'OldToys', items: 1, limit: 0, buff: '', enabled: true } } }]]);
+});
+
+t.test('j5: a stored collection that is not offered keeps its collection name', function () {
+    var w = PS.world({
+        queues: { 4: [] },
+        buildings: [{ name: 'Mayorhouse', type: 4 }],
+        collections: [{ name: 'Closed', costs: [{ name_string: 'Shell', amount: 2 }], active: false }],
+        collectibles: ['Shell'],
+        colLabels: { Closed: 'Closed set' }
+    });
+    var s = setup({ Mayorhouse: { item: 'Closed', items: 1, buff: '', enabled: false } }, false, w);
+    s.win.open();
+    s.rig.visible = true;
+    click(body(s), s.$, 'All buildings 1');
+    assert.deepStrictEqual(optionsOf(s, cellOf(s, 'Mayorhouse', 1).find('select')), ['(none)', 'Closed set']);
+    pick(s, 'Mayorhouse', 1, '');
+    assert.ok(footer(s).text().indexOf('1 change: Mayorhouse item Closed set → none') > -1, footer(s).text());
 });
 
 t.test('j2: Items 0 shows 1; the typed value goes through itemsFor; runsMax 1 fixes the cell', function () {

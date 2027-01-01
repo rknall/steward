@@ -94,3 +94,49 @@ t.test('liveEventNames drops entries that are not strings', function () {
     t.assert.strictEqual(JSON.stringify(H.Steward.core.events.liveEventNames()),
         '["HW2017plus_Shop","HW2017plus_Content"]');
 });
+
+// ---- playerLevel -------------------------------------------------------------
+
+t.test('playerLevel gives the home player level', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    H.host.game.gi.mHomePlayer = { GetPlayerLevel: function () { return 42; } };
+    t.assert.strictEqual(H.Steward.core.events.playerLevel(), 42);
+});
+
+t.test('playerLevel is null, never 0, when the level cannot be read', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var gi = H.host.game.gi;
+    var level = H.Steward.core.events.playerLevel;
+    gi.mHomePlayer = null;
+    t.assert.strictEqual(level(), null, 'missing player');
+    gi.mHomePlayer = {};
+    t.assert.strictEqual(level(), null, 'missing getter');
+    gi.mHomePlayer = { GetPlayerLevel: function () { throw new Error('bridge'); } };
+    t.assert.strictEqual(level(), null, 'throw');
+    [NaN, 0, -1, Infinity, '42', null, undefined].forEach(function (v) {
+        gi.mHomePlayer = { GetPlayerLevel: function () { return v; } };
+        t.assert.strictEqual(level(), null, String(v));
+    });
+});
+
+t.test('the level-dependent event values keep their answers', function () {
+    var H = harness.boot({ sections: ['kernel', 'core'] });
+    var E = H.Steward.core.events;
+    var gi = H.host.game.gi;
+    var ev = E.data.events.Anniversary;
+
+    gi.mHomePlayer = { GetPlayerLevel: function () { return 1000; } };
+    t.assert.strictEqual(E.eventResource('Anniversary'), ev.resourceHighLevel);
+    t.assert.strictEqual(E.levelMultiplier('Anniversary'), 1);
+
+    [{ GetPlayerLevel: function () { return 1; } }, {}, null].forEach(function (p) {
+        gi.mHomePlayer = p;
+        t.assert.strictEqual(E.eventResource('Anniversary'), ev.resourceLowLevel);
+        t.assert.strictEqual(E.levelMultiplier('Anniversary'), ev.lowLevelMultiplier);
+    });
+
+    // A throwing getter has no level to compare, so no multiplier applies.
+    gi.mHomePlayer = { GetPlayerLevel: function () { throw new Error('bridge'); } };
+    t.assert.strictEqual(E.eventResource('Anniversary'), ev.resourceLowLevel);
+    t.assert.strictEqual(E.levelMultiplier('Anniversary'), 1);
+});

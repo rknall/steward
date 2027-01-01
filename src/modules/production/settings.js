@@ -31,7 +31,8 @@
  * settings, because the host queue runs at the highest-level building of
  * a name. A missing name means nothing is configured for it.
  *
- *   item     the item to order into an idle queue; '' orders nothing.
+ *   item     the item to order into an idle queue; '' orders nothing. In a
+ *            Mayor's House row it is a collection, and '' is pick-up only.
  *   items    how many runs go into one order message. The module clamps it
  *            to what the queue type allows, so a stored value is never
  *            trusted as is.
@@ -47,7 +48,8 @@
  *            In all cases it is applied only with no production buff of any
  *            kind running; '' is off. A zone buff (Siege Workshop) waits only
  *            for itself and its exclusivity group. The reapply needs
- *            `standing` on as well as `buffs`.
+ *            `standing` on as well as `buffs`. A Mayor's House row takes no
+ *            buff, and a stored one is never sent.
  *   enabled  the row's switch. It gates the order, the buff and, for the
  *            Bookbinder and Mayor's House rows, the pick-up. A new row starts off.
  *

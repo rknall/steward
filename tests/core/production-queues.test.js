@@ -764,13 +764,16 @@ function collections(produced) {
     return b;
 }
 
-t.test('the collections queue is a timed queue that is only picked up', function () {
+t.test('the collections queue takes one checked order at a time and no buff', function () {
     function check(b, enumName) {
         var p = b.P.profile(4);
-        assert.strictEqual(p.kind, b.S.ProductionKind.Timed);
+        assert.strictEqual(p.kind, b.S.ProductionKind.Collections);
         assert.strictEqual(p.enumName, enumName);
         assert.strictEqual(p.needsComplete, true);
-        assert.strictEqual(p.orderable, false);
+        assert.strictEqual(p.orderable, true);
+        assert.strictEqual(p.confirmed, false);
+        assert.strictEqual(p.strict, true);
+        assert.strictEqual(p.takesBuff, false);
         assert.strictEqual(p.maxEntries, 1);
         assert.strictEqual(p.perOrderMax, 1);
         assert.strictEqual(b.P.orderMax(4), 1);
@@ -782,13 +785,17 @@ t.test('the collections queue is a timed queue that is only picked up', function
     var b = setup();
     b.world.queues[4] = { entries: [], grid: 1004, cooldown: 5000 };
     check(b, null);
+    [0, 1, 2, 7, 20, 30].forEach(function (type) {
+        assert.strictEqual(b.P.profile(type).strict, false, 'strict ' + type);
+        assert.strictEqual(b.P.profile(type).takesBuff, true, 'takesBuff ' + type);
+    });
 });
 
-t.test('the collections queue takes no order', function () {
+t.test('the collections queue takes no order while the collections cannot be read', function () {
     var b = collections(1);
     b.world.queues[4].entries.length = 0;
     var r = run(b, b.P.orderIn(4, 'MasterToolkit', 1));
-    assert.strictEqual(r.results[0].reason, 'not orderable');
+    assert.strictEqual(r.results[0].reason, 'not confirmed as available');
     assert.strictEqual(b.sent.messages.length, 0);
 });
 
@@ -1165,4 +1172,224 @@ t.test('madeStock with a type counts at the arrival', function () {
     b.w.star = null;
     assert.strictEqual(b.P.madeStock('RaritySteak', 5), null);
     assert.strictEqual(b.P.madeStock('Manuscript', 2), 4);
+});
+
+// ---- collections of the Mayor's House ---------------------------------------------
+
+var GEMS = 'HardCurrency';
+
+function cost(name, amount) { return { name_string: name, amount: amount }; }
+
+function toolkit(extra) {
+    var c = { name: 'MasterToolkit', level: 20, output: 'ToolkitBuff', costs: [cost('Nail', 5), cost('Saw', 3)] };
+    Object.keys(extra || {}).forEach(function (k) { c[k] = extra[k]; });
+    return c;
+}
+
+// A Mayor's House with an empty queue and everything in stock for one toolkit. The gem
+// name is listed as a collectible, so only its name can refuse it.
+function houseSetup(opts) {
+    var o = {
+        enumNames: { 4: 'Collections', 5: 'RareBuff' },
+        queues: { 4: [] },
+        buildings: [{ name: 'Mayorhouse', grid: 1004, type: 4 }],
+        collections: [toolkit()],
+        collectibles: ['Nail', 'Saw', GEMS],
+        colLabels: { MasterToolkit: 'Master Toolkit' },
+        stock: { Nail: 5, Saw: 3, Iron: 100, HardCurrency: 1000 }
+    };
+    Object.keys(opts || {}).forEach(function (k) { o[k] = opts[k]; });
+    return availSetup(o);
+}
+
+// 10000 (CREATE_COLLECTION) and 66 (BUY_ONE_CLICK_SHOP_ITEM) are the messages with which
+// the game spends gems on a collection. Nothing but the order (91) and the pick-up (141)
+// may ever leave.
+function onlyFreeMessages(b, what) {
+    b.sent.messages.forEach(function (m) {
+        assert.ok(m.id === 91 || m.id === 141, what + ': message ' + m.id);
+        assert.ok(m.id !== 10000 && m.id !== 66, what + ': gem message');
+    });
+    assert.strictEqual(b.sent.actions.length, 0, what);
+}
+
+function queuedToolkit(produced) {
+    return { type: 'MasterToolkit', amount: 1, produced: produced, timeMs: 1, collectedMs: 0, bonus: 1, producedItems: produced };
+}
+
+t.test('itemsOf lists the collections with their own names and why one is not offered', function () {
+    var b = houseSetup({
+        collections: [toolkit(), { name: 'EggBasket', active: false }, { name: 'Crown', level: 51 }, { name: 'Locked' },
+            { name: 'OddEvent', active: 'throw' }, { name: 'OddLevel', level: 'throw' }, { name: 'OddLock' }, { name: 'throw' }],
+        requirements: { Locked: false, OddLock: 'throw' }
+    });
+    var list = b.P.itemsOf(4);
+    assert.strictEqual(names(list), 'MasterToolkit,EggBasket,Crown,Locked,OddEvent,OddLevel,OddLock');
+    assert.strictEqual(list[0].label, 'Master Toolkit');
+    assert.strictEqual(list[0].page, null);
+    assert.strictEqual(list.map(function (x) { return x.producible + '/' + x.why; }).join(),
+        'true/null,false/event,false/level,false/recipe,null/unreadable,null/unreadable,null/unreadable');
+    list.forEach(function (x) { assert.strictEqual(b.P.isProducible(4, x.name), x.producible, x.name); });
+    // One name was not read, so it may be the one asked for.
+    assert.strictEqual(b.P.isProducible(4, 'Nope'), null);
+    b.w.collections.pop();
+    assert.strictEqual(b.P.isProducible(4, 'Nope'), false);
+    b.w.playerLevel = 'throw';
+    assert.strictEqual(b.P.isProducible(4, 'MasterToolkit'), null);
+    b.w.collections = [];
+    assert.strictEqual(b.P.itemsOf(4).length, 0);
+    b.w.collections = null;
+    assert.strictEqual(b.P.itemsOf(4), null);
+    assert.strictEqual(b.P.isProducible(4, 'MasterToolkit'), null);
+    assert.strictEqual(houseSetup({ collections: undefined }).P.itemsOf(4), null, 'no manager');
+});
+
+t.test('itemInfo prices a collection and is null without one', function () {
+    var b = houseSetup({ collections: [toolkit({ yield: 2 }), { name: 'Free', costs: [] }] });
+    assert.strictEqual(JSON.stringify(b.P.itemInfo(4, 'MasterToolkit')),
+        '{"costs":[{"name":"Nail","amount":5},{"name":"Saw","amount":3}],"yield":2}');
+    assert.strictEqual(b.P.yieldIn(4, 'MasterToolkit'), 2);
+    assert.strictEqual(b.P.costs('Free', 4), null);
+    assert.strictEqual(b.P.jointShortfalls([{ unit: 'Free', count: 1, type: 4 }]), null);
+    assert.strictEqual(b.P.itemInfo(4, 'Nope'), null);
+});
+
+t.test('a collection with everything in stock starts with exactly one 91', function () {
+    var b = houseSetup();
+    var def = b.P.orderIn(4, 'MasterToolkit', 1);
+    assert.strictEqual(def.label, 'order 1 Master Toolkit (MasterToolkit) (queue 4)');
+    assert.strictEqual(def.retries, 0);
+    var r = run(b, def, function (n) { if (n === 1) b.w.queues[4].push(queuedToolkit(0)); });
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(b.sent.messages.length, 1);
+    var m = b.sent.messages[0];
+    assert.strictEqual(m.id, 91);
+    assert.strictEqual(m.data.voName, 'dTimedProductionVO');
+    assert.strictEqual(m.data.productionType, 4);
+    assert.strictEqual(m.data.type_string, 'MasterToolkit');
+    assert.strictEqual(m.data.amount, 1);
+    assert.strictEqual(m.data.stacks, 1);
+    assert.strictEqual(m.data.buildingGrid, 1004);
+    onlyFreeMessages(b, 'start');
+});
+
+t.test('a collection that never shows in the queue fails after one send', function () {
+    var b = houseSetup();
+    var r = run(b, b.P.orderIn(4, 'MasterToolkit', 1));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Failed);
+    assert.strictEqual(r.results[0].sends, 1);
+    assert.strictEqual(b.sent.messages.length, 1);
+    onlyFreeMessages(b, 'unseen');
+});
+
+t.test('any doubt about a collection sends nothing', function () {
+    var UNSURE = 'not confirmed as available';
+    var NO_COSTS = 'unit costs unreadable';
+    function recipe(extra) { return { collections: [toolkit(extra)] }; }
+    function costs(list) { return recipe({ costs: list }); }
+    var cases = [
+        ['inactive', recipe({ active: false }), UNSURE],
+        ['event unreadable', recipe({ active: 'throw' }), UNSURE],
+        ['level low', { playerLevel: 19 }, UNSURE],
+        ['level unreadable', { playerLevel: 'throw' }, UNSURE],
+        ['level 0', { playerLevel: 0 }, UNSURE],
+        ['needed level unreadable', recipe({ level: 'throw' }), UNSURE],
+        ['recipe false', { requirements: { MasterToolkit: false } }, UNSURE],
+        ['recipe unreadable', { requirements: { MasterToolkit: 'throw' } }, UNSURE],
+        ['manager missing', { collections: undefined }, UNSURE],
+        ['name unknown', { collections: [toolkit({ name: 'Other' })] }, UNSURE],
+        ['name unreadable', { collections: [toolkit({ name: 'throw' })] }, UNSURE],
+        ['costs missing', costs(undefined), NO_COSTS],
+        ['costs throw', costs('throw'), NO_COSTS],
+        ['costs empty', costs([]), NO_COSTS],
+        ['amount NaN', costs([cost('Nail', 5), cost('Saw', NaN)]), NO_COSTS],
+        ['amount 0', costs([cost('Nail', 5), cost('Saw', 0)]), NO_COSTS],
+        ['gem line', costs([cost('Nail', 5), cost(GEMS, 1)]), NO_COSTS],
+        ['no collectible', costs([cost('Nail', 5), cost('Iron', 1)]), NO_COSTS],
+        ['one short', { stock: { Nail: 5, Saw: 2 } }, 'cannot afford: Saw'],
+        ['one stock unreadable', { stock: { Nail: 5 } }, 'cannot afford: Saw'],
+        ['queue not empty', { queues: { 4: [{ type: 'Other', amount: 1 }] } }, 'queue full'],
+        ['finished entry waits', { queues: { 4: [queuedToolkit(1)] } }, 'queue full'],
+        // The option lets other types go behind a running entry, never this one.
+        ['behind another entry', { queues: { 4: [{ type: 'Other', amount: 1 }] } }, 'queue full', { behind: true }],
+        ['two runs', {}, 'one run per order', null, 2],
+        ['off home', { home: false }, 'not on the home zone']
+    ];
+    cases.forEach(function (c) {
+        var b = houseSetup(c[1]);
+        var r = run(b, b.P.orderIn(4, 'MasterToolkit', c[4] || 1, c[3] || undefined));
+        assert.strictEqual(r.results.length, 1, c[0]);
+        assert.strictEqual(r.results[0].reason, c[2], c[0]);
+        assert.strictEqual(b.sent.messages.length, 0, c[0]);
+        onlyFreeMessages(b, c[0]);
+    });
+});
+
+t.test('the pick-up of a collection sends the 141 and nothing else', function () {
+    var b = houseSetup({ queues: { 4: [queuedToolkit(1)] } });
+    var r = run(b, b.P.complete(4), function (n) { if (n === 1) b.w.queues[4].length = 0; });
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(b.sent.messages.length, 1);
+    assert.strictEqual(b.sent.messages[0].id, 141);
+    onlyFreeMessages(b, 'pick-up');
+});
+
+t.test('collections do not change what the readers of timed items answer', function () {
+    function answers(withHouse) {
+        var rare = { name: 'ProvisionHouse2', grid: 12, type: 5 };
+        var b = houseSetup({
+            timed: { 5: [rareDef('QuestCake', 0, { requiresQuest: 'SomeQuest' }), rareDef('RaritySteak', 0)] },
+            queues: withHouse ? { 4: [], 5: [] } : { 5: [] },
+            buildings: withHouse ? [{ name: 'Mayorhouse', grid: 1004, type: 4 }, rare] : [rare],
+            collections: withHouse ? [toolkit()] : undefined
+        });
+        return ['QuestCake', 'RaritySteak', 'MasterToolkit'].map(function (item) {
+            var p = b.P.madeAs(5, item);
+            return [b.P.isQuestItem(item, 'SomeQuest'), b.P.isTimedItem(item), p ? pair(p) : p].join('/');
+        }).join();
+    }
+    assert.strictEqual(answers(false), 'true/true/false,false/true/RaritySteak 0,false/false/false');
+    assert.strictEqual(answers(true), answers(false));
+});
+
+t.test('arrivalOf and madeStock of a collection follow its output', function () {
+    var b = houseSetup({
+        collections: [toolkit(), toolkit({ name: 'Bound', output: 'BoundBuff' }), toolkit({ name: 'Goods', output: 'AddResource_Wood' }),
+            toolkit({ name: 'Bare', output: 'AddResource_None' }), toolkit({ name: 'NoDef', output: 'Gone' }),
+            toolkit({ name: 'Mute', output: 'MuteBuff' }), toolkit({ name: 'NoOutput', output: 'throw' })],
+        buffMap: {
+            ToolkitBuff: { resource: '' }, BoundBuff: { resource: 'Iron' }, MuteBuff: {},
+            // The storehouse flag does not apply to a collection.
+            AddResource_Wood: { resource: 'Wood', instant: true }, AddResource_None: { resource: '' }
+        },
+        star: [{ type: 'ToolkitBuff', amount: 3 }, { type: 'MasterToolkit', amount: 40 },
+            { type: 'BoundBuff', resource: 'Iron', amount: 6 }, { type: 'AddResource', resource: 'Wood', amount: 250 }]
+    });
+    arrives(b, 4, 'MasterToolkit', star('ToolkitBuff', ''));
+    arrives(b, 4, 'Bound', star('BoundBuff', 'Iron'));
+    arrives(b, 4, 'Goods', star('AddResource', 'Wood'));
+    assert.strictEqual(b.P.madeStock('MasterToolkit', 4), 3);
+    assert.strictEqual(b.P.madeStock('Bound', 4), 6);
+    assert.strictEqual(b.P.madeStock('Goods', 4), 250);
+    ['Bare', 'NoDef', 'Mute', 'NoOutput', 'Nope'].forEach(function (item) {
+        arrives(b, 4, item, null);
+        assert.strictEqual(b.P.madeStock(item, 4), null, item);
+    });
+    // A null is asked again.
+    b.w.collections[6].output = 'ToolkitBuff';
+    arrives(b, 4, 'NoOutput', star('ToolkitBuff', ''));
+});
+
+t.test('itemLabel and itemNamed take the RES text for every other kind', function () {
+    var b = houseSetup({ colLabels: { MasterToolkit: 'Master Toolkit', Steak: 'Wrong group' } });
+    var loca = b.H.host.loca;
+    var base = loca.GetText;
+    loca.GetText = function (cat, key) { return cat === 'RES' ? 'R:' + key : base.call(loca, cat, key); };
+    assert.strictEqual(b.P.itemLabel(4, 'MasterToolkit'), 'Master Toolkit');
+    assert.strictEqual(b.P.itemNamed(4, 'MasterToolkit'), 'Master Toolkit (MasterToolkit)');
+    [0, 1, 2, 5, 20, null].forEach(function (type) {
+        assert.strictEqual(b.P.itemLabel(type, 'Steak'), b.S.core.locale.res('Steak'), 'label ' + type);
+        assert.strictEqual(b.P.itemLabel(type, 'Steak'), 'R:Steak', 'label ' + type);
+        assert.strictEqual(b.P.itemNamed(type, 'Steak'), b.S.core.locale.resNamed('Steak'), 'named ' + type);
+    });
 });
