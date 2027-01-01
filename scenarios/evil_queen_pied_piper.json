@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "kind": "venture",
+  "label": "Evil Queen - The Pied Piper of Hamelin",
+  "adventure": "BuffAdventures_Evil_Queen_Piper_of_Hamelin",
+  "blocks": [
+    {
+      "id": "rat_cave_flutes",
+      "label": "Platinum and Mahogany Flutes (Sub1)",
+      "trips": [
+        {
+          "items": [
+            {
+              "buff": "BattleBuffHurt_BuffAd_NormalRatCaves",
+              "grids": [3200],
+              "amount": 2,
+              "quest": "BuffAdv_Evil_Queen_Piper_of_Hamelin_Sub1"
+            },
+            {
+              "buff": "BattleBuffHurt_BuffAd_NormalRatCaves",
+              "grids": [4850, 5327],
+              "quest": "BuffAdv_Evil_Queen_Piper_of_Hamelin_Sub1"
+            },
+            {
+              "buff": "BattleBuffHurt_BuffAd_NormalRatCaves",
+              "grids": [601, 1560, 1604, 1844],
+              "amount": 6,
+              "quest": "BuffAdv_Evil_Queen_Piper_of_Hamelin_Sub1"
+            },
+            {
+              "buff": "BattleBuffHurt_BuffAd_OversizedRatCaves",
+              "grids": [426, 856, 1563, 2962],
+              "quest": "BuffAdv_Evil_Queen_Piper_of_Hamelin_Sub1"
+            },
+            {
+              "buff": "BattleBuffHurt_BuffAd_OversizedRatCaves",
+              "grids": [1517],
+              "amount": 2,
+              "quest": "BuffAdv_Evil_Queen_Piper_of_Hamelin_Sub1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

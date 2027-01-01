@@ -11,6 +11,8 @@
 // drive() ticks and plays one pass at a time and helps the world the way the
 // game would between passes: production finishes at Produce.
 
+var fsys = require('fs');
+var path = require('path');
 var t = require('../runner');
 var AC = require('../stubs/actions');
 var W = require('../stubs/adventures');
@@ -59,7 +61,9 @@ function gen(uid, name, grid, army) {
 
 // The home world with the run's map open and viewed: Anna (1.1) and Bert
 // (1.2) idle on the island, the venture file in the built-in table, its items
-// produceable and the quests that want them running.
+// produceable and the quests that want them running. o.text replaces the
+// venture file, o.extraItems adds produceable buffs and o.gridBuildings names
+// the buildings standing on the island.
 function ventureWorld(o) {
     o = o || {};
     var g1 = gen('1.1', 'Anna', 10, { Rifle: 5 });
@@ -67,6 +71,7 @@ function ventureWorld(o) {
     var items = {};
     items[FISH] = { group: '0', yield: 1, costs: COST };
     items[STONE] = { group: '0', yield: 1, costs: COST };
+    (o.extraItems || []).forEach(function (buff) { items[buff] = { group: '0', yield: 1, costs: COST }; });
     var w = W.world({
         home: true, generals: [g1, g2], free: { Rifle: 20, Bow: 0 }, items: items, resources: { Wood: 1000 },
         quests: o.quests || [
@@ -74,13 +79,14 @@ function ventureWorld(o) {
             { key: 'qb', name: QB, item: STONE, grids: [2847] },
             { key: 'q9', name: 'Final', finished: false, last: true }
         ],
-        gridNeed: o.gridNeed || { 1030: 1, 1031: 1, 2847: 1 }, settings: { retrain: true }
+        gridNeed: o.gridNeed || { 1030: 1, 1031: 1, 2847: 1 }, gridBuildings: o.gridBuildings,
+        settings: { retrain: true }
     });
     w.g1 = g1;
     w.g2 = g2;
     w.gi = w.H.host.game.gi;
     w.S.modules.adventures.builtinScenarios = {};
-    w.S.modules.adventures.builtinScenarios[VID] = ventureText(o.aGrids, o.wait);
+    w.S.modules.adventures.builtinScenarios[VID] = o.text || ventureText(o.aGrids, o.wait);
     writeJson(w.fs, LOADOUT, {
         '1.1': { grid: 10, army: { Rifle: 5 } },
         '1.2': { grid: 20, army: { Rifle: 3 } }
@@ -914,4 +920,92 @@ t.test('jump home after a block: Resume in mid-jump visits at once, then keeps t
     assert.strictEqual(w.visits.length, 3, 'the retry of before the pause still counts');
     pass(w, away.JUMP_RETRY_MS);
     assert.strictEqual(w.visits.length, 4);
+});
+
+// ---- the shipped Pied Piper block -----------------------------------------------
+
+var PLAT = 'BattleBuffHurt_BuffAd_NormalRatCaves';
+var MAHO = 'BattleBuffHurt_BuffAd_OversizedRatCaves';
+var SUB1 = 'BuffAdv_Evil_Queen_Piper_of_Hamelin_Sub1';
+var LEADER = 'cave_wildlife_leader';
+var LEADER_GRID = 900;
+// In file order, the order of the sends.
+var CAVES = [3200, 4850, 5327, 601, 1560, 1604, 1844, 426, 856, 1563, 2962, 1517];
+// The real split of the group of four (601, 1560, 1604, 1844) is not known;
+// these are made up, and the block must work for any split that sums to 6.
+var SPLITS = [[2, 2, 1, 1], [1, 1, 2, 2], [3, 1, 1, 1]];
+
+function piperText() {
+    var file = path.join(__dirname, '..', '..', 'scenarios', 'evil_queen_pied_piper.json');
+    var data = JSON.parse(fsys.readFileSync(file, 'utf8'));
+    data.adventure = 'BlackKnights';
+    return JSON.stringify(data);
+}
+
+// The venture world of the Pied Piper map: every cave stands, and one leader
+// camp that the block does not clear keeps Sub1 open.
+function piperWorld(split) {
+    var need = [2, 1, 1].concat(split, [1, 1, 1, 1, 2]);
+    var gridNeed = {};
+    var buildings = {};
+    CAVES.forEach(function (grid, i) {
+        gridNeed[grid] = need[i];
+        buildings[grid] = 'Rat_Cave';
+    });
+    buildings[LEADER_GRID] = LEADER;
+    return ventureWorld({
+        text: piperText(), extraItems: [PLAT, MAHO], gridNeed: gridNeed, gridBuildings: buildings,
+        quests: [{ key: 's1', name: SUB1, onmap: [LEADER], building: 'Rat_Cave' },
+            { key: 'q9', name: 'Final', finished: false, last: true }]
+    });
+}
+
+// Runs the row to wave 2; a cave that has taken all it needs leaves the map.
+function runPiper(w) {
+    startVenture(w, [W1, vrow(VID + '/rat_cave_flutes'), W2], { waveIndex: 1 });
+    drive(w, { until: function (w2) { return w2.st.run().waveIndex === 2; }, on: function (w2) {
+        CAVES.forEach(function (grid) {
+            if (w2.gridNeed[grid] <= 0) delete w2.gridBuildings[grid];
+        });
+    } });
+}
+
+function assertPiperDone(w) {
+    var r = w.st.run();
+    assert.strictEqual(r.waveIndex, 2, 'step ' + stepName(w) + (r.pause ? ': ' + r.pause.message : ''));
+    assert.strictEqual(r.pause, null);
+    CAVES.forEach(function (grid) { assert.strictEqual(w.gridNeed[grid], 0, 'need of ' + grid); });
+    assert.deepStrictEqual(w.itemSends.map(function (s) { return [s.buff, s.grid, s.amount]; }), [
+        [PLAT, 3200, 2], [PLAT, 4850, 1], [PLAT, 5327, 1],
+        [PLAT, 601, 6], [PLAT, 1560, 6], [PLAT, 1604, 6], [PLAT, 1844, 6],
+        [MAHO, 426, 1], [MAHO, 856, 1], [MAHO, 1563, 1], [MAHO, 2962, 1], [MAHO, 1517, 2]
+    ]);
+    var sub1 = w.H.host.game.quests.GetQuestPool().GetQuest_vector()[0];
+    assert.strictEqual(sub1.isFinished(), false, 'Sub1 still asks for the leader camps');
+}
+
+t.test('pied piper: one home trip makes both flutes and clears every cave, for any split', function () {
+    SPLITS.forEach(function (split) {
+        var w = piperWorld(split);
+        runPiper(w);
+        assertPiperDone(w);
+        assert.deepStrictEqual(plain(w.productionOrders.map(function (o) { return [o.unit, o.amount]; })),
+            [[PLAT, 10], [MAHO, 6]], 'split ' + split.join(','));
+        var home = transitions(w).map(function (x) { return x.from + '->' + x.to; })
+            .filter(function (n) { return /->JumpHome$/.test(n); });
+        assert.deepStrictEqual(home, ['Gate->JumpHome'], 'split ' + split.join(','));
+    });
+});
+
+t.test('pied piper: with the flutes in the star menu nothing is made and nobody goes home', function () {
+    SPLITS.forEach(function (split) {
+        var w = piperWorld(split);
+        w.setStock(PLAT, 10);
+        w.setStock(MAHO, 6);
+        runPiper(w);
+        assertPiperDone(w);
+        assert.strictEqual(w.productionOrders.length, 0, 'split ' + split.join(','));
+        var names = transitions(w).map(function (x) { return x.from + '->' + x.to; });
+        assert.deepStrictEqual(names, ['Gate->Apply', 'Apply->Trip', 'Trip->Gate', 'Gate->Gate'], names.join(' '));
+    });
 });

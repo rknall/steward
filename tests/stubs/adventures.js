@@ -58,7 +58,9 @@
  *     'onmap' end condition (min 0) and one unnamed type-45 trigger per name
  *     of onmap, the way Storm Recovery asks for dynamite by the boulders it
  *     clears. A condition is met (status 1) once no grid of w.gridBuildings
- *     holds its name; the quest is finished once all are met (not with stayOpen);
+ *     holds its name; the quest is finished once all are met (not with stayOpen).
+ *     With building it also holds that trigger, which stays open until q.met,
+ *     the way a quest asks for camps and for items by their building;
  *   - a quest { key, name, produce, collect, unread, met } asks only to make
  *     items, the way Storm Recovery's Buff_Adv_StormRecovery_SubQuest03 (the
  *     default name) does in a quest dump: per name of collect a
@@ -986,6 +988,10 @@ function installItems(w) {
                 triggers.push({ type: 45, condition: 0, triggerIdx: k });
                 statuses.push({ status: standing(name) ? 0 : 1 });
             });
+            if (q.building) {
+                triggers.push({ type: 1, condition: 12, name_string: q.building, amount: 1, triggerIdx: onmap.length });
+                statuses.push({ status: q.met ? 1 : 0 });
+            }
         }
         var makes = (q.collect || []).map(function (name) { return { action: 'buildingdestroyed', name: name }; })
             .concat((q.produce || []).map(function (buff) { return { action: 'buffowned', name: buff }; }));
@@ -1013,8 +1019,10 @@ function installItems(w) {
                 if (x >= statuses.length) statuses.push({ status: 0 });
             }
         }
+        // The building trigger of a camp quest has to be met too.
+        var camps = onmap.length + (onmap.length && q.building ? 1 : 0);
         var gone = (onmap.length > 0 || applied.length > 0) && !q.stayOpen &&
-            statuses.slice(0, Math.max(onmap.length, applied.length)).every(function (s) { return s.status === 1; });
+            statuses.slice(0, Math.max(camps, applied.length)).every(function (s) { return s.status === 1; });
         var name = q.name || (makes.length ? 'Buff_Adv_StormRecovery_SubQuest03' : '');
         var mode = typeof q.mode === 'number' ? q.mode : (q.unread ? 2 : 3);
         var finished = !!q.finished || gone;
