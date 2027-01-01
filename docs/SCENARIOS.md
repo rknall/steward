@@ -138,10 +138,13 @@ adventures). It uses the scenario file format, with `"kind": "venture"`, a
 - Apply and the Trip wait follow the scenario rules below. Collect uses the gate
   of a template run, not the strict scenario gate. It must be on for adventure
   maps, or Trip does not wait for pick-ups.
-- Shipped: `evil_queen_fisherman` (block `fish_curse`, grid 1030) and
+- Shipped: `evil_queen_fisherman` (block `fish_curse`, grid 1030),
   `evil_queen_hansel_gretel` (block `white_stones`, seven white stone detector
-  grids, and block `sleeping_powder`, grid 2687). The grids were confirmed in the
-  client on 2026-12-23.
+  grids, and block `sleeping_powder`, grid 2687) and `evil_queen_pied_piper`
+  (block `rat_cave_flutes`: 10 Platinum Flutes on seven rat caves and 6 Mahogany
+  Flutes on five). The grids of the first two files were confirmed in the client
+  on 2026-12-23. The grids of `evil_queen_pied_piper` were confirmed on
+  2027-01-01.
 - In a Hansel and Gretel template, put the `sleeping_powder` row after the wave
   that finishes Sub2. Sub3 opens after Sub1 and Sub2 are finished and claimed. Add
   the row by hand to a template that you saved without it.
