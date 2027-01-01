@@ -1665,3 +1665,20 @@ t.test('manual: rides with an order only while none runs in the zone', function 
     env.world.zone = 'zone buff already running';
     assert.strictEqual(named(env.plan(), 'production.order')[0].params[5], '');
 });
+
+t.test('manual: a row without an item sends it for any work, not while one runs or the switch is off', function () {
+    var bare = { buildings: { Workshop: row('', 1, MANUAL) }, entries: { 30: [{ item: 'Axe', finished: false }] } };
+    var env = manualWorld(bare);
+    var q = env.plan();
+    assert.deepStrictEqual(q.map(function (e) { return e.name; }), ['production.rebuff']);
+    env.handlers['production.rebuff'](q[0].params);
+    assert.strictEqual(env.world.attempts.length, 1);
+    assert.deepStrictEqual(plain(env.world.attempts[0].def.args), [MANUAL, 30, 'Workshop']);
+
+    env = manualWorld(bare);
+    env.world.zone = 'zone buff already running';
+    assert.strictEqual(env.plan().length, 0);
+    env.world.zone = null;
+    edit(env, function (s) { s.buffsWithoutItem = false; });
+    assert.strictEqual(env.plan().length, 0);
+});
