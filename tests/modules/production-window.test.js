@@ -376,7 +376,7 @@ t.test('j3: runsMax 1 on Barracks gives the muted fixed 1 with no input', functi
     assert.strictEqual($c.find('.steward-muted').eq(0).text(), '1');
 });
 
-t.test('k: the Settings switch writes only { bookComplete } and is not part of the draft', function () {
+t.test('k: each Settings switch writes only its own key and is not part of the draft', function () {
     var s = setup();
     var writes = capture(s);
     s.win.open('settings');
@@ -389,6 +389,18 @@ t.test('k: the Settings switch writes only { bookComplete } and is not part of t
     $sw.prop('checked', false);
     $sw.trigger('change');
     assert.deepStrictEqual(writes, [['production', { bookComplete: false }]]);
+    assert.strictEqual(s.win.hasEdits(), false);
+    assert.ok(/Buff rows set to \(none\)/.test(body(s).text()));
+    assert.strictEqual(body(s).find('input').length, 2);
+    var $bare = body(s).find('input').eq(1);
+    assert.strictEqual($bare.prop('checked'), true);
+    $bare.prop('checked', false);
+    $bare.trigger('change');
+    $bare.prop('checked', true);
+    $bare.trigger('change');
+    assert.deepStrictEqual(writes, [['production', { bookComplete: false }],
+        ['production', { buffsWithoutItem: false }],
+        ['production', { buffsWithoutItem: true }]]);
     assert.strictEqual(s.win.hasEdits(), false);
     click(body(s), s.$, 'Production Manager');
     assert.strictEqual(saveBtn(s).prop('disabled'), true);

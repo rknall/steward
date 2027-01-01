@@ -9,7 +9,7 @@
  * Three tabs, opening on Production Manager: Production Manager, Queues and
  * Settings. Only Production Manager edits through a draft. Queues hands the
  * model's listed queue rows to S.modules.production.views.queues, read when
- * the tab renders or on Refresh, and never redraws on its own. The Settings
+ * the tab renders or on Refresh, and never redraws on its own. Each Settings
  * switch writes its one setting at once and is never part of the draft.
  *
  * Production Manager opens on All buildings until an automatic queue
@@ -401,6 +401,15 @@
                 write: function (v) {
                     S.kernel.settings.write('production', { bookComplete: v });
                     S.kernel.log('ui', 'production', 'bookComplete', '→', v);
+                }
+            })));
+        $card.append(h.field('Buff rows set to (none)',
+            'Gives the row\'s buff to whatever the building produces',
+            h.toggle({
+                checked: !!s.buffsWithoutItem,
+                write: function (v) {
+                    S.kernel.settings.write('production', { buffsWithoutItem: v });
+                    S.kernel.log('ui', 'production', 'buffsWithoutItem', '→', v);
                 }
             })));
         $c.append($card);

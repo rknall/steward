@@ -4,14 +4,15 @@
  * Stored under steward.production. Shape:
  *
  *   {
- *     enabled:       false,
- *     actionDelay:   QUEUE_ACTION_GAP_MS (1500),
- *     ordersPerPass: 2,
- *     buffsPerPass:  2,
- *     standing:      true,
- *     buffs:         true,
- *     bookComplete:  true,
- *     settingsVersion: 2,
+ *     enabled:          false,
+ *     actionDelay:      QUEUE_ACTION_GAP_MS (1500),
+ *     ordersPerPass:    2,
+ *     buffsPerPass:     2,
+ *     standing:         true,
+ *     buffs:            true,
+ *     buffsWithoutItem: true,
+ *     bookComplete:     true,
+ *     settingsVersion:  2,
  *     buildings: {
  *       <BuildingName>: { item, items, buff, enabled }
  *     }
@@ -20,23 +21,27 @@
  * `enabled` is the module switch. `standing` gates the automatic-queue
  * orders, `buffs` gates the buff sent with the orders and the reapply on
  * running queues (which also needs `standing` on), and `bookComplete`
- * gates collecting the Bookbinder queue. Each gate is still checked per
- * row, so a row that is off never acts even when its gate is on.
+ * gates collecting the Bookbinder queue. `buffsWithoutItem` gates the
+ * reapply for rows whose `item` is '' and needs `buffs` and `standing` on
+ * as well; rows with an item do not read it. Each gate is still checked
+ * per row, so a row that is off never acts even when its gate is on.
  *
  * `buildings` is keyed by building name, like autoTSO's production
  * settings, because the host queue runs at the highest-level building of
  * a name. A missing name means nothing is configured for it.
  *
- *   item     the item to order into an idle queue; '' is off.
+ *   item     the item to order into an idle queue; '' orders nothing.
  *   items    how many runs go into one order message. The module clamps it
  *            to what the queue type allows, so a stored value is never
  *            trusted as is.
  *   buff     the production buff sent with each automatic-queue order of
  *            the row, and reapplied while the building produces the row's
- *            own item (the queue's current entry), in both cases only with
- *            no production buff of any kind running; '' is off. A zone buff
- *            (Siege Workshop) waits only for itself and its exclusivity
- *            group. The reapply needs `standing` on as well as `buffs`.
+ *            own item (the queue's current entry), or, when `item` is '' and
+ *            while `buffsWithoutItem` is on, whatever the building produces.
+ *            In all cases it is applied only with no production buff of any
+ *            kind running; '' is off. A zone buff (Siege Workshop) waits only
+ *            for itself and its exclusivity group. The reapply needs
+ *            `standing` on as well as `buffs`.
  *   enabled  the row's switch. It gates the order, the buff and, for the
  *            Bookbinder row, the collection. A new row starts off.
  *
@@ -47,7 +52,9 @@
  *
  * `settingsVersion` marks the shape above. A stored object without this
  * version (or with an older one) is migrated once at boot. A deep merge
- * alone would keep the old keys and never show the new defaults.
+ * alone would keep the old keys and never show the new defaults. A new key
+ * with a default needs no new version, because a missing key reads as its
+ * default.
  *
  * `bookComplete` is on by default. Collection follows the Bookbinder row's
  * own switch, so the row decides whether anything is collected.
@@ -58,15 +65,16 @@
     if (!S.modules.production) S.modules.production = {};
 
     S.modules.production.defaultSettings = {
-        enabled:         false,
-        actionDelay:     S.kernel.TIMEOUTS.QUEUE_ACTION_GAP_MS,
-        ordersPerPass:   2,
-        buffsPerPass:    2,
-        standing:        true,
-        buffs:           true,
-        bookComplete:    true,
-        settingsVersion: 2,
-        buildings:       {}
+        enabled:          false,
+        actionDelay:      S.kernel.TIMEOUTS.QUEUE_ACTION_GAP_MS,
+        ordersPerPass:    2,
+        buffsPerPass:     2,
+        standing:         true,
+        buffs:            true,
+        buffsWithoutItem: true,
+        bookComplete:     true,
+        settingsVersion:  2,
+        buildings:        {}
     };
 
     // The shape of one buildings entry with everything off.
