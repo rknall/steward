@@ -753,6 +753,84 @@ t.test('complete refuses an unfinished head and a type without completion', func
     assert.strictEqual(b.sent.messages.length, 0);
 });
 
+// The Mayor's House queue with one collection as its head entry. The item is a
+// star menu item, so the stock of the world does not know it.
+function collections(produced) {
+    var b = setup();
+    b.world.enumNames[4] = 'Collections';
+    b.world.queues[4] = { grid: 1004, entries: [
+        { type: 'MasterToolkit', amount: 1, produced: produced, timeMs: 1, collectedMs: 0, bonus: 1, producedItems: produced }
+    ] };
+    return b;
+}
+
+t.test('the collections queue is a timed queue that is only picked up', function () {
+    function check(b, enumName) {
+        var p = b.P.profile(4);
+        assert.strictEqual(p.kind, b.S.ProductionKind.Timed);
+        assert.strictEqual(p.enumName, enumName);
+        assert.strictEqual(p.needsComplete, true);
+        assert.strictEqual(p.orderable, false);
+        assert.strictEqual(p.maxEntries, 1);
+        assert.strictEqual(p.perOrderMax, 1);
+        assert.strictEqual(b.P.orderMax(4), 1);
+    }
+    assert.strictEqual(setup().P.QUEUE_COLLECTIONS, 4);
+    check(collections(1), 'Collections');
+    check(setup(), null);
+    // Without an enum name a cooldown member marks a culture building, but not here.
+    var b = setup();
+    b.world.queues[4] = { entries: [], grid: 1004, cooldown: 5000 };
+    check(b, null);
+});
+
+t.test('the collections queue takes no order', function () {
+    var b = collections(1);
+    b.world.queues[4].entries.length = 0;
+    var r = run(b, b.P.orderIn(4, 'MasterToolkit', 1));
+    assert.strictEqual(r.results[0].reason, 'not orderable');
+    assert.strictEqual(b.sent.messages.length, 0);
+});
+
+t.test('complete picks up a finished collection with one 141', function () {
+    var b = collections(1);
+    var r = run(b, b.P.complete(4), function (n) { if (n === 1) b.world.queues[4].entries.length = 0; });
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.strictEqual(b.sent.messages.length, 1);
+    assert.strictEqual(b.sent.messages[0].id, 141);
+    assert.strictEqual(b.sent.messages[0].data, 4);
+});
+
+t.test('complete picks up a collection whose item is no resource, without a warning', function () {
+    var b = collections(1);
+    var reads = 0;
+    b.H.host.game.getResources = function () {
+        return { GetResourceAmount: function () { reads++; throw new Error('not a resource'); } };
+    };
+    var r = run(b, b.P.complete(4), function (n) { if (n === 1) b.world.queues[4].entries.length = 0; });
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Verified);
+    assert.ok(reads > 0);
+    assert.strictEqual(b.H.logs().filter(function (l) {
+        return l.level === 'warn' && l.category === 'resources';
+    }).length, 0);
+});
+
+t.test('a collection that never leaves its queue fails after one send', function () {
+    var b = collections(1);
+    var r = run(b, b.P.complete(4));
+    assert.strictEqual(r.results[0].status, b.S.ActionResult.Failed);
+    assert.strictEqual(r.results[0].sends, 1);
+    assert.strictEqual(b.sent.messages.length, 1);
+});
+
+t.test('complete refuses an unfinished collection and an empty collections queue', function () {
+    var b = collections(0);
+    assert.strictEqual(run(b, b.P.complete(4)).results[0].reason, 'head entry not finished');
+    b.world.queues[4].entries.length = 0;
+    assert.strictEqual(run(b, b.P.complete(4)).results[0].reason, 'queue empty');
+    assert.strictEqual(b.sent.messages.length, 0);
+});
+
 t.test('jointShortfalls with a type prices a timed item', function () {
     var b = setup();
     assert.strictEqual(b.P.jointShortfalls([{ unit: 'SteelSword', count: 2, type: 30 }]).length, 0);

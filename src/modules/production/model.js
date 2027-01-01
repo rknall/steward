@@ -35,14 +35,17 @@
  *
  * The listing rule, stated once (buildings() and queues() share one row set
  * per read pass):
- *   building row    listed when its profile is orderable and either its
- *                   item list does not read, or some item is producible
- *                   (not false), or its saved row is managed (a saved
- *                   choice stays even when nothing is producible now).
+ *   building row    listed when its profile is pick-up only (needsComplete
+ *                   and not orderable: it has no items by design, and the row
+ *                   carries the switch for the pick-up). Else listed when its
+ *                   profile is orderable and either its item list does not
+ *                   read, or some item is producible (not false), or its
+ *                   saved row is managed (a saved choice stays even when
+ *                   nothing is producible now).
  *   queue type      listed when one of its names' rows is listed, or when
- *                   its profile is orderable and its entries read non-empty,
- *                   so a busy building with nothing to order still shows
- *                   what it produces. A cooldown type is never orderable.
+ *                   its profile is orderable or pick-up only and its entries
+ *                   read non-empty, so a busy building with nothing to order
+ *                   still shows what it produces. A cooldown type is neither.
  *                   An unreadable entry list does not list a type that way.
  *   hidden by name  a name in HIDDEN_NAMES is never listed. A type whose
  *                   names are all hidden is not listed and not counted.
@@ -181,10 +184,15 @@
         return !!(cfg && (cfg.item || cfg.buff));
     }
 
-    // One predicate for both listing rules: a type that cannot take an
-    // order (a cooldown building, an unreadable profile) is never listed.
-    function orderable(pr) {
-        return !!pr && pr.orderable !== false;
+    function pickupOnly(pr) {
+        return !!pr && !!pr.needsComplete && pr.orderable === false;
+    }
+
+    // One predicate for both listing rules: a type that takes neither an
+    // order nor a pick-up (a cooldown building, an unreadable profile) is
+    // never listed.
+    function listable(pr) {
+        return !!pr && (pr.orderable !== false || pickupOnly(pr));
     }
 
     // Buildings hidden by name: buff buildings the listing rule below does
@@ -211,8 +219,8 @@
 
     function listedBuilding(r) {
         if (hiddenByName(r.name)) return false;
-        if (!orderable(r.profile)) return false;
-        if (r.items === null) return true;
+        if (!listable(r.profile)) return false;
+        if (pickupOnly(r.profile) || r.items === null) return true;
         for (var i = 0; i < r.items.length; i++) {
             if (r.items[i] && r.items[i].producible !== false) return true;
         }
@@ -249,7 +257,7 @@
             else {
                 why.push(all[k].name + ' (' +
                     (hiddenByName(all[k].name) ? 'hidden by name' :
-                        orderable(all[k].profile) ? 'nothing producible' : 'not orderable') + ')');
+                        listable(all[k].profile) ? 'nothing producible' : 'not orderable') + ')');
             }
         }
         var sig = why.join(', ');
@@ -301,7 +309,7 @@
         };
     }
 
-    // The listed types: through a listed building name, or orderable with
+    // The listed types: through a listed building name, or listable with
     // entries on the queue.
     function queues() {
         return pass(function () {
@@ -316,7 +324,7 @@
                 if (!has(listedType, String(t.type))) {
                     if (hiddenType(t, set.names)) continue;
                     var pr = es && es.length ? safe(function () { return P().profile(t.type); }, null) : null;
-                    if (!orderable(pr)) continue;
+                    if (!listable(pr)) continue;
                 }
                 out.push(queueRow(t, now, es, set.names));
             }

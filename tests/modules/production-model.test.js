@@ -402,6 +402,39 @@ t.test('emptyStatus has the same fields as status', function () {
     assert.strictEqual(e.booksDoneAt, null);
 });
 
+// A Mayor's House: the item list of queue 4 is empty, it is only picked up.
+function mayorWorld(entries) {
+    return world({
+        queues: { 4: entries },
+        timed: { 4: [] },
+        buildings: [{ name: 'Mayorhouse', type: 4 }]
+    });
+}
+
+t.test('the Mayor\'s House is listed with no item and an empty or busy queue', function () {
+    [[], [qe('MasterToolkit', 1, 5000)]].forEach(function (entries) {
+        var b = mayorWorld(entries);
+        var rows = b.m.buildings();
+        assert.equal(names(rows).join(','), 'Mayorhouse');
+        assert.equal(rows[0].items.length, 0);
+        assert.equal(rows[0].managed, false);
+        var qs = b.m.queues();
+        assert.equal(qs.length, 1);
+        assert.equal(qs[0].type, 4);
+        assert.equal(qs[0].producing, entries.length > 0);
+    });
+});
+
+t.test('a finished collection counts as a running queue, not as a book', function () {
+    var done = qe('MasterToolkit', 1, 0);
+    done.produced = 1;
+    done.producedItems = 1;
+    var s = mayorWorld([done]).m.status();
+    assert.equal(s.types, 1);
+    assert.equal(s.queues, 1);
+    assert.strictEqual(s.booksItem, null);
+});
+
 function booksWorld(entries) {
     return world({
         queues: { 2: entries },

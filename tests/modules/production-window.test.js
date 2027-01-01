@@ -71,6 +71,7 @@ function setup(stored, hostMode) {
     max[BOOKS] = 1;
     max[TIMED] = 25;
     max[LOVERS] = 25;
+    var coreOrderMax = S.core.production.orderMax;
     S.core.production.orderMax = function (type) { return max[type]; };
     H.settings.write('production', { enabled: true, bookComplete: true, buildings: stored || {} });
     var rows = [
@@ -92,6 +93,7 @@ function setup(stored, hostMode) {
         queues: function ($c, h, data) { views.calls.push(['queues', data]); $c.append($('<div>').text('queues view')); }
     };
     return { H: H, S: S, $: $, rig: rig, alerts: alerts, calls: calls, views: views, rows: rows,
+             coreOrderMax: coreOrderMax,
              win: S.modules.production.window };
 }
 
@@ -356,6 +358,41 @@ t.test('j: Bookbinder Items is a muted 1; Barracks Items clamps to 25', function
     assert.strictEqual($in.val(), '25');
 });
 
+t.test('j4: a pick-up-only row has the usual controls with a fixed 1 and saves its switch', function () {
+    var s = setup();
+    var C = s.S.core.production.QUEUE_COLLECTIONS;
+    var stubbed = s.S.core.production.orderMax;
+    // The fixed 1 comes from the real profile of the collections queue.
+    s.S.core.production.orderMax = function (type) {
+        return type === C ? s.coreOrderMax(type) : stubbed(type);
+    };
+    s.rows.push(rowOf(s.S, 'Mayorhouse', C, s.S.ProductionKind.Timed, {
+        profile: { kind: s.S.ProductionKind.Timed, orderable: false, needsComplete: true },
+        items: [], buffs: []
+    }));
+    var writes = capture(s);
+    s.win.open();
+    s.rig.visible = true;
+    click(body(s), s.$, 'All buildings 5');
+    assert.deepStrictEqual(optionsOf(s, cellOf(s, 'Mayorhouse', 1).find('select')), ['(none)']);
+    var $items = cellOf(s, 'Mayorhouse', 2);
+    assert.strictEqual($items.find('input').length, 0);
+    assert.strictEqual($items.find('.steward-muted').length, 1);
+    assert.strictEqual($items.text(), '1');
+    assert.strictEqual(rowEl(s, 'Mayorhouse').text().indexOf('book'), -1);
+    assert.strictEqual(cellOf(s, 'Mayorhouse', 5).find('label').eq(0).attr('title'), 'Enable automatic queue');
+    assert.strictEqual(cellOf(s, 'Gingerbread', 2).find('input').length, 1);
+    flip(s, 'Mayorhouse', true);
+    assert.strictEqual(s.win.hasEdits(), true);
+    click(footer(s), s.$, 'Save');
+    assert.deepStrictEqual(writes, [['production',
+        { buildings: { Mayorhouse: { item: '', items: 1, limit: 0, buff: '', enabled: true } } }]]);
+    // An enabled switch alone is no automatic queue.
+    click(body(s), s.$, 'Settings');
+    click(body(s), s.$, 'Production Manager');
+    assert.ok(byText(body(s), s.$, 'button', 'Automatic queues 0'));
+});
+
 t.test('j2: Items 0 shows 1; the typed value goes through itemsFor; runsMax 1 fixes the cell', function () {
     var s = setup();
     openAll(s);
@@ -382,7 +419,9 @@ t.test('k: each Settings switch writes only its own key and is not part of the d
     var writes = capture(s);
     s.win.open('settings');
     s.rig.visible = true;
-    assert.ok(/Bookbinder auto-complete/.test(body(s).text()));
+    assert.ok(body(s).text().indexOf('Auto-complete Bookbinder and Mayor\'s House') > -1);
+    assert.ok(body(s).text().indexOf(
+        'Collects finished books and collections while the row of that building is enabled') > -1);
     assert.ok(/Settings on this tab apply at once/.test(footer(s).text()));
     assert.strictEqual(saveBtn(s), null);
     var $sw = body(s).find('input').eq(0);

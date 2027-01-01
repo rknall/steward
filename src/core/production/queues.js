@@ -22,6 +22,9 @@
  *     amountProduced the player's producedAmount of that book has reached;
  *     a finished head entry (VO producedItems 1) waits for message 141 with
  *     the type as data
+ *   - collections (queue 4, the Mayor's House): a finished head entry waits for
+ *     message 141 like a book. What it makes is a star menu item, so the
+ *     entry's name may be no resource
  *   - queue buildings have no ResourceCreation (GetResourceCreation() is
  *     null), so whether one is producing is read from its type queue, not
  *     from a production state
@@ -224,6 +227,13 @@
         if (isBuffQueue(type)) return makeProfile(type, K.Buffs, en, { confirmed: true, stackable: true });
         if (type === p.QUEUE_BOOKS) {
             return makeProfile(type, K.Books, en, { perOrderMax: 1, maxEntries: 1, needsComplete: true });
+        }
+        // Pick-up only: no reader here knows what a collection costs, so an order
+        // could not be priced. Its cooldown member, if any, does not matter. A
+        // collection is one item, so its run count is fixed at 1.
+        if (type === p.QUEUE_COLLECTIONS) {
+            return makeProfile(type, K.Timed, en,
+                { orderable: false, perOrderMax: 1, maxEntries: 1, needsComplete: true });
         }
         var culture = en !== null ? String(en).toLowerCase() === CULTURE_ENUM : hasCooldown(type);
         if (culture) return makeProfile(type, K.Cooldown, en, { orderable: false, maxEntries: 0 });
@@ -1183,8 +1193,8 @@
 
     // Finish the head entry of a queue that waits for completion (message
     // 141 with the type). Verified once the queue holds fewer entries than
-    // before or the item's stock grew. Never retried: what 141 does to a
-    // queue is not confirmed live.
+    // before or the item's stock grew. 141 is confirmed live for the Bookbinder
+    // but not yet for the collections queue, so it is never retried.
     function complete(type) {
         function head() {
             var list = entries(type);
@@ -1213,7 +1223,7 @@
                 var h = head();
                 return {
                     count: list ? list.length : null,
-                    stock: h ? S.core.resources.amount(h.item) : null,
+                    stock: h ? stockOf(type, h.item) : null,
                     item:  h ? h.item : null
                 };
             },
@@ -1227,13 +1237,13 @@
                 var list = entries(type);
                 if (list !== null && typeof base.count === 'number' && list.length < base.count) return true;
                 if (typeof base.stock !== 'number' || !base.item) return false;
-                var now = S.core.resources.amount(base.item);
+                var now = stockOf(type, base.item);
                 return typeof now === 'number' && now > base.stock;
             },
 
             describe: function (base) {
                 var list = entries(type);
-                var now = base && base.item ? S.core.resources.amount(base.item) : null;
+                var now = base && base.item ? stockOf(type, base.item) : null;
                 return 'entries ' + (base ? base.count : null) + ' -> ' + (list ? list.length : null) +
                     ', stock ' + (base ? base.stock : null) + ' -> ' + now;
             }

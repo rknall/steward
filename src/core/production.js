@@ -11,6 +11,7 @@
  *   - queue 0 is the barracks, queue 8 the elite barracks; the unit definition
  *     (GetIsElite) picks which one a unit is trained in
  *   - queue 2 is the Bookbinder: one book per order, no stack setting
+ *   - queue 4 holds the Mayor's House collections; it is only picked up, never ordered into
  *   - queue 5 is the Rarity Provision House, a timed workshop
  *   - queue 7 trains tier-3 units, one message per order
  *   - a produceable buff (BuffSystem::cBuff GetProduceableBuffDefinitions) is
@@ -46,6 +47,7 @@
 
     var QUEUE_BARRACKS = 0;
     var QUEUE_BOOKS    = 2;
+    var QUEUE_COLLECTIONS = 4;
     var QUEUE_RARE     = 5;
     var QUEUE_TIER3    = 7;
     var QUEUE_ELITE    = 8;
@@ -678,6 +680,7 @@
     var P = S.core.production;
     P.QUEUE_BARRACKS      = QUEUE_BARRACKS;
     P.QUEUE_BOOKS         = QUEUE_BOOKS;
+    P.QUEUE_COLLECTIONS   = QUEUE_COLLECTIONS;
     P.QUEUE_RARE          = QUEUE_RARE;
     P.QUEUE_TIER3         = QUEUE_TIER3;
     P.QUEUE_ELITE         = QUEUE_ELITE;

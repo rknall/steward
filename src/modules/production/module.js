@@ -5,8 +5,9 @@
  * runs three phases, each capped per pass and each in its own try/catch:
  *
  *   complete  (bookComplete) finishes the head entry of a queue that waits
- *             for completion (the Bookbinder), at most one per pass, and
- *             only while that building's row is enabled.
+ *             for completion (the Bookbinder and the Mayor's House), at
+ *             most one per pass, and only while that building's row is
+ *             enabled.
  *   standing  (standing) runs the automatic queues: one need per enabled
  *             row goes into the demand ledger, and the planner orders it
  *             only while that building's queue holds no entry. The order
@@ -123,8 +124,8 @@
     // An order not seen in its queue may still have landed; waiting 30 min
     // keeps a wrong assumption to one order per building per half hour.
     var ORDER_HOLD_MS    = 1800000;
-    // A completion that failed is not resent for 30 min, since what the
-    // message does is not confirmed live.
+    // A completion that failed is not resent for 30 min, since the message is
+    // confirmed live for the Bookbinder but not yet for the Mayor's House.
     var COMPLETE_HOLD_MS = 1800000;
     // The order's entry can need a host tick before the building reads
     // producing, so a buff waits this many retries before the engine judges it.
@@ -938,8 +939,8 @@
         applyBuff(grid, name, buff);
     }
 
-    // Completes the head entry of a type's queue. A failure holds the
-    // queue, since what the message does is not confirmed live.
+    // Completes the head entry of a type's queue. A failure holds the queue,
+    // since the message is not confirmed live for every queue that takes it.
     function completeNow(type) {
         var def = S.core.production.complete(type);
         var ok = S.core.actions.attempt(def, function (r) {
@@ -948,13 +949,13 @@
         if (!ok) S.kernel.error('production', 'could not start', def.label);
     }
 
-    // The switch and the Bookbinder row are both read again here, because
+    // The switch and the building's row are both read again here, because
     // either may have been turned off since plan() queued the completion.
     function completeAction(params) {
         var type = params[0];
         var s = readSettings();
         if (!s.enabled || !s.bookComplete) {
-            S.kernel.debug('production', 'book completion is off — skipping completion of queue', type);
+            S.kernel.debug('production', 'auto-complete is off — skipping completion of queue', type);
             return;
         }
         if (!typeRowOn(s, queueNames(), type)) {

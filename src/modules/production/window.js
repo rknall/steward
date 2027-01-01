@@ -401,8 +401,8 @@
         var h = H();
         var s = safe(function () { return M().readSettings(); }, null) || {};
         var $card = h.card({ icon: '⚙', title: 'Settings', meta: 'Applies at once' });
-        $card.append(h.field('Bookbinder auto-complete',
-            'Collects finished books while the Bookbinder row is enabled',
+        $card.append(h.field('Auto-complete Bookbinder and Mayor\'s House',
+            'Collects finished books and collections while the row of that building is enabled',
             h.toggle({
                 checked: !!s.bookComplete,
                 write: function (v) {
