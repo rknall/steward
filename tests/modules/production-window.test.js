@@ -149,7 +149,7 @@ function pick(s, label, col, value) {
 }
 
 function flip(s, label, on) {
-    var $sw = cellOf(s, label, 4).find('input').eq(0);
+    var $sw = cellOf(s, label, 5).find('input').eq(0);
     $sw.prop('checked', on);
     $sw.trigger('change');
 }
@@ -225,12 +225,12 @@ t.test('a: three tabs, opening on Production Manager after releasing the dashboa
     assert.ok(/live views do not redraw/.test(footer(s).text()));
 });
 
-t.test('b: the columns are Building, Item · cost, Items, Buff, Enable', function () {
+t.test('b: the columns are Building, Item · cost, Items, Limit, Buff, Enable', function () {
     var s = setup();
     openAll(s);
     var cols = [];
     body(s).find('th').each(function () { cols.push(s.$(this).text()); });
-    assert.deepStrictEqual(cols, ['Building', 'Item · cost', 'Items', 'Buff', 'Enable']);
+    assert.deepStrictEqual(cols, ['Building', 'Item · cost', 'Items', 'Limit', 'Buff', 'Enable']);
     assert.ok(byText(body(s), s.$, 'span', 'Production Manager'), 'card title');
     assert.ok(/Cost shown per order, from the Items value/.test(body(s).text()));
 });
@@ -266,7 +266,7 @@ t.test('d: items are sorted and unproducible ones left out; pages get header opt
 });
 
 t.test('e: a saved unproducible item stays selected with its note', function () {
-    var s = setup({ Gingerbread: { item: 'No', items: 1, buff: '', enabled: true } });
+    var s = setup({ Gingerbread: { item: 'No', items: 1, buff: '', enabled: true, limit: 0 } });
     s.rows[2].items = [item('Yes', 'Yes'), item('No', 'Blocked', { producible: false, why: 'level' })];
     openAll(s);
     var $sel = cellOf(s, 'Gingerbread', 1).find('select');
@@ -281,7 +281,7 @@ t.test('e: a saved unproducible item stays selected with its note', function () 
 t.test('f: the buff list leaves out not-offered and stock-0 buffs; a stored stock-0 buff shows None', function () {
     var s = setup({ Gingerbread: { item: '', items: 1, buff: 'Duck', enabled: false } });
     openAll(s);
-    var $sel = cellOf(s, 'Gingerbread', 3).find('select');
+    var $sel = cellOf(s, 'Gingerbread', 4).find('select');
     assert.deepStrictEqual(optionsOf(s, $sel), ['None', 'Fish platter (3)', 'Salt (?)']);
     assert.strictEqual(selectedOf(s, $sel), 'None');
     assert.strictEqual($sel.val(), '');
@@ -298,7 +298,7 @@ t.test('g: Save clears a hidden buff once another field changed; Items alone is 
     assert.ok(/2 changes/.test(footer(s).text()));
     click(footer(s), s.$, 'Save');
     assert.strictEqual(writes.length, 1);
-    assert.deepStrictEqual(writes[0][1], { buildings: { Barracks: { item: 'BarracksItem', items: 5, buff: '', enabled: true } } });
+    assert.deepStrictEqual(writes[0][1], { buildings: { Barracks: { item: 'BarracksItem', items: 5, buff: '', enabled: true, limit: 0 } } });
     assert.strictEqual(s.win.hasEdits(), false);
     assert.strictEqual(saveBtn(s).prop('disabled'), true);
 
@@ -321,8 +321,8 @@ t.test('g: a hidden buff counts only once the draft changes, and is named in the
     pick(s, 'Barracks', 1, 'BarracksOther');
     pick(s, 'Barracks', 1, 'BarracksItem');
     assert.strictEqual(s.win.hasEdits(), false);
-    pick(s, 'Barracks', 3, 'Fish');
-    pick(s, 'Barracks', 3, '');
+    pick(s, 'Barracks', 4, 'Fish');
+    pick(s, 'Barracks', 4, '');
     // Picking None by hand is the same draft as the hidden buff cleared.
     assert.ok(footer(s).text().indexOf('1 change: Barracks buff Roasted duck → none') > -1, footer(s).text());
 });
@@ -349,7 +349,8 @@ t.test('j: Bookbinder Items is a muted 1; Barracks Items clamps to 25', function
     assert.strictEqual($b.find('input').length, 0);
     assert.strictEqual($b.find('.steward-muted').eq(0).text(), '1');
     assert.ok($b.find('.steward-muted').eq(0).hasClass('steward-muted'));
-    assert.ok(/one book at a time/.test($b.text()));
+    assert.deepStrictEqual([$b.find('.steward-muted').eq(1).text(), $b.find('.steward-muted').eq(2).text()],
+        ['one book', 'at a time']);
     assert.strictEqual(cellOf(s, 'Gingerbread', 2).find('input').length, 1, 'Timed Items is editable');
     var $in = setItems(s, 'Barracks', '99');
     assert.strictEqual($in.val(), '25');
@@ -453,7 +454,7 @@ t.test('the edit guard is true only while visible and dirty', function () {
 });
 
 t.test('Save is disabled until a change and writes only { buildings }; no edit writes nothing', function () {
-    var s = setup({ Barracks: { item: 'BarracksItem', items: 3, buff: '', enabled: true } });
+    var s = setup({ Barracks: { item: 'BarracksItem', items: 3, buff: '', enabled: true, limit: 0 } });
     var writes = capture(s);
     s.win.open();
     s.rig.visible = true;
@@ -464,7 +465,7 @@ t.test('Save is disabled until a change and writes only { buildings }; no edit w
     assert.strictEqual(saveBtn(s).prop('disabled'), false);
     click(footer(s), s.$, 'Save');
     assert.deepStrictEqual(Object.keys(writes[0][1]), ['buildings']);
-    assert.deepStrictEqual(writes[0][1].buildings.Barracks, { item: 'BarracksItem', items: 20, buff: '', enabled: true });
+    assert.deepStrictEqual(writes[0][1].buildings.Barracks, { item: 'BarracksItem', items: 20, buff: '', enabled: true, limit: 0 });
     click(footer(s), s.$, 'Save');
     assert.strictEqual(writes.length, 1);
 });
@@ -723,10 +724,10 @@ t.test('k: a row with no listed buff has an empty Buff cell, not a lone None dro
     s.rows[2].buffs = [{ name: 'Duck', label: 'Roasted duck', amount: 0, offered: true },
                        { name: 'Gold', label: 'Gold leaf', amount: 9, offered: false }];
     openAll(s);
-    assert.strictEqual(cellOf(s, 'Barracks', 3).find('select').length, 0);
-    assert.strictEqual(cellOf(s, 'Barracks', 3).text(), '');
-    assert.strictEqual(cellOf(s, 'Gingerbread', 3).find('select').length, 0);
-    assert.strictEqual(cellOf(s, 'Bookbinder', 3).find('select').length, 1);
+    assert.strictEqual(cellOf(s, 'Barracks', 4).find('select').length, 0);
+    assert.strictEqual(cellOf(s, 'Barracks', 4).text(), '');
+    assert.strictEqual(cellOf(s, 'Gingerbread', 4).find('select').length, 0);
+    assert.strictEqual(cellOf(s, 'Bookbinder', 4).find('select').length, 1);
 });
 
 t.test('k: a stored buff on a row with no listed buff is cleared once another field changed', function () {
@@ -737,18 +738,18 @@ t.test('k: a stored buff on a row with no listed buff is cleared once another fi
     assert.strictEqual(s.win.hasEdits(), false);
     setItems(s, 'Barracks', '5');
     click(footer(s), s.$, 'Save');
-    assert.deepStrictEqual(writes[0][1], { buildings: { Barracks: { item: 'BarracksItem', items: 5, buff: '', enabled: true } } });
+    assert.deepStrictEqual(writes[0][1], { buildings: { Barracks: { item: 'BarracksItem', items: 5, buff: '', enabled: true, limit: 0 } } });
 });
 
 t.test('n3: the buff drop-down returns when the stock returns', function () {
     var s = setup({ Barracks: { item: 'BarracksItem', items: 1, buff: 'Duck', enabled: true } });
     s.rows[1].buffs = [];
     openAll(s);
-    assert.strictEqual(cellOf(s, 'Barracks', 3).find('select').length, 0);
+    assert.strictEqual(cellOf(s, 'Barracks', 4).find('select').length, 0);
     s.rows[1].buffs = [{ name: 'Duck', label: 'Roasted duck', amount: 2, offered: true }];
     click(body(s), s.$, 'Queues 1');
     click(body(s), s.$, 'Production Manager');
-    var $sel = cellOf(s, 'Barracks', 3).find('select');
+    var $sel = cellOf(s, 'Barracks', 4).find('select');
     assert.strictEqual($sel.length, 1);
     assert.deepStrictEqual(optionsOf(s, $sel), ['None', 'Roasted duck (2)']);
     assert.strictEqual($sel.val(), 'Duck');
@@ -763,4 +764,179 @@ t.test('k: an empty buff cell leaves Item and Enable editing and dirty tracking 
     assert.ok(footer(s).text().indexOf('1 change') > -1, footer(s).text());
     flip(s, 'Barracks', true);
     assert.ok(/2 changes/.test(footer(s).text()), footer(s).text());
+});
+
+// ---- Limit column ---------------------------------------------------------
+
+// P.limitInfo answers per item from `stock`: an entry is { amount, where };
+// an item without one has no amount to count. Edits of `stock` show on the
+// next draw.
+function stubLimit(s, stock) {
+    var P = s.S.modules.production;
+    P.limitInfo = function (type, itemName, value) {
+        var e = stock[itemName];
+        var limit = P.limitOf(value);
+        var amount = e ? e.amount : null;
+        return {
+            limit:    limit,
+            possible: !!e,
+            amount:   amount,
+            where:    e && e.where ? e.where : 'in the star',
+            held:     limit > 0 && (amount === null || amount >= limit)
+        };
+    };
+    return stock;
+}
+
+function limitWorld(row, itemName, limit, entry) {
+    var stored = {};
+    stored[row] = { item: itemName, items: 1, buff: '', enabled: true, limit: limit };
+    var s = setup(stored);
+    var stock = {};
+    if (entry) stock[itemName] = entry;
+    stubLimit(s, stock);
+    openAll(s);
+    return s;
+}
+
+function limitCellOf(s, label) { return cellOf(s, label, 3); }
+
+function limitInput(s, label) { return limitCellOf(s, label).find('input').eq(0); }
+
+// The status lines of a Limit cell, each as 'class: text'.
+function limitTexts(s, label) {
+    var out = [];
+    limitCellOf(s, label).find('.steward-muted, .steward-under').each(function () {
+        var $e = s.$(this);
+        out.push(($e.hasClass('steward-under') ? 'under: ' : 'muted: ') + $e.text());
+    });
+    return out;
+}
+
+function typeLimit(s, label, text) {
+    var $in = limitInput(s, label);
+    assert.ok($in.length, 'Limit input of ' + label);
+    $in.val(text).trigger('input').trigger('change');
+    return $in;
+}
+
+t.test('limit: a row without an item shows a dash and no input', function () {
+    var s = setup({ Barracks: { item: '', items: 1, buff: '', enabled: true, limit: 5 } });
+    stubLimit(s, {});
+    openAll(s);
+    ['Barracks', 'Gingerbread'].forEach(function (label) {
+        assert.strictEqual(limitCellOf(s, label).text(), '–', label);
+        assert.strictEqual(limitInput(s, label).length, 0, label);
+    });
+});
+
+t.test('limit: an item without a countable amount says no limit possible', function () {
+    var s = limitWorld('Barracks', 'BarracksItem', 0, null);
+    assert.strictEqual(limitInput(s, 'Barracks').length, 0);
+    assert.deepStrictEqual(limitTexts(s, 'Barracks'), ['muted: no limit possible']);
+    assert.strictEqual(limitCellOf(s, 'Barracks').find('.steward-muted').eq(0).attr('title'),
+        'Steward has no star amount for this item');
+});
+
+t.test('limit: below, at and over the limit, and in the mayor\'s house', function () {
+    function lines(row, limit, entry) {
+        var s = limitWorld(row, row + 'Item', limit, entry);
+        assert.strictEqual(limitInput(s, row).val(), limit ? String(limit) : '', row + ' ' + limit);
+        return limitTexts(s, row);
+    }
+    assert.deepStrictEqual(lines('Gingerbread', 100, { amount: 98 }), ['muted: 98 in the star']);
+    assert.deepStrictEqual(lines('Gingerbread', 100, { amount: 100 }), ['under: 100 of 100, waiting']);
+    assert.deepStrictEqual(lines('Gingerbread', 100, { amount: 103 }), ['under: 103 of 100, waiting']);
+    assert.deepStrictEqual(lines('Gingerbread', 0, { amount: 98 }), ['muted: 98 in the star']);
+    assert.deepStrictEqual(lines('Bookbinder', 50, { amount: 40, where: 'in the mayor\'s house' }),
+        ['muted: 40 in the mayor\'s house']);
+});
+
+t.test('limit: an unreadable amount says not ordering only with a limit', function () {
+    var s = limitWorld('Gingerbread', 'GingerbreadItem', 100, { amount: null });
+    assert.deepStrictEqual(limitTexts(s, 'Gingerbread'),
+        ['muted: amount not readable', 'under: not ordering']);
+    var u = limitWorld('Gingerbread', 'GingerbreadItem', 0, { amount: null });
+    assert.strictEqual(limitInput(u, 'Gingerbread').length, 1);
+    assert.deepStrictEqual(limitTexts(u, 'Gingerbread'), ['muted: amount not readable']);
+});
+
+t.test('limit: a throwing read is not ordering with a limit', function () {
+    var s = setup({ Gingerbread: { item: 'GingerbreadItem', items: 1, buff: '', enabled: true, limit: 5 } });
+    s.S.modules.production.limitInfo = function () { throw new Error('bridge'); };
+    openAll(s);
+    assert.strictEqual(limitInput(s, 'Gingerbread').val(), '5');
+    assert.deepStrictEqual(limitTexts(s, 'Gingerbread'),
+        ['muted: amount not readable', 'under: not ordering']);
+});
+
+t.test('limit: a stored limit keeps its input where no limit is possible, and can be cleared', function () {
+    var s = limitWorld('Barracks', 'BarracksItem', 7, null);
+    assert.strictEqual(limitInput(s, 'Barracks').val(), '7');
+    assert.deepStrictEqual(limitTexts(s, 'Barracks'), ['muted: amount not readable', 'under: not ordering']);
+    typeLimit(s, 'Barracks', '');
+    assert.deepStrictEqual(limitTexts(s, 'Barracks'), ['muted: no limit possible']);
+    click(footer(s), s.$, 'Save');
+    assert.strictEqual(s.H.settings.read('production').buildings.Barracks.limit, 0);
+});
+
+t.test('limit: typing 100 names the change and keeps the input element', function () {
+    var s = limitWorld('Barracks', 'BarracksItem', 0, { amount: 103 });
+    var node = limitInput(s, 'Barracks')[0];
+    assert.strictEqual(limitInput(s, 'Barracks').attr('placeholder'), 'none');
+    typeLimit(s, 'Barracks', '100');
+    assert.ok(footer(s).text().indexOf('1 change: Barracks limit none → 100') > -1, footer(s).text());
+    assert.strictEqual(limitInput(s, 'Barracks')[0], node);
+    assert.strictEqual(limitCellOf(s, 'Barracks').find('input').length, 1);
+    assert.deepStrictEqual(limitTexts(s, 'Barracks'), ['under: 103 of 100, waiting']);
+    typeLimit(s, 'Barracks', '200');
+    assert.strictEqual(limitInput(s, 'Barracks')[0], node);
+    assert.deepStrictEqual(limitTexts(s, 'Barracks'), ['muted: 103 in the star']);
+    assert.strictEqual(s.win.hasEdits(), true);
+});
+
+t.test('limit: blank and 0 store 0 and show the empty field', function () {
+    ['', '  ', '0'].forEach(function (text) {
+        var s = limitWorld('Barracks', 'BarracksItem', 100, { amount: 3 });
+        var $in = typeLimit(s, 'Barracks', text);
+        assert.strictEqual($in.val(), '', JSON.stringify(text));
+        assert.strictEqual($in.attr('placeholder'), 'none');
+        assert.ok(footer(s).text().indexOf('1 change: Barracks limit 100 → none') > -1, footer(s).text());
+        click(footer(s), s.$, 'Save');
+        assert.strictEqual(s.H.settings.read('production').buildings.Barracks.limit, 0);
+    });
+});
+
+t.test('limit: text that is no number reverts', function () {
+    var s = limitWorld('Barracks', 'BarracksItem', 100, { amount: 3 });
+    ['abc', '-5'].forEach(function (text) {
+        var $in = typeLimit(s, 'Barracks', text);
+        assert.strictEqual($in.val(), '100', text);
+        assert.strictEqual($in.hasClass('steward-invalid'), false, text);
+    });
+    assert.strictEqual(s.win.hasEdits(), false);
+});
+
+t.test('limit: Save writes the number and a second open shows it', function () {
+    var s = limitWorld('Barracks', 'BarracksItem', 0, { amount: 3 });
+    var writes = capture(s);
+    typeLimit(s, 'Barracks', '100');
+    click(footer(s), s.$, 'Save');
+    assert.strictEqual(writes[0][1].buildings.Barracks.limit, 100);
+    openAll(s);
+    assert.strictEqual(limitInput(s, 'Barracks').val(), '100');
+    assert.strictEqual(s.win.hasEdits(), false);
+});
+
+t.test('limit: an item change redraws the cell and keeps the limit', function () {
+    var s = limitWorld('Barracks', 'BarracksItem', 100, { amount: 3 });
+    pick(s, 'Barracks', 1, 'BarracksOther');
+    assert.strictEqual(limitInput(s, 'Barracks').val(), '100');
+    assert.deepStrictEqual(limitTexts(s, 'Barracks'), ['muted: amount not readable', 'under: not ordering']);
+    pick(s, 'Barracks', 1, '');
+    assert.strictEqual(limitCellOf(s, 'Barracks').text(), '–');
+    pick(s, 'Barracks', 1, 'BarracksItem');
+    assert.strictEqual(limitInput(s, 'Barracks').val(), '100');
+    assert.deepStrictEqual(limitTexts(s, 'Barracks'), ['muted: 3 in the star']);
+    assert.strictEqual(s.win.hasEdits(), false);
 });

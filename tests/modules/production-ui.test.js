@@ -97,6 +97,26 @@ t.test('running tile', function () {
     assert.strictEqual(w.opened.length, 1);
 });
 
+t.test('the tile counts rows at their limit as idle and says how many', function () {
+    var tl = tile(setup({ status: { standing: 3, standingCovered: 1, standingLimited: 2 } }));
+    same(tl.badge, { kind: 'ok', text: 'Idle' });
+    same(tl.lines, ['3 automatic queues covered · 2 at their limit', 'Next done 14:05']);
+
+    tl = tile(setup({ status: { standing: 3, standingLimited: 1 } }));
+    same(tl.badge, { kind: 'busy', text: 'Running' });
+    same(tl.lines, ['3 automatic queues · next done 14:05', '2 queues · 1 at its limit']);
+});
+
+t.test('the tile has no limit suffix without a row at its limit', function () {
+    // A row whose amount does not read is held, not at its limit.
+    var tl = tile(setup({ status: { standing: 3, standingCovered: 2, standingHeld: 1, standingLimited: 0 } }));
+    same(tl.badge, { kind: 'ok', text: 'Idle' });
+    same(tl.lines, ['3 automatic queues covered', 'Next done 14:05']);
+
+    tl = tile(setup({ status: { standing: 3, standingLimited: 0 } }));
+    same(tl.lines, ['3 automatic queues · next done 14:05', '2 queues']);
+});
+
 t.test('summary line', function () {
     var w = setup();
     assert.strictEqual(w.S.modules.production.summary(w.h), '3 automatic queues · next done 14:05');

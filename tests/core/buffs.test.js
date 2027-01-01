@@ -2377,3 +2377,33 @@ t.test('queueBuff gives an ordinary buff the building def', function () {
     assert.strictEqual(s.buffs.queueBuff('ByName', 40, 'SiegeWorkshop').label,
         s.buffs.building('ByName', 40, 'SiegeWorkshop', false).label);
 });
+
+// ---- storehouse flag ---------------------------------------------------------------
+
+function flagged(value) {
+    return { isAllowInstantApplyOnProduce: function () { return value; } };
+}
+
+t.test('instantOnProduce reads the flag of the definition', function () {
+    var s = setup({ buffDefs: { Yes: flagged(true), No: flagged(false), Odd: flagged(1), Mute: {},
+        Bad: { isAllowInstantApplyOnProduce: function () { throw new Error('member'); } } } });
+    assert.strictEqual(s.buffs.instantOnProduce('Yes'), true);
+    assert.strictEqual(s.buffs.instantOnProduce('No'), false);
+    assert.strictEqual(s.buffs.instantOnProduce('Odd'), null);
+    assert.strictEqual(s.buffs.instantOnProduce('Mute'), null);
+    assert.strictEqual(s.buffs.instantOnProduce('Bad'), null);
+    assert.strictEqual(s.buffs.instantOnProduce('Absent'), false);
+});
+
+t.test('instantOnProduce calls a name absent only when the map lists names without it', function () {
+    var hostile = new Proxy({}, {
+        ownKeys: function () { throw new Error('not enumerable'); }
+    });
+    [null, {}, hostile].forEach(function (defs) {
+        assert.strictEqual(setup({ buffDefs: defs }).buffs.instantOnProduce('Absent'), null);
+    });
+    // Listed, but the read of the member gave nothing.
+    var dropped = {};
+    Object.defineProperty(dropped, 'Gone', { enumerable: true, get: function () { return undefined; } });
+    assert.strictEqual(setup({ buffDefs: dropped }).buffs.instantOnProduce('Gone'), null);
+});

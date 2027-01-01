@@ -5,10 +5,11 @@
  * cannot yet assume: for every production queue type of the viewed zone the
  * host enum name, the buildings that run it, every queue field and every
  * capacity-looking getter, each queue entry with its order VO and the items
- * the host offers for that type. Once per document: the unit catalogue by
- * tier and by elite flag, the book list, the produceable buffs and their
- * star stock. Written as JSON under steward/dumps/ as
- * production-<zone>-<epoch ms>.json.
+ * the host offers for that type, each with its effects and the flag that
+ * books the product into the storehouse (instantOnProduce). Once per
+ * document: the unit catalogue by tier and by elite flag, the book list, the
+ * produceable buffs and their star stock. Written as JSON under
+ * steward/dumps/ as production-<zone>-<epoch ms>.json.
  *
  * Reads the host directly and not the production core readers, so the dump
  * stays valid when those readers rest on a wrong assumption. The one
@@ -139,6 +140,36 @@
         });
     }
 
+    // Member values as the host holds them: they decide where the runs of an
+    // item arrive, so nothing is collapsed or defaulted here. null for an
+    // absent or unreadable list keeps it apart from an empty one.
+    function effectLines(item) {
+        return guard(function () {
+            var vec = S.kernel.hostRead.list(item.effects_vector);
+            if (vec === null) return null;
+            var out = [];
+            for (var i = 0; i < vec.length; i++) {
+                var effect = vec[i];
+                out.push({
+                    type:   guard(function () { return effect.type_string; }),
+                    item:   guard(function () { return effect.item_string; }),
+                    name:   guard(function () { return effect.name_string; }),
+                    amount: guard(function () { return effect.amount; })
+                });
+            }
+            return out;
+        });
+    }
+
+    // The storehouse flag of the buff definition with the item's name; null
+    // when no definition has the name.
+    function instantOnProduce(item) {
+        return guard(function () {
+            var def = hostGlobal().map_BuffName_BuffDefinition[item.name_string];
+            return def ? def.isAllowInstantApplyOnProduce() : null;
+        });
+    }
+
     function timedItems(type) {
         return guard(function () {
             var vec = toArray(hostGlobal().timedProductions_vector[type]);
@@ -154,7 +185,9 @@
                     requiresQuest:           guard(function () { return it.requiresQuest; }),
                     requiresUpgradeLevelMin: guard(function () { return it.requiresUpgradeLevelMin; }),
                     requiresUpgradeLevelMax: guard(function () { return it.requiresUpgradeLevelMax; }),
-                    typeKey:                 guard(function () { return it.GetType(); })
+                    typeKey:                 guard(function () { return it.GetType(); }),
+                    effects:                 effectLines(it),
+                    instantOnProduce:        instantOnProduce(it)
                 });
             }
             return out;

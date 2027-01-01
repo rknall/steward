@@ -87,9 +87,11 @@ function setup(opts) {
                                          requiresEvent: 'Fest', requiresQuest: 'Q1',
                                          requiresUpgradeLevelMin: 1, requiresUpgradeLevelMax: 3,
                                          GetCosts_vector: function () { return [costLine('Wood', 5)]; } }] },
+        map_BuffName_BuffDefinition: opts.buffMap || {},
         skillPoints_vector: [{ id_string: 'Manuscript',
                                levels_vector: [{ amountProduced: 0, GetCosts_vector: function () { return [costLine('Paper', 1)]; } }] }]
     };
+    if (opts.items) globalDef.timedProductions_vector[3] = opts.items;
     H.host.game.def = function (name) {
         if (name === 'global') return opts.noGlobal ? null : globalDef;
         if (name === 'MilitarySystem::cMilitaryUnitBase') {
@@ -250,4 +252,51 @@ t.test('dump logs chunks when no folder is writable and never sends', function (
     assert.strictEqual(s.sent.actions.length, 0);
     assert.strictEqual(s.sent.messages.length, 0);
     assert.strictEqual(s.H.queued().length, 0);
+});
+
+function flagDef(value) {
+    return { isAllowInstantApplyOnProduce: function () { return value; } };
+}
+
+t.test('record lists the effects of each timed item with raw values', function () {
+    var odd = { type_string: 'buff', item_string: 'AddResource_Manuscript', amount: 2 };
+    Object.defineProperty(odd, 'name_string', { enumerable: true, get: thrower });
+    var broken = { name_string: 'Broken' };
+    Object.defineProperty(broken, 'effects_vector', { enumerable: true, get: thrower });
+    var s = setup({ items: [
+        { name_string: 'Two', effects_vector: [
+            { type_string: 'buff', item_string: 'AddResource_Manuscript', name_string: 'Manuscript', amount: 1 },
+            { type_string: 'resource', item_string: '', name_string: null, amount: 5 },
+            odd
+        ] },
+        { name_string: 'Absent' },
+        { name_string: 'Nulled', effects_vector: null },
+        { name_string: 'Empty', effects_vector: [] },
+        broken,
+        { name_string: 'Last', effects_vector: [] }
+    ] });
+    var items = typeOf(plain(s.dg.record()), 3).items;
+    assert.deepStrictEqual(items[0].effects[0],
+        { type: 'buff', item: 'AddResource_Manuscript', name: 'Manuscript', amount: 1 });
+    assert.deepStrictEqual(items[0].effects[1], { type: 'resource', item: '', name: null, amount: 5 });
+    assert.ok(/member/.test(items[0].effects[2].name.error));
+    assert.strictEqual(items[0].effects[2].item, 'AddResource_Manuscript');
+    assert.strictEqual(items[0].effects[2].amount, 2);
+    assert.strictEqual(items[1].effects, null);
+    assert.strictEqual(items[2].effects, null);
+    assert.deepStrictEqual(items[3].effects, []);
+    assert.ok(/member/.test(items[4].effects.error));
+    assert.strictEqual(items[5].name, 'Last');
+});
+
+t.test('record holds the storehouse flag of the definition with the item name', function () {
+    var s = setup({
+        items: [{ name_string: 'Yes' }, { name_string: 'No' }, { name_string: 'Bad' }, { name_string: 'Absent' }],
+        buffMap: { Yes: flagDef(true), No: flagDef(false), Bad: { isAllowInstantApplyOnProduce: thrower } }
+    });
+    var items = typeOf(plain(s.dg.record()), 3).items;
+    assert.strictEqual(items[0].instantOnProduce, true);
+    assert.strictEqual(items[1].instantOnProduce, false);
+    assert.ok(/member/.test(items[2].instantOnProduce.error));
+    assert.strictEqual(items[3].instantOnProduce, null);
 });

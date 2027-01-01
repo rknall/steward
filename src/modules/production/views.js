@@ -66,7 +66,14 @@
     // Why an empty queue stays empty: the automatic queue of its type, if any.
     function emptyReason(auto) {
         if (!auto) return ' No automatic queue.';
-        return ' Automatic queue ' + (auto.label || S.core.locale.res(auto.item)) + ': orders when the building is idle.';
+        var head = ' Automatic queue ' + (auto.label || S.core.locale.res(auto.item));
+        var l = auto.limit;
+        if (l && l.held) {
+            return head + (l.amount === null
+                ? ': waits, amount ' + l.where + ' not readable.'
+                : ': waits, ' + l.amount + ' of ' + l.limit + ' ' + l.where + '.');
+        }
+        return head + ': orders when the building is idle.';
     }
 
     function queueTitle(h, q, now) {

@@ -18,6 +18,11 @@
  * The header line ends with the count of tributes the collect module would
  * take now, read from S.modules.collect when the window renders.
  *
+ * The Limit column holds the amount of the row's item below which steward
+ * orders. It shows that amount under the input, read when the cell is drawn,
+ * so it is as old as the last draw of the tab or the last item change in the
+ * row. Typing a limit redraws only those lines, never the input.
+ *
  * Edits are buffered in `state.draft`, a copy of the stored buildings map,
  * until Save. `state.orig` is the normalized draft as it was when the window
  * opened or last saved, so the footer, the tab dot and the edit guard can
@@ -65,7 +70,8 @@
     var TITLE = 'Steward production';
 
     var TABS = ['manager', 'queues', 'settings'];
-    var FIELD_WORDS = { item: 'item', items: 'items', buff: 'buff', enabled: 'enabled' };
+    var FIELD_WORDS = { item: 'item', items: 'items', limit: 'limit', buff: 'buff',
+                        enabled: 'enabled' };
     var UNPRODUCIBLE = 'not producible now';
 
     var modal = null;
@@ -206,6 +212,7 @@
             var map = has(state.labels, name) ? state.labels[name][f] : null;
             return map && has(map, v) ? map[v] : S.core.locale.res(v);
         }
+        if (f === 'limit' && !v) return 'none';
         return String(v);
     }
 
@@ -496,6 +503,7 @@
                 d.item = v || '';
                 ctx.$cost.text(costOf(row, d));
                 $note.text(built.unlisted && d.item === built.unlisted ? UNPRODUCIBLE : '');
+                ctx.drawLimit(d);
                 updateFooter();
             }
         });
@@ -509,7 +517,10 @@
         var $c = $('<div>');
         if (max === 1) {
             $c.append(textEl('div', 'steward-muted', '1'));
-            if (row.kind === S.ProductionKind.Books) $c.append(textEl('div', 'steward-muted', 'one book at a time'));
+            if (row.kind === S.ProductionKind.Books) {
+                $c.append(textEl('div', 'steward-muted', 'one book'));
+                $c.append(textEl('div', 'steward-muted', 'at a time'));
+            }
             return $c;
         }
         return $c.append(h.number({
@@ -527,6 +538,72 @@
                 updateFooter();
             }
         }));
+    }
+
+    function limitInfoOf(row, cfg) {
+        return safe(function () { return M().limitInfo(row.type, cfg.item, cfg.limit); }, null);
+    }
+
+    function noLimit(tag) {
+        var $e = textEl(tag, 'steward-muted', 'no limit possible');
+        $e.attr('title', 'Steward has no star amount for this item');
+        return $e;
+    }
+
+    // The lines under the limit input. No info reads as an amount that is
+    // not readable, which holds a row with a limit.
+    function limitLines($box, info, limit) {
+        $box.empty();
+        if (!limit && (!info || !info.possible)) {
+            $box.append(noLimit('div'));
+        } else if (!info || info.amount === null) {
+            $box.append(textEl('div', 'steward-muted', 'amount not readable'));
+            if (limit) $box.append(textEl('div', 'steward-under', 'not ordering'));
+        } else if (info.held) {
+            $box.append(textEl('div', 'steward-under', info.amount + ' of ' + info.limit + ', waiting'));
+        } else {
+            $box.append(textEl('div', 'steward-muted', info.amount + ' ' + info.where));
+        }
+    }
+
+    // A stored limit keeps its input even where no limit is possible, so the
+    // player can always clear it.
+    function limitCell(h, row, cfg, ctx) {
+        var $c = $('<div>');
+        ctx.drawLimit = function (d) {
+            $c.empty();
+            if (!d.item) {
+                $c.append(textEl('span', 'steward-muted', '–'));
+                return;
+            }
+            var info = limitInfoOf(row, d);
+            var limit = M().limitOf(d.limit);
+            if (!limit && (!info || !info.possible)) {
+                $c.append(noLimit('span'));
+                return;
+            }
+            var $lines = $('<div>');
+            $c.append(h.number({
+                value:       d.limit,
+                width:       '60px',
+                label:       'Order only while fewer pieces than this are there',
+                placeholder: 'none',
+                show:        function (v) { return M().limitOf(v) || ''; },
+                parse:       function (t) {
+                    return S.kernel.is.trim(t) === '' ? 0 : S.kernel.ui.settingsParse.whole(t);
+                },
+                onChange:    function (v) {
+                    var now = draftRow(row.name);
+                    now.limit = v;
+                    limitLines($lines, limitInfoOf(row, now), M().limitOf(v));
+                    updateFooter();
+                }
+            }));
+            limitLines($lines, info, limit);
+            $c.append($lines);
+        };
+        ctx.drawLimit(cfg);
+        return $c;
     }
 
     // Offered buffs in stock, alphabetical. An unreadable stock is not "out
@@ -597,9 +674,9 @@
         // Cells read the draft, not the stored settings, so a re-render after
         // a tab switch shows the unsaved values.
         var cfg = has(state.draft, row.name) ? state.draft[row.name] : blank();
-        var ctx = { $cost: null };
+        var ctx = { $cost: null, drawLimit: null };
         return [buildingCell(row), itemCell(h, row, cfg, ctx), itemsCell(h, row, cfg, ctx),
-                buffCell(h, row, cfg), enableCell(h, row, cfg)];
+                limitCell(h, row, cfg, ctx), buffCell(h, row, cfg), enableCell(h, row, cfg)];
     }
 
     function renderManager($c) {
@@ -630,11 +707,12 @@
         $card.append(h.table({
             fill: true,
             cols: [
-                { label: 'Building',    width: '24%' },
-                { label: 'Item · cost', width: '31%' },
-                { label: 'Items',       width: '14%' },
-                { label: 'Buff',        width: '22%' },
-                { label: 'Enable',      width: '9%' }
+                { label: 'Building',    width: '20%' },
+                { label: 'Item · cost', width: '26%' },
+                { label: 'Items',       width: '9%' },
+                { label: 'Limit',       width: '18%' },
+                { label: 'Buff',        width: '19%' },
+                { label: 'Enable',      width: '8%' }
             ],
             rows:      cells,
             emptyText: state.filter === 'all'

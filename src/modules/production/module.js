@@ -15,6 +15,15 @@
  *             S.core.production.orderIn. A building that is producing
  *             anything needs nothing added.
  *
+ *             (limit) A row with a limit is ordered only while the amount
+ *             of its item, where its runs arrive, is below the limit
+ *             (limitInfo). An amount that cannot be read holds the row too:
+ *             it is never taken as 0. The amount is read anew on each pass,
+ *             so ordering resumes by itself, and once more when the queued
+ *             order runs. A held row puts no need in the ledger, because a
+ *             need would also reserve resources against the other owners.
+ *             Buffs and the complete phase do not follow the limit.
+ *
  *             (buffs) Each order of an enabled row with a buff carries that
  *             buff when the producer shows no running production buff, at
  *             most buffsPerPass per pass. A buff is spent only on a
@@ -144,7 +153,8 @@
     var completeHolds = {};   // type -> completion hold until, on the order breaker clock
     var placed        = {};   // 'type|item' -> true for entries this module placed this session
     var unproducible  = {};   // building name -> the item last said to be not producible
-    var lastPass      = { at: 0, rows: [] };
+    var atLimit       = {};   // building name -> the held state last said for its limit
+    var lastPass      = { at: 0, rows: [], limited: [] };
     var said          = {};   // debug lines already written this session
 
     function has(o, k) { return S.kernel.is.has(o, k); }
@@ -257,6 +267,43 @@
         var v = cfg ? Math.floor(cfg.items) : NaN;
         if (!(v > 0)) v = 1;
         return Math.min(v, runsMax(type));
+    }
+
+    // A stored limit in whole pieces; 0 is no limit.
+    function limitOf(value) {
+        var v = S.kernel.is.finite(value) ? Math.floor(value) : 0;
+        return v > 0 ? v : 0;
+    }
+
+    // The one rule for "does the limit hold this row", for the plan pass, the
+    // queued order and the views. possible is false when the item has no single
+    // amount to count. amount is null when it cannot be read, and then a limit
+    // holds the row: read as 0, it would order without end. A throw counts as
+    // not readable, so one bad row never ends the phase for the others.
+    function limitInfo(type, item, value) {
+        var limit = limitOf(value);
+        var arrival = null;
+        var amount = null;
+        try {
+            arrival = S.core.production.arrivalOf(type, item);
+            if (arrival) amount = S.core.production.madeStock(item, type);
+        } catch (e) {
+            S.kernel.warn('production', 'amount of', item, 'threw:', e);
+        }
+        if (!S.kernel.is.finite(amount)) amount = null;
+        return {
+            limit:    limit,
+            possible: !!arrival,
+            amount:   amount,
+            where:    arrival && arrival.star === false ? 'in the mayor\'s house' : 'in the star',
+            held:     limit > 0 && (amount === null || amount >= limit)
+        };
+    }
+
+    // Why a held row waits, for the log.
+    function waitText(info) {
+        if (info.amount === null) return 'amount ' + info.where + ' not readable';
+        return info.amount + ' of ' + info.limit + ' ' + info.where;
     }
 
     // Mines and masons are the mining module's; their names come from the
@@ -509,14 +556,18 @@
     // need per enabled row with an item whose name has a producer. An item
     // the host would not let the player order now puts no need; that is
     // said once, and again only after the row was orderable or changed in
-    // between. A null (unreadable) check still puts the need.
+    // between. A null (unreadable) check still puts the need. A row held by
+    // its limit puts none either; it is said the same way, by state and not by
+    // amount, and the held rows are returned as { name, type, item, limit, amount }.
     function refreshNeeds(s, names) {
         var demand = S.core.production.demand;
         demand.dropOwner(OWNER);
-        if (!s.standing) return;
+        var limited = [];
+        if (!s.standing) return limited;
         var cfgs = s.buildings;
         var keys = sortedKeys(cfgs);
         var stillOut = {};
+        var stillAtLimit = {};
         for (var i = 0; i < keys.length; i++) {
             var name = keys[i];
             var cfg = cfgs[name];
@@ -535,6 +586,17 @@
                 }
                 continue;
             }
+            var info = limitOf(cfg.limit) > 0 ? limitInfo(type, cfg.item, cfg.limit) : null;
+            if (info && info.held) {
+                var state = cfg.item + (info.amount === null ? '|unreadable' : '|at limit');
+                stillAtLimit[name] = state;
+                if (atLimit[name] !== state) {
+                    S.kernel.debug('production', name + ' automatic queue ' + cfg.item +
+                                   ' waits: ' + waitText(info));
+                }
+                limited.push({ name: name, type: type, item: cfg.item, limit: info.limit, amount: info.amount });
+                continue;
+            }
             demand.put(OWNER, name, {
                 label:    'Automatic queue: ' + S.core.locale.bui(name),
                 type:     type,
@@ -545,6 +607,8 @@
             });
         }
         unproducible = stillOut;
+        atLimit = stillAtLimit;
+        return limited;
     }
 
     // The hold another owner has on this kind, item or production type, or
@@ -579,13 +643,13 @@
     }
 
     function tryStanding(s, ctx, names) {
-        refreshNeeds(s, names);
+        var limited = refreshNeeds(s, names);
         if (!s.standing) {
-            lastPass = { at: S.kernel.now(), rows: [] };
+            lastPass = { at: S.kernel.now(), rows: [], limited: limited };
             return;
         }
         var r = S.core.production.plan(S.core.production.demand.list(), planOpts(s));
-        lastPass = { at: S.kernel.now(), rows: r.rows };
+        lastPass = { at: S.kernel.now(), rows: r.rows, limited: limited };
         for (var i = 0; i < r.orders.length; i++) {
             var o = r.orders[i];
             if (orderBreaker.admit(1) === 0) return;         // open and no probe due
@@ -731,6 +795,14 @@
         if (held) {
             S.kernel.log('production', name, 'is held for', held.label || held.owner,
                          '— skipping order of', item);
+            return;
+        }
+        // Re-check: the amount may have reached the limit, or the limit may
+        // have been saved, since plan() queued.
+        var cfg = (readSettings().buildings || {})[name];
+        var info = cfg && limitOf(cfg.limit) > 0 ? limitInfo(type, item, cfg.limit) : null;
+        if (info && info.held) {
+            S.kernel.log('production', name, 'waits:', waitText(info), '— skipping order of', item);
             return;
         }
         var grid = S.core.buildings.grid(b);
@@ -936,6 +1008,8 @@
     P.highest       = highest;
     P.queueNames    = queueNames;
     P.itemsFor      = itemsFor;
+    P.limitOf       = limitOf;
+    P.limitInfo     = limitInfo;
     P.runsMax       = runsMax;
     P.lastPass      = function () { return lastPass; };
 
