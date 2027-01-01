@@ -402,6 +402,82 @@ t.test('emptyStatus has the same fields as status', function () {
     assert.strictEqual(e.booksDoneAt, null);
 });
 
+// A Mayor's House: it orders collections and carries the switch of the pick-up.
+var TOYS = { name: 'OldToys', costs: [{ name_string: 'Shell', amount: 2 }] };
+
+function mayorWorld(entries, extra) {
+    var opts = {
+        queues: { 4: entries },
+        collections: [TOYS],
+        collectibles: ['Shell'],
+        colLabels: { OldToys: 'Old toys' },
+        buildings: [{ name: 'Mayorhouse', type: 4 }]
+    };
+    for (var k in extra || {}) opts[k] = extra[k];
+    var b = world(opts);
+    // A candidate for every name, so an empty list on the row is the profile's doing.
+    b.S.core.buffs.queueBuffCandidates = function () {
+        return [{ name: 'BB_0', label: 'BB_0', amount: 1, offered: true }];
+    };
+    return b;
+}
+
+t.test('the Mayor\'s House stays listed whatever its item list reads, in every queue state', function () {
+    var lists = {
+        empty:           { collections: [] },
+        unreadable:      { collections: null },
+        'none active':   { collections: [{ name: 'OldToys', active: false, costs: TOYS.costs }] },
+        'level too low': { collections: [{ name: 'OldToys', level: 60, costs: TOYS.costs }] },
+        producible:      {}
+    };
+    var done = qe('OldToys', 1, 0);
+    done.produced = 1;
+    done.producedItems = 1;
+    Object.keys(lists).forEach(function (what) {
+        [[], [qe('OldToys', 1, 5000)], [done]].forEach(function (entries) {
+            var b = mayorWorld(entries, lists[what]);
+            saved(b, { Mayorhouse: { item: '', items: 1, buff: '', enabled: true } });
+            var rows = b.m.buildings();
+            assert.equal(names(rows).join(','), 'Mayorhouse', what);
+            assert.equal(rows[0].managed, false, what);
+            assert.equal(rows[0].buffs.length, 0, what);
+            if (what === 'unreadable') assert.strictEqual(rows[0].items, null);
+            var qs = b.m.queues();
+            assert.equal(qs.length, 1, what);
+            assert.equal(qs[0].type, 4);
+            assert.equal(qs[0].producing, entries.length > 0);
+        });
+    });
+});
+
+t.test('only a row that takes no buff has an empty buff list', function () {
+    var b = mayorWorld([], {
+        queues: { 1: [], 4: [] },
+        buildings: [{ name: 'Mayorhouse', type: 4 }, { name: 'ProvisionHouse', type: 1 }],
+        buffs: BUFFS.buffs,
+        buffMap: BUFFS.buffMap
+    });
+    var by = {};
+    b.m.buildings().forEach(function (r) { by[r.name] = r.buffs.length; });
+    assert.deepStrictEqual(by, { Mayorhouse: 0, ProvisionHouse: 1 });
+});
+
+t.test('the automatic queue of the Mayor\'s House has the collection name', function () {
+    var b = mayorWorld([]);
+    saved(b, { Mayorhouse: { item: 'OldToys', items: 1, buff: '', enabled: true } });
+    assert.equal(b.m.queues()[0].auto.label, 'Old toys');
+});
+
+t.test('a finished collection counts as a running queue, not as a book', function () {
+    var done = qe('OldToys', 1, 0);
+    done.produced = 1;
+    done.producedItems = 1;
+    var s = mayorWorld([done]).m.status();
+    assert.equal(s.types, 1);
+    assert.equal(s.queues, 1);
+    assert.strictEqual(s.booksItem, null);
+});
+
 function booksWorld(entries) {
     return world({
         queues: { 2: entries },

@@ -36,7 +36,7 @@
 <li>Two buildings that fill the same amount can both order.</li>
 <li>Steward can order while the last piece is still on its way to the star menu.</li>
 </ul>
-<p>Only the amount in the star menu or the mayor's house counts. Steward does not count pieces that a queue still makes. The limit stops only orders. Buffs for work in the queue and the collection of books continue. Adventure runs, scenarios and quests do not use the limit.</p>
+<p>Only the amount in the star menu or the mayor's house counts. For a collection, the limit counts the item that the collection makes, in your star menu. Steward does not count pieces that a queue still makes. The limit stops only orders. Buffs for work in the queue and the collection of books continue. Adventure runs, scenarios and quests do not use the limit.</p>
 <p>The <strong>Limit</strong> cell can show these texts:</p>
 <ul>
 <li><code>&ndash;</code>: the row has no item.</li>
@@ -59,7 +59,7 @@
       <li>Keep <strong>Building buffs</strong> on in the <strong>Production</strong> submenu.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>Steward buffs a building only when it has no production buff running, whichever buff that is. It never replaces or tops up a running one. Both <strong>Building buffs</strong> and <strong>Automatic queues</strong> must be on. A row with the item <strong>(none)</strong> orders nothing. Its buff is used only while <strong>Buff rows set to (none)</strong> is on. Mines and masons stay with the Mining module. For a row with an item, what happens depends on the queue:<ul><li>Queue empty and no buff running: the order is placed with the buff.</li><li>Queue empty and a buff running (the same or another): the order is placed without a buff.</li><li>The row's item is being produced (it is first in the queue and not finished) and no buff runs, for example because the buff ran out: steward applies the buff to the running queue. At most <strong>Buffs per pass</strong> buffs go out per pass. The order buffs share this limit. Each of these buffs takes one buff from your stock.</li><li>Other items are being produced and no buff runs: no buff. If your item is queued behind them, the buff comes once your item is first in the queue.</li><li>If steward cannot read the buff, the queue or the item being produced, it waits and does not buff.</li></ul>This applies to every building with a production queue, for example the Rarity Provision House and the Bookbinder. The buff that comes with an order goes out on all of them. When steward holds back a buff, it writes one line to the log, such as <code>cannot take &lt;buff&gt; now: queue not producing</code> or <code>queue state unreadable</code>. It writes this once per building until the building can take a buff again.<br>The Siege Workshop also offers the Engineering Manual. This buff works on the whole zone. Steward applies it only while the Siege Workshop is producing and no manual is running. A row with an item also waits until its own item is being produced. Steward applies the manual again after it ends. A production buff on the building itself does not stop the manual. If applying the manual would end another zone buff, steward waits.</dd>
+    <dd>Steward buffs a building only when it has no production buff running, whichever buff that is. It never replaces or tops up a running one. Both <strong>Building buffs</strong> and <strong>Automatic queues</strong> must be on. A row with the item <strong>(none)</strong> orders nothing. Its buff is used only while <strong>Buff rows set to (none)</strong> is on. Mines and masons stay with the Mining module. For a row with an item, what happens depends on the queue:<ul><li>Queue empty and no buff running: the order is placed with the buff.</li><li>Queue empty and a buff running (the same or another): the order is placed without a buff.</li><li>The row's item is being produced (it is first in the queue and not finished) and no buff runs, for example because the buff ran out: steward applies the buff to the running queue. At most <strong>Buffs per pass</strong> buffs go out per pass. The order buffs share this limit. Each of these buffs takes one buff from your stock.</li><li>Other items are being produced and no buff runs: no buff. If your item is queued behind them, the buff comes once your item is first in the queue.</li><li>If steward cannot read the buff, the queue or the item being produced, it waits and does not buff.</li></ul>This applies to every building with a production queue, for example the Rarity Provision House and the Bookbinder. The Mayor's House is the exception: a production buff has no effect there, so its <strong>Buff</strong> cell is empty and steward gives it no buff. The buff that comes with an order goes out on all of them. When steward holds back a buff, it writes one line to the log, such as <code>cannot take &lt;buff&gt; now: queue not producing</code> or <code>queue state unreadable</code>. It writes this once per building until the building can take a buff again.<br>The Siege Workshop also offers the Engineering Manual. This buff works on the whole zone. Steward applies it only while the Siege Workshop is producing and no manual is running. A row with an item also waits until its own item is being produced. Steward applies the manual again after it ends. A production buff on the building itself does not stop the manual. If applying the manual would end another zone buff, steward waits.</dd>
   </dl>
 </div>
 
@@ -106,21 +106,45 @@
 </div>
 
 <div class="ug-story">
-  <p class="ug-want">You want finished books collected for you.</p>
+  <p class="ug-want">You want the Mayor's House to start a collection whenever it is idle.</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>In the production manager, turn on the Bookbinder row. Then click <strong>Save</strong>.</li>
-      <li>On the <strong>Settings</strong> tab of the window, check that <strong>Bookbinder auto-complete</strong> is on.</li>
+      <li>In the production manager, click the chip <strong>All buildings</strong>.</li>
+      <li>On the Mayor's House row, choose a collection in <strong>Item &middot; cost</strong>. The list shows the collections that your level and the current events allow.</li>
+      <li>Optional: type an amount in the <strong>Limit</strong> column.</li>
+      <li>Turn on <strong>Enable</strong> for the row. Then click <strong>Save</strong>.</li>
+      <li>In the <strong>Production</strong> submenu, make sure that <strong>Auto-production</strong> and <strong>Automatic queues</strong> are on.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>While that row is on, steward collects the finished books of the Bookbinder queue, one per pass. The switch on the <strong>Settings</strong> tab applies at once.</dd>
+    <dd>Steward starts one collection at a time, and only into an empty queue. Before each start, it checks that you can start the collection and that every collectible is in stock. If a collectible is missing, or if steward cannot read one of these values, it starts nothing. Steward never spends gems. It does not keep back collectibles that a quest asks you to pay. The <strong>Items</strong> value is a fixed 1. The limit counts the item that the collection makes, in your star menu. The row takes no production buff. To have the finished collection picked up, keep the pick-up on (see the next use case). With the item <strong>(none)</strong>, the row starts nothing and only picks up.
+<p>A start by steward is not yet confirmed in the game. The pick-up is confirmed.</p></dd>
+  </dl>
+</div>
+
+<div class="ug-story">
+  <p class="ug-want">You want finished books and Mayor's House collections picked up for you.</p>
+  <dl>
+    <dt>Steps</dt>
+    <dd><ol>
+      <li>In the production manager, click the chip <strong>All buildings</strong>.</li>
+      <li>Turn on <strong>Enable</strong> for the Bookbinder row, the Mayor's House row or both. Then click <strong>Save</strong>.</li>
+      <li>On the <strong>Settings</strong> tab of the window, make sure that <strong>Auto-complete Bookbinder and Mayor's House</strong> is on.</li>
+      <li>In the <strong>Production</strong> submenu, make sure that <strong>Auto-production</strong> is on.</li>
+    </ol></dd>
+    <dt>Result</dt>
+    <dd>While the row of a building is on, steward picks up the finished work in the queue of that building. It picks up one book or collection per check. The switch on the <strong>Settings</strong> tab applies at once. If the Mayor's House row has the item <strong>(none)</strong>, steward starts no collection. You start each collection yourself. The <strong>Queues</strong> tab lists the Mayor's House also when its queue is empty. If a pick-up fails, steward does not try that queue again for 30 minutes.</dd>
   </dl>
 </div>
 
 <figure class="ug-shot" data-shot="production-limit.png">
   <div class="ug-shot-box">Screenshot to come</div>
   <figcaption>The Limit column, with one row below its limit and one row that waits.</figcaption>
+</figure>
+
+<figure class="ug-shot" data-shot="production-mayors-house.png">
+  <div class="ug-shot-box">Screenshot to come</div>
+  <figcaption>The Mayor's House row on the Production Manager tab.</figcaption>
 </figure>
 
 <figure class="ug-shot" data-shot="production-manager.png">
@@ -183,8 +207,8 @@
 <div class="ug-set">
   <h3><code>bookComplete</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The <strong>Bookbinder auto-complete</strong> switch on the <strong>Settings</strong> tab of the window: it collects the finished Bookbinder queue. It only acts while the Bookbinder row is on.</p>
-  <p><em>Change it when</em> you want to collect books yourself.</p>
+  <p>The <strong>Auto-complete Bookbinder and Mayor's House</strong> switch on the <strong>Settings</strong> tab of the window. It picks up finished books and collections. It acts for a building only while the row of that building is on.</p>
+  <p><em>Change it when</em> you want to pick up books and collections yourself.</p>
 </div>
 
 <div class="ug-set">
@@ -197,14 +221,14 @@
 <div class="ug-set">
   <h3><code>buildings.item</code></h3>
   <p class="ug-def">Default: none (off)</p>
-  <p>The item in <strong>Item · cost</strong> that is ordered into an idle queue. An item that the game would not let you order now is not ordered. With <strong>(none)</strong>, the row orders nothing. If <strong>Buff rows set to (none)</strong> is on, its buff applies to what the building produces.</p>
+  <p>The item in <strong>Item · cost</strong> that is ordered into an idle queue. An item that the game would not let you order now is not ordered. A Mayor's House collection is also not ordered if steward cannot read whether you can start it. With <strong>(none)</strong>, the row orders nothing. If <strong>Buff rows set to (none)</strong> is on, its buff applies to what the building produces.</p>
   <p><em>Change it when</em> you want the building to make something else.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>buildings.items</code></h3>
   <p class="ug-def">Default: 1</p>
-  <p>The <strong>Items</strong> column: how many runs go into one order. Steward cuts it down to what the queue allows. A queue that takes one run shows a fixed 1, and books go one at a time.</p>
+  <p>The <strong>Items</strong> column: how many runs go into one order. Steward cuts it down to what the queue allows. A queue that takes one run shows a fixed 1, and books and collections go one at a time.</p>
   <p><em>Change it when</em> you want bigger or smaller orders.</p>
 </div>
 
@@ -218,14 +242,14 @@
 <div class="ug-set">
   <h3><code>buildings.buff</code></h3>
   <p class="ug-def">Default: none (off)</p>
-  <p>The <strong>Buff</strong> column: steward sends this buff with an automatic order. It also gives the buff again to a building that is producing the row's item. If the item is <strong>(none)</strong> and <strong>Buff rows set to (none)</strong> is on, steward gives the buff to the building while it produces anything. Steward does this only while the building has no production buff running. For the Engineering Manual of the Siege Workshop, it does this only while no manual is running in the zone. <strong>Automatic queues</strong> must be on.</p>
+  <p>The <strong>Buff</strong> column: steward sends this buff with an automatic order. It also gives the buff again to a building that is producing the row's item. If the item is <strong>(none)</strong> and <strong>Buff rows set to (none)</strong> is on, steward gives the buff to the building while it produces anything. Steward does this only while the building has no production buff running. For the Engineering Manual of the Siege Workshop, it does this only while no manual is running in the zone. <strong>Automatic queues</strong> must be on. The Mayor's House row takes no buff.</p>
   <p><em>Change it when</em> you want that building buffed.</p>
 </div>
 
 <div class="ug-set">
   <h3><code>buildings.enabled</code></h3>
   <p class="ug-def">Default: Off for a new row</p>
-  <p>The <strong>Enable</strong> switch of the row. It controls the order, the buff and, for the Bookbinder row, the collection.</p>
+  <p>The <strong>Enable</strong> switch of the row. It controls the order and the buff. For the Bookbinder row and the Mayor's House row, it also controls the pick-up.</p>
   <p><em>Change it when</em> you want a row to start or stop without losing its settings.</p>
 </div>
 

@@ -142,6 +142,25 @@ t.test('queues: entries without lines read as unreadable', function () {
     assert.ok($c.text().indexOf('Queue unreadable.') >= 0);
 });
 
+t.test('queues: a collection entry shows its collection name, other items their resource name', function () {
+    var env = setup();
+    var loca = env.H.host.loca;
+    var base = loca.GetText;
+    loca.GetText = function (cat, key) {
+        if (cat === 'COL' && key === 'OldToys') return 'Old toys';
+        return base.call(loca, cat, key);
+    };
+    var $c = env.$c();
+    var entry = { item: 'OldToys', amount: 1, produced: 0, remainingMs: 1000 };
+    env.views.queues($c, env.h, { queues: [
+        queueRow({ type: env.S.core.production.QUEUE_COLLECTIONS, entries: [entry] }),
+        queueRow({ entries: [entry] })
+    ] });
+    var cells = texts(env, $c, 'td');
+    assert.strictEqual(cells.filter(function (c) { return c === 'Old toys'; }).length, 1, cells.join('|'));
+    assert.ok(cells.indexOf('OldToys') >= 0, cells.join('|'));
+});
+
 t.test('queues: a running buff shows its name and end time', function () {
     var env = setup();
     var $c = env.$c();

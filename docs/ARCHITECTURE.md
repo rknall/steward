@@ -53,14 +53,14 @@ Steward
 │   ├── buffing         ← shared building-buff engine: verified apply, per-grid hold, breaker; one instance per owner (mining, production, quests)
 │   ├── buffs           ← buff stock and definitions; actions speed, camp, population, map, building
 │   ├── construction    ← building placement and upgrade action defs, verified on the grid
-│   ├── production      ← queue profiles and entries per type, generic order, complete, on/off, planner, demand ledger
+│   ├── production      ← queue profiles and entries per type, the Mayor's House collection definitions, generic order, complete, on/off, planner, demand ledger
 │   ├── quests          ← quest pool and claim action
 │   ├── resources       ← resource amount and free population reads
 │   └── sound           ← pause alert sound
 ├── modules
 │   ├── adventures      ← run templates and scenario runs (see [SCENARIOS.md](SCENARIOS.md) and [WAVES.md](WAVES.md)), the run series (home, travel, waves, end of map, return, retrain) and its executors; template steps (unload, send home, pause, timed wait) and Send to the star run on `loader.runStep`, the one step driver
 │   ├── mail            ← opens the chosen mail types on the home island (Mail card on the Mail tab, 60 s read, up to 10 mails per dismiss, holds while the mail window is open)
-│   ├── production      ← automatic queues (one order while a queue is idle), producer buffs, Bookbinder completion and the "Steward production" window (Production Manager, Queues, Settings)
+│   ├── production      ← automatic queues (one order while a queue is idle), producer buffs, Mayor's House collection starts, Bookbinder and Mayor's House completion and the "Steward production" window (Production Manager, Queues, Settings)
 │   ├── updater         ← release check, verified install, settings backups and restore (see RELEASING.md)
 │   └── <id>            ← exposed only if the module chooses to publish state
 └── (shared enums)

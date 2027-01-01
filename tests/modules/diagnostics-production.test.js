@@ -12,8 +12,23 @@ function plain(v) { return JSON.parse(JSON.stringify(v)); }
 
 function thrower() { throw new Error('member'); }
 
+// A cost line is read by its fields; the host's has no getters.
 function costLine(name, amount) {
-    return { GetName_string: function () { return name; }, GetAmount: function () { return amount; } };
+    return { name_string: name, amount: amount };
+}
+
+function collection(o) {
+    return {
+        getName:                function () { return o.name; },
+        getIsActive:            function () { return o.active; },
+        getRequiresEvent:       function () { return o.event || ''; },
+        getRequiredPlayerLevel: function () { return o.level; },
+        GetProductionTime:      function () { return o.throws ? thrower() : 60000; },
+        GetProductionAmount:    function () { return 1; },
+        GetType:                function () { return o.name; },
+        getOutputBuffName:      function () { return o.output; },
+        GetCosts_vector:        function () { return o.costs; }
+    };
 }
 
 function entry(o) {
@@ -89,7 +104,7 @@ function setup(opts) {
                                          GetCosts_vector: function () { return [costLine('Wood', 5)]; } }] },
         map_BuffName_BuffDefinition: opts.buffMap || {},
         skillPoints_vector: [{ id_string: 'Manuscript',
-                               levels_vector: [{ amountProduced: 0, GetCosts_vector: function () { return [costLine('Paper', 1)]; } }] }]
+                               levels_vector: [{ amountProduced: 0, costs: [costLine('Paper', 1)] }] }]
     };
     if (opts.items) globalDef.timedProductions_vector[3] = opts.items;
     H.host.game.def = function (name) {
@@ -114,10 +129,22 @@ function setup(opts) {
                           GetProductionAmount: function () { return 3; }, GetCosts_vector: function () { return []; } }];
             } };
         }
+        if (name === 'Collections::CollectionsManager') {
+            if (opts.noManager) return null;
+            return { getInstance: function () {
+                return {
+                    getAllCollections:     function () { return opts.collections || []; },
+                    isCollectibleResource: function (res) { return res === 'Shell'; }
+                };
+            } };
+        }
         return null;
     };
     H.host.game.getResources = function () {
-        return { GetPlayerResource: function () { return { producedAmount: 42 }; } };
+        return {
+            GetPlayerResource: function () { return { producedAmount: 42 }; },
+            GetResourceAmount: function (res) { return res === 'Shell' ? 7 : 0; }
+        };
     };
     return { H: H, fs: fs, sent: sent, dg: H.Steward.modules.diagnostics.production };
 }
@@ -299,4 +326,79 @@ t.test('record holds the storehouse flag of the definition with the item name', 
     assert.strictEqual(items[1].instantOnProduce, false);
     assert.ok(/member/.test(items[2].instantOnProduce.error));
     assert.strictEqual(items[3].instantOnProduce, null);
+});
+
+// An active and an inactive collection, one with a lock, and a buff definition
+// behind the first output only.
+function collectionWorld(first) {
+    var s = setup({
+        collections: [
+            collection(first || { name: 'Shells', active: true, level: 20, output: 'Pearl',
+                                  costs: [costLine('Shell', 3), costLine('Wood', 2)] }),
+            collection({ name: 'Eggs', active: false, level: 30, event: 'Easter', output: 'Egg', costs: [] })
+        ],
+        buffMap: { Pearl: { GetResourceName_string: function () { return 'Gold'; }, GetAmount: function () { return 5; } } }
+    });
+    var gi = s.H.host.game.gi;
+    gi.mCurrentPlayer = { GetPlayerLevel: function () { return 44; }, getSkills: function () { return []; } };
+    gi.mRequirements = { timedProductionRequirements_vector: {
+        Shells: { isFulfilledForSkillList: function () { return true; } }
+    } };
+    s.H.host.loca.GetText = function (group, key) { return group + ':' + key; };
+    var P = s.H.Steward.core.production;
+    P.itemInfo = function (type, item) { return { type: type, item: item }; };
+    P.arrivalOf = function (type, item) { return { type: type, item: item }; };
+    P.madeStock = function (item, type) { return item + '@' + type; };
+    return s;
+}
+
+t.test('record lists every collection with its raw values and the core readings', function () {
+    var s = collectionWorld();
+    var c = plain(s.dg.record()).collections;
+    assert.strictEqual(c.playerLevel, 44);
+    assert.deepStrictEqual(c.items[0], {
+        name: 'Shells', text: 'COL:Shells', active: true, requiresEvent: '', requiredLevel: 20,
+        durationMs: 60000, yield: 1, typeKey: 'Shells', recipe: true,
+        costs: [
+            { name: 'Shell', amount: 3, text: 'RES:Shell', stock: 7, collectible: true },
+            { name: 'Wood', amount: 2, text: 'RES:Wood', stock: 0, collectible: false }
+        ],
+        output: { name: 'Pearl', resource: 'Gold', amount: 5 },
+        steward: { info: { type: 4, item: 'Shells' }, arrival: { type: 4, item: 'Shells' }, starStock: 'Shells@4' }
+    });
+    var eggs = c.items[1];
+    assert.strictEqual(eggs.active, false);
+    assert.strictEqual(eggs.requiresEvent, 'Easter');
+    assert.strictEqual(eggs.recipe, null);
+    assert.deepStrictEqual(eggs.costs, []);
+    assert.ok(eggs.output.resource.error);
+    assert.strictEqual(s.sent.actions.length, 0);
+    assert.strictEqual(s.sent.messages.length, 0);
+    assert.strictEqual(s.H.queued().length, 0);
+});
+
+t.test('a throwing collection member leaves the rest of the entry and of the list', function () {
+    var s = collectionWorld({ name: 'Shells', active: true, level: 20, output: 'Pearl', throws: true });
+    var items = plain(s.dg.record()).collections.items;
+    assert.ok(/member/.test(items[0].durationMs.error));
+    assert.strictEqual(items[0].requiredLevel, 20);
+    assert.strictEqual(items[0].costs, null);
+    assert.strictEqual(items[1].name, 'Eggs');
+});
+
+t.test('a missing collections manager is an error in that section only', function () {
+    var s = setup({ noManager: true });
+    var doc = plain(s.dg.record());
+    assert.ok(/no CollectionsManager definition/.test(doc.collections.items.error));
+    assert.strictEqual(doc.types.length, 2);
+    assert.strictEqual(doc.skillPoints[0].levels[0].costs[0].amount, 1);
+    assert.strictEqual(typeOf(doc, 3).items[0].costs[0].amount, 5);
+});
+
+t.test('the logged document holds the collections section', function () {
+    var s = collectionWorld();
+    s.H.Steward.kernel.files.stewardDir = function () { return null; };
+    s.H.clearLogs();
+    s.dg.dump();
+    assert.ok(s.H.logs().some(function (l) { return /^collections 1\/\d+: /.test(String(l.args[0])); }));
 });

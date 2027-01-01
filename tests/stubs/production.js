@@ -62,6 +62,16 @@
  *   skills      what gi.mCurrentPlayer.getSkills() returns (default [])
  *   labels      { key: text } served by loca.GetText('LAB', key); other keys
  *               fall through to the harness loca
+ *   collections [{ name, active, level, costs, output, yield }] for
+ *               Collections::CollectionsManager, which is registered only when
+ *               the list is given. costs are host lines { name_string, amount },
+ *               active is what getIsActive() answers (default true), level the
+ *               required player level (default 1), yield defaults to 1 and
+ *               output to the name. A value 'throw' makes its getter throw
+ *   collectibles  resource names isCollectibleResource accepts
+ *   playerLevel what gi.mHomePlayer.GetPlayerLevel() answers (default 50);
+ *               'throw' makes it throw
+ *   colLabels   { key: text } served by loca.GetText('COL', key)
  *
  * Counters beyond the reads above: requirement (isFulfilledForSkillList
  * calls), adventure (isActiveBuffAdventureBuffOrNormalBuff calls), events
@@ -132,6 +142,10 @@ function world(opts) {
         requirements: opts.requirements || {},
         skills: opts.skills || [],
         labels: opts.labels || {},
+        collections: opts.collections || null,
+        collectibles: opts.collectibles || [],
+        playerLevel: has(opts, 'playerLevel') ? opts.playerLevel : 50,
+        colLabels: opts.colLabels || {},
         counts: null,
         reset: null,
         set: null,
@@ -334,6 +348,7 @@ function install(H, w) {
         }
     });
     installAvailability(H, w, sent);
+    installCollections(H, w, sent);
     return sent;
 }
 
@@ -395,6 +410,53 @@ function installAvailability(H, w, sent) {
         if (cat === 'LAB' && has(w.labels, key)) return w.labels[key];
         return base.call(loca, cat, key);
     };
+}
+
+function answer(v) {
+    if (v === 'throw') throw new Error('bridge');
+    return v;
+}
+
+// A spec without the key answers the default; an explicit undefined is kept.
+function collectionFake(d) {
+    function get(key, dflt) {
+        return function () { return answer(has(d, key) ? d[key] : dflt); };
+    }
+    return {
+        getName:                get('name'),
+        GetType:                get('name'),
+        getIsActive:            get('active', true),
+        getRequiredPlayerLevel: get('level', 1),
+        GetCosts_vector:        get('costs'),
+        GetProductionAmount:    get('yield', 1),
+        getOutputBuffName:      get('output', d.name)
+    };
+}
+
+// The Mayor's House collections, their texts and the home player's level, all
+// read live from w.
+function installCollections(H, w, sent) {
+    H.host.game.gi.mHomePlayer.GetPlayerLevel = function () { return answer(w.playerLevel); };
+    var loca = H.host.loca;
+    var base = loca.GetText;
+    loca.GetText = function (cat, key) {
+        if (cat === 'COL' && has(w.colLabels, key)) return w.colLabels[key];
+        return base.call(loca, cat, key);
+    };
+    if (!w.collections) return;
+    var manager = {
+        getAllCollections: function () {
+            return w.collections ? w.collections.map(collectionFake) : null;
+        },
+        getCollectionsAsArray: function (gi) {
+            return manager.getAllCollections().filter(function (c) { return c.getIsActive(gi); });
+        },
+        isCollectibleResource: function (name) { return w.collectibles.indexOf(name) !== -1; },
+        getBuildingIsCollectible: function () { return false; }
+    };
+    sent.registerDef('Collections::CollectionsManager', {
+        getInstance: function () { return manager; }
+    });
 }
 
 module.exports = {

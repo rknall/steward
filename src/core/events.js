@@ -28,9 +28,21 @@
     // The home player's level, or 0 when the player is missing or unreadable, or
     // the getter is missing. The player comes from zone.homePlayer(), which
     // delegates to S.kernel.home.homePlayer(), the one reader of mHomePlayer,
-    // so a throwing read maps to level 0 there.
+    // so a throwing read maps to level 0 there. A throwing getter reaches the
+    // caller, which has its own answer for it.
     function homeLevel() {
         return S.kernel.hostRead.call(S.core.zone.homePlayer(), 'GetPlayerLevel', null, 0);
+    }
+
+    // The home player's level, or null when it cannot be read. For callers that
+    // must not take an unreadable level for a low one. Never throws.
+    function playerLevel() {
+        try {
+            var lvl = homeLevel();
+            return S.kernel.is.finite(lvl) && lvl > 0 ? lvl : null;
+        } catch (e) {
+            return null;
+        }
     }
 
     function liveEventNames() {
@@ -378,6 +390,7 @@
     S.core.events.eventResourceAmount = eventResourceAmount;
     S.core.events.heldResources       = heldResources;
     S.core.events.levelMultiplier     = levelMultiplier;
+    S.core.events.playerLevel         = playerLevel;
     // Suffix vocabulary — see EVENT_SUFFIX_TO_CODE comment above.
     S.core.events.suffixToCode        = suffixToCode;
     S.core.events.suffixList          = suffixList;

@@ -5,15 +5,18 @@
  * runs three phases, each capped per pass and each in its own try/catch:
  *
  *   complete  (bookComplete) finishes the head entry of a queue that waits
- *             for completion (the Bookbinder), at most one per pass, and
- *             only while that building's row is enabled.
+ *             for completion (the Bookbinder and the Mayor's House), at
+ *             most one per pass, and only while that building's row is
+ *             enabled.
  *   standing  (standing) runs the automatic queues: one need per enabled
  *             row goes into the demand ledger, and the planner orders it
  *             only while that building's queue holds no entry. The order
  *             is one message of the row's Items runs (itemsFor), at most
  *             ordersPerPass orders, each verified through
  *             S.core.production.orderIn. A building that is producing
- *             anything needs nothing added.
+ *             anything needs nothing added. The Mayor's House is such a
+ *             row too: one collection at a time, next to its pick-up, and
+ *             a row of it without an item is only picked up.
  *
  *             (limit) A row with a limit is ordered only while the amount
  *             of its item, where its runs arrive, is below the limit
@@ -59,8 +62,12 @@
  *
  * A row acts only while its own switch (enabled) is on. An item the host
  * would not let the player order now (S.core.production.isProducible gives
- * false) is not ordered, and that is said once per row until it changes;
- * an unreadable check never stops an order.
+ * false) is not ordered, and that is said once per row until it changes.
+ * An unreadable check does not stop an order, except on a strict queue type
+ * (the Mayor's House): a collection uses up items found on the island, so it
+ * starts only when it is known to be available. A type that takes no
+ * production buff (the Mayor's House again) is never buffed, even when its
+ * row has a stored buff.
  *
  * One producer per name: the host queue is per production type and runs at
  * one building, and autoTSO picks the highest-level building of a name for
@@ -123,8 +130,8 @@
     // An order not seen in its queue may still have landed; waiting 30 min
     // keeps a wrong assumption to one order per building per half hour.
     var ORDER_HOLD_MS    = 1800000;
-    // A completion that failed is not resent for 30 min, since what the
-    // message does is not confirmed live.
+    // A completion that failed is not resent for 30 min, so a message with no
+    // seen effect goes out at most once per queue in that time.
     var COMPLETE_HOLD_MS = 1800000;
     // The order's entry can need a host tick before the building reads
     // producing, so a buff waits this many retries before the engine judges it.
@@ -152,7 +159,7 @@
     var lateSeen      = {};   // building name -> unseen order still watched while its hold stands
     var completeHolds = {};   // type -> completion hold until, on the order breaker clock
     var placed        = {};   // 'type|item' -> true for entries this module placed this session
-    var unproducible  = {};   // building name -> the item last said to be not producible
+    var unproducible  = {};   // building name -> the item last said to be not orderable, and why
     var atLimit       = {};   // building name -> the held state last said for its limit
     var lastPass      = { at: 0, rows: [], limited: [] };
     var said          = {};   // debug lines already written this session
@@ -445,9 +452,9 @@
 
     // The row gates both buff paths share: buffs on, a cap slot left, the
     // row on and not hidden, a buff that targets a queue name this module
-    // owns, and stock above 0. Returns { cfg, buff, stock } or null. It
-    // claims nothing, so the caller decides when the slot and stock are
-    // spent.
+    // owns and whose queue type takes buffs, and stock above 0. Returns
+    // { cfg, buff, stock } or null. It claims nothing, so the caller decides
+    // when the slot and stock are spent.
     function buffRow(s, ctx, names, name) {
         if (!s.buffs) return null;
         if (!(ctx.buffs < buffCap(s))) return null;
@@ -466,6 +473,10 @@
             debugOnce('scope|' + name, name, 'has no production queue — its buff is not managed here');
             return null;
         }
+        // A buff there would be spent without effect. The window offers none, so
+        // a stored one is an old value and not worth a log line.
+        var pr = S.core.production.profile(names[name]);
+        if (pr && pr.takesBuff === false) return null;
         if (!S.core.buffs.queueBuffMatch(buff, name)) {
             debugOnce('match|' + name + '|' + buff, 'buff', buff, 'does not target', name, '— skipping buff');
             return null;
@@ -556,7 +567,8 @@
     // need per enabled row with an item whose name has a producer. An item
     // the host would not let the player order now puts no need; that is
     // said once, and again only after the row was orderable or changed in
-    // between. A null (unreadable) check still puts the need. A row held by
+    // between. A null (unreadable) check still puts the need, but not for a
+    // strict type; that is said the same way with its own text. A row held by
     // its limit puts none either; it is said the same way, by state and not by
     // amount, and the held rows are returned as { name, type, item, limit, amount }.
     function refreshNeeds(s, names) {
@@ -578,11 +590,15 @@
             }
             if (!has(names, name) || !highest(name)) continue;
             var type = names[name];
-            if (S.core.production.isProducible(type, cfg.item) === false) {
-                stillOut[name] = cfg.item;
-                if (unproducible[name] !== cfg.item) {
+            var producible = S.core.production.isProducible(type, cfg.item);
+            var pr = S.core.production.profile(type);
+            if (producible === false || (producible !== true && pr && pr.strict)) {
+                var why = producible === false ? 'not producible' : 'not readable';
+                var out = cfg.item + '|' + why;
+                stillOut[name] = out;
+                if (unproducible[name] !== out) {
                     S.kernel.debug('production', name + ' automatic queue ' + cfg.item +
-                                   ' is not producible now - not ordering');
+                                   ' is ' + why + ' now - not ordering');
                 }
                 continue;
             }
@@ -938,8 +954,8 @@
         applyBuff(grid, name, buff);
     }
 
-    // Completes the head entry of a type's queue. A failure holds the
-    // queue, since what the message does is not confirmed live.
+    // Completes the head entry of a type's queue. A failure holds the queue,
+    // so the next plans do not resend it at once.
     function completeNow(type) {
         var def = S.core.production.complete(type);
         var ok = S.core.actions.attempt(def, function (r) {
@@ -948,13 +964,13 @@
         if (!ok) S.kernel.error('production', 'could not start', def.label);
     }
 
-    // The switch and the Bookbinder row are both read again here, because
+    // The switch and the building's row are both read again here, because
     // either may have been turned off since plan() queued the completion.
     function completeAction(params) {
         var type = params[0];
         var s = readSettings();
         if (!s.enabled || !s.bookComplete) {
-            S.kernel.debug('production', 'book completion is off — skipping completion of queue', type);
+            S.kernel.debug('production', 'auto-complete is off — skipping completion of queue', type);
             return;
         }
         if (!typeRowOn(s, queueNames(), type)) {

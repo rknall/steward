@@ -120,7 +120,7 @@
             var src = safe(function () { return q.source(e); }, 'Other');
             var n = e['repeat'];
             out.push([
-                S.core.locale.res(e.item),
+                S.core.production.itemLabel(q.type, e.item),
                 cell(n > 1 ? n + ' × ' + e.amount : String(e.amount), 'steward-num'),
                 cell(produced(e, books), 'steward-num'),
                 cell(h.duration(e.remainingMs) || (e.finished ? 'done' : DASH), 'steward-num'),

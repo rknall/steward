@@ -225,6 +225,7 @@ function finish(env, status, extra) {
 
 var BARRACKS = [{ name: 'Barracks', grid: 11, level: 3 }];
 var BOOKBINDER = [{ name: 'Bookbinder', grid: 22, level: 1 }];
+var MAYORHOUSE = [{ name: 'Mayorhouse', grid: 44, level: 1 }];
 
 t.test('isReady: false when disabled or off home, true when enabled at home', function () {
     var env = setup();
@@ -458,6 +459,109 @@ t.test('a queued completion skips when the Bookbinder row was disabled after que
     env.handlers['production.complete']([2]);
     assert.strictEqual(env.world.attempts.length, 0);
     assert.strictEqual(debugs(env, 'is not enabled').length, 1);
+});
+
+// A Bookbinder and a Mayor's House, each with a finished head entry.
+function bothFinished(bookOn, mayorOn, bookComplete) {
+    return { types: [{ type: 2, buildings: BOOKBINDER }, { type: 4, buildings: MAYORHOUSE }],
+             entries: { 2: [{ item: 'Manuscript', finished: true }], 4: [{ item: 'MasterToolkit', finished: true }] },
+             buildings: { Bookbinder: row('', 1, '', bookOn), Mayorhouse: row('', 1, '', mayorOn) },
+             extra: { bookComplete: bookComplete !== false } };
+}
+
+// The queue types a pass wants to complete.
+function completions(env) {
+    return plain(named(env.plan(), 'production.complete').map(function (e) { return e.params[0]; }));
+}
+
+t.test('a collection is picked up only with bookComplete and the Mayor\'s House row enabled', function () {
+    assert.deepStrictEqual(completions(setup(bothFinished(false, false, false))), []);
+    assert.deepStrictEqual(completions(setup(bothFinished(false, true, false))), []);
+    assert.deepStrictEqual(completions(setup(bothFinished(false, false, true))), []);
+    // The Bookbinder's finished book stays, because its own row is off.
+    var env = setup(bothFinished(false, true, true));
+    assert.deepStrictEqual(completions(env), [4]);
+    env.handlers['production.complete']([4]);
+    assert.strictEqual(env.world.attempts.length, 1);
+    assert.strictEqual(env.world.attempts[0].def.label, 'complete queue 4');
+});
+
+t.test('one completion per pass; a held Bookbinder does not block the collection', function () {
+    var env = setup(bothFinished(true, true));
+    assert.deepStrictEqual(completions(env), [2]);
+    env.handlers['production.complete']([2]);
+    finish(env, 'Failed', { reason: 'check timed out', unseen: true });
+    assert.deepStrictEqual(completions(env), [4]);
+});
+
+t.test('an unfinished collection or an empty collections queue queues nothing', function () {
+    var o = bothFinished(false, true);
+    o.entries[4] = [{ item: 'MasterToolkit', finished: false }];
+    assert.strictEqual(setup(o).plan().length, 0);
+    o.entries[4] = [];
+    assert.strictEqual(setup(o).plan().length, 0);
+});
+
+t.test('a queued pick-up skips when the Mayor\'s House row was disabled after queuing', function () {
+    var env = setup(bothFinished(false, true));
+    assert.deepStrictEqual(completions(env), [4]);
+    var s = env.H.settings.read('production');
+    s.buildings.Mayorhouse.enabled = false;
+    env.H.settings.write('production', s);
+    env.handlers['production.complete']([4]);
+    assert.strictEqual(env.world.attempts.length, 0);
+    assert.strictEqual(debugs(env, 'is not enabled').length, 1);
+});
+
+// A Mayor's House with an empty queue and its row on.
+function mayorWorld(r, o) {
+    var cfg = { types: [{ type: 4, buildings: MAYORHOUSE }], costs: { MasterToolkit: [] },
+                buildings: { Mayorhouse: r }, extra: { bookComplete: true } };
+    for (var k in (o || {})) cfg[k] = o[k];
+    return setup(cfg);
+}
+
+t.test('an enabled Mayor\'s House row with an item orders exactly one run into its empty queue', function () {
+    var env = mayorWorld(row('MasterToolkit', 5));
+    var q = env.plan();
+    assert.deepStrictEqual(q.map(function (e) { return e.name; }), ['production.order']);
+    assert.deepStrictEqual(plain(q[0].params), [4, 'MasterToolkit', 1, 1, 'Mayorhouse', '']);
+    env.world.entries[4] = [{ item: 'MasterToolkit', finished: false }];
+    assert.strictEqual(env.plan().length, 0);
+});
+
+t.test('a strict row whose check is unreadable orders nothing and says so once per change', function () {
+    var env = mayorWorld(row('MasterToolkit'), { unproducible: { '4|MasterToolkit': null } });
+    var unread = 'Mayorhouse automatic queue MasterToolkit is not readable now - not ordering';
+    var not = 'Mayorhouse automatic queue MasterToolkit is not producible now - not ordering';
+    function pass(want) {
+        assert.strictEqual(env.plan().length, want);
+        assert.strictEqual(ownNeeds(env).length, want);
+    }
+    pass(0); pass(0); pass(0);
+    assert.strictEqual(debugs(env, unread).length, 1);
+    env.world.unproducible['4|MasterToolkit'] = true;
+    pass(0); pass(0);
+    assert.strictEqual(debugs(env, not).length, 1);
+    env.world.unproducible['4|MasterToolkit'] = null;
+    pass(0);
+    assert.strictEqual(debugs(env, unread).length, 2);
+    delete env.world.unproducible['4|MasterToolkit'];
+    pass(1);
+    env.world.unproducible['4|MasterToolkit'] = null;
+    pass(0);
+    assert.strictEqual(debugs(env, unread).length, 3);
+});
+
+t.test('a buff stored in a Mayor\'s House row is never sent', function () {
+    var env = mayorWorld(row('MasterToolkit', 1, 'SomeBuff'));
+    assert.strictEqual(named(env.plan(), 'production.order')[0].params[5], '');
+    env.world.entries[4] = [{ item: 'MasterToolkit', finished: false }];
+    assert.strictEqual(env.plan().length, 0);
+    var bare = mayorWorld(row('', 1, 'SomeBuff'), { entries: { 4: [{ item: 'MasterToolkit', finished: false }] },
+                                                   extra: { buffsWithoutItem: true } });
+    assert.strictEqual(bare.plan().length, 0);
+    assert.strictEqual(debugs(env, 'SomeBuff').length + debugs(bare, 'SomeBuff').length, 0);
 });
 
 // --- buffs ----------------------------------------------------------------
@@ -1284,7 +1388,7 @@ t.test('a queued action skips when its switch is off', function () {
     assert.strictEqual(attempts, 0);
     assert.strictEqual(debugs(env, 'automatic queues are off - skipping order of').length, 1);
     assert.strictEqual(debugs(env, 'buffs are off').length, 1);
-    assert.strictEqual(debugs(env, 'book completion is off').length, 1);
+    assert.strictEqual(debugs(env, 'auto-complete is off').length, 1);
 });
 
 t.test('removed exports and the note enum are gone; itemsFor is exported', function () {
