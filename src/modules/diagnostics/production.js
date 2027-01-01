@@ -20,8 +20,10 @@
  * verdict, kept beside the raw host items and their requirement fields so a
  * run settles the hiding rule for every building. The one of a collection is
  * the core's costs, arrival and star stock, so a run shows whether the core
- * accepts what the host gives. Collection getters that only the open game
- * panel fills, and hard currency members, are never called.
+ * accepts what the host gives. The `arrival` of a produceable buff is the
+ * core's answer too, so a run shows which ones can have a limit. Collection
+ * getters that only the open game panel fills, and hard currency members, are
+ * never called.
  *
  * Never enqueues queue work. Never sends a packet.
  *
@@ -337,6 +339,7 @@
     }
 
     function produceableBuffs() {
+        var P = S.core.production;
         var defs = game.def('BuffSystem::cBuff').GetProduceableBuffDefinitions(game.gi);
         var vec = toArray(defs);
         var out = [];
@@ -349,6 +352,7 @@
                     group: guard(function () { return d.GetGroup_string(); }),
                     yield: guard(function () { return d.GetProductionAmount(); }),
                     stock: guard(function () { return S.core.buffs.stock(name, ''); }),
+                    arrival: guard(function () { return P.arrivalOf(P.queueIdFor(name), name); }),
                     costs: costLines(function () { return d.GetCosts_vector(); })
                 };
             }));

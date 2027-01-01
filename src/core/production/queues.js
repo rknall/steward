@@ -89,17 +89,19 @@
  *
  * Where the runs of an item arrive, arrivalOf(type, item) answers, and only it:
  *   - a timed def carries its delivery in effects_vector. Of an effect with
- *     type_string 'buff', item_string is the star type and name_string the
- *     resource (null for none). Any other type_string delivers no plain star
- *     stack. GetProductionAmount() counts the first effect only
- *   - a buff queue delivers the buff of the item's own name, bound to the
- *     resource its definition names
+ *     type_string 'buff' in any case (live: Buff), item_string is the star type
+ *     and name_string the resource (null for none). Any other type_string
+ *     delivers no plain star stack. GetProductionAmount() counts the first
+ *     effect only
+ *   - the default buff queue delivers the buff of the item's own name, bound to
+ *     the resource its definition names. The other buff queues always book into
+ *     the storehouse
  *   - the star menu collapses names: a type that starts with AddResource is stored
  *     as AddResource and one that starts with FillDeposit as FillDeposit, each
  *     bound to its resource, with the units as amount
- *   - an order whose name holds AddResource_ goes to the storehouse when the buff
- *     definition of that name has isAllowInstantApplyOnProduce() true; only the
- *     default buff queue never asks for it
+ *   - an order of a timed queue or the default buff queue whose name holds
+ *     AddResource_ goes to the storehouse when the buff definition of that name
+ *     has isAllowInstantApplyOnProduce() true
  *   - a book is a resource in the mayor's house, not a star entry
  *   - a collection puts its output buff straight into the star menu, bound to the
  *     resource the definition of that buff names. The output's name can differ
@@ -137,7 +139,8 @@
     var CULTURE_ENUM        = 'culturebuilding';
     var ADVENTURE_BUFFS     = 'BuffSystem::BuffAdventureController';
     var REQUIREMENTS_HELPER = 'Utils::RequirementsHelper';
-    // The type_string of a timed effect that puts a buff into the star menu.
+    // The type_string of a timed effect that puts a buff into the star menu, in lower
+    // case: the live value is Buff, and the client ignores the case.
     var EFFECT_BUFF         = 'buff';
 
     function P() { return S.core.production; }
@@ -1079,7 +1082,7 @@
     function effectArrival(effect) {
         var kind = effect.type_string;
         if (!S.kernel.is.str(kind)) return null;
-        if (kind !== EFFECT_BUFF) return false;
+        if (kind.toLowerCase() !== EFFECT_BUFF) return false;
         var item = effect.item_string;
         var name = effect.name_string;
         if (!S.kernel.is.str(item)) return null;
@@ -1128,9 +1131,12 @@
         if (pr.kind === K.Units || pr.kind === K.Cooldown) return false;
         if (pr.kind === K.Books) return { star: false, type: null, resource: item };
         if (pr.kind === K.Collections) return collectionArrival(item);
+        // The client always books the runs of these queues (combat weapons) into the
+        // storehouse; only what does not fit there reaches the star menu.
+        if (pr.kind === K.Buffs && type !== P().QUEUE_BUFFS) return false;
         var got = pr.kind === K.Buffs ? buffArrival(item) : timedArrival(type, item);
         if (!got) return got;
-        if (type !== P().QUEUE_BUFFS && item.indexOf(S.core.buffs.ADD_RESOURCE_TYPE + '_') !== -1) {
+        if (item.indexOf(S.core.buffs.ADD_RESOURCE_TYPE + '_') !== -1) {
             var instant = S.core.buffs.instantOnProduce(item);
             if (instant !== false) return instant === true ? false : null;
         }
