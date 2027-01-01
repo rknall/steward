@@ -255,6 +255,19 @@ t.test('throwing accessors become error fields, not exceptions', function () {
     assert.ok(/zone/.test(typeOf(doc2, 3).queue.error));
 });
 
+t.test('record holds the arrival the core gives a produceable buff', function () {
+    var s = setup();
+    var P = s.H.Steward.core.production;
+    P.queueIdFor = function (item) { return item === 'Tonic' ? 6 : null; };
+    P.arrivalOf = function (type, item) { return { type: type, item: item }; };
+    assert.deepStrictEqual(plain(s.dg.record()).produceableBuffs[0].arrival, { type: 6, item: 'Tonic' });
+    P.arrivalOf = thrower;
+    var b = plain(s.dg.record()).produceableBuffs[0];
+    assert.ok(/member/.test(b.arrival.error));
+    assert.strictEqual(b.name, 'Tonic');
+    assert.strictEqual(b.yield, 3);
+});
+
 t.test('dump writes production-<zone>-<epoch>.json through S.kernel.files.writeDump', function () {
     var s = setup();
     var calls = [];
@@ -286,13 +299,13 @@ function flagDef(value) {
 }
 
 t.test('record lists the effects of each timed item with raw values', function () {
-    var odd = { type_string: 'buff', item_string: 'AddResource_Manuscript', amount: 2 };
+    var odd = { type_string: 'Buff', item_string: 'AddResource_Manuscript', amount: 2 };
     Object.defineProperty(odd, 'name_string', { enumerable: true, get: thrower });
     var broken = { name_string: 'Broken' };
     Object.defineProperty(broken, 'effects_vector', { enumerable: true, get: thrower });
     var s = setup({ items: [
         { name_string: 'Two', effects_vector: [
-            { type_string: 'buff', item_string: 'AddResource_Manuscript', name_string: 'Manuscript', amount: 1 },
+            { type_string: 'Buff', item_string: 'AddResource_Manuscript', name_string: 'Manuscript', amount: 1 },
             { type_string: 'resource', item_string: '', name_string: null, amount: 5 },
             odd
         ] },
@@ -304,7 +317,7 @@ t.test('record lists the effects of each timed item with raw values', function (
     ] });
     var items = typeOf(plain(s.dg.record()), 3).items;
     assert.deepStrictEqual(items[0].effects[0],
-        { type: 'buff', item: 'AddResource_Manuscript', name: 'Manuscript', amount: 1 });
+        { type: 'Buff', item: 'AddResource_Manuscript', name: 'Manuscript', amount: 1 });
     assert.deepStrictEqual(items[0].effects[1], { type: 'resource', item: '', name: null, amount: 5 });
     assert.ok(/member/.test(items[0].effects[2].name.error));
     assert.strictEqual(items[0].effects[2].item, 'AddResource_Manuscript');
