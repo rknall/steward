@@ -1193,8 +1193,8 @@
 
     // Finish the head entry of a queue that waits for completion (message
     // 141 with the type). Verified once the queue holds fewer entries than
-    // before or the item's stock grew. 141 is confirmed live for the Bookbinder
-    // but not yet for the collections queue, so it is never retried.
+    // before or the item's stock grew. It is never retried: the message names
+    // only the queue, so a second send would act on whatever is head by then.
     function complete(type) {
         function head() {
             var list = entries(type);

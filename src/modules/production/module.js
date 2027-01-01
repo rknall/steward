@@ -124,8 +124,8 @@
     // An order not seen in its queue may still have landed; waiting 30 min
     // keeps a wrong assumption to one order per building per half hour.
     var ORDER_HOLD_MS    = 1800000;
-    // A completion that failed is not resent for 30 min, since the message is
-    // confirmed live for the Bookbinder but not yet for the Mayor's House.
+    // A completion that failed is not resent for 30 min, so a message with no
+    // seen effect goes out at most once per queue in that time.
     var COMPLETE_HOLD_MS = 1800000;
     // The order's entry can need a host tick before the building reads
     // producing, so a buff waits this many retries before the engine judges it.
@@ -940,7 +940,7 @@
     }
 
     // Completes the head entry of a type's queue. A failure holds the queue,
-    // since the message is not confirmed live for every queue that takes it.
+    // so the next plans do not resend it at once.
     function completeNow(type) {
         var def = S.core.production.complete(type);
         var ok = S.core.actions.attempt(def, function (r) {
