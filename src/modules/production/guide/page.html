@@ -106,21 +106,28 @@
 </div>
 
 <div class="ug-story">
-  <p class="ug-want">You want finished books collected for you.</p>
+  <p class="ug-want">You want finished books and Mayor's House collections picked up for you.</p>
   <dl>
     <dt>Steps</dt>
     <dd><ol>
-      <li>In the production manager, turn on the Bookbinder row. Then click <strong>Save</strong>.</li>
-      <li>On the <strong>Settings</strong> tab of the window, check that <strong>Bookbinder auto-complete</strong> is on.</li>
+      <li>In the production manager, click the chip <strong>All buildings</strong>.</li>
+      <li>Turn on <strong>Enable</strong> for the Bookbinder row, the Mayor's House row or both. Then click <strong>Save</strong>.</li>
+      <li>On the <strong>Settings</strong> tab of the window, make sure that <strong>Auto-complete Bookbinder and Mayor's House</strong> is on.</li>
+      <li>In the <strong>Production</strong> submenu, make sure that <strong>Auto-production</strong> is on.</li>
     </ol></dd>
     <dt>Result</dt>
-    <dd>While that row is on, steward collects the finished books of the Bookbinder queue, one per pass. The switch on the <strong>Settings</strong> tab applies at once.</dd>
+    <dd>While the row of a building is on, steward picks up the finished work in the queue of that building. It picks up one book or collection per check. The switch on the <strong>Settings</strong> tab applies at once. Steward does not start collections. You start each collection yourself. The Mayor's House row has the item <strong>(none)</strong> only, and its <strong>Items</strong> value is a fixed 1. The <strong>Queues</strong> tab lists the Mayor's House also when its queue is empty. If a pick-up fails, steward does not try that queue again for 30 minutes. The pick-up is confirmed in the game for the Bookbinder, but not yet for the Mayor's House.</dd>
   </dl>
 </div>
 
 <figure class="ug-shot" data-shot="production-limit.png">
   <div class="ug-shot-box">Screenshot to come</div>
   <figcaption>The Limit column, with one row below its limit and one row that waits.</figcaption>
+</figure>
+
+<figure class="ug-shot" data-shot="production-mayors-house.png">
+  <div class="ug-shot-box">Screenshot to come</div>
+  <figcaption>The Mayor's House row on the Production Manager tab.</figcaption>
 </figure>
 
 <figure class="ug-shot" data-shot="production-manager.png">
@@ -183,8 +190,8 @@
 <div class="ug-set">
   <h3><code>bookComplete</code></h3>
   <p class="ug-def">Default: On</p>
-  <p>The <strong>Bookbinder auto-complete</strong> switch on the <strong>Settings</strong> tab of the window: it collects the finished Bookbinder queue. It only acts while the Bookbinder row is on.</p>
-  <p><em>Change it when</em> you want to collect books yourself.</p>
+  <p>The <strong>Auto-complete Bookbinder and Mayor's House</strong> switch on the <strong>Settings</strong> tab of the window. It picks up finished books and collections. It acts for a building only while the row of that building is on.</p>
+  <p><em>Change it when</em> you want to pick up books and collections yourself.</p>
 </div>
 
 <div class="ug-set">
@@ -225,7 +232,7 @@
 <div class="ug-set">
   <h3><code>buildings.enabled</code></h3>
   <p class="ug-def">Default: Off for a new row</p>
-  <p>The <strong>Enable</strong> switch of the row. It controls the order, the buff and, for the Bookbinder row, the collection.</p>
+  <p>The <strong>Enable</strong> switch of the row. It controls the order and the buff. For the Bookbinder row and the Mayor's House row, it also controls the pick-up.</p>
   <p><em>Change it when</em> you want a row to start or stop without losing its settings.</p>
 </div>
 
