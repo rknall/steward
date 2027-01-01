@@ -136,38 +136,62 @@ t.test('a buff repeated on one grid within a trip is allowed only when every suc
     assert.deepStrictEqual(problems, []);
 });
 
-t.test('both Evil Queen files are venture files on their maps, every item bound to a quest', function () {
+// The parsed venture files of the repo folder: id, file text and record.
+function ventureFiles(sc) {
+    var out = [];
+    files().forEach(function (name) {
+        var id = name.replace(/\.json$/i, '');
+        var text = fsys.readFileSync(path.join(DIR, name), 'utf8');
+        var rec = sc.fromText(id, 'built-in', text, 'builtin');
+        if (rec.kind === 'venture') out.push({ id: id, text: text, rec: rec });
+    });
+    return out;
+}
+
+t.test('every venture file is on a map of its own, every item bound to a quest', function () {
     var S = boot();
     var sc = S.modules.adventures.scenarios;
-    var ids = ['evil_queen_fisherman', 'evil_queen_hansel_gretel'];
-    var maps = {};
-    ids.forEach(function (id) {
+    var found = ventureFiles(sc);
+    assert.ok(found.length >= 1, 'venture files');
+    var maps = [];
+    var table = {};
+    found.forEach(function (f) {
+        var id = f.id;
+        assert.ok(!f.rec.error, id + ': ' + f.rec.error);
+        assert.ok(f.rec.adventure, id + ': adventure');
+        assert.strictEqual(maps.indexOf(f.rec.adventure), -1, id + ': map ' + f.rec.adventure + ' has a second file');
+        maps.push(f.rec.adventure);
+        table[id] = f.text;
+        f.rec.blocks.forEach(function (b) {
+            assert.ok(b.trips.some(function (trip) { return trip.items.length > 0; }), id + ': block ' + b.id + ' items');
+        });
+        allTrips(f.rec).forEach(function (entry) {
+            entry.trip.items.forEach(function (item, i) {
+                assert.ok(typeof item.quest === 'string' && item.quest !== '', id + ': ' + entry.where + ' item ' + (i + 1) + ' has a quest');
+            });
+        });
+    });
+
+    S.modules.adventures.builtinScenarios = table;
+    assert.deepStrictEqual(plain(sc.listScenarios()), []);
+    assert.deepStrictEqual(plain(sc.ventureMaps().sort()), plain(maps.sort()));
+});
+
+// The items of these files are made from pick-ups, which the empty first trip
+// collects.
+t.test('the files that make items from pick-ups start every block with an empty trip', function () {
+    var S = boot();
+    var sc = S.modules.adventures.scenarios;
+    ['evil_queen_fisherman', 'evil_queen_hansel_gretel'].forEach(function (id) {
         var text = fsys.readFileSync(path.join(DIR, id + '.json'), 'utf8');
         var rec = sc.fromText(id, 'built-in', text, 'builtin');
-        assert.ok(!rec.error, id + ': ' + rec.error);
-        assert.strictEqual(rec.kind, 'venture', id);
-        assert.ok(rec.adventure, id + ': adventure');
-        maps[id] = rec.adventure;
-        // The empty first trip collects the pick-ups the items are made from.
         rec.blocks.forEach(function (b) {
             var where = id + ': block ' + b.id;
             assert.ok(b.trips.length >= 2, where + ' trips');
             assert.strictEqual(b.trips[0].items.length, 0, where + ' first trip is empty');
             assert.ok(b.trips.slice(1).some(function (trip) { return trip.items.length > 0; }), where + ' items');
         });
-        allTrips(rec).forEach(function (entry) {
-            entry.trip.items.forEach(function (item, i) {
-                assert.ok(typeof item.quest === 'string' && item.quest !== '', id + ': ' + entry.where + ' item ' + (i + 1) + ' has a quest');
-            });
-        });
     });
-    assert.notStrictEqual(maps[ids[0]], maps[ids[1]]);
-
-    var table = {};
-    ids.forEach(function (id) { table[id] = fsys.readFileSync(path.join(DIR, id + '.json'), 'utf8'); });
-    S.modules.adventures.builtinScenarios = table;
-    assert.deepStrictEqual(plain(sc.listScenarios()), []);
-    assert.deepStrictEqual(plain(sc.ventureMaps().sort()), plain([maps[ids[0]], maps[ids[1]]].sort()));
 });
 
 // Saved templates hold these refs, so the ids must not change.
@@ -191,6 +215,40 @@ t.test('hansel and gretel has a block for Sub1 and one for Sub3, each with its o
         [[0, refs[0], 0, 2], [2, refs[1], 2, 4]]);
     assert.deepStrictEqual(plain(sc.tripNeeds(plan.trips[3], function () { return true; })),
         { BattleBuffHurt_BuffAd_WitchSleeper: 1 });
+});
+
+// Saved templates hold these refs, so the ids must not change.
+t.test('pied piper has one block that takes both flutes to the rat caves in one trip', function () {
+    var S = boot();
+    var sc = S.modules.adventures.scenarios;
+    var id = 'evil_queen_pied_piper';
+    var table = {};
+    table[id] = fsys.readFileSync(path.join(DIR, id + '.json'), 'utf8');
+    S.modules.adventures.builtinScenarios = table;
+    var ref = id + '/rat_cave_flutes';
+    var views = sc.blocksFor(sc.getVenture(id).adventure);
+    assert.deepStrictEqual(plain(views.map(function (v) { return v.ref; })), [ref]);
+    assert.strictEqual(views[0].trips.length, 1);
+    var platinum = 'BattleBuffHurt_BuffAd_NormalRatCaves';
+    var mahogany = 'BattleBuffHurt_BuffAd_OversizedRatCaves';
+    var items = views[0].trips[0].items;
+    assert.deepStrictEqual(plain(items.map(function (it) { return [it.buff, it.grids, it.amount]; })), [
+        [platinum, [3200], 2],
+        [platinum, [4850, 5327], null],
+        [platinum, [601, 1560, 1604, 1844], 6],
+        [mahogany, [426, 856, 1563, 2962], null],
+        [mahogany, [1517], 2]
+    ]);
+    var plan = sc.legPlan([{ step: 'venture', block: ref }]);
+    assert.strictEqual(plan.trips.length, 1);
+    var needs = {};
+    needs[platinum] = 10;
+    needs[mahogany] = 6;
+    assert.deepStrictEqual(plain(sc.tripNeeds(plan.trips[0], function () { return true; })), needs);
+    var grids = [];
+    items.forEach(function (it) { grids = grids.concat(it.grids); });
+    assert.strictEqual(grids.length, 12);
+    grids.forEach(function (g, i) { assert.strictEqual(grids.indexOf(g), i, 'grid ' + g + ' repeats'); });
 });
 
 t.test('riches of the mountain splits water splash on the last trip', function () {
